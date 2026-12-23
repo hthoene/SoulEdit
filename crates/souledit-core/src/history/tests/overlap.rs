@@ -96,8 +96,8 @@ fn model(sim: &Sim, start: &SimWorld, [huge, brush]: [&Scatter; 2]) -> (Model, V
 
 #[test]
 fn a_brush_and_a_huge_edit_that_met_are_taken_back_in_any_order() {
-    let mut seen = Vec::new();
-    for start in 0..14 {
+    let seen = side_by_side(0..14, |start| {
+        let mut seen = Vec::new();
         for (cancel, brush_undone_first) in
             [(false, true), (false, false), (true, true), (true, false)]
         {
@@ -166,7 +166,9 @@ fn a_brush_and_a_huge_edit_that_met_are_taken_back_in_any_order() {
                 assert_world(&sim, &model.world, &case);
             }
         }
-    }
+        seen
+    })
+    .concat();
     for order in [Order::HugeFirst, Order::BrushFirst, Order::BrushOnly] {
         let count = seen.iter().filter(|&&other| other == order).count();
         assert!(count > 5, "{order:?}: {count}");

@@ -15,7 +15,7 @@ use crate::common::pos::{BlockBox, BlockIndex, BlockPos};
 use crate::common::section::{BlockEntity, BlockSet, Section};
 use crate::common::state::{Axis, Fact, StateId, StateTable, Turn};
 use crate::common::storage::Storage as _;
-use crate::common::testing::Rng;
+use crate::common::testing::{Rng, side_by_side};
 use crate::engine::Memory;
 use crate::entity::Way;
 use crate::sim::{SimDisk, states};
@@ -616,20 +616,24 @@ fn damaged_files_end_with_an_error_and_never_panic() {
         for end in (0..bytes.len()).step_by(3) {
             assert!(server.load(pack(&bytes[..end])).is_err(), "{end}");
         }
-        for seed in 0..3_000 {
-            let mut rng = Rng::new(seed);
-            let mut damage = |bytes: &[u8]| {
-                let mut damaged = bytes.to_vec();
-                for _ in 0..=rng.below(3) {
-                    let at = rng.below(u32::try_from(bytes.len()).unwrap()) as usize;
-                    damaged[at] = rng.next_u64().to_le_bytes()[0];
-                }
-                damaged
-            };
-            // Any answer is fine as long as there is one.
-            let _ = server.load(pack(&damage(&bytes)));
-            let _ = server.load(damage(&packed));
-        }
+        side_by_side((0..3_000).step_by(100), |first| {
+            let server = Server::new();
+            for seed in first..first + 100 {
+                let mut rng = Rng::new(seed);
+                let mut damage = |bytes: &[u8]| {
+                    let mut damaged = bytes.to_vec();
+                    for _ in 0..=rng.below(3) {
+                        let at = rng.below(u32::try_from(bytes.len()).unwrap()) as usize;
+                        damaged[at] = rng.next_u64().to_le_bytes()[0];
+                    }
+                    damaged
+                };
+                // Any answer is fine as long as there is one.
+                let _ = server.load(pack(&damage(&bytes)));
+                let _ = server.load(damage(&packed));
+            }
+            assert_eq!(server.memory.used(), 0);
+        });
     }
     drop(held);
     assert_eq!(server.memory.used(), 0);

@@ -12,7 +12,15 @@ step "licences and sources" cargo deny --locked check licenses bans sources & pi
 all "${pids[@]}" || exit 1
 
 mapfile -t packages < <(python3 scripts/project.py affected) || exit 1
-tests() { [ $# = 0 ] || cargo test --locked "${@/#/--package=}"; }
+# What cargo test runs, with the examples in the documentation beside the rest. They are always those
+# of all crates: cargo refuses a selection without any, and there are few.
+tests() {
+    [ $# = 0 ] && return
+    local pids=()
+    cargo test --locked "${@/#/--package=}" --lib --bins --tests --examples & pids+=($!)
+    cargo test --locked --workspace --doc & pids+=($!)
+    all "${pids[@]}"
+}
 
 # Beside clippy's results, which it can use.
 documentation() {
