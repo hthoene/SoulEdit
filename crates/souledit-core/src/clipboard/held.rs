@@ -159,6 +159,10 @@ impl Tile for Turned {
         })
     }
 
+    fn place(&self) -> BlockPos {
+        self.held.bounds_at(self.held.clipboard.origin()).min()
+    }
+
     fn fill(
         &self,
         from: &[[i32; 16]; 3],

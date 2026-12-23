@@ -30,6 +30,7 @@ pub(super) struct Plan {
     /// What it reads as a whole before it computes anything.
     pub area: Option<ChunkArea>,
     pub biomes: bool,
+    pub light: bool,
 }
 
 /// The most blocks around a chunk that are read for it alone. Who looks farther reads everything
@@ -153,6 +154,7 @@ impl Plan {
             },
             area: area.as_ref().map(ChunkArea::of),
             biomes: reach.biomes,
+            light: reach.light,
         }
     }
 

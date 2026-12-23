@@ -230,7 +230,7 @@ Ids without a namespace mean `minecraft:`. Input is not case-sensitive, except i
 | `^acacia_stairs` | Changes the kind of the existing block and keeps every state the new kind also has. |
 | `^[waterlogged=false]` | Changes only these states, where the existing block has them; other blocks stay. |
 | `^##stairs` | As `^kind`, with a random kind of the tag per position. |
-| `#clipboard`, `#clipboard@[2,0,1]` | The clipboard repeated endlessly in all directions, aligned to the lowest corner of the edit, optionally shifted. Includes block entities. |
+| `#clipboard`, `#clipboard@[2,0,1]` | The clipboard repeated endlessly in all directions, aligned to the lowest corner of the edit (inside `#relative` to its origin), optionally shifted. Includes block entities. |
 | `$desert`, `#biome[desert]` | Sets only the biome of the position (section 14 on its resolution). |
 | `=y%2<1?1:3` | The block with the old number (before 1.13) that an expression over world coordinates `x`, `y`, `z` gives, here stone and dirt. The expression may assign the data value to `data`: `=data=14;35` is red wool. The block stays where the number is below 0 or belongs to no block, and where `blocks.disallowed` forbids the block. The expression ends as in masks (4.1). |
 
@@ -245,19 +245,21 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#mask` | `[mask][yes][no]` | One of two patterns, depending on the mask. | common |
 | `#offset` | `[dx][dy][dz][p]` | Asks `p` at the shifted position, up to 128 blocks away. | common |
 | `#spread` | `[dx][dy][dz][p]` | Asks `p` at a random position within these distances, at most 128 each. | common |
-| `#surfacespread` | `[distance][p]` | As `#spread`, but only among exposed blocks. | rare |
+| `#surfacespread` | `[distance][p]` | As `#spread`, but only among exposed blocks: from one with air on a side to another. Blocks that are not exposed stay. | rare |
 | `#solidspread` | `[dx][dy][dz][p]` | As `#spread`, but only results that are solid; otherwise the block stays. | rare |
 | `#linear` | `[p1,p2,…]` | Takes the choices in turn, counted by the position in the edit's box (x, then z, then y). Weights count as repetitions and are whole numbers, together at most 10,000. | common |
 | `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
 | `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
-| `#simplex`, `#perlin`, `#voronoi`, `#rmf` | `[scale=10][p…]` | Picks from the list by a smooth noise; neighbours tend to get the same block. Larger scale, larger patches. | common |
-| `#relative` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. | rare |
+| `#simplex`, `#perlin`, `#voronoi`, `#rmf` | `[scale=10][p…]` | Picks from the list by a smooth noise; neighbours tend to get the same block, and each choice gets its share of the blocks. Larger scale, larger patches. `patterns.fixed-noise = false` gives each edit patches of its own. | common |
+| `#relative` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. Holds for `=`, `#linear`, `#linear2d`, `#linear3d`, `#clipboard` and noise. | rare |
 | `#!x`, `#!y`, `#!z` | `[p]` | Hides one coordinate from `p`: the same result along that axis. `#!y[…]` gives columns. | rare |
-| `#buffer`, `#buffer2d` | `[p]` | Per tool binding, changes each position (each column) at most once until the tool is bound again. | rare |
+| `#buffer`, `#buffer2d` | `[p]` | Per tool binding, changes each position (each column) at most once until the tool is bound again or gets another `#buffer` with `/material`. A position that the mask of the brush kept out counts as changed. In commands the same as `p`. | rare |
 | `#color` | `[r][g][b]` or `[#hex]` | The full, opaque block whose colour is nearest. | rare |
-| `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor` | amounts as numbers 0 to 100 or a colour | Swaps the existing block for the one nearest to its changed colour. | rare |
+| `#lighten`, `#darken` | `[randomize=true][max-complexity=100]` | Swaps the existing block for a slightly lighter (darker) one of similar colour: one of the three nearest at random, or always the nearest. | rare |
+| `#saturate`, `#averagecolor` | `[r][g][b]` or `[#hex]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. | rare |
+| `#desaturate` | `[percent]` | Swaps the existing block for one with so much less colour. | rare |
 
-An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20). Block colours come from a table we derive ourselves; the server's map colours are the coarse fallback.
+An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20). Block colours are those of maps: the server tells the number of each block's map colour, and what colour a number stands for is part of the publicly documented format of map files. A block that is as near to the wanted colour as the best one stays. Blocks that fall, melt, wither or weather, that are see-through, or that hold data are never put; full blocks that hold data, and blocks that are no full cube, stay as they are.
 
 ## 4. Masks
 
@@ -304,7 +306,7 @@ group   = "[" , mask , "]" ;
 | `%50` | A random half (0 to 100, decimals allowed), decided per position and edit. | common |
 | `$plains` | Blocks in this biome. | common |
 | `=y<64` | Expression over world coordinates `x`, `y`, `z`; result above 0 matches. | common |
-| `/[0d][45d]`, `/[3][20]` | Surface slope in degrees, or height difference in blocks to the neighbouring columns within two blocks. | rare |
+| `/[0d][45d]`, `/[3][20]` | Ground whose surface is this steep, or that has a place so many blocks lower within two columns. Ground is what stops movement. Degrees are those of the steepest of the eight directions, measured over two blocks. All blocks below the surface match with it; with `[-o]` at the end only the surface. The surface is searched up to 128 blocks up and down. | rare |
 | `true`, `false` | Always, never. | rare |
 
 ### 4.3 Named masks
@@ -320,14 +322,14 @@ group   = "[" , mask , "]" ;
 | `#wall` | Non-air blocks with air on at least one horizontal side. | rare |
 | `#region`, `#sel`, `#selection` | The selection as it is when the mask is set. | common |
 | `#dregion`, `#dsel`, `#dselection` | The current selection at the time of each edit. | common |
-| `#clipboard` | Positions whose block equals the clipboard's, the clipboard lying at its original place. | rare |
+| `#clipboard` | Positions whose block equals the clipboard's (state, not data), the clipboard lying where it was copied. | rare |
 | `#offset[dx][dy][dz][m]` | `m` at the shifted position, up to 128 blocks away. | common |
 | `#simplex[scale=10][min=0][max=100]` | Noise value in the range: connected patches instead of single blocks. | common |
-| `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range. | rare |
+| `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range, 0 to 15: the higher of the two, that from the sky (whatever the time of day), or that from blocks. The server computes light a moment after an edit; until then the old levels count. Blocks of a clipboard have none. | rare |
 | `#haslight`, `#nolight` | Light level above 0, or 0. | rare |
 | `#id`, `#data`, `#iddata` | Same kind, same state values, or both, as the clicked block (tools and brushes). | common |
 | `{[min][max]` | Distance from the clicked block or the placement position. | rare |
-| `#xaxis`, `#yaxis`, `#zaxis` | Same x, y or z line as the clicked block. | rare |
+| `#xaxis`, `#yaxis`, `#zaxis` | The line along x, y or z through the clicked block or the placement position. | rare |
 
 ### 4.4 Where masks apply
 
@@ -1171,6 +1173,10 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
+| **The shares of noise patterns, and `min` and `max` of the mask `#simplex`, are shares of the blocks** (3.3, 4.3): `#simplex[10][0][30]` matches 30 % of them. The originals do not say what the numbers of the noise stand for. | Clarity: otherwise a list with equal shares would hardly ever show its first and last block. |
+| **Colour patterns know only the colours of maps** (3.3): 61 tones, so many blocks count as equal and results are coarser than in FAWE. `max-complexity` of `#lighten` and `#darken` is read but changes nothing. | Our rule not to commit data extracted from Minecraft: finer colours and how uneven a block looks could only come from its textures. |
+| **`#buffer2d` takes the whole column at once** (3.3): the first click that changes a block of a column changes all blocks of the edit there. | Speed: sections are computed in any order and by several workers. |
+| **`#buffer` remembers the last 4,096 sections of a binding** (3.3), and nothing over a restart. | Memory: at most 4 MiB for a brush, nothing without the pattern. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |
 | **`pos1` needs a block that can be read at once** (3.2): in a loaded chunk that the player's surroundings reach. The originals load the chunk. | Tick time: loading a chunk for one word of a command would hold up the server. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
@@ -1187,6 +1193,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 **Where the public documentation contradicts itself or says nothing,** we chose:
 
+- `#lighten` and `#darken`: how far is not documented; we take the nearest colour that is lighter or darker at all, about a twentieth of the way from black to white.
+- `/[min][max]`: the distance over which degrees are measured is not documented; we take two blocks, as for the difference in height.
 - Two forms of a command: WorldEdit's current one. So `//sphere … -r` instead of the word for "raised", `-p <page>` for pages, `//regen [seed] -b` instead of a biome as first argument, `/brush splatter` with `decay`.
 - `//chunk`: WorldEdit documents sections of 256 blocks, FAWE no height at all. We follow WorldEdit, with a setting for the full height.
 - Two radii: north-south first, as both command references say.
@@ -1236,7 +1244,7 @@ Not in the first version. Everything here can come later, except for switches of
 | `/we tz` | Only needed for dates of snapshots (open question 1). |
 | `//wea`, `//wer` (allowed region, bypass) | Come with SoulGuard; the seam is planned (19.4). |
 | Angles other than multiples of 90 for `//rotate`, `//revolve` with other counts than 1 and 3 | Blocks have no such directions, so the result has gaps; WorldEdit itself advises against it. |
-| Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | Rare. `#clipboard`, `#light` and `/[min][max]` cover the common cases. |
+| Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | `#fullcopy` picks from several clipboards, which there are not (see `/schem loadall`). `#anglecolor` and `#angledata` shade by the slope: `#mask` with `/[min][max]` and `#darken` does that. `#angledata` sets data values the game no longer has. For the masks `#light` and `/[min][max]` cover the common cases. |
 | FAWE's further brush arguments: `/brush height`; image, rotation, height scale, `-l` and `-s` of `flatten` and `cliff`; rotation and height scale of `stencil`; tension, bias, continuity and quality of `surfacespline`; `-a` of `copypaste`; joining whole objects with `spline` | Fine-tuning of rare brushes. `heightmap` does the work of `height`. |
 | `/scroll clipboard`, `/scroll visual`, `/savebrush -g`, `-h` of the brush settings for the off hand | Need several clipboards, the preview, or shared presets first. |
 | Explanations when pointing at something clickable ("click to copy", what a side effect does) | Only colours and clicks are there so far; every text to show needs a key of its own. |

@@ -6,7 +6,10 @@ mod choices;
 pub(crate) mod gather;
 mod grammar;
 pub mod named;
+mod noise;
 mod plan;
+mod recolor;
+mod scattered;
 mod single;
 
 use std::fmt::Debug;

@@ -44,13 +44,59 @@ fn neighbor(cell: [i32; 3], step: [i32; 3]) -> BlockPos {
 }
 
 /// Gradient noise after Ken Perlin ("Improving Noise", 2002): about -1 to 1, and 0 at whole
-/// coordinates.
-pub fn gradient(random: PositionRandom, at: [f64; 3]) -> f64 {
-    let (cell, [x, y, z]) = cell(at);
-    let corner = |dx: i32, dy: i32, dz: i32| {
-        let direction = random.at(neighbor(cell, [dx, dy, dz])) >> 60;
-        #[allow(clippy::cast_possible_truncation, reason = "four bits")]
-        let [gx, gy, gz] = GRADIENTS[direction as usize];
+/// coordinates. Remembers the cell of the last place, since most blocks lie in that of their
+/// neighbour.
+#[derive(Clone, Debug)]
+pub struct Gradient {
+    random: PositionRandom,
+    cell: Option<[i32; 3]>,
+    /// The directions at the corners of the cell, x first, then y, then z.
+    corners: [[f64; 3]; 8],
+}
+
+impl Gradient {
+    /// The noise of a source of random numbers.
+    pub const fn new(random: PositionRandom) -> Self {
+        Self {
+            random,
+            cell: None,
+            corners: [[0.0; 3]; 8],
+        }
+    }
+
+    fn go_to(&mut self, cell: [i32; 3]) {
+        self.cell = Some(cell);
+        for (corner, number) in self.corners.iter_mut().zip(0..) {
+            let step = [number & 1, number >> 1 & 1, number >> 2];
+            *corner = direction(self.random.at(neighbor(cell, step)));
+        }
+    }
+
+    /// The value at a place.
+    pub fn at(&mut self, at: [f64; 3]) -> f64 {
+        let (cell, inside) = cell(at);
+        if self.cell != Some(cell) {
+            self.go_to(cell);
+        }
+        blend(inside, |[x, y, z]| {
+            self.corners[(z << 2 | y << 1 | x) as usize]
+        })
+    }
+}
+
+/// The same for a single place.
+fn gradient(random: PositionRandom, at: [f64; 3]) -> f64 {
+    let (cell, inside) = cell(at);
+    blend(inside, |step| {
+        direction(random.at(neighbor(cell, step.map(u32::cast_signed))))
+    })
+}
+
+/// The value inside a cell from the directions at its corners, each 0 or 1 along an axis.
+#[inline]
+fn blend([x, y, z]: [f64; 3], direction: impl Fn([u32; 3]) -> [f64; 3]) -> f64 {
+    let corner = |dx: u32, dy: u32, dz: u32| {
+        let [gx, gy, gz] = direction([dx, dy, dz]);
         gx * (x - f64::from(dx)) + gy * (y - f64::from(dy)) + gz * (z - f64::from(dz))
     };
     // First and second derivative are 0 at both ends, so no edges show between cells.
@@ -62,10 +108,46 @@ pub fn gradient(random: PositionRandom, at: [f64; 3]) -> f64 {
     mix(along_z, side(0), side(1))
 }
 
+/// One of the gradients.
+fn direction(random: u64) -> [f64; 3] {
+    #[allow(clippy::cast_possible_truncation, reason = "four bits")]
+    let number = (random >> 60) as usize;
+    GRADIENTS[number]
+}
+
+/// Simplex noise after Ken Perlin ("Noise Hardware", 2001), as explained by Stefan Gustavson
+/// ("Simplex noise demystified", 2005): about -1 to 1. Space is cut into tetrahedra, whose four
+/// corners each have a direction and a ball in which they count.
+pub fn simplex(random: PositionRandom, at: [f64; 3]) -> f64 {
+    // The tetrahedra are those of a grid of cubes, pressed together along their diagonal.
+    let pressed = at.iter().sum::<f64>() / 3.0;
+    let (cell, [x, y, z]) = cell(at.map(|v| v + pressed));
+    // From the lowest corner to the highest one, the axis that lies farthest ahead first.
+    let first = [x >= y && x >= z, y > x && y >= z, z > x && z > y];
+    let last = [x < y && x < z, y <= x && y < z, z <= x && z <= y];
+    let steps = [
+        [0; 3],
+        first.map(i32::from),
+        last.map(|is_last| i32::from(!is_last)),
+        [1; 3],
+    ];
+    let back = (x + y + z) / 6.0;
+    let corner = |step: [i32; 3]| {
+        let along = f64::from(step[0] + step[1] + step[2]) / 6.0;
+        let away = |own: f64, step: i32| own - back - f64::from(step) + along;
+        let [x, y, z] = [away(x, step[0]), away(y, step[1]), away(z, step[2])];
+        // Beyond the ball no other tetrahedron touches the corner, so no edges show.
+        let near = (0.5 - x * x - y * y - z * z).max(0.0);
+        let [gx, gy, gz] = direction(random.at(neighbor(cell, step)));
+        near.powi(4) * (gx * x + gy * y + gz * z)
+    };
+    // Makes the highest value about 1.
+    76.0 * steps.map(corner).iter().sum::<f64>()
+}
+
 /// Several gradient noises on top of each other, each twice as fine as the one before and
 /// `persistence` times as strong.
-pub fn perlin(seed: u64, at: [f64; 3], octaves: u32, persistence: f64) -> f64 {
-    let random = PositionRandom::new(seed);
+pub fn perlin(random: PositionRandom, at: [f64; 3], octaves: u32, persistence: f64) -> f64 {
     let (mut sum, mut strength, mut scale) = (0.0, 1.0, 1.0);
     for octave in 0..octaves.min(MAX_OCTAVES) {
         let layer = random.branch(u64::from(octave));
@@ -78,13 +160,17 @@ pub fn perlin(seed: u64, at: [f64; 3], octaves: u32, persistence: f64) -> f64 {
 
 /// Sharp ridges like those of mountains, -1 to 1: noise folded at 0, where each octave is only
 /// strong where the one before was high.
-pub fn ridged(seed: u64, at: [f64; 3], octaves: u32) -> f64 {
-    let random = PositionRandom::new(seed);
+pub fn ridged(random: PositionRandom, at: [f64; 3], octaves: u32) -> f64 {
+    let layers = (0..octaves.min(MAX_OCTAVES)).map(|octave| random.branch(u64::from(octave)));
+    ridges(layers.map(|layer| move |at| gradient(layer, at)), at)
+}
+
+/// The same from one noise for each octave.
+pub fn ridges(octaves: impl Iterator<Item = impl FnMut([f64; 3]) -> f64>, at: [f64; 3]) -> f64 {
     let (mut sum, mut most, mut weight, mut scale) = (0.0, 0.0, 1.0, 1.0);
     let mut strength = 1.0;
-    for octave in 0..octaves.min(MAX_OCTAVES) {
-        let layer = random.branch(u64::from(octave));
-        let fold = 1.0 - gradient(layer, at.map(|v| v * scale)).abs();
+    for mut noise in octaves {
+        let fold = 1.0 - noise(at.map(|v| v * scale)).abs();
         let ridge = fold.max(0.0).powi(2) * weight;
         sum += ridge * strength;
         most += strength;
@@ -100,8 +186,7 @@ pub fn ridged(seed: u64, at: [f64; 3], octaves: u32) -> f64 {
 
 /// Cells around random points, one in each unit cube: every place has the number of the nearest
 /// point, -1 to 1.
-pub fn voronoi(seed: u64, at: [f64; 3]) -> f64 {
-    let random = PositionRandom::new(seed);
+pub fn voronoi(random: PositionRandom, at: [f64; 3]) -> f64 {
     let (cell, inside) = cell(at);
     // The point of the own cube is at most this far away, so farther cubes need no look.
     let (mut nearest, mut value) = (f64::INFINITY, 0.0);
@@ -146,6 +231,10 @@ mod tests {
     use super::*;
     use crate::common::testing::Rng;
 
+    const fn random(seed: u64) -> PositionRandom {
+        PositionRandom::new(seed)
+    }
+
     fn places() -> impl Iterator<Item = [f64; 3]> {
         let mut rng = Rng::new(5);
         (0..20_000).map(move |_| [(); 3].map(|()| f64::from(rng.below(1 << 20)) / 4096.0 - 128.0))
@@ -154,10 +243,11 @@ mod tests {
     #[test]
     fn noise_stays_in_its_range_and_fills_it() {
         type Noise = fn([f64; 3]) -> f64;
-        let noises: [(Noise, f64); 3] = [
-            (|at| perlin(1, at, 1, 0.5), 0.6),
-            (|at| ridged(1, at, 4), 0.6),
-            (|at| voronoi(1, at), 0.9),
+        let noises: [(Noise, f64); 4] = [
+            (|at| simplex(random(1), at), 0.8),
+            (|at| perlin(random(1), at, 1, 0.5), 0.6),
+            (|at| ridged(random(1), at, 4), 0.6),
+            (|at| voronoi(random(1), at), 0.9),
         ];
         for (noise, reached) in noises {
             let (mut low, mut high) = (0.0_f64, 0.0_f64);
@@ -175,10 +265,11 @@ mod tests {
     fn gradient_noise_has_no_jumps_and_depends_on_the_seed() {
         for at in places().take(2000) {
             let near = at.map(|v| v + 1e-6);
-            assert!((perlin(1, at, 3, 0.5) - perlin(1, near, 3, 0.5)).abs() < 1e-4);
+            assert!((perlin(random(1), at, 3, 0.5) - perlin(random(1), near, 3, 0.5)).abs() < 1e-4);
+            assert!((simplex(random(1), at) - simplex(random(1), near)).abs() < 1e-4);
         }
         let differ =
-            |at: &[f64; 3]| perlin(1, *at, 1, 0.5).to_bits() != perlin(2, *at, 1, 0.5).to_bits();
+            |at: &[f64; 3]| simplex(random(1), *at).to_bits() != simplex(random(2), *at).to_bits();
         assert!(places().take(100).filter(differ).count() > 90);
     }
 
@@ -186,7 +277,8 @@ mod tests {
     fn any_coordinate_gives_an_answer() {
         for v in [f64::NAN, f64::INFINITY, -1e300, 1e300] {
             for at in [[v, 0.5, 0.5], [0.5, v, v]] {
-                let _ = (perlin(1, at, 40, 2.0), ridged(1, at, 40), voronoi(1, at));
+                let _ = (perlin(random(1), at, 40, 2.0), simplex(random(1), at));
+                let _ = (ridged(random(1), at, 40), voronoi(random(1), at));
             }
         }
     }

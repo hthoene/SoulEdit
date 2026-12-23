@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::ops::{Range, RangeInclusive};
 
 use super::{Context, MAX_DISTANCE, MAX_LOOKS, Named, ParseError, ParseErrorKind};
+use crate::common::pos::BlockPos;
 use crate::op::Reach;
 
 /// How deep brackets and prefixes may be nested.
@@ -266,6 +267,34 @@ impl<'a> Reader<'a> {
             reason = "whole and between two `i32`"
         )]
         Ok(number as i32)
+    }
+
+    /// Reads `true` or `false`.
+    pub(crate) fn switch(&mut self) -> Result<bool, ParseError> {
+        let word = self.word(|c| c.is_ascii_alphabetic());
+        self.offer(word.at.start, |_, texts| {
+            texts.extend(["true", "false"].map(str::to_owned));
+        });
+        let known = word.lower().parse();
+        known.map_err(|_| word.error(ParseErrorKind::NoSwitch))
+    }
+
+    /// Whether the next argument is a number, as far as it is typed.
+    pub(crate) fn is_number_next(&self) -> bool {
+        let inside = self.rest().strip_prefix('[').map(str::trim_start);
+        let is_number = |c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.');
+        inside.is_some_and(|inside| {
+            inside.starts_with(is_number) && {
+                let rest = inside.trim_start_matches(is_number).trim_start();
+                rest.is_empty() || rest.starts_with(']')
+            }
+        })
+    }
+
+    /// The block that distances count from.
+    pub(crate) fn origin(&self) -> Result<BlockPos, ParseError> {
+        let origin = self.context.origin;
+        origin.ok_or_else(|| self.error_here(ParseErrorKind::NoPlacement))
     }
 
     /// Refuses something that begins at `start` and looks at too many sections for each one.

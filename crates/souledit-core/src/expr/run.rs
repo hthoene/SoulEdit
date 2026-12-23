@@ -220,17 +220,17 @@ fn noise(code: Code, values: &[f64], steps: &mut u32) -> Outcome {
         clippy::cast_possible_truncation,
         reason = "a cast to a smaller number stops at its limits"
     )]
-    let seed = (seed as i64).cast_unsigned();
+    let random = PositionRandom::new((seed as i64).cast_unsigned());
     let at = [x, y, z].map(|v| v * frequency);
     if code == Code::Voronoi {
-        return Ok(noise::voronoi(seed, at));
+        return Ok(noise::voronoi(random, at));
     }
     let octaves = whole(octaves).clamp(1, noise::MAX_OCTAVES);
     count_steps(steps, octaves)?;
     Ok(if code == Code::Perlin {
-        noise::perlin(seed, at, octaves, persistence)
+        noise::perlin(random, at, octaves, persistence)
     } else {
-        noise::ridged(seed, at, octaves)
+        noise::ridged(random, at, octaves)
     })
 }
 

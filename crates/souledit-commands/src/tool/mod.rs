@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
+
 use souledit_core::common::context::Context;
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::state::{Direction, StateId};
@@ -195,6 +197,9 @@ pub fn apply(call: &Call<'_>, tool: &Tool, binding: &Binding, item: &str, click:
     context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
     context.clicked = Some(state);
     context.area = BlockBox::new(at, at);
+    context.origin = Some(at);
+    binding.marks.enter(&world);
+    context.marks = Some(Arc::clone(&binding.marks));
     let caller = WithOwn {
         caller: call.host,
         own: context.into(),

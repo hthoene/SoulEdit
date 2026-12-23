@@ -25,6 +25,8 @@ pub struct Formula {
     /// What the variables behind `x`, `y` and `z` start with.
     more: Vec<f64>,
     random: PositionRandom,
+    /// Whether `x`, `y` and `z` are 0 instead of what the space says.
+    hidden: [bool; 3],
     numbers: Option<Arc<OldNumbers>>,
     shared: Arc<Shared>,
     frames: Buffers<Frame>,
@@ -53,6 +55,7 @@ impl Formula {
             space,
             more: more.iter().map(|(_, value)| *value).collect(),
             random: context.random(),
+            hidden: context.coordinates().hidden,
             numbers: expression.looks_around().then(|| context.old_numbers()),
             shared: Arc::clone(&context.shared),
             frames: Buffers::default(),
@@ -65,7 +68,8 @@ impl Formula {
     pub(crate) fn read(reader: &mut Reader<'_>, more: &[(&str, f64)]) -> Result<Self, ParseError> {
         let start = reader.at();
         let text = &reader.rest()[..length(reader.rest())];
-        let formula = Self::parse(text, Space::WORLD, more, reader.context());
+        let space = Space::around(reader.context().coordinates().zero());
+        let formula = Self::parse(text, space, more, reader.context());
         reader.skip(text.len());
         formula.map_err(|error| ParseError {
             at: start + error.at.start..start + error.at.end,
@@ -168,6 +172,11 @@ impl Formula {
             for block in set.iter() {
                 place.at = at.block(block);
                 variables[..3].copy_from_slice(&self.space.of(place.at));
+                if self.hidden != [false; 3] {
+                    for (variable, _) in variables.iter_mut().zip(self.hidden).filter(|(_, h)| *h) {
+                        *variable = 0.0;
+                    }
+                }
                 let value = self
                     .expression
                     .run(frame, &variables[..count], &mut place)?;

@@ -4,7 +4,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use souledit_core::common::pos::SectionPos;
+use souledit_core::common::pos::{BlockPos, SectionPos};
 use souledit_core::common::section::{BlockSet, SectionContent};
 use souledit_core::sim::landscape;
 use souledit_core::{mask, pattern};
@@ -13,7 +13,8 @@ const AT: SectionPos = SectionPos::new(0, 1, 0);
 
 #[allow(clippy::expect_used, reason = "a benchmark may stop")]
 fn masks(c: &mut Criterion) {
-    let (world, context) = landscape(1);
+    let (world, mut context) = landscape(1);
+    context.origin = Some(BlockPos::new(8, 24, 8));
     let mut group = c.benchmark_group("mask");
     for (name, text) in [
         ("state", "stone"),
@@ -26,6 +27,10 @@ fn masks(c: &mut Criterion) {
         ("offset", "#offset[3][5][1][stone]"),
         ("random", "%50"),
         ("biome", "$plains"),
+        ("simplex", "#simplex[10][0][50]"),
+        ("light", "#light[0][7]"),
+        ("distance", "{[2][8]"),
+        ("slope", "/[0d][45d]"),
     ] {
         let mask = mask::parse(text, &context).expect("a mask");
         group.bench_function(name, |b| {
@@ -58,6 +63,13 @@ fn patterns(c: &mut Criterion) {
         ("linear", "#linear[stone,dirt,sand]"),
         ("linear3d", "#linear3d[stone,dirt,sand]"),
         ("biome", "$plains"),
+        ("simplex", "#simplex[stone,dirt,sand]"),
+        ("perlin", "#perlin[stone,dirt,sand]"),
+        ("voronoi", "#voronoi[stone,dirt,sand]"),
+        ("ridged", "#rmf[stone,dirt,sand]"),
+        ("perlin_formula", "=perlin(0,x/10,y/10,z/10,1,1,0.5)>0?1:3"),
+        ("lighten", "#lighten"),
+        ("surface_spread", "#surfacespread[3][#existing]"),
     ] {
         let pattern = pattern::parse(text, &context).expect("a pattern");
         group.bench_function(name, |b| {

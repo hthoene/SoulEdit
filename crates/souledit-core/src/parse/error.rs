@@ -115,6 +115,14 @@ pub enum ParseErrorKind {
     NoClipboard,
     /// There is no selection.
     NoSelection,
+    /// Nobody says where the sender builds, so there is no place to count from.
+    NoPlacement,
+    /// `true` or `false` has to come here.
+    NoSwitch,
+    /// Three numbers or `#rrggbb` have to come here.
+    NoColor,
+    /// The server has no block that a colour could be compared with.
+    NoColoredBlock,
     /// Only makes sense with a tool or brush, which clicks a block.
     NoClickedBlock,
 }
@@ -199,6 +207,10 @@ impl ParseErrorKind {
             Self::FirstPositionAway => ("pattern-mask.error.first-position-away", vec![]),
             Self::NoClipboard => ("pattern-mask.error.no-clipboard", vec![]),
             Self::NoSelection => ("pattern-mask.error.no-selection", vec![]),
+            Self::NoPlacement => ("pattern-mask.error.no-placement", vec![]),
+            Self::NoSwitch => ("pattern-mask.error.no-switch", vec![]),
+            Self::NoColor => ("pattern-mask.error.no-color", vec![]),
+            Self::NoColoredBlock => ("pattern-mask.error.no-colored-block", vec![]),
             Self::NoClickedBlock => ("pattern-mask.error.no-clicked-block", vec![]),
         };
         Text { key, args }

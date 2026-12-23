@@ -14,7 +14,7 @@ use soulkit::command::Fault;
 use soulkit::message::{Message, Tone};
 
 use crate::limits::{Limit, UNLIMITED};
-use crate::session::{Anchor, Sender};
+use crate::session::Sender;
 use crate::settings::{FastMode, Settings};
 use crate::{Answer, Call, Failure, NewEdit, Outcome, Recording};
 
@@ -181,38 +181,9 @@ impl Call<'_> {
 
     /// Where commands build that build "where you are": the place `/placement` has chosen.
     pub fn placement(&self, world: &str) -> Result<BlockPos, Failure> {
-        let placement = self.session.with(|session| session.placement);
-        let bounds = || -> Result<BlockBox, Failure> {
-            let shape = self.session.with(|session| session.selections.shape(world));
-            Ok(shape?.bounds())
-        };
-        let at = match placement.anchor {
-            Anchor::Player => {
-                let position = self.host.position();
-                position.ok_or_else(|| Message::new("common.needs-placement"))?
-            }
-            Anchor::Pos1 => self.session.with(|session| {
-                let selections = &session.selections;
-                if selections.get(world).is_none() {
-                    return Err(Message::new("common.selection.none"));
-                }
-                let first = selections.first(world);
-                first.ok_or_else(|| Message::new("common.selection.no-first"))
-            })?,
-            Anchor::Min => bounds()?.min(),
-            Anchor::Max => bounds()?.max(),
-            Anchor::Center => {
-                let (min, max) = (bounds()?.min(), bounds()?.max());
-                BlockPos::new(
-                    i32::midpoint(min.x, max.x),
-                    i32::midpoint(min.y, max.y),
-                    i32::midpoint(min.z, max.z),
-                )
-            }
-            Anchor::World => BlockPos::new(0, 0, 0),
-            Anchor::Here([x, y, z]) => BlockPos::new(x, y, z),
-        };
-        Ok(at.offset(placement.offset))
+        let position = self.host.position();
+        let place = self.session.with(|session| session.place(world, position));
+        Ok(place?)
     }
 
     /// Orders an edit, if not too many wait already.

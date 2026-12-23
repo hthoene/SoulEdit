@@ -5,7 +5,7 @@ use super::{Mask, MaskPlan, named};
 use crate::common::state::{Direction, StateSet};
 use crate::parse::{self, Context, Held, ParseError, ParseErrorKind, Reader, Suggestions};
 
-const SIDES: &[Direction] = &[
+pub(super) const SIDES: &[Direction] = &[
     Direction::North,
     Direction::South,
     Direction::West,

@@ -2,9 +2,11 @@
 //! take their place. Records hold pointers into slices that outlive the call.
 
 use std::ffi::c_void;
+use std::ops::RangeInclusive;
 use std::ptr;
 
 use souledit_core::common::biome::BiomeId;
+use souledit_core::common::light::SectionLight;
 use souledit_core::common::pos::{ChunkPos, SECTION_BLOCKS};
 use souledit_core::common::section::{Section, SectionContent};
 use souledit_core::common::state::StateId;
@@ -91,6 +93,28 @@ pub fn read(
         }
     }
     Ok(())
+}
+
+/// The light in sections of a loaded chunk; `all` are those of the world.
+pub fn read_light(
+    ctx: &Ctx<'_>,
+    world: WorldHandle,
+    chunk: ChunkPos,
+    (all, heights): (&RangeInclusive<i32>, RangeInclusive<i32>),
+) -> Result<Vec<SectionLight>> {
+    let bytes = raw::chunks::light(ctx, world, chunk.x, chunk.z)?;
+    // First the light of the sky in all sections from the lowest up, then that of the blocks.
+    let levels = bytes.as_chunks::<{ SECTION_BLOCKS / 2 }>().0;
+    let (sky, block) = levels.split_at(levels.len() / 2);
+    let section = |y: i32| {
+        let place = usize::try_from(y - all.start()).ok()?;
+        Some(SectionLight {
+            sky: *sky.get(place)?,
+            block: *block.get(place)?,
+        })
+    };
+    let sections: Option<_> = heights.map(section).collect();
+    sections.ok_or_else(unexpected)
 }
 
 /// The block entities of a loaded chunk as binary NBT.

@@ -4,6 +4,7 @@
 use std::fmt;
 use std::ops::RangeInclusive;
 
+use crate::common::light::SectionLight;
 use crate::common::nbt::EncodedCompound;
 use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
@@ -18,6 +19,13 @@ pub trait WorldAccess {
     /// Reads sections of a loaded chunk. Each entry of `into` names its height in `y` and gets
     /// blocks and block entities, and biomes if there is a buffer for them.
     fn read(&mut self, chunk: ChunkPos, into: &mut [SectionContent]) -> Result<(), WorldError>;
+
+    /// The light in sections of a loaded chunk, from the lowest of these heights upwards.
+    fn read_light(
+        &mut self,
+        chunk: ChunkPos,
+        heights: RangeInclusive<i32>,
+    ) -> Result<Vec<SectionLight>, WorldError>;
 
     /// Writes sections of a loaded chunk, all or, on an error, none, and answers how many blocks
     /// changed. Neighbours are not updated and nothing drops.
@@ -83,6 +91,12 @@ pub trait OldWorld {
     /// The content of a section, `None` above and below the world. Only sections within the
     /// declared [`Reach`](crate::op::Reach) may be asked for.
     fn section(&self, at: SectionPos) -> Option<&SectionContent>;
+
+    /// The light of a section: `None` above and below the world, for blocks that are in no world,
+    /// such as those of a clipboard, and if [`Reach`](crate::op::Reach) does not ask for it.
+    fn light(&self, _at: SectionPos) -> Option<&SectionLight> {
+        None
+    }
 
     /// The state of a single block. For many blocks ask for the section.
     fn state(&self, at: BlockPos) -> Option<StateId> {

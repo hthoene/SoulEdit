@@ -643,6 +643,55 @@ def generation(server, _):
     run(server, "//set air")
 
 
+def rare_patterns(server, tester):
+    """Noise, colours, light, slope, and patterns that count from the clicked block or remember."""
+    server.ask("forceload add 208 208 223 223", "force loaded")
+    for line in ("//world overworld", "//pos1 208,-60,208", "//pos2 223,-45,223"):
+        server.say(line)
+
+    def count(mask):
+        told = server.ask(f"//count {mask}", r"[\d,]+ of [\d,]+ \(")
+        return int(re.search(r"([\d,]+) of [\d,]+ \(", told)[1].replace(",", ""))
+
+    def lit(mask, blocks):
+        """The server computes light a moment after the blocks."""
+        until = time.monotonic() + 10
+        while count(mask) != blocks:
+            assert time.monotonic() < until, f"{mask} does not match {blocks} blocks"
+
+    run(server, "//set #simplex[4][stone,dirt]")
+    assert 1200 < count("stone") < 2900, "the shares of the noise are wrong"
+    run(server, "/undo")
+    # The first of the server's blocks with this colour on maps.
+    run(server, "//set #color[#993333]")
+    assert count("mangrove_planks") == 4096
+    run(server, "//replace mangrove_planks #lighten[false]")
+    assert count("mangrove_planks,#air") == 0
+    run(server, "/undo")
+    assert count("mangrove_planks") == 4096
+    run(server, "/undo")
+    lit("#skylight[15][15]", 4096)
+    server.ask("setblock 215 -52 215 glowstone", "Changed")
+    lit("#blocklight[14][14]", 6)
+    run(server, "//replace #blocklight[14][14] glass")
+    assert count("glass") == 6
+    run(server, "/undo")
+    server.ask("setblock 215 -52 215 air", "Changed")
+    server.say("//pos1 208,-61,208")
+    assert count("/[0d][0d][-o]") == 256
+
+    player = builder(server, tester, name="Painter")
+    player.slowly("/brush sphere #buffer[gold_block] 0", "use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo", "use main")
+    stays(server, AIM, "grass_block")
+    player.slowly("/brush sphere #relative[=x==0&&y==0&&z==0?41:-1] 1", "use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo", "/none")
+    expect(server, AIM, "grass_block")
+    player.leave()
+
+
 def reading(server, _):
     """The commands that read the selection or the clipboard."""
     server.ask("forceload add 144 144 175 175", "force loaded")
@@ -717,6 +766,7 @@ CHECKS = [
     ("cut, paste, move and undo of full chest and hopper minecarts and chest boats", container_vehicles),
     ("the clipboard brush", clipboard_brush),
     ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
+    ("noise, colours, light, slope and other rare patterns and masks", rare_patterns),
     ("biomes and chunks from the console", biomes),
     ("removing mobs and things, and bringing them back", entities),
     ("counting and trimming", reading),

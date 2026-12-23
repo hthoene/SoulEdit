@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
+use std::sync::OnceLock;
 
-use super::{StateId, StateSet};
+use super::{BlockColors, StateId, StateSet};
 
 /// The game's number for the form of its saved data. Block names, properties and NBT that leave
 /// the process are always stored together with it, so that they can be upgraded later.
@@ -13,7 +14,7 @@ pub struct DataVersion(pub i32);
 
 /// A kind of block by its place in [`StateTable::blocks`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct BlockId(u16);
+pub struct BlockId(pub(super) u16);
 
 /// What is known about a block state besides its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,15 @@ pub struct StateTable {
     facts: [StateSet; FACTS],
     map_colors: Vec<u8>,
     tags: HashMap<Box<str>, Box<[BlockId]>>,
+    /// Made when somebody asks for them first.
+    colors: OnceLock<BlockColors>,
+}
+
+impl BlockId {
+    /// Its place in [`StateTable::blocks`].
+    pub const fn get(self) -> usize {
+        self.0 as usize
+    }
 }
 
 /// A kind of block.
@@ -123,6 +133,7 @@ impl StateTableBuilder {
                 facts: [const { StateSet::new() }; FACTS],
                 map_colors: Vec::new(),
                 tags: HashMap::new(),
+                colors: OnceLock::new(),
             },
         }
     }
@@ -212,9 +223,17 @@ impl StateTable {
 
     /// The kind of block a state belongs to, `None` for [`StateId::KEEP`] and unknown numbers.
     pub fn block_of(&self, state: StateId) -> Option<&Block> {
-        self.owners
-            .get(usize::from(state.get()))
-            .map(|&id| self.block(id))
+        self.id_of(state).map(|id| self.block(id))
+    }
+
+    /// The id of that kind of block.
+    pub fn id_of(&self, state: StateId) -> Option<BlockId> {
+        self.owners.get(usize::from(state.get())).copied()
+    }
+
+    /// The colours of the blocks.
+    pub fn colors(&self) -> &BlockColors {
+        self.colors.get_or_init(|| BlockColors::new(self))
     }
 
     /// The block of a name; without a namespace it is one of `minecraft:`.

@@ -142,7 +142,7 @@ fn patterns_can_name_the_clipboard() {
     select(&server, [0, 0, 0], [1, 0, 0]);
     let slot = server.state.sessions.get(server.sender);
     let is_known = || {
-        let context = slot.with(|session| session.context(&tables(), WORLD, 1));
+        let context = slot.with(|session| session.context(&tables(), WORLD, None, 1));
         pattern::parse("#clipboard", &context).is_ok()
     };
     assert!(!is_known());

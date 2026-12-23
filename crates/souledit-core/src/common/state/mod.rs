@@ -1,11 +1,13 @@
 //! Block states: the server's numbers, their names, properties and facts, sets of states, and how
 //! states turn and mirror.
 
+mod colors;
 mod id;
 mod old_numbers;
 mod table;
 mod turn;
 
+pub use colors::{BlockColors, Color, Wanted, color as block_color};
 pub use id::{StateId, StateSet};
 pub use old_numbers::OldNumbers;
 pub use table::{

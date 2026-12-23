@@ -51,6 +51,7 @@ settings! {
         confirm: Confirm,
         progress: Progress,
         blocks: Blocks,
+        patterns: Patterns,
         senders: Senders,
         colors: Colors,
         session: Session,
@@ -154,6 +155,14 @@ settings! {
         /// Blocks that nobody without the permission souledit.anyblock may use in a pattern, such as
         /// ["bedrock", "#minecraft:beds"]. With # in front they are tags of the game.
         disallowed: Vec<String> = Vec::new() => List(BlockOrTag, 10_000),
+    }
+}
+
+settings! {
+    pub struct Patterns {
+        /// Whether the patches of #simplex, #perlin, #voronoi and #rmf lie at the same places in every
+        /// edit, so that neighbouring edits fit together. With false each edit has patches of its own.
+        fixed_noise: bool = true => Switch,
     }
 }
 
@@ -439,8 +448,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Sixty-eight settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 98);
+        // Sixty-nine settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 99);
     }
 
     #[test]

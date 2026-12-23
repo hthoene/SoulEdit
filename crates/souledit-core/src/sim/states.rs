@@ -133,7 +133,10 @@ pub fn states() -> StateTable {
     let mut builder = StateTableBuilder::new(DataVersion(4000));
     let mut first = 0;
     for (name, facts, properties) in blocks {
-        let states = block_states(name, facts, properties);
+        let mut states = block_states(name, facts, properties);
+        for state in &mut states {
+            state.map_color = map_color(name);
+        }
         let id = StateId::new(first).expect("few states");
         first += u32::try_from(states.len()).expect("few states");
         builder
@@ -159,4 +162,23 @@ pub fn states() -> StateTable {
         builder.add_tag(tag, blocks).expect("known blocks");
     }
     builder.finish().expect("some blocks")
+}
+
+/// The colour on maps of the full blocks among them.
+fn map_color(name: &str) -> u8 {
+    match name.trim_start_matches("minecraft:") {
+        "grass_block" => 1,
+        "sand" => 2,
+        "ice" => 5,
+        "oak_leaves" => 7,
+        "white_wool" | "snow_block" => 8,
+        "dirt" | "coarse_dirt" => 10,
+        "stone" | "spawner" => 11,
+        "water" => 12,
+        "oak_log" | "oak_fence" => 13,
+        "pumpkin" | "carved_pumpkin" => 15,
+        "red_wool" => 28,
+        "spruce_log" => 34,
+        _ => 0,
+    }
 }
