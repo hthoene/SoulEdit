@@ -54,7 +54,8 @@ fn small_pieces_change_the_same_blocks() {
         },
         |bounds, context| {
             let fill = filled(bounds, ">stone", "glass", context);
-            Operation::Block(Box::new(fill)).masked(crate::mask::parse("=x%2", context).unwrap())
+            Operation::Block(Box::new(fill))
+                .masked(crate::mask::parse("=x%2", context).unwrap().into())
         },
         |bounds, context| generated(bounds, false, context),
         |bounds, context| generated(bounds, true, context),

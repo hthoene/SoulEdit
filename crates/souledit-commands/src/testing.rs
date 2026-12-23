@@ -30,9 +30,9 @@ use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
-    COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, Host, Look, NewEdit,
-    NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run,
-    taker,
+    COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Host, Look,
+    NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables,
+    click, run, taker,
 };
 
 pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -130,6 +130,8 @@ pub struct Server {
     pub edits: RefCell<Vec<NewEdit>>,
     /// What commands wanted to take back or repeat.
     pub replays: RefCell<Vec<NewReplay>>,
+    /// The commands that brushes wanted to run.
+    pub commands: RefCell<Vec<CommandsAt>>,
     /// Whose history was deleted.
     pub cleared: Cell<Option<Sender>>,
     /// Whether the last task had to wait for edits.
@@ -169,6 +171,7 @@ impl Server {
             looked: Cell::new(None),
             edits: RefCell::default(),
             replays: RefCell::default(),
+            commands: RefCell::default(),
             cleared: Cell::new(None),
             waited: Cell::new(false),
             own: OnceCell::new(),
@@ -196,8 +199,10 @@ impl Server {
     }
 
     /// Writes a file into the plugin's folder.
-    pub fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.folder.join(name), text).unwrap();
+    pub fn write(&self, name: &str, content: impl AsRef<[u8]>) {
+        let path = self.folder.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
     }
 
     /// Runs a command and returns the lines of its answer in English.
@@ -268,6 +273,10 @@ impl Server {
                 self.replays.borrow_mut().push(replay);
                 Vec::new()
             }
+            Outcome::Commands(all) => {
+                self.commands.borrow_mut().extend(all);
+                Vec::new()
+            }
             Outcome::ClearHistory(whose) => {
                 self.cleared.set(Some(whose));
                 Vec::new()
@@ -336,6 +345,8 @@ impl Caller<SoulEdit> for Server {
             Own {
                 context: Some(context),
                 shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
+                images: Some(self.state.images()),
+                presets: session.with(Session::preset_names),
             }
         })
     }

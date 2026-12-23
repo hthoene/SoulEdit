@@ -71,6 +71,15 @@ impl<'a> Call<'a> {
         })
     }
 
+    /// The same for another command, whose permission the caller has asked for.
+    pub(crate) fn running<'b>(&'b self, command: &'static Command, line: &'b str) -> Call<'b> {
+        Call {
+            command,
+            line,
+            ..self.clone()
+        }
+    }
+
     /// The limits of the sender's groups.
     pub fn limits(&self) -> Limits {
         let read = || self.settings.limits.of(|node| self.host.may(node));

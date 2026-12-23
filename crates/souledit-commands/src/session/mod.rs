@@ -17,7 +17,7 @@ use soulkit::message::Message;
 use crate::selection::Distribution;
 use crate::{Command, Tables};
 
-pub use binding::{Binding, Points};
+pub use binding::{Aim, Binding, Grip, Loaded, Points, Scroll};
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
 pub use store::{History, Saving, Sessions, Slot, uuid};
@@ -42,6 +42,8 @@ pub struct Session {
     pub selections: Selections,
     /// The brushes and tools, by the ids of the items they are bound to.
     pub bindings: BTreeMap<String, Binding>,
+    /// Brushes that were saved, by their names.
+    pub presets: BTreeMap<String, Binding>,
     /// Whether the item of the wand to move with works like any other.
     pub navigation_off: bool,
     /// The super pickaxe.
@@ -74,6 +76,29 @@ impl Session {
     /// Whether clicks with items other than the wands can do something.
     pub fn expects_clicks(&self) -> bool {
         self.pickaxe.is_on || !self.bindings.is_empty()
+    }
+
+    /// The names of the saved brushes.
+    pub fn preset_names(&self) -> Vec<String> {
+        self.presets.keys().cloned().collect()
+    }
+
+    /// The brush that a click with this grip uses.
+    pub fn brush(&self, grip: &Grip) -> Option<&Binding> {
+        let binding = self.bindings.get(&grip.item)?;
+        Some(binding.side(grip.is_secondary))
+    }
+
+    /// As [`brush`](Self::brush), to be changed.
+    pub fn brush_mut(&mut self, grip: &Grip) -> Option<&mut Binding> {
+        let binding = self.bindings.get_mut(&grip.item)?;
+        Some(binding.side_mut(grip.is_secondary))
+    }
+
+    /// Whether the mouse wheel changes a brush.
+    pub fn expects_scrolling(&self) -> bool {
+        let mut bindings = self.bindings.values();
+        bindings.any(|whole| whole.side(whole.is_secondary_set).scroll != Scroll::None)
     }
 
     /// Replaces the clipboard. Edits that use the old one keep it.

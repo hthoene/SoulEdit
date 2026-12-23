@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use soulkit::command;
+use soulkit::command::args::Role;
 use soulkit::message::Message;
 
 use crate::session::{Binding, Session};
@@ -42,21 +43,34 @@ pub fn change(
     done: Message,
     change: impl FnOnce(&mut Binding) -> Result<(), Message>,
 ) -> Answer {
+    change_with(call, |binding| change(binding).map(|()| done))
+}
+
+/// The same for a change that knows only then what to say.
+pub fn change_with(
+    call: &Call<'_>,
+    change: impl FnOnce(&mut Binding) -> Result<Message, Message>,
+) -> Answer {
     let item = item(call)?;
     let bound = call
         .session
         .with(|session| session.bindings.get(&item).cloned());
     // A tool has none of these settings.
     let bound = bound.filter(|bound| tool::named(&bound.brush).is_none());
-    let mut binding = bound.ok_or_else(|| Message::new("brush.none-held"))?;
-    change(&mut binding)?;
+    let mut whole = bound.ok_or_else(|| Message::new("brush.none-held"))?;
+    let side = whole.is_secondary_set;
+    let binding = whole.side_mut(side);
+    if binding.brush.is_empty() {
+        return Err(Message::new("brush.none-held").into());
+    }
+    let done = change(binding)?;
     // The fault is at a place in the line of the brush, not in what was typed now.
-    try_out(call, &binding).map_err(|failure| match failure {
+    try_out(call, binding).map_err(|failure| match failure {
         Failure::Wrong(command::Failure::Typed(fault)) => fault.what.into(),
         failure => failure,
     })?;
     call.session
-        .change(|session| session.bindings.insert(item, binding));
+        .change(|session| session.bindings.insert(item, whole));
     Ok(Outcome::reply(done))
 }
 
@@ -88,4 +102,25 @@ pub fn change_argument(
         }
         Ok(())
     })
+}
+
+/// The value of an argument of a brush, as typed or as it is by itself. `None` if it has none like
+/// that.
+pub fn argument(call: &Call<'_>, binding: &Binding, name: &str) -> Option<String> {
+    /// What no argument contains.
+    const MARK: &str = "\u{1}";
+    let params = super::named(&binding.brush)?.command.params;
+    let line = binding.line.as_str();
+    let marked = command::args::with_value(params, line, (name, MARK), call.host)?;
+    let (before, behind) = marked.split_once(MARK)?;
+    let typed = line.strip_prefix(before);
+    let typed = typed.and_then(|line| line.strip_suffix(behind));
+    if let Some(typed) = typed.filter(|typed| !typed.is_empty()) {
+        return Some(typed.to_owned());
+    }
+    let mut params = params.iter().filter(|param| param.name == name);
+    match params.next()?.shape.role() {
+        Role::Default(value) => Some(value.to_owned()),
+        _ => None,
+    }
 }

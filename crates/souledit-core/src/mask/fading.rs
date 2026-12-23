@@ -16,6 +16,8 @@ pub struct Fading {
     pub radius: f64,
     /// How fast the chance falls: 0 not at all, 1 evenly, more ever faster.
     pub decay: f64,
+    /// The chance in the middle.
+    pub most: f64,
     /// Decides about each block.
     pub random: PositionRandom,
 }
@@ -35,7 +37,7 @@ impl Fading {
         let share = 1.0 - square.sqrt() / (self.radius + 1.0);
         #[allow(clippy::cast_precision_loss, reason = "that is precise enough here")]
         let number = (self.random.at(at) >> 32) as f64 / f64::from(u32::MAX);
-        share > 0.0 && number <= share.powf(self.decay)
+        share > 0.0 && number <= share.powf(self.decay) * self.most
     }
 }
 
@@ -63,6 +65,7 @@ mod tests {
                 center: BlockPos::new(8, 8, 8),
                 radius: 40.0,
                 decay,
+                most: 1.0,
                 random: PositionRandom::new(5),
             };
             let mut set = BlockSet::FULL;

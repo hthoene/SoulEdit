@@ -152,7 +152,7 @@ fn a_brush_keeps_the_blocks_that_were_held_when_it_was_set() {
     server.read.take();
     server.click(STICK);
     assert_eq!(changed(&server, "dirt"), 18);
-    assert_eq!(server.read.take(), ["weapon.offhand", "hotbar.1"]);
+    assert_eq!(server.read.take(), ["hotbar.1", "weapon.offhand"]);
 }
 
 #[test]

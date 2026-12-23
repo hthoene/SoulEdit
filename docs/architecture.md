@@ -675,7 +675,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | `.litematic` and more formats | format list | One file each | none |
 | `//setblocklight` and others | `WorldAccess` | A function of Soulshale that keeps light values | none |
 | `//caves` | Placement | One operation | none |
-| `/brush command`, `scmd` | `Outcome` | One more case "run a command as this player" | none |
 | Preview of a brush (`/visualize`) | `outline`, stages 1 to 4 | Compute without recording and writing, show it to one player | computing knows nothing of writing |
 | `//timeout`, time zone | configuration | One setting each | none |
 | `//registry`, `//nbtinfo`, `//tips` | command list | One file or alias each, switched on in the configuration | none |
