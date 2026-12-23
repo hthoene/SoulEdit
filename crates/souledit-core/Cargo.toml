@@ -22,5 +22,9 @@ souledit-core = { path = ".", features = ["testing"] }
 name = "section"
 harness = false
 
+[[bench]]
+name = "pattern_mask"
+harness = false
+
 [lints]
 workspace = true

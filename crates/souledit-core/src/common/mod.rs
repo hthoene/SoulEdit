@@ -3,6 +3,7 @@
 pub mod biome;
 pub mod nbt;
 pub mod pos;
+pub mod random;
 pub mod section;
 pub mod shape;
 pub mod state;

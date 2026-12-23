@@ -1,8 +1,12 @@
 //! Patterns: what an edit puts where.
 
+mod block;
+mod choices;
+mod gather;
+mod grammar;
+pub mod named;
+mod plan;
 mod single;
-
-pub use single::Single;
 
 use std::fmt::Debug;
 
@@ -11,6 +15,11 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::world::OldWorld;
 
+pub use grammar::{parse, suggest};
+pub(crate) use grammar::{pattern, shares};
+pub use plan::PatternPlan;
+pub use single::Single;
+
 /// A rule for the new content of blocks, asked section by section and by several workers at once.
 /// Random choices depend only on seed and position.
 pub trait Pattern: Debug + Send + Sync {
@@ -18,6 +27,6 @@ pub trait Pattern: Debug + Send + Sync {
     fn reach(&self) -> Reach;
 
     /// Puts states, block entities or biomes into `new` for the blocks of `set`, and nothing for
-    /// others.
+    /// others. A block that gets nothing stays as it is.
     fn fill(&self, at: SectionPos, old: &dyn OldWorld, set: &BlockSet, new: &mut SectionContent);
 }

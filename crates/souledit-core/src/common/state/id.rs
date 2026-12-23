@@ -37,6 +37,15 @@ impl StateSet {
         Self { words: Vec::new() }
     }
 
+    /// The states with the numbers below `count`.
+    pub(super) fn first(count: usize) -> Self {
+        let mut words = vec![!0; count / 64];
+        if !count.is_multiple_of(64) {
+            words.push((1 << (count % 64)) - 1);
+        }
+        Self { words }
+    }
+
     /// Whether the state is in the set.
     pub fn contains(&self, state: StateId) -> bool {
         self.words

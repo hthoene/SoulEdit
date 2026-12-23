@@ -76,6 +76,7 @@ Files are read and written with `std::fs` in all three crates; it works natively
 | `common::section` | `Section`, `BlockSet`, buffer pool |
 | `common::shape` | cuboid, ellipsoid, cylinder, polygon, hull, … |
 | `common::nbt` | binary NBT with limits on depth and size, SNBT |
+| `parse` | what the grammars of masks and patterns share: reader, errors with their place, suggestions, the context of an edit |
 | `mask`, `pattern` | grammar, compiled form, one file per named mask and pattern |
 | `expr` | parser, checker, evaluator |
 | `op` | operations: set, replace, smooth, move, hollow, … one file each |
