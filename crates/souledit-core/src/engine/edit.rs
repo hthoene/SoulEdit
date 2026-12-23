@@ -104,6 +104,8 @@ pub struct Progress {
     pub id: EditId,
     /// Who gave it.
     pub session: SessionId,
+    /// Whether it only looks at the world so far. The chunks are then those it has read.
+    pub is_reading: bool,
     /// Blocks changed so far.
     pub changed: u64,
     /// Chunks done.

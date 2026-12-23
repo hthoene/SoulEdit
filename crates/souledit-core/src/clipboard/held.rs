@@ -222,18 +222,18 @@ impl Tile for Turned {
 }
 
 /// The sections of a clipboard around one of them, as a world for masks.
-struct Copied<'a> {
+pub(super) struct Copied<'a> {
     content: &'a Content,
     /// Those that can be asked for.
     near: Grid,
     unpacked: Vec<OnceCell<Option<SectionContent>>>,
     /// Why one of them could not be read.
-    failure: OnceCell<io::Error>,
+    pub failure: OnceCell<io::Error>,
 }
 
 impl<'a> Copied<'a> {
     /// All that a mask reads for one section.
-    fn around(content: &'a Content, at: SectionPos, mask: &dyn Mask) -> Self {
+    pub fn around(content: &'a Content, at: SectionPos, mask: &dyn Mask) -> Self {
         let reach = mask.reach();
         let all = content.grid();
         let steps = i32::try_from(reach.blocks.div_ceil(16)).unwrap_or(i32::MAX);

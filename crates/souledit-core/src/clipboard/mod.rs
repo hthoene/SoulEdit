@@ -12,6 +12,7 @@ mod file;
 mod held;
 mod paste;
 mod store;
+mod survey;
 #[cfg(test)]
 mod tests;
 
@@ -25,3 +26,4 @@ pub use file::{ClipFile, Vault};
 pub use held::{Filter, HeldClipboard};
 pub use paste::Paste;
 pub use store::{Opening, Storing};
+pub use survey::ClipboardSurvey;

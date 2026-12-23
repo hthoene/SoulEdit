@@ -30,6 +30,8 @@ pub(super) struct Searching {
     /// What is still to be read for that, the next one last.
     pub to_read: Vec<ChunkPos>,
     pub columns: Columns,
+    /// How many chunks it has looked at.
+    pub seen: u64,
     /// For what the operation holds.
     pub permit: Option<Permit>,
 }
@@ -53,6 +55,7 @@ impl Searching {
             asked: Vec::new(),
             to_read: Vec::new(),
             columns: Columns::new(),
+            seen: 0,
             permit: None,
         }
     }
