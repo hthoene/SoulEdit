@@ -25,7 +25,7 @@ When goals collide, the higher one wins:
 
 ## Language
 
-Code, comments, documentation, commit messages and branch names are in English. Texts for players live in language files, English and German from the start.
+Everything in the repository is in English: code, comments, documentation, texts for players, commit messages and branch names. Texts for players live in language files, so that an admin can change them or add a language.
 
 ## Structure
 
@@ -161,7 +161,7 @@ similar_names = "allow"
 
 - `config.toml` is read into typed settings with defaults and checks. Every key has a comment in the default file. The file has a `config-version`.
 - A wrong value never stops the server: the message names key and line, the old or default value stays in force.
-- No text for players in code. Every key exists in English and German; a test checks this.
+- No text for players in code. Every key exists in `lang/<area>/en_us.json`; a test checks this.
 - Every action has a permission node with a safe default, checked when it is carried out and not only when it is set up.
 
 ## Commits and changes

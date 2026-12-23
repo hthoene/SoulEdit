@@ -8,16 +8,23 @@
 
 pub mod common;
 mod host;
+pub mod limits;
+mod run;
+pub mod session;
+pub mod settings;
+mod state;
 #[cfg(test)]
 mod testing;
 
 mod general;
 
-pub use common::spec::{CommandSpec, Group};
-pub use host::{About, Host, Outcome};
+pub use common::spec::{CommandSpec, Group, Root, SenderKind};
+pub use host::{About, Answer, Failure, Host, Job, Outcome, Registry};
+pub use run::{Call, run, run_group, suggest};
+pub use state::State;
 
-/// What a command runs.
-pub type Handler = fn(&dyn Host) -> Outcome;
+/// What a command runs: it reads its arguments and answers.
+pub type Handler = fn(&mut common::args::Reader<'_>, &Call<'_>) -> Answer;
 
 /// A command of `SoulEdit`.
 pub type Command = CommandSpec<Handler>;
