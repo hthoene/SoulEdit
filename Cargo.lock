@@ -478,8 +478,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit"
-version = "0.1.6"
-source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.6#bd277c85c19e80dafe91e5ac3cad7ccec9b56b54"
+version = "0.1.7"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.7#67d724a9fa5211e13b20e5fee2d93dffeb1871d8"
 dependencies = [
  "serde_json",
  "toml",
@@ -487,8 +487,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-server"
-version = "0.1.6"
-source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.6#bd277c85c19e80dafe91e5ac3cad7ccec9b56b54"
+version = "0.1.7"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.7#67d724a9fa5211e13b20e5fee2d93dffeb1871d8"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -517,8 +517,8 @@ dependencies = [
 
 [[package]]
 name = "soulshale-wasm-gen"
-version = "0.1.2"
-source = "git+https://github.com/hthoene/soulshale-wasm?tag=v0.1.2#1d2de414d69b87deb433452828614dc6f35bee3a"
+version = "0.1.3"
+source = "git+https://github.com/hthoene/soulshale-wasm?tag=v0.1.3#44bcdd1e835e3b8f3edf673ecec137ccf10bcde8"
 dependencies = [
  "soulshale-abi",
  "wit-parser 0.263.0",
@@ -526,8 +526,8 @@ dependencies = [
 
 [[package]]
 name = "soulshale-wasm-guest"
-version = "0.1.2"
-source = "git+https://github.com/hthoene/soulshale-wasm?tag=v0.1.2#1d2de414d69b87deb433452828614dc6f35bee3a"
+version = "0.1.3"
+source = "git+https://github.com/hthoene/soulshale-wasm?tag=v0.1.3#44bcdd1e835e3b8f3edf673ecec137ccf10bcde8"
 dependencies = [
  "soulshale-abi",
  "soulshale-wasm-gen",
