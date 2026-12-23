@@ -1,4 +1,17 @@
 //! The native build: a library inside the server's process.
 
+use std::thread::available_parallelism;
+
+/// The memory for all running edits together, in bytes, unless configured.
+pub const DEFAULT_MEMORY: usize = 256 << 20;
+
 /// The build's format, as shown to players.
 pub const FORMAT: &str = "native";
+
+/// A worker goes on as long as there are jobs.
+pub(super) const JOBS_PER_CALL: usize = usize::MAX;
+
+/// Half of the cores, at most eight; the server needs the others.
+pub fn default_workers() -> usize {
+    available_parallelism().map_or(1, |cores| (cores.get() / 2).clamp(1, 8))
+}
