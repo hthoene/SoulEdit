@@ -197,7 +197,7 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 | **Search** | copy, count, everything built on flood and box | after each step, which chunks it wants to see next | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
 | - **Flood** | hollow, drain, fill, fixwater, deltree, fuzzy selection | which blocks of a section can be entered | a search from section to section with one bit per block; the result is a set of blocks that a Block operation then fills |
 | - **Box** | morph, blendball, small things of several passes | all new sections at once | a search that reads its box and computes it in one piece |
-| **Placement** | forests, trees, features, scatter, ore | a list of blocks for one origin | origins are planned in the background, sorted by section, then written like Block |
+| **Placement** | forests, trees, features, scatter, ore | the blocks of all things that start in a chunk, which may lie up to its `spread` beyond | as Column: the first worker that needs the things of a chunk computes them, the chunks around use them too, then they are dropped. Trees come from Soulshale's `plan_feature`, which works on a copy and thus in the background |
 
 **Reach** is part of the operation:
 
@@ -208,7 +208,7 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 | `columns(n)` | whole columns, n blocks around | `//smooth`, `//overlay` | until the neighbouring columns are computed |
 | `area(b)` | anywhere in a box | `//deform`, overlapping `//move` | until no open column reads them |
 
-A reach can combine these, and says whether biomes are read and whether the sections have to be computed in a fixed order (`in_order`, for formulas with memory shared by the whole edit); so the reach of operation, mask and pattern together loses nothing. The engine treats more than 16 blocks as a box around the bounds of the operation.
+A reach can combine these, and says whether biomes are read and whether the sections have to be computed in a fixed order (`in_order`, for formulas with memory shared by the whole edit); so the reach of operation, mask and pattern together loses nothing. Up to 128 blocks, the farthest that masks and patterns may look, the engine keeps the chunks around each chunk; what looks farther is a box around the bounds of the operation.
 
 **Keeping old sections.** Each old section carries the number of open columns that still read it. At zero it is freed. The world itself may be written as soon as its own section was read, because readers use the kept copy. With an area the kept copies can exceed the memory. Then the section is dropped from memory (2.9) and read back from the history file, which already contains it. With `//fast on` there is no history; the engine then writes such sections to a temporary file that is deleted with the edit.
 
@@ -337,7 +337,7 @@ flowchart LR
 | World before the edit | old sections until the last reader; beyond that the history file | pool |
 | Flood | one bit per block of visited sections | 6.3 MiB at 50 million blocks, pool |
 | Smoothing | heights of the open chunks, 1 KiB per chunk | pool |
-| Placement | block lists of the open chunks | pool |
+| Placement | block lists of the open chunks, 12 bytes per block | the open chunks |
 | History | the record being written | pool, flushed at the latest every 16 MiB |
 | Undo and redo | records on their way from file to world | pool |
 | Clipboard | packed sections; larger ones on disk with a cache | 64 MiB for all players together (WASM 16), 4.4 |
@@ -805,7 +805,7 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 | 8 ms budget and 40 ms target are good defaults | T3 | N2 with players |
 | The fast bulk write brings a factor of about 3 or more | T1, T2, T9 "with S3" | N3 |
 | Loading saved chunks from disk is fast enough for 64 requests in flight | edits outside the view distance | not measured; 6b |
-| One tree costs below 2 ms with a limited height | `//forest` | 6b |
+| One tree costs below 2 ms with a limited height | `//forest`; in the background, so only its speed | 13 |
 | The speed of the core per block or section (9.2) | T1, T4 | N1 and 9a |
 | All WASM figures; those measured are not usable yet | T10, defaults for WASM | 6c |
 | Memory figures of 2.9 and T7: tables, sessions, and what a chunk costs in the server | T7, defaults | N1, N2 |

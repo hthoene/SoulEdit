@@ -21,6 +21,7 @@ use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
 use crate::world::{OldWorld, WorldError};
 
+mod placement;
 mod search;
 
 const HEIGHTS: RangeInclusive<i32> = 0..=3;
@@ -204,11 +205,13 @@ impl ColumnOperation for Spread {
 #[test]
 fn every_way_through_the_world_gives_the_result_of_going_block_by_block() {
     let bounds = area([-20, 5, -40], [30, 40, 20]);
-    let table: [([i32; 3], Reach); 5] = [
+    let table: [([i32; 3], Reach); 7] = [
         ([0, 0, 0], Reach::NONE),
         ([1, -1, -1], Reach::blocks(1)),
         ([-16, 16, 16], Reach::blocks(16)),
         ([5, 23, 3], Reach::columns(5)),
+        ([-35, 7, 20], Reach::blocks(35)),
+        ([5, 0, -130], Reach::blocks(130)),
         ([40, 0, -33], Reach::area(area([20, 5, -73], [70, 40, -13]))),
     ];
     for (seed, (offset, reach)) in (0..).zip(table) {
