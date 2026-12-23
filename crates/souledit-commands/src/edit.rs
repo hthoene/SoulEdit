@@ -6,7 +6,7 @@ use std::sync::Arc;
 use souledit_core::common::pos::{BlockBox, BlockPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::Shape;
-use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary};
+use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary, Urgency};
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
 use souledit_core::world::WorldError;
@@ -26,6 +26,9 @@ pub const WORLD_EDGE: i32 = 30_000_000;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const MB: u64 = 1 << 20;
+
+/// A larger edit is no interactive one, whoever orders it.
+const MOST_INTERACTIVE: u64 = 32_768;
 
 /// Where a command works.
 #[derive(Clone, Debug)]
@@ -138,14 +141,34 @@ impl Call<'_> {
     /// Orders an edit, if not too many wait already.
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
         self.may_wait(self.sender)?;
-        Ok(Outcome::Edit(NewEdit {
-            world: region.world,
+        Ok(Outcome::Edit(self.new_edit(region, operation)))
+    }
+
+    /// The edit of a click. It goes first if it is small, and says nothing when all is well.
+    pub fn click_edit(&self, region: Region, operation: Operation) -> NewEdit {
+        let is_small = region.shape.bounds().volume() <= MOST_INTERACTIVE;
+        NewEdit {
+            urgency: if is_small {
+                Urgency::Interactive
+            } else {
+                Urgency::Bulk
+            },
+            is_quiet: true,
+            ..self.new_edit(region, operation)
+        }
+    }
+
+    fn new_edit(&self, region: Region, operation: Operation) -> NewEdit {
+        NewEdit {
             operation,
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),
             outside: region.outside,
+            urgency: Urgency::Bulk,
+            is_quiet: false,
             recording: self.recording(region.shape.bounds()),
             tell: None,
-        }))
+            world: region.world,
+        }
     }
 }
 
@@ -172,6 +195,16 @@ pub fn finished(summary: &Summary, outside: bool, is_recorded: bool) -> Vec<Mess
         lines.push(Message::new("common.edit.no-history").tone(Tone::Quiet));
     }
     lines
+}
+
+/// What is told when the edit of a click is over: only what went wrong. There is room for one line,
+/// and what may not be edited matters more than what is not loaded.
+pub fn finished_quietly(summary: &Summary) -> Option<Message> {
+    if summary.end == End::Done {
+        missing(summary).last()
+    } else {
+        result(summary)
+    }
 }
 
 /// How an edit ended; `None` for one that was cancelled before it ran.
@@ -294,6 +327,8 @@ mod tests {
         assert!(english(&finished(&summary, false, false)[1]).contains("//fast"));
         (summary.not_loaded, summary.left_out) = (2, 1_234);
         assert_eq!(lines(&summary, true).len(), 4);
+        let quiet = finished_quietly(&summary).map(|line| english(&line));
+        assert!(quiet.unwrap().starts_with("1,234 blocks were left out"));
         assert!(lines(&summary, false)[2].starts_with("1,234 blocks were left out"));
         summary.left_out = 0;
         for failure in [

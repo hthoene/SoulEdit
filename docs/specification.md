@@ -523,7 +523,7 @@ In each column, counted from the uppermost block of natural ground (tags of dirt
 
 > **`//smooth [iterations=1] [mask]`** · `souledit.region.smooth` · core · world · undo
 
-Smooths terrain by height. For each column of the bounding box the height is that of the highest block matching the mask (default: solid blocks that are not logs or leaves). Each pass averages the heights with a 5×5 Gaussian kernel; at the edge the nearest column counts again. Afterwards each column is brought to its new height, rounded: its top layer (the surface block and up to three blocks below) moves along; a gap below is filled with the block that lay under it, a surplus is removed from below it. Blocks directly on top of the old surface (plants, snow) move along. Where ground gives way, the block that was above it (air or fluid) fills in. Columns without a match stay. Heights never leave the selection.
+Smooths terrain by height. For each column of the bounding box the height is that of the highest block matching the mask (default: solid blocks that are not logs or leaves). Each pass averages the heights with a 5×5 Gaussian kernel; at the edge the nearest column counts again. Afterwards each column is brought to its new height, rounded: its top layer (the surface block and up to three blocks below) moves along; a gap below is filled with the block that lay under it, a surplus is removed from below it. Blocks directly on top of the old surface (plants, snow) move along. Where ground gives way, the block that was above it (air or fluid) fills in. Columns without a match stay; for the average their height is the bottom of the selection. Next to chunks that are not loaded the ground counts as going on level. Heights never leave the selection.
 
 > **`//snowsmooth [iterations=1] [-l <blocks=1>] [-m <mask>]`** · `souledit.region.snowsmooth` · rare · world · undo
 
@@ -719,7 +719,7 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 
 ### 11.1 How brushes work
 
-- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none.
+- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none. They outlast a restart; what a brush took over from the session when it was bound (the selection) does not. The wands cannot become brushes.
 - **Right click** (block or air) finds the target and applies the brush. **Left click** runs the brush's second action, where the entry names one, otherwise nothing; with a separate brush on left click (`/secondary`) it applies that one. The click itself never breaks, places or uses anything.
 - The **target** is the first block in the view direction that the trace mask matches, up to `range`. No hit within `range`: if the player has set a range themselves, the point at that distance, otherwise the message that no block is in sight.
 - One click is one edit and one history entry. While a click is still computed, further clicks wait (up to 10, then they are dropped).
@@ -744,7 +744,7 @@ All need a held item with a brush, otherwise error. `player`, `no undo`. Each al
 | `/scroll <size\|range\|target\|pattern …\|mask …\|none>` | `none` | `souledit.brush.options.scroll` | Turning the mouse wheel by one slot changes the value instead of the slot, or goes to the next of the named patterns or masks. | rare |
 | `/savebrush <name>`, `/loadbrush <name>`, `//listbrush` | | `souledit.brush.preset` | Stores a brush with its settings, binds it again, lists them. `savebrush` never overwrites without `-f`. | rare |
 
-`/brush none` (`/brush unbind`, `/none`) removes the brush of the held item; without one, a message.
+`/brush none` (`/brush unbind`, `/none`) · `souledit.brush.none` removes the brush of the held item; without one, a message.
 
 ### 11.3 Shapes
 
@@ -756,8 +756,8 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 
 | Brush | Arguments | Effect | Priority |
 |---|---|---|---|
-| `sphere` (`s`) | `<pattern> [radius=2] [-h] [-f]` | Sphere as `//sphere` around the target. `-h` hollow, `-f` lets its blocks fall onto the ground. | core |
-| `cylinder` (`cyl`, `c`) | `<pattern> [radius=2] [height=1] [-h]` | As `//cyl`, from the target upwards. | core |
+| `sphere` (`s`) | `<pattern> [radius=2] [-h] [-f]` | Sphere as `//sphere` around the target. `-h` hollow, `-f` lets its blocks fall onto the ground: each comes to rest on the highest solid block below it or on the one that fell before. | core |
+| `cylinder` (`cyl`, `c`) | `<pattern> [radius=2] [height=1] [-h]` | As `//cyl`, from the target upwards, with a negative height downwards. `-h` only the wall. The height counts as brush size too. | core |
 | `set` | `<shape> [radius=5] <pattern>` | Fills the shape. | common |
 | `clipboard` (`copy`) | `[-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]` | Pastes the clipboard as it was when binding, centred on the target and standing on it; `-o` relative to its origin instead; `-r` random quarter turn per click. Other flags as `//paste`. No size setting. | core |
 | `smooth` | `[radius=2] [iterations=4] [mask]` | `//smooth` in a cube around the target. | core |

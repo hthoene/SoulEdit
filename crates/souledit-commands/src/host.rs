@@ -3,9 +3,11 @@
 use std::ops::RangeInclusive;
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::engine::Summary;
+use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
+use souledit_core::mask::Mask;
 use souledit_core::op::Operation;
+use souledit_core::trace::Sight;
 
 use crate::Command;
 use crate::common::caller::Caller;
@@ -37,6 +39,13 @@ pub trait Host: Caller {
     /// The first block a player looks at within `range` blocks; blocks without collision such as
     /// grass count.
     fn target(&self, range: u32) -> Option<BlockPos>;
+
+    /// Where the player's view ends within `range` blocks, at the latest at the first block that
+    /// matches. `None` if it leaves the loaded chunks before that.
+    fn sight(&self, range: u32, mask: &dyn Mask) -> Option<Sight>;
+
+    /// The id of the item in the player's main hand; `None` if it is empty.
+    fn held(&self) -> Option<String>;
 
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
@@ -79,6 +88,8 @@ pub struct About {
 pub enum Outcome {
     /// Answer the sender, one message per line.
     Reply(Vec<Message>),
+    /// Show the player a line above the hotbar.
+    Hint(Message),
     /// Work off the tick and answer the sender then.
     Later(Job),
     /// Change the world. The result is told when the edit is over.
@@ -109,6 +120,10 @@ pub struct NewEdit {
     pub limit: Option<u64>,
     /// Whether a part of what was meant lies above or below the world.
     pub outside: bool,
+    /// Whether it goes before large edits.
+    pub urgency: Urgency,
+    /// Whether only what went wrong is told, above the hotbar: for clicks.
+    pub is_quiet: bool,
     /// What the history notes; `None` for an edit that cannot be taken back.
     pub recording: Option<Recording>,
     /// What is told when it is over, in place of [`finished`](crate::edit::finished).
@@ -175,6 +190,7 @@ impl std::fmt::Debug for Outcome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Reply(lines) => f.debug_tuple("Reply").field(lines).finish(),
+            Self::Hint(line) => f.debug_tuple("Hint").field(line).finish(),
             Self::Later(_) => f.write_str("Later"),
             Self::Give { item, .. } => f.debug_tuple("Give").field(item).finish(),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),

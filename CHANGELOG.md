@@ -10,5 +10,7 @@
 - Edits, undo and redo leave protected areas untouched when a protection plugin is installed, and tell you how many blocks were skipped. `region-restrictions` in `config.toml` switches this off, `souledit.bypass.regions` skips it for a player.
 - `//drawsel` shows the outline of your selection. Only you see it, and no client mod is needed.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
+- `/brush sphere`, `/brush cylinder` and `/brush smooth` bind a brush to the item in your hand; a right click works wherever you look, also while a huge edit runs. `/mask`, `/material`, `/size`, `/range` and `/tracemask` change the brush, `/brush none` removes it. Brushes are kept over a restart.
+- `//smooth` evens out the terrain in the selection.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.
 - Settings are in `plugins/souledit/config.toml`. Texts can be changed and translated in `plugins/souledit/lang/`.

@@ -68,6 +68,10 @@ draw-default = false
 # How many blocks away a block may be that a player looks at, for commands such as //hpos1.
 max-range = 300
 
+[brush]
+# Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush.
+allow-blocks = true
+
 # Limits for everybody but operators, who have souledit.limit.unrestricted. Only those of the
 # history hold for operators and the console too. -1 means no limit.
 # More groups can be added as [limits.<name>]; a player with the permission souledit.limit.<name>

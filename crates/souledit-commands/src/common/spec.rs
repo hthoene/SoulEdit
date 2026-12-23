@@ -128,18 +128,24 @@ pub fn roots<R>(
     familiar: Familiar,
 ) -> BTreeMap<String, Root<R>> {
     let mut roots = BTreeMap::new();
+    // `/size` and `//size` can be two commands. Names as declared go before those with a slash
+    // more.
+    let mut doubled = Vec::new();
     let wanted = |names: &'static [&'static str]| match familiar {
         Familiar::With => names,
         Familiar::Without => &[],
     };
     for command in commands {
-        for name in spellings(wanted(command.familiar)) {
-            roots.insert(name, Root::Command(command));
+        let own = if command.group.is_none() {
+            command.names
+        } else {
+            &[]
+        };
+        for name in wanted(command.familiar).iter().chain(own) {
+            roots.insert((*name).to_owned(), Root::Command(command));
+            doubled.extend(with_two_slashes(name).map(|name| (name, command)));
         }
         let Some(group) = command.group else {
-            for name in spellings(command.names) {
-                roots.insert(name, Root::Command(command));
-            }
             continue;
         };
         for name in spellings(group.names).chain(spellings(wanted(group.familiar))) {
@@ -151,16 +157,21 @@ pub fn roots<R>(
             }
         }
     }
+    for (name, command) in doubled {
+        roots.entry(name).or_insert(Root::Command(command));
+    }
     roots
 }
 
 /// The names as registered: `schem` also as `/schem`, so that both `/schem` and `//schem` work.
 /// Names made of symbols only exist as they are.
 fn spellings(names: &'static [&'static str]) -> impl Iterator<Item = String> {
-    names.iter().flat_map(|name| {
-        let doubled = name
-            .starts_with(char::is_alphanumeric)
-            .then(|| format!("/{name}"));
-        std::iter::once((*name).to_owned()).chain(doubled)
-    })
+    names
+        .iter()
+        .flat_map(|name| std::iter::once((*name).to_owned()).chain(with_two_slashes(name)))
+}
+
+fn with_two_slashes(name: &str) -> Option<String> {
+    name.starts_with(char::is_alphanumeric)
+        .then(|| format!("/{name}"))
 }

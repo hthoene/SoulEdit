@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::shape::{Region, Selection};
 use souledit_core::common::state::Direction;
-use souledit_core::engine::End;
+use souledit_core::engine::{End, Urgency};
 use souledit_core::op::{Flood, Steps, Through};
 
 use super::change::shown;
@@ -102,6 +102,8 @@ pub fn search(call: &Call<'_>, world: String, which: Which, at: BlockPos) -> Ans
         operation,
         limit: None,
         outside: false,
+        urgency: Urgency::Bulk,
+        is_quiet: false,
         recording: None,
         tell: Some(tell),
     }))
