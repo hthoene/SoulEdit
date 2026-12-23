@@ -19,6 +19,8 @@ soulshale-plugin = { git = "https://github.com/hthoene/soulshale", rev = "a609e2
 soulshale-wasm-guest = { git = "https://github.com/hthoene/soulshale-wasm", tag = "v0.1.2" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
+# Schematic files are compressed with gzip. Pure Rust too.
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 # Finds damaged history. Uses the processor's instructions where there are some.
 crc32fast = "1.5.6"
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }

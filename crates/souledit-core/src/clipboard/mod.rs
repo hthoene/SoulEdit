@@ -12,6 +12,7 @@ mod paste;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use content::{Grid, PackedContent};
 pub use content::{Clipboard, Content, ContentBuilder, Missing};
 pub use copies::Copies;
 pub use copy::Copy;
