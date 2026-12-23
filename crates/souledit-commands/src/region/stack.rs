@@ -5,7 +5,7 @@ use soulkit::arguments;
 use soulkit::command::{Or, Setting, Switch};
 use soulkit::command::kind::Offset;
 
-use super::copies::{COUNT, Order, put};
+use super::copies::{COUNT, Order, Way, put};
 use crate::{Command, SoulEdit};
 use crate::blocks::BlockMask;
 
@@ -33,8 +33,10 @@ pub const COMMAND: Command = Command::with(&["/stack"], "souledit.region.stack",
     };
     let step = |axis| i64::from(input.offset[axis]).saturating_mul(i64::from(size[axis]));
     let copies = Order {
-        step: std::array::from_fn(step),
-        count: input.count,
+        way: Way::Steps {
+            step: std::array::from_fn(step),
+            count: input.count,
+        },
         left: None,
         mask: input.mask,
         air: !input.no_air,

@@ -54,6 +54,8 @@ pub enum ExprErrorKind {
     TooManySteps,
     /// It asks for a block further away than [`MAX_DISTANCE`].
     TooFar,
+    /// The blocks it fetches are spread over too large an area.
+    TooScattered,
     /// The memory has no such place.
     OutsideMemory,
 }
@@ -96,6 +98,7 @@ impl ExprErrorKind {
                 vec![MAX_STEPS.to_string()],
             ),
             Self::TooFar => ("expression.error.too-far", vec![MAX_DISTANCE.to_string()]),
+            Self::TooScattered => ("expression.error.too-scattered", vec![]),
             Self::OutsideMemory => (
                 "expression.error.outside-memory",
                 vec![(MEMORY_SIZE - 1).to_string()],

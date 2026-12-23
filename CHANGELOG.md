@@ -20,7 +20,10 @@
 - `/thru` goes through a wall and `/jumpto` to the block in view. `//wand -n` gives a wand that does both.
 - `/undo` also takes back biomes set with the pattern `$<biome>`.
 - `//walls` and `//faces` set the sides of the selection, `//overlay` covers its surface. `//move` moves the selected blocks and `//stack` repeats them, with the contents of chests and the texts of signs.
-- `//smooth` evens out the terrain in the selection.
+- `//smooth` evens out the terrain in the selection, `//snowsmooth` also shows its heights with layers of snow, and `//naturalize` turns the ground into grass, dirt and stone; `naturalize.ground` in `config.toml` says what counts as ground.
+- `//lay` replaces the surface of the selection, `//center` sets its middle, `//hollow` leaves a shell of what is in it, `//line` and `//curve` draw through its points.
+- `//deform` moves blocks by a formula, from the world or with `-l` from the clipboard. `//fall` lets blocks fall, `//revolve` repeats the selection around you.
+- `//forest` and `//flora` let trees and plants grow on the ground of the selection.
 - `//fill` and `//fillr` fill holes, `//drain` removes water and lava, `/fixwater` and `/fixlava` make still sources of flowing ones.
 - `/removeabove`, `/removebelow` and `/removenear` remove blocks around you, `/replacenear` replaces them. `/snow`, `/thaw` and `/green` change the ground, `/extinguish` puts out fires.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.

@@ -1,12 +1,13 @@
-//! Smoothing terrain by height.
+//! Smoothing terrain by height, with or without layers of snow on it.
 
 use std::sync::Arc;
 
+use super::moving::copy_block;
 use super::{ColumnOperation, Reach};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos, ChunkPos, SectionPos};
-use crate::common::section::{BlockEntity, BlockSet, SectionContent};
+use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shared::{Failure, Shared};
-use crate::common::state::{Fact, StateId, StateSet, StateTable};
+use crate::common::state::{Direction, Fact, StateId, StateSet, StateTable};
 use crate::mask::{Mask, MaskPlan};
 use crate::world::OldWorld;
 
@@ -25,8 +26,22 @@ pub struct Smooth {
     iterations: u32,
     ground: Box<dyn Mask>,
     states: Kinds,
+    snow: Option<Snow>,
     shared: Arc<Shared>,
 }
+
+/// Snow on the ground, which shows heights between two blocks.
+#[derive(Debug)]
+struct Snow {
+    /// The states with 1 to 8 layers.
+    layers: Vec<StateId>,
+    block: StateId,
+    /// So many blocks below the layers become snow as well.
+    below: i32,
+}
+
+/// So many layers of snow are as high as a block.
+const LAYERS: f32 = 8.0;
 
 /// What a state is to the surface.
 #[derive(Debug)]
@@ -34,6 +49,7 @@ struct Kinds {
     air: StateId,
     /// Air and fluids.
     open: StateSet,
+    liquid: StateSet,
     solid: StateSet,
     with_data: StateSet,
 }
@@ -60,6 +76,26 @@ struct Terrain<'a> {
 
 /// The mask of `//smooth` when none is given: solid blocks, but no trees.
 pub fn natural_ground(table: &StateTable) -> MaskPlan {
+    MaskPlan::states(ground_states(table))
+}
+
+/// The mask of `//snowsmooth` when none is given: as [`natural_ground`], and the snow on it.
+pub fn snowy_ground(table: &StateTable) -> MaskPlan {
+    let mut firm = ground_states(table);
+    let layers = table.find("minecraft:snow").map(|snow| table.block(snow));
+    let layers = layers.into_iter().flat_map(|snow| {
+        let states = snow.states();
+        states.filter_map(|number| table.state(number))
+    });
+    let layers: StateSet = layers.collect();
+    firm.subtract(&layers);
+    // Snow on trees is no ground.
+    let on_ground = MaskPlan::states(firm.clone()).neighbors(&[Direction::Down], 1..=1, table);
+    let snow = MaskPlan::all(vec![MaskPlan::states(layers), on_ground], table);
+    MaskPlan::any(vec![MaskPlan::states(firm), snow], table)
+}
+
+fn ground_states(table: &StateTable) -> StateSet {
     let mut ground = table.with_fact(Fact::Solid).clone();
     for tag in ["minecraft:logs", "minecraft:leaves"] {
         for &block in table.tag(tag).unwrap_or_default() {
@@ -67,7 +103,7 @@ pub fn natural_ground(table: &StateTable) -> MaskPlan {
             ground.subtract(&states.filter_map(|number| table.state(number)).collect());
         }
     }
-    MaskPlan::states(ground)
+    ground
 }
 
 impl Smooth {
@@ -87,13 +123,35 @@ impl Smooth {
             iterations,
             ground,
             shared,
+            snow: None,
             states: Kinds {
                 air: air.map_or(StateId::KEEP, |air| table.block(air).default_state()),
                 open,
+                liquid: table.with_fact(Fact::Liquid).clone(),
                 solid: table.with_fact(Fact::Solid).clone(),
                 with_data: table.with_fact(Fact::BlockEntity).clone(),
             },
         }
+    }
+
+    /// Shows the fraction of the heights with layers of snow and puts so many blocks of snow below
+    /// them. `None` if there is no snow.
+    pub fn with_snow(self, below: u32, table: &StateTable) -> Option<Self> {
+        let layer = table.block(table.find("minecraft:snow")?);
+        let count = layer.property("layers")?;
+        let first = layer.default_state();
+        let layers = (1..=8).map(|n: u8| layer.with(first, count, &n.to_string()));
+        let snow = Snow {
+            layers: layers.collect::<Option<_>>()?,
+            block: table
+                .block(table.find("minecraft:snow_block")?)
+                .default_state(),
+            below: i32::try_from(below).unwrap_or(i32::MAX),
+        };
+        Some(Self {
+            snow: Some(snow),
+            ..self
+        })
     }
 
     /// How far away the heights lie that decide about a column.
@@ -142,6 +200,20 @@ impl Smooth {
         Some(surface)
     }
 
+    /// The height of a column whose highest block of ground is `top`: that of the block, or with
+    /// layers of snow that of the block below them and the fraction they show.
+    #[allow(clippy::cast_precision_loss, reason = "heights are below 2^20")]
+    fn level(&self, top: BlockPos, old: &dyn OldWorld) -> f32 {
+        let layer = self.snow.as_ref().and_then(|snow| {
+            let state = old.state(top)?;
+            snow.layers.iter().position(|&layer| layer == state)
+        });
+        match layer {
+            Some(layer) => (top.y - 1) as f32 + layer as f32 / LAYERS,
+            None => top.y as f32,
+        }
+    }
+
     /// The heights around a chunk as far as they matter for it, and those of the chunk itself.
     fn heights(&self, chunk: ChunkPos, old: &dyn OldWorld) -> Option<(Heights, Surface)> {
         let part = self.part(chunk)?;
@@ -165,16 +237,19 @@ impl Smooth {
             };
             for z in columns.min().z..=columns.max().z {
                 for x in columns.min().x..=columns.max().x {
-                    let height = if let Some(surface) = &surface {
-                        surface[BlockIndex::at(x, 0, z).get()]
+                    let top = |x, z, surface: &Surface| {
+                        BlockPos::new(x, surface[BlockIndex::at(x, 0, z).get()], z)
+                    };
+                    let top = if let Some(surface) = &surface {
+                        top(x, z, surface)
                     } else {
                         // Nothing is known of a chunk that is not loaded: as if the ground went
                         // on level.
                         let x = x.clamp(part.min().x, part.max().x);
                         let z = z.clamp(part.min().z, part.max().z);
-                        own[BlockIndex::at(x, 0, z).get()]
+                        top(x, z, &own)
                     };
-                    heights.set(x, z, height);
+                    heights.set(x, z, self.level(top, old));
                 }
             }
         }
@@ -188,19 +263,18 @@ impl Heights {
         z * self.size[0] + x
     }
 
-    #[allow(clippy::cast_precision_loss, reason = "heights are below 2^23")]
-    fn set(&mut self, x: i32, z: i32, height: i32) {
+    fn set(&mut self, x: i32, z: i32, height: f32) {
         let place = self.place(x, z);
-        self.values[place] = height as f32;
+        self.values[place] = height;
     }
 
-    /// The height as a whole number, halves upwards.
+    /// The height in parts of a block, as a whole number, halves upwards.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "between heights of a world"
     )]
-    fn get(&self, x: i32, z: i32) -> i32 {
-        (self.values[self.place(x, z)] + 0.5).floor() as i32
+    fn get(&self, x: i32, z: i32, parts: f32) -> i32 {
+        (self.values[self.place(x, z)] * parts + 0.5).floor() as i32
     }
 
     /// One pass over all columns. Where the rectangle ends, its last column counts again; inside
@@ -230,26 +304,14 @@ impl Terrain<'_> {
             .is_some_and(|ground| ground.contains(at.index()))
     }
 
-    fn data(&self, at: BlockPos) -> Option<&BlockEntity> {
-        let section = self.old.section(at.section())?;
-        let mut entities = section.block_entities.iter();
-        entities.find(|entity| entity.block == at.index())
-    }
-
     /// Puts what stood at the height `from` at the height `to` of a column.
     fn move_block(&self, column: BlockPos, from: i32, to: i32, new: &mut [SectionContent]) {
         let from = BlockPos { y: from, ..column };
-        let Some(state) = self.old.state(from) else {
-            return;
-        };
-        self.put(BlockPos { y: to, ..column }, state, new);
-        if let Some(entity) = self.data(from)
+        if let Some(old) = self.old.section(from.section())
             && let Some(section) = self.section(to, new)
         {
-            section.block_entities.push(BlockEntity {
-                block: BlockPos { y: to, ..column }.index(),
-                data: entity.data.clone(),
-            });
+            let to = BlockPos { y: to, ..column };
+            copy_block((old, from.index()), to.index(), section);
         }
     }
 
@@ -265,17 +327,29 @@ impl Terrain<'_> {
 }
 
 impl Smooth {
-    /// Brings the surface of a column from its height, that of `top`, to another one.
-    fn reshape(&self, top: BlockPos, target: i32, land: &Terrain<'_>, new: &mut [SectionContent]) {
+    /// Brings the surface of a column from its height, that of `top`, to another one. With snow,
+    /// `layer` is its place in the list of layers.
+    fn reshape(
+        &self,
+        top: BlockPos,
+        target: i32,
+        layer: usize,
+        land: &Terrain<'_>,
+        new: &mut [SectionContent],
+    ) {
         let (low, high) = (self.area.min().y, self.area.max().y);
         let at = |y| BlockPos { y, ..top };
         let state = |y| land.old.state(at(y));
         let is = |y, states: &StateSet| state(y).is_some_and(|state| states.contains(state));
+        let is_layer = |y| {
+            let layers = self.snow.iter().flat_map(|snow| &snow.layers);
+            state(y).is_some_and(|state| layers.clone().any(|&layer| layer == state))
+        };
 
-        let layer = (1..LAYER)
+        let ground = (1..LAYER)
             .take_while(|down| top.y - down >= low && land.is_ground(at(top.y - down)))
             .count();
-        let bottom = top.y - i32::try_from(layer).unwrap_or(0);
+        let bottom = top.y - i32::try_from(ground).unwrap_or(0);
         let by = target - top.y;
         // Data cannot be in two places, so containers never fill a gap.
         let under = (bottom - 1..=top.y)
@@ -289,31 +363,74 @@ impl Smooth {
                 let other = state(y).is_some_and(|state| {
                     !self.states.open.contains(state) && !self.states.solid.contains(state)
                 });
-                other && !land.is_ground(at(y))
+                other && !land.is_ground(at(y)) || is_layer(y)
             })
             .count();
         let plants = i32::try_from(plants).unwrap_or(0);
         let above = state(top.y + plants + 1)
             .filter(|&state| self.states.open.contains(state))
             .unwrap_or(self.states.air);
+        // No snow lies under water.
+        let snow = self.snow.as_ref();
+        let snow = snow.filter(|_| !self.states.liquid.contains(above));
+        // They make no room for themselves; where something is in the way, they are gone.
+        let is_free = |to| to <= high && (to <= top.y + plants || is(to, &self.states.open));
 
-        for y in bottom..bottom + by {
-            land.put(at(y), under, new);
-        }
-        for y in bottom.max(low - by)..=top.y {
-            land.move_block(top, y, y + by, new);
-        }
-        for y in top.y + 1..=top.y + plants {
-            let to = y + by;
-            // They make no room for themselves; where something is in the way, they are gone.
-            let is_free = to <= top.y + plants || is(to, &self.states.open);
-            if to <= high && is_free {
-                land.move_block(top, y, to, new);
+        // What becomes snow has no use for the block that would come there.
+        let kept = snow.map_or(target, |snow| target.saturating_sub(snow.below));
+        if by != 0 {
+            for y in bottom..bottom + by {
+                land.put(at(y), under, new);
+            }
+            for y in bottom.max(low - by)..=top.y.min(kept.saturating_sub(by)) {
+                land.move_block(top, y, y + by, new);
             }
         }
-        for y in target + plants + 1..=top.y + plants {
+        let mut covered = 0;
+        if let Some(snow) = snow {
+            for y in kept.saturating_add(1).max(low)..=target {
+                land.put(at(y), snow.block, new);
+            }
+            if is_free(target + 1)
+                && let Some(&layer) = snow.layers.get(layer)
+            {
+                land.put(at(target + 1), layer, new);
+                covered = 1;
+            }
+        } else {
+            covered = plants;
+            for y in top.y + 1..=top.y + plants {
+                if by != 0 && is_free(y + by) {
+                    land.move_block(top, y, y + by, new);
+                }
+            }
+        }
+        for y in target + covered + 1..=top.y + plants {
             land.put(at(y), above, new);
         }
+    }
+
+    /// The block that carries the snow of a column, and its new height with the place of the layer
+    /// on it; without snow the highest block and its new height. `None` if the column stays.
+    fn goal(
+        &self,
+        top: BlockPos,
+        heights: &Heights,
+        land: &Terrain<'_>,
+    ) -> Option<(BlockPos, i32, usize)> {
+        let Some(snow) = &self.snow else {
+            let target = heights.get(top.x, top.z, 1.0);
+            return (target != top.y).then_some((top, target, 0));
+        };
+        let state = land.old.state(top)?;
+        let is_layer = snow.layers.contains(&state);
+        let base = top.offset([0, -i32::from(is_layer), 0]);
+        let parts = heights.get(top.x, top.z, LAYERS);
+        let target = parts.div_euclid(8);
+        // A layer at the bottom has nothing below it that could go lower.
+        let is_inside = land.is_ground(base) && target >= self.area.min().y;
+        let layer = usize::try_from(parts.rem_euclid(8)).unwrap_or(0);
+        is_inside.then_some((base, target.min(self.area.max().y), layer))
     }
 }
 
@@ -361,9 +478,10 @@ impl ColumnOperation for Smooth {
         for z in part.min().z..=part.max().z {
             for x in part.min().x..=part.max().x {
                 let top = BlockPos::new(x, surface[BlockIndex::at(x, 0, z).get()], z);
-                let target = heights.get(x, z);
-                if target != top.y && land.is_ground(top) {
-                    self.reshape(top, target, &land, new);
+                if land.is_ground(top)
+                    && let Some((base, target, layer)) = self.goal(top, &heights, &land)
+                {
+                    self.reshape(base, target, layer, &land, new);
                 }
             }
         }
@@ -372,8 +490,11 @@ impl ColumnOperation for Smooth {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
     use crate::common::nbt::{Compound, EncodedCompound};
+    use crate::common::section::BlockEntity;
     use crate::common::shape::Shape;
     use crate::common::testing::Rng;
     use crate::sim::{SimClock, SimWorld, states};
@@ -416,8 +537,20 @@ mod tests {
         }
 
         fn smooth(&mut self, area: BlockBox, iterations: u32) {
-            let ground = natural_ground(&self.table).into_mask(&self.table);
-            let smooth = Smooth::new(area, iterations, ground, (&self.table, Arc::default()));
+            self.smooth_as(area, iterations, None);
+        }
+
+        /// With blocks of snow below its layers, if a number of them is given.
+        fn smooth_as(&mut self, area: BlockBox, iterations: u32, snow: Option<u32>) {
+            let ground = match snow {
+                Some(_) => snowy_ground(&self.table),
+                None => natural_ground(&self.table),
+            };
+            let ground = ground.into_mask(&self.table);
+            let mut smooth = Smooth::new(area, iterations, ground, (&self.table, Arc::default()));
+            if let Some(blocks) = snow {
+                smooth = smooth.with_snow(blocks, &self.table).unwrap();
+            }
             let old = self.world.clone();
             for chunk in area.chunks() {
                 let heights = area.section_heights();
@@ -445,6 +578,76 @@ mod tests {
         }
     }
 
+    /// The heights of the columns of a box after some passes, each computed by itself.
+    fn slowly(
+        area: &BlockBox,
+        iterations: u32,
+        old: impl Fn(i32, i32) -> f64,
+    ) -> HashMap<(i32, i32), f64> {
+        let (min, max) = (area.min(), area.max());
+        let mut heights = HashMap::new();
+        for (x, z) in (min.x..=max.x).flat_map(|x| (min.z..=max.z).map(move |z| (x, z))) {
+            heights.insert((x, z), old(x, z));
+        }
+        let weight = |d: i32| (-f64::from(d * d) / 2.0).exp();
+        let total: f64 = (-2..=2).map(weight).sum();
+        for _ in 0..iterations {
+            let before = heights.clone();
+            for (&(x, z), height) in &mut heights {
+                *height = (-2..=2)
+                    .flat_map(|dx| (-2..=2).map(move |dz| (dx, dz)))
+                    .map(|(dx, dz)| {
+                        let x = (x + dx).clamp(min.x, max.x);
+                        let z = (z + dz).clamp(min.z, max.z);
+                        before[&(x, z)] * weight(dx) * weight(dz) / total / total
+                    })
+                    .sum();
+            }
+        }
+        heights
+    }
+
+    #[test]
+    fn layers_of_snow_show_the_fraction_of_the_height() {
+        for (seed, iterations, blocks) in [(1, 1, 1), (2, 4, 0), (3, 2, 3)] {
+            let mut rng = Rng::new(seed);
+            let mut rough = || (0..64 * 64).map(|_| rng.below(8)).collect::<Vec<_>>();
+            let (tops, layers) = (rough(), rough());
+            let of = |list: &[u32], x: i32, z: i32| {
+                i32::try_from(list[usize::try_from((x + 24) * 64 + z + 24).unwrap()]).unwrap()
+            };
+            let mut land = Land::new(|x, z| 20 + of(&tops, x, z));
+            // Seven of eight columns have snow already: 1 to 7 layers.
+            for (x, z) in (-24..40).flat_map(|x| (-24..40).map(move |z| (x, z))) {
+                let layers = of(&layers, x, z);
+                if layers > 0 {
+                    let y = 21 + of(&tops, x, z);
+                    land.set([x, y, z], &format!("snow[layers={layers}]"));
+                }
+            }
+            let height = |x, z| {
+                let layers = of(&layers, x, z).max(1) - 1;
+                f64::from(20 + of(&tops, x, z)) + f64::from(layers) / 8.0
+            };
+            let area = area([-9, 10, 3], [21, 45, 30]);
+            land.smooth_as(area, iterations, Some(blocks));
+            for ((x, z), wanted) in slowly(&area, iterations, height) {
+                let top = land.height(x, z);
+                let column = land.column(x, z, top - 4..=top + 2);
+                let layers = column[5].strip_prefix("snow[layers=").unwrap();
+                let layers: i32 = layers.trim_end_matches(']').parse().unwrap();
+                let found = f64::from(top) + f64::from(layers - 1) / 8.0;
+                assert!(
+                    (found - wanted).abs() < 0.063,
+                    "seed {seed}, {x} {z}: {found} instead of {wanted}"
+                );
+                assert_eq!(column[6], "air");
+                let snow = column[..5].iter().filter(|name| *name == "snow_block");
+                assert_eq!(snow.count(), usize::try_from(blocks).unwrap(), "{column:?}");
+            }
+        }
+    }
+
     #[test]
     fn heights_are_those_of_a_slow_version() {
         for (seed, iterations) in [(1, 1), (2, 3), (3, 8), (4, 9), (5, 20)] {
@@ -455,28 +658,9 @@ mod tests {
             let old = |x: i32, z: i32| rough[usize::try_from((x + 24) * 64 + z + 24).unwrap()];
             let mut land = Land::new(old);
             let area = area([-9, 10, 3], [21, 45, 30]);
-            let (min, max) = (area.min(), area.max());
             land.smooth(area, iterations);
 
-            let mut heights = std::collections::HashMap::new();
-            for (x, z) in (min.x..=max.x).flat_map(|x| (min.z..=max.z).map(move |z| (x, z))) {
-                heights.insert((x, z), f64::from(old(x, z)));
-            }
-            let weight = |d: i32| (-f64::from(d * d) / 2.0).exp();
-            let total: f64 = (-2..=2).map(weight).sum();
-            for _ in 0..iterations {
-                let before = heights.clone();
-                for (&(x, z), height) in &mut heights {
-                    *height = (-2..=2)
-                        .flat_map(|dx| (-2..=2).map(move |dz| (dx, dz)))
-                        .map(|(dx, dz)| {
-                            let x = (x + dx).clamp(min.x, max.x);
-                            let z = (z + dz).clamp(min.z, max.z);
-                            before[&(x, z)] * weight(dx) * weight(dz) / total / total
-                        })
-                        .sum();
-                }
-            }
+            let heights = slowly(&area, iterations, |x, z| f64::from(old(x, z)));
             for x in -24..40 {
                 for z in -24..40 {
                     let found = f64::from(land.height(x, z));

@@ -1,10 +1,10 @@
-//! What `//move` and `//stack` have in common.
+//! What `//move`, `//stack` and `//revolve` have in common.
 
 use std::sync::Arc;
 
-use souledit_core::clipboard::{Clipboard, Copies, Copy, Missing};
+use souledit_core::clipboard::{Clipboard, Copies, Copy, HeldClipboard, Missing};
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::common::state::{Fact, StateSet};
+use souledit_core::common::state::{Fact, StateSet, Turn};
 use souledit_core::mask::MaskPlan;
 use souledit_core::pattern::Pattern;
 use soulkit::command::kind::Whole;
@@ -18,6 +18,25 @@ use crate::{Answer, Call, Failure, Outcome, Tell};
 /// How often something is repeated; more never fits into the world.
 pub const COUNT: Whole<u32> = Whole(1, 60_000_000);
 
+/// Where the copies are.
+#[derive(Debug)]
+pub enum Way {
+    /// One after another.
+    Steps {
+        /// The way from one copy to the next, the first one counting from the region.
+        step: [i64; 3],
+        /// The number of copies.
+        count: u32,
+    },
+    /// Around a block.
+    Around {
+        /// The block.
+        axis: BlockPos,
+        /// How each copy is turned.
+        turns: Vec<Turn>,
+    },
+}
+
 /// What to put where.
 #[derive(Debug)]
 #[allow(
@@ -25,17 +44,15 @@ pub const COUNT: Whole<u32> = Whole(1, 60_000_000);
     reason = "independent flags of a command"
 )]
 pub struct Order {
-    /// The way from one copy to the next, the first one counting from the region.
-    pub step: [i64; 3],
-    /// The number of copies.
-    pub count: u32,
+    /// Where the copies are.
+    pub way: Way,
     /// What takes the place of the region, for a move.
     pub left: Option<Box<dyn Pattern>>,
     /// Blocks that do not match stay and count as air in the copies.
     pub mask: Option<MaskPlan>,
     /// Whether air replaces blocks.
     pub air: bool,
-    /// Whether the selection goes along to the last copy.
+    /// Whether the selection goes along to the last copy, if they are one after another.
     pub select: bool,
     /// Whether `-e` was typed.
     pub entities: bool,
@@ -46,10 +63,29 @@ pub struct Order {
 /// Puts copies of a region into the world, as it was before.
 pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
     let from = region.shape.bounds();
-    let (step, whole) = way(&order)?;
-    let volume = from.volume().saturating_mul(u64::from(order.count));
-    call.check_volume(volume)?;
-    let around = moved(&from, step)?.union(&moved(&from, whole)?);
+    let count = match &order.way {
+        Way::Steps { count, .. } => u64::from(*count),
+        Way::Around { turns, .. } => turns.len() as u64,
+    };
+    let blocks = match &order.way {
+        Way::Steps { .. } => Clipboard::new(from, from.min()),
+        Way::Around { axis, .. } => Clipboard::new(from, *axis),
+    };
+    let blocks = Arc::new(blocks);
+    // The box around all copies, and how far the last one is away.
+    let (around, whole) = match &order.way {
+        Way::Steps { step, count } => {
+            let (first, last) = (way(*step, 1)?, way(*step, *count)?);
+            (moved(&from, first)?.union(&moved(&from, last)?), last)
+        }
+        Way::Around { axis, turns } => {
+            let held = HeldClipboard::new(Arc::clone(&blocks));
+            let copies = turns.iter().map(|&turn| held.turned(turn).bounds_at(*axis));
+            let around = copies.reduce(|all, copy| all.union(&copy));
+            (around.unwrap_or(from), [0; 3])
+        }
+    };
+    call.check_volume(from.volume().saturating_mul(count))?;
     let target = call.inside(region.world.clone(), Arc::new(around))?;
     let bounds = target.shape.bounds();
     let context = call.context()?;
@@ -70,14 +106,15 @@ pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
     }
     call.state.make_room_for_clipboard();
     let is_move = order.left.is_some();
-    let blocks = Arc::new(Clipboard::new(from, from.min()));
-    let copies = Copies::new(
-        Arc::clone(&blocks),
-        (step, order.count),
-        bounds,
-        skipped,
-        (states, Arc::clone(&context.shared)),
-    );
+    let source = Arc::clone(&blocks);
+    let tables = (states, Arc::clone(&context.shared));
+    let copies = match &order.way {
+        Way::Steps { step, count } => {
+            let steps = (way(*step, 1)?, *count);
+            Copies::new(source, steps, bounds, skipped, tables)
+        }
+        Way::Around { turns, .. } => Copies::turned(source, turns, bounds, skipped, tables),
+    };
     let copy = Copy {
         clipboard: Arc::clone(&blocks),
         shape: Arc::clone(&region.shape),
@@ -109,17 +146,14 @@ pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
     Ok(Outcome::Edit(edit))
 }
 
-/// The way to the first and to the last copy.
-fn way(order: &Order) -> Result<([i32; 3], [i32; 3]), Failure> {
-    let mut ways = [[0; 3]; 2];
-    for (way, count) in ways.iter_mut().zip([1, i64::from(order.count)]) {
-        for (way, step) in way.iter_mut().zip(order.step) {
-            let long = step.saturating_mul(count);
-            *way = i32::try_from(long).map_err(|_| too_far())?;
-        }
+/// The way to a copy.
+fn way(step: [i64; 3], number: u32) -> Result<[i32; 3], Failure> {
+    let mut way = [0; 3];
+    for (way, step) in way.iter_mut().zip(step) {
+        let long = step.saturating_mul(number.into());
+        *way = i32::try_from(long).map_err(|_| too_far())?;
     }
-    let [first, last] = ways;
-    Ok((first, last))
+    Ok(way)
 }
 
 fn moved(area: &BlockBox, by: [i32; 3]) -> Result<BlockBox, Failure> {
