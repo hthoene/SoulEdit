@@ -132,6 +132,42 @@ def without_rights(server, tester):
     player.leave()
 
 
+def limit_groups(server, tester):
+    """A stricter and a more generous group of a player who is no operator."""
+    config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+    before = config.read_text()
+    groups = "[limits.newbie]\nmax-changes = 500\n[limits.trusted]\nmax-changes = 1500\nmax-radius = 7\n"
+    config.write_text(f"{before}\n{groups}")
+    server.ask("souledit reload", "up to date|again|read")
+    player = server.join(tester, name="Novice", op=False)
+    server.ask("forceload add 176 176 191 191", "force loaded")
+
+    def grant(node):
+        server.ask(f"probe grant Novice souledit.{node}", "granted")
+
+    def stones(line):
+        """How many blocks an edit of 16 x 16 x 10 blocks has changed."""
+        player.slowly("//pos1 176,-50,176", "//pos2 191,-41,191", line)
+        time.sleep(1)
+        told = server.ask("//count stone", r"([\d,]+) of 2,560")
+        player.slowly("//undo")
+        time.sleep(1)
+        return int(re.search(r"([\d,]+) of 2,560", told)[1].replace(",", ""))
+
+    for line in ("//world overworld", "//pos1 176,-50,176", "//pos2 191,-41,191"):
+        server.say(line)
+    for node in ("selection.pos", "region.set", "history.undo", "limits"):
+        grant(node)
+    for group, name, most in ((None, "default", 2560), ("newbie", "newbie", 500), ("trusted", "newbie, trusted", 1500)):
+        if group:
+            grant(f"limit.{group}")
+        server.ask("//limits Novice", name)
+        assert (found := stones("//set stone")) == most, f"{name}: {found} blocks"
+    player.leave()
+    config.write_text(before)
+    server.ask("souledit reload", "up to date|again|read")
+
+
 def content(server, at):
     """The items of a chest as the server shows them."""
     x, y, z = at
@@ -682,6 +718,7 @@ CHECKS = [
     ("the utility commands and their undo", utility),
     ("clicks of the other hand", off_hand),
     ("a player without rights", without_rights),
+    ("limits of two groups", limit_groups),
     ("tools", tools),
     ("the super pickaxe", pickaxe),
     ("/thru and /jumpto", walls),

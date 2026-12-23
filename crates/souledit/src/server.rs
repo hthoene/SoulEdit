@@ -633,6 +633,11 @@ fn session(sender: Sender) -> SessionId {
 }
 
 impl<P: Place> Host for Server<P> {
+    fn has(&self, whose: Sender, node: &str) -> bool {
+        let is_off = self.shared.state.settings().permissions.is_off(node);
+        !is_off && Who::new(whose, None).may(node)
+    }
+
     fn now_ms(&self) -> u64 {
         u64::try_from(self.shared.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }

@@ -18,6 +18,9 @@ pub mod mobs;
 mod ores;
 pub mod outline;
 mod paths;
+pub mod permissions;
+#[cfg(test)]
+mod reference;
 mod run;
 pub mod session;
 pub mod settings;

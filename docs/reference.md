@@ -1,0 +1,1919 @@
+<!-- Written from the code by a test, see its end for how. Do not edit. -->
+
+# Reference
+
+Every command, permission, pattern, mask and setting of SoulEdit. How they work together is in
+the [specification](specification.md).
+
+`<name>` has to be typed, `[name]` can be left out, `[name=2]` counts as 2 then, and of `[name…]`
+there can be several. Flags such as `-a` can stand anywhere, several together as `-ab`. What is
+listed with one slash can also be typed with two.
+
+## General
+
+`/souledit` can also be typed as `/se`, `/worldedit`, `/we`, `/fawe`.
+
+### `//cancel [player]`
+
+Stops your running edit and drops the waiting ones.
+
+- `player` – the name of a player in the game
+- Permission: `souledit.cancel`
+
+### `//confirm`
+
+Runs the command that waits for confirmation.
+
+- Permission: `souledit.confirm`
+
+### `//fast [on]`
+
+Switches fast mode for your edits.
+
+- `on` – one of: on, off
+- Permission: `souledit.fast`
+
+### `//help [-s] [-p <page>] [command]`
+
+Lists the commands or explains one.
+
+- `-s` – Lists the commands of a group.
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `command` – the name of a command
+- Permission: `souledit.help`
+
+### `//limit [blocks]`
+
+Sets how many blocks an edit of yours may change.
+
+- `blocks` – a whole number from -1 to 9223372036854775807
+- Permission: `souledit.limit`
+
+### `//limits [player]`
+
+Shows how large your edits may be, or those of another player.
+
+- `player` – the name of a player in the game
+- Permission: `souledit.limits`
+
+### `//perf [-h] [effect] [on]`
+
+Shows or switches the side effects of your edits.
+
+- `-h` – Shows all side effects to click on.
+- `effect` – one of: neighbors
+- `on` – one of: on, off
+- Permission: `souledit.perf`
+
+### `/placement <anchor> [count=1] [offset]`
+
+Chooses where commands build that build where you are.
+
+- `anchor` – one of: player, pos1, here, min, max, center, world
+- `count` – a whole number from -2147483648 to 2147483647
+- `offset` – a direction, x,y,z or ^left,up,forward
+- Permission: `souledit.placement`
+
+### `/souledit reload`
+
+Reads settings and texts again.
+
+- Permission: `souledit.reload`
+
+### `/searchitem [-b] [-i] [-p <page>] <text>`
+
+Finds blocks and items by words of their id.
+
+- Also: `//search`, `//l`
+- `-b` – Finds only blocks.
+- `-i` – Finds only items.
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `text` – a text up to the end of the line
+- Permission: `souledit.search`
+
+### `/souledit help [-s] [-p <page>] [command]`
+
+Lists the commands or explains one.
+
+- `-s` – Lists the commands of a group.
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `command` – the name of a command
+- Permission: `souledit.help`
+
+### `/souledit status`
+
+Shows what SoulEdit is doing and what it costs.
+
+- Permission: `souledit.status`
+
+### `/toggleplace`
+
+Switches between building where you stand and at the first position.
+
+- Permission: `souledit.placement`
+- Only for players in the game
+
+### `/souledit version`
+
+Shows version, build and server.
+
+- Permission: `souledit.version`
+
+### `//world [world]`
+
+Lets your commands work in another world.
+
+- `world` – a loaded world
+- Permission: `souledit.world`
+
+## Selection
+
+### `//chunk [coordinates] [-s] [-c]`
+
+Selects the chunk you are in or another one.
+
+- `coordinates` – x,z or x,y,z; ~ counts from your position
+- `-s` – Selects all chunks the selection touches.
+- `-c` – Counts the coordinates in chunks.
+- Permission: `souledit.selection.chunk`
+
+### `//contract <amount> [reverse] [directions=me]`
+
+Moves sides of the selection inwards: the side opposite to the direction moves in that direction.
+
+- `amount` – a whole number from 0 to 60000000
+- `reverse` – a whole number from 0 to 60000000
+- `directions` – one or more directions, also diagonal: northeast,up
+- Permission: `souledit.selection.contract`
+
+### `//count <mask>`
+
+Counts the blocks of the selection that match a mask.
+
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.selection.count`
+
+### `//distr [-c] [-d] [-m <mask>] [-p <page>]`
+
+Shows which blocks the selection or the clipboard is made of.
+
+- `-c` – Counts the clipboard instead, as it was copied.
+- `-d` – Tells the states of a block apart.
+- `-m` – Only counts blocks that match this mask. (a mask: stone, ##wool or #existing)
+- `-p` – Shows this page of the last result without counting again. (a whole number from 1 to 100000)
+- Permission: `souledit.selection.distr`
+
+### `//drawsel [on]`
+
+Shows or hides the outline of your selection.
+
+- `on` – one of: on, off
+- Permission: `souledit.selection.draw`
+- Only for players in the game
+
+### `//expand <amount> [reverse] [directions]`
+
+Moves sides of the selection outwards; vert selects the full height.
+
+- `amount` – a number of blocks, or vert for the full height
+- `reverse` – a whole number from 0 to 60000000
+- `directions` – one or more directions, also diagonal: northeast,up
+- Permission: `souledit.selection.expand`
+
+### `//hpos1`
+
+Sets the first point to the block you look at.
+
+- Permission: `souledit.selection.hpos`
+- Only for players in the game
+
+### `//hpos2`
+
+Sets the second point to the block you look at.
+
+- Permission: `souledit.selection.hpos`
+- Only for players in the game
+
+### `//inset <amount> [-h] [-v]`
+
+Shrinks the selection on all sides.
+
+- `amount` – a whole number from 0 to 60000000
+- `-h` – Only on the four horizontal sides.
+- `-v` – Only up and down.
+- Permission: `souledit.selection.inset`
+
+### `//outset <amount> [-h] [-v]`
+
+Grows the selection on all sides.
+
+- `amount` – a whole number from 0 to 60000000
+- `-h` – Only on the four horizontal sides.
+- `-v` – Only up and down.
+- Permission: `souledit.selection.outset`
+
+### `//pos [points…] [-s <shape>]`
+
+Sets several points at once.
+
+- `points` – coordinates x,y,z; ~ counts from your position
+- `-s` – Chooses the shape first. (one of: cuboid, extend, poly, ellipsoid, sphere, cyl, convex, fuzzy)
+- Permission: `souledit.selection.pos`
+
+### `//pos1 [coordinates]`
+
+Sets the first point to where you stand or to coordinates.
+
+- `coordinates` – coordinates x,y,z; ~ counts from your position
+- Permission: `souledit.selection.pos`
+
+### `//pos2 [coordinates]`
+
+Sets the second point to where you stand or to coordinates.
+
+- `coordinates` – coordinates x,y,z; ~ counts from your position
+- Permission: `souledit.selection.pos`
+
+### `//sel [shape] [-d]`
+
+Clears the selection or chooses its shape.
+
+- Also: `/;`, `//desel`, `//deselect`
+- `shape` – one of: cuboid, extend, poly, ellipsoid, sphere, cyl, convex, fuzzy
+- `-d` – Also uses the shape in worlds without a selection.
+- Permission: `souledit.selection.sel`
+
+### `//shift <amount> [directions=me]`
+
+Moves the selection without its blocks.
+
+- `amount` – a whole number from -60000000 to 60000000
+- `directions` – one or more directions, also diagonal: northeast,up
+- Permission: `souledit.selection.shift`
+
+### `//size [-c]`
+
+Tells how large the selection or the clipboard is.
+
+- `-c` – Describes the clipboard instead.
+- Permission: `souledit.selection.size`
+
+### `/toggleeditwand`
+
+Switches the wand off, so that its item works as usual, and on again.
+
+- Permission: `souledit.selection.wand.toggle`
+- Only for players in the game
+
+### `//trim [mask=#existing]`
+
+Shrinks the selection to the blocks that match a mask, without one to all but air.
+
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.selection.trim`
+
+### `//wand [-n]`
+
+Gives you the wand that selects.
+
+- `-n` – Gives the wand to move with.
+- Permission: `souledit.selection.wand`
+- Only for players in the game
+
+## Region
+
+### `//center <pattern>`
+
+Sets the middle of the selection: one to eight blocks.
+
+- Also: `//middle`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.region.center`
+
+### `//curve <pattern> [thickness=0] [-h]`
+
+Draws a smooth curve through the points of a convex selection.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `thickness` – a number from 0 to 4294967295
+- `-h` – Leaves the curve hollow.
+- Permission: `souledit.region.curve`
+
+### `//deform [-r] [-o] [-c] [-l] <expression>`
+
+Moves the blocks of the selection by a formula that changes x, y and z to the place each block comes from.
+
+- `-r` – Calculates with the coordinates of the world.
+- `-o` – Counts blocks from where you stand, or from your /placement.
+- `-c` – Counts blocks from the centre of the selection.
+- `-l` – Takes the blocks from the clipboard.
+- `expression` – a formula, such as 2\*(3+4)^2 or sin(pi/4)
+- Permission: `souledit.region.deform`
+
+### `//faces <pattern>`
+
+Sets the six sides of the box around the selection.
+
+- Also: `//outline`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.region.faces`
+
+### `//fall [pattern=air] [-m]`
+
+Lets the blocks of the selection fall until they lie on something.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `-m` – Lets nothing fall out of the selection.
+- Permission: `souledit.region.fall`
+
+### `//flora [density=10]`
+
+Plants grass, flowers, cactuses and fungi on the ground of the selection.
+
+- `density` – a number from 0 to 100
+- Permission: `souledit.region.flora`
+
+### `//forest [tree=oak] [density=5]`
+
+Lets trees grow on the ground of the selection.
+
+- `tree` – a kind of tree, such as oak, or the id of one from a data pack
+- `density` – a number from 0 to 100
+- Permission: `souledit.region.forest`
+
+### `//hollow [thickness=1] [pattern=air]`
+
+Hollows out the objects in the selection and leaves a shell.
+
+- `thickness` – a whole number from 0 to 1000000
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.region.hollow`
+
+### `//lay <pattern>`
+
+Replaces the highest block of each column of the selection.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.region.lay`
+
+### `//line <pattern> [thickness=0] [-h]`
+
+Draws a line from the first to the second point, or through all points of a convex selection.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `thickness` – a number from 0 to 4294967295
+- `-h` – Leaves the line hollow.
+- Permission: `souledit.region.line`
+
+### `//move [count=1] [offset=me] [pattern=air] [-s] [-a] [-e] [-b] [-m <mask>]`
+
+Moves the blocks of the selection and puts air or another pattern in their place.
+
+- `count` – a whole number from 1 to 60000000
+- `offset` – a direction, x,y,z or ^left,up,forward
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `-s` – Moves the selection along.
+- `-a` – Does not move air.
+- `-e` – Also moves entities.
+- `-b` – Also copies the biomes; they stay at the old place too.
+- `-m` – Only moves blocks that match this mask. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.region.move`
+
+### `//naturalize`
+
+Turns the ground of the selection into grass, three layers of dirt and stone below.
+
+- Permission: `souledit.region.naturalize`
+
+### `//overlay <pattern>`
+
+Covers the highest block of each column of the selection.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.region.overlay`
+
+### `//replace [mask=#existing] <pattern>`
+
+Replaces the blocks of the selection that match a mask, without one all but air.
+
+- Also: `//re`, `//rep`
+- `mask` – a mask: stone, ##wool or #existing
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.region.replace`
+
+### `//revolve <count> [-r] [-e] [-b] [-m <mask>]`
+
+Repeats the selection around you or your /placement: 1 copy opposite or 3 in all directions. Air is not copied.
+
+- `count` – a whole number from 1 to 1000
+- `-r` – Goes counter-clockwise.
+- `-e` – Also copies entities.
+- `-b` – Also copies the biomes.
+- `-m` – Only copies blocks that match this mask. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.region.revolve`
+
+### `//set <pattern>`
+
+Sets every block of the selection.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.region.set`
+
+### `//smooth [iterations=1] [mask]`
+
+Evens out the terrain in the selection.
+
+- `iterations` – a whole number from 1 to 1000
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.region.smooth`
+
+### `//snowsmooth [iterations=1] [-l <blocks>] [-m <mask>]`
+
+Evens out the terrain in the selection and shows its heights with layers of snow.
+
+- `iterations` – a whole number from 1 to 1000
+- `-l` – So many blocks of snow lie below the layers; without it one. (a whole number from 0 to 1000)
+- `-m` – Counts blocks that match this mask as ground. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.region.snowsmooth`
+
+### `//stack [count=1] [offset=me] [-s] [-a] [-e] [-b] [-r] [-m <mask>]`
+
+Repeats the selection, each copy next to the one before.
+
+- `count` – a whole number from 1 to 60000000
+- `offset` – a direction, x,y,z or ^left,up,forward
+- `-s` – Selects the last copy.
+- `-a` – Does not copy air.
+- `-e` – Also copies entities.
+- `-b` – Also copies the biomes.
+- `-r` – Counts the offset in blocks instead of sizes of the selection.
+- `-m` – Only copies blocks that match this mask. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.region.stack`
+
+### `//walls <pattern>`
+
+Sets the sides of the selection, without floor and ceiling.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.region.walls`
+
+## Clipboard
+
+### `/clearclipboard`
+
+Empties your clipboard and frees its memory.
+
+- Permission: `souledit.clipboard.clear`
+
+### `//copy [-e] [-b] [-m <mask>]`
+
+Copies the selection, seen from where you stand.
+
+- `-e` – Also copies entities.
+- `-b` – Also copies the biomes.
+- `-m` – Blocks that do not match this mask become air in the clipboard. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.clipboard.copy`
+
+### `//cut [pattern=air] [-e] [-b] [-m <mask>]`
+
+Copies the selection and puts air or another pattern in its place.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `-e` – Also cuts entities.
+- `-b` – Also copies the biomes; they stay in the world.
+- `-m` – Only cuts blocks that match this mask. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.clipboard.cut`
+
+### `//flip [direction=me]`
+
+Mirrors the clipboard in a direction, without one where you look.
+
+- Also: `//mirror`
+- `direction` – a direction: north, up, forward, left …
+- Permission: `souledit.clipboard.flip`
+
+### `//paste [-a] [-e] [-b] [-n] [-o] [-s] [-v] [-m <mask>]`
+
+Pastes the clipboard, as far away from you as it was when you copied it.
+
+- `-a` – Leaves out air.
+- `-e` – Also pastes entities.
+- `-b` – Also pastes the biomes.
+- `-n` – Only selects the box and pastes nothing.
+- `-o` – Pastes where the blocks were copied.
+- `-s` – Also selects the pasted box.
+- `-v` – Also pastes structure voids.
+- `-m` – Only pastes blocks of the clipboard that match this mask. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.clipboard.paste`
+
+### `//rotate <y> [x=0] [z=0]`
+
+Turns the clipboard around the place you copied it from: clockwise seen from above, then from the east, then from the south.
+
+- `y` – degrees in steps of 90, clockwise
+- `x` – degrees in steps of 90, clockwise
+- `z` – degrees in steps of 90, clockwise
+- Permission: `souledit.clipboard.rotate`
+
+## Schematics
+
+`/schem` can also be typed as `/schematic`.
+
+### `/schem delete <name>`
+
+Deletes a schematic. There is no way back.
+
+- Also: `/schem d`
+- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- Permission: `souledit.schematic.delete`
+
+### `/schem formats`
+
+Lists the formats of schematics and what each has room for.
+
+- Also: `/schem listformats`, `/schem f`
+- Permission: `souledit.schematic.formats`
+
+### `/schem list [folder] [-d] [-n] [-p <page>]`
+
+Lists schematics: all of a folder, or those with a text in their name.
+
+- Also: `/schem all`, `/schem ls`
+- `folder` – a folder, or a part of the names
+- `-d` – Oldest first.
+- `-n` – Newest first.
+- `-p` – Shows this page. (a whole number from 1 to 100000)
+- Permission: `souledit.schematic.list`
+
+### `/schem load <name> [format]`
+
+Loads a schematic as your clipboard. The format is found by itself.
+
+- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure
+- Permission: `souledit.schematic.load`
+
+### `/schem move <folder>`
+
+Moves the file your clipboard was loaded from to another folder.
+
+- `folder` – a folder, or . for the outermost one
+- Permission: `souledit.schematic.move`
+
+### `/schem save <name> [format=sponge.3] [-f]`
+
+Saves your clipboard as a file, turned and mirrored as it is.
+
+- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure
+- `-f` – Replaces the file if there is one.
+- Permission: `souledit.schematic.save`
+
+## History
+
+### `/clearhistory [player]`
+
+Deletes the history: no edit before this can be undone or redone.
+
+- `player` – the name of a player in the game
+- Permission: `souledit.history.clear`
+
+### `/redo [times=1] [player]`
+
+Repeats edits that were undone.
+
+- `times` – a whole number from 1 to 10000
+- `player` – the name of a player in the game
+- Permission: `souledit.history.redo`
+
+### `/undo [times=1] [player]`
+
+Takes back the last edits, the newest first.
+
+- `times` – a whole number from 1 to 10000
+- `player` – the name of a player in the game
+- Permission: `souledit.history.undo`
+
+## Generation
+
+### `//cone <pattern> <radii> [height=1] [-h] [thickness=1]`
+
+Builds a cone from where you are upwards, with a negative height downwards.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radii` – one radius for all axes, or 2 with commas
+- `height` – a whole number from -10000 to 10000
+- `-h` – Only a wall of the given thickness, open below.
+- `thickness` – a whole number from 1 to 10000
+- Permission: `souledit.generation.cone`
+
+### `//cyl <pattern> <radii> [height=1] [-h]`
+
+Builds a cylinder from where you are upwards, with a negative height downwards. Two radii make it oval: north-south, east-west.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radii` – one radius for all axes, or 2 with commas
+- `height` – a whole number from -10000 to 10000
+- `-h` – Only the wall, open above and below.
+- Permission: `souledit.generation.cylinder`
+
+### `/forestgen [size=10] [tree=oak] [density=5]`
+
+Lets trees grow in a square around you.
+
+- `size` – a whole number from 0 to 1000000
+- `tree` – a kind of tree, such as oak, or the id of one from a data pack
+- `density` – a number from 0 to 100
+- Permission: `souledit.generation.forest`
+
+### `//generate [-h] [-r] [-o] [-c] <pattern> <expression>`
+
+Fills the blocks of the selection for which a formula is above 0. x, y and z go from -1 to 1.
+
+- Also: `//gen`, `//g`
+- `-h` – Only the outer layer.
+- `-r` – Calculates with the coordinates of the world.
+- `-o` – Counts blocks from where you are.
+- `-c` – Counts blocks from the centre of the selection.
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `expression` – a formula, such as 2\*(3+4)^2 or sin(pi/4)
+- Permission: `souledit.generation.shape`
+
+### `//generatebiome [-h] [-r] [-o] [-c] <biome> <expression>`
+
+Sets the biome where a formula is above 0. x, y and z go from -1 to 1.
+
+- Also: `//genbiome`, `//gb`
+- `-h` – Only the outer layer.
+- `-r` – Calculates with the coordinates of the world.
+- `-o` – Counts blocks from where you are.
+- `-c` – Counts blocks from the centre of the selection.
+- `biome` – a biome, such as plains
+- `expression` – a formula, such as 2\*(3+4)^2 or sin(pi/4)
+- Permission: `souledit.generation.biome`
+
+### `//hcyl <pattern> <radii> [height=1]`
+
+Builds the wall of a cylinder, open above and below.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radii` – one radius for all axes, or 2 with commas
+- `height` – a whole number from -10000 to 10000
+- Permission: `souledit.generation.cylinder`
+
+### `//hpyramid <pattern> <size>`
+
+Builds the slopes of a pyramid, without a floor.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `size` – a whole number from 1 to 10000
+- Permission: `souledit.generation.pyramid`
+
+### `//hsphere <pattern> <radii> [-r]`
+
+Builds a hollow sphere around you.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radii` – one radius for all axes, or 3 with commas
+- `-r` – Lifts it until its lowest block is where you are.
+- Permission: `souledit.generation.sphere`
+
+### `//ore <mask> <pattern> <size> <frequency> <rarity> <min_y> <max_y>`
+
+Puts veins into the selection: blocks per vein, how many may start in a chunk, in how many percent of the cases, lowest and highest height.
+
+- `mask` – a mask: stone, ##wool or #existing
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `size` – a whole number from 1 to 1000
+- `frequency` – a whole number from 0 to 1000
+- `rarity` – a number from 0 to 100
+- `min_y` – a whole number from -10000 to 10000
+- `max_y` – a whole number from -10000 to 10000
+- Permission: `souledit.generation.ore`
+
+### `//ores`
+
+Puts veins of all usual ores into the selection.
+
+- Permission: `souledit.generation.ore`
+
+### `/pumpkins [size=10]`
+
+Puts pumpkin patches on the grass around you.
+
+- `size` – a whole number from 0 to 1000000
+- Permission: `souledit.generation.pumpkins`
+
+### `//pyramid <pattern> <size> [-h]`
+
+Builds a pyramid with so many layers where you are.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `size` – a whole number from 1 to 10000
+- `-h` – Only the slopes, without a floor.
+- Permission: `souledit.generation.pyramid`
+
+### `//sphere <pattern> <radii> [-h] [-r]`
+
+Builds a sphere around you. Three radii make an ellipsoid: north-south, up-down, east-west.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radii` – one radius for all axes, or 3 with commas
+- `-h` – Only the outer layer.
+- `-r` – Lifts it until its lowest block is where you are.
+- Permission: `souledit.generation.sphere`
+
+## Brushes
+
+`/brush` can also be typed as `/br`.
+
+### `/brush biome <shape> [radius=5] <biome> [-c]`
+
+Binds a brush that sets the biome around the block you look at.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- `biome` – a biome, such as plains
+- `-c` – From the bottom to the top of the world.
+- Permission: `souledit.brush.biome`
+- Only for players in the game
+
+### `/brush blendball [radius=5] [difference=1] [-a] [-m <mask>]`
+
+Binds a brush that turns each block into the most frequent one around it.
+
+- `radius` – a number from 0 to 4294967295
+- `difference` – a whole number from 0 to 26
+- `-a` – Only compares air with everything else.
+- `-m` – Only changes blocks that match this mask. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.brush.blendball`
+- Only for players in the game
+
+### `/brush butcher [radius=5] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`
+
+Binds a brush that removes hostile mobs around the block you look at, at every height.
+
+- Also: `/brush kill`
+- `radius` – a number from 0 to 4294967295
+- `-p` – Also tamed animals.
+- `-n` – Also villagers and wandering traders.
+- `-g` – Also golems.
+- `-a` – Also animals.
+- `-b` – Also bats.
+- `-w` – Also what lives in water.
+- `-t` – Also mobs with a name.
+- `-f` – All of -p -n -g -a -b -t.
+- `-r` – Also armor stands.
+- Permission: `souledit.brush.butcher`
+- Only for players in the game
+
+### `/brush clipboard [-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]`
+
+Binds a brush that puts what you have copied on the block you look at.
+
+- Also: `/brush copy`
+- `-a` – Leaves out air.
+- `-e` – Also pastes entities.
+- `-b` – Also pastes the biomes.
+- `-o` – Keeps the distance it was copied at instead of centring it.
+- `-v` – Also pastes structure voids.
+- `-r` – Turns it by a random number of quarters at every click.
+- `-m` – Only pastes blocks of the clipboard that match this mask. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.brush.clipboard`
+- Only for players in the game
+
+### `/brush cylinder <pattern> [radius=2] [height=1] [-h]`
+
+Binds a brush that puts an upright cylinder on the block you look at.
+
+- Also: `/brush cyl`, `/brush c`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `height` – a whole number from -10000 to 10000
+- `-h` – Only the wall, open above and below.
+- Permission: `souledit.brush.cylinder`
+- Only for players in the game
+
+### `/brush dilate [radius=5]`
+
+Binds a brush that lets terrain grow.
+
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.dilate`
+- Only for players in the game
+
+### `/brush erode [radius=5]`
+
+Binds a brush that wears terrain away.
+
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.erode`
+- Only for players in the game
+
+### `/brush extinguish [radius=5]`
+
+Binds a brush that puts out fires.
+
+- Also: `/brush ex`
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.extinguish`
+- Only for players in the game
+
+### `/brush forest <shape> [radius=5] [density=20] <tree>`
+
+Binds a brush that lets trees grow on the ground around the block you look at.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- `density` – a number from 0 to 100
+- `tree` – a kind of tree, such as oak, or the id of one from a data pack
+- Permission: `souledit.brush.forest`
+- Only for players in the game
+
+### `/brush gravity [radius=5] [-h <height>]`
+
+Binds a brush that lets the blocks around the one you look at fall.
+
+- Also: `/brush grav`
+- `radius` – a number from 0 to 4294967295
+- `-h` – So many blocks above and below, in place of the radius. (a whole number from 0 to 10000)
+- Permission: `souledit.brush.gravity`
+- Only for players in the game
+
+### `/brush line <pattern> [radius=0] [-h] [-s] [-f]`
+
+Binds a brush that draws a straight line between two clicks.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `-h` – Only the outer layer.
+- `-s` – The next line starts where this one ends.
+- `-f` – Keeps the height of the first click.
+- Permission: `souledit.brush.line`
+- Only for players in the game
+
+### `/brush lower <shape> [radius=5]`
+
+Binds a brush that moves the blocks around the one you look at down by one.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.lower`
+- Only for players in the game
+
+### `/brush morph [radius=5] [min_erode=3] [erode_passes=1] [min_dilate=3] [dilate_passes=1]`
+
+Binds a brush that wears terrain away and lets it grow again, with numbers of your choice.
+
+- `radius` – a number from 0 to 4294967295
+- `min_erode` – a whole number from 1 to 6
+- `erode_passes` – a whole number from 0 to 1000
+- `min_dilate` – a whole number from 1 to 6
+- `dilate_passes` – a whole number from 0 to 1000
+- Permission: `souledit.brush.morph`
+- Only for players in the game
+
+### `/brush raise <shape> [radius=5]`
+
+Binds a brush that moves the blocks around the one you look at up by one.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.raise`
+- Only for players in the game
+
+### `/brush scatter <pattern> [radius=5] [points=5] [distance=1] [-o]`
+
+Binds a brush that puts single blocks at random places of the surface.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `points` – a whole number from 1 to 10000
+- `distance` – a number from 0 to 4294967295
+- `-o` – Puts them on top of the surface.
+- Permission: `souledit.brush.scatter`
+- Only for players in the game
+
+### `/brush set <shape> [radius=5] <pattern>`
+
+Binds a brush that fills a shape around the block you look at.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.brush.set`
+- Only for players in the game
+
+### `/brush smooth [radius=2] [iterations=4] [mask]`
+
+Binds a brush that evens out the terrain around the block you look at.
+
+- `radius` – a number from 0 to 4294967295
+- `iterations` – a whole number from 1 to 1000
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.brush.smooth`
+- Only for players in the game
+
+### `/brush sphere <pattern> [radius=2] [-h] [-f]`
+
+Binds a brush that puts a sphere around the block you look at.
+
+- Also: `/brush s`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `-h` – Only the outer layer.
+- `-f` – Lets the blocks fall onto the ground.
+- Permission: `souledit.brush.sphere`
+- Only for players in the game
+
+### `/brush spline <pattern> [radius=0] [-h]`
+
+Binds a brush that draws a smooth curve through the points you click.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `-h` – Only the outer layer.
+- Permission: `souledit.brush.spline`
+- Only for players in the game
+
+### `/brush splatter <pattern> [radius=5] [decay=1]`
+
+Binds a brush that puts blots on the surface, fewer towards the edge.
+
+- Also: `/brush splat`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `decay` – a number from 0 to 10
+- Permission: `souledit.brush.splatter`
+- Only for players in the game
+
+### `/brush surface <pattern> [radius=5]`
+
+Binds a brush that replaces the blocks that touch air.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.surface`
+- Only for players in the game
+
+### `/mask [mask]`
+
+Lets the brush in your hand change only matching blocks, without a mask all.
+
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.brush.options.mask`
+- Only for players in the game
+
+### `/brush mask [mask]`
+
+Lets the brush in your hand change only matching blocks, without a mask all.
+
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.brush.options.mask`
+- Only for players in the game
+
+### `/material <pattern>`
+
+Changes the pattern of the brush in your hand.
+
+- Also: `/mat`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.brush.options.material`
+- Only for players in the game
+
+### `/brush material <pattern>`
+
+Changes the pattern of the brush in your hand.
+
+- Also: `/brush mat`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.brush.options.material`
+- Only for players in the game
+
+### `/range [blocks]`
+
+Sets how far the brush in your hand reaches, without a number as far as possible.
+
+- `blocks` – a whole number from 1 to 1000
+- Permission: `souledit.brush.options.range`
+- Only for players in the game
+
+### `/brush range [blocks]`
+
+Sets how far the brush in your hand reaches, without a number as far as possible.
+
+- `blocks` – a whole number from 1 to 1000
+- Permission: `souledit.brush.options.range`
+- Only for players in the game
+
+### `/size <radius>`
+
+Changes the radius of the brush in your hand.
+
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.options.size`
+- Only for players in the game
+
+### `/brush size <radius>`
+
+Changes the radius of the brush in your hand.
+
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.options.size`
+- Only for players in the game
+
+### `/tracemask [mask]`
+
+Sets the blocks your view stops at with the brush in your hand, without a mask all but air.
+
+- Also: `/targetmask`
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.brush.options.tracemask`
+- Only for players in the game
+
+### `/brush tracemask [mask]`
+
+Sets the blocks your view stops at with the brush in your hand, without a mask all but air.
+
+- Also: `/brush targetmask`
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.brush.options.tracemask`
+- Only for players in the game
+
+### `/brush none`
+
+Removes the brush from the item in your hand.
+
+- Also: `/brush unbind`
+- Permission: `souledit.brush.none`
+- Only for players in the game
+
+## Tools
+
+### `/tool cycler`
+
+Changes the states of a block: left click chooses one, right click goes to its next value.
+
+- Also: `/cycler`
+- Permission: `souledit.tool.cycler`
+- Only for players in the game
+
+### `/tool deltree`
+
+Removes the floating tree you right click.
+
+- Also: `/deltree`
+- Permission: `souledit.tool.deltree`
+- Only for players in the game
+
+### `/tool farwand`
+
+Lets the item in your hand select the block you look at, however far away it is.
+
+- Also: `/farwand`
+- Permission: `souledit.tool.farwand`
+- Only for players in the game
+
+### `/tool floodfill <pattern> <range>`
+
+Replaces the block you right click and all connected ones of its kind.
+
+- Also: `/tool flood`, `/floodfill`, `/flood`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `range` – a number from 0 to 4294967295
+- Permission: `souledit.tool.floodfill`
+- Only for players in the game
+
+### `/tool info`
+
+Tells everything about the block you right click.
+
+- Also: `/info`
+- Permission: `souledit.tool.info`
+- Only for players in the game
+
+### `/tool lrbuild <left> <right>`
+
+Builds from afar: each button puts its own pattern on the side you look at, or removes the block if its pattern is air.
+
+- Also: `/lrbuild`
+- `left` – a pattern: stone or 70%stone,30%dirt
+- `right` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.tool.lrbuild`
+- Only for players in the game
+
+### `/tool navwand`
+
+Lets the item in your hand move you: left click goes to the block you look at, right click through a wall.
+
+- Also: `/navwand`
+- Permission: `souledit.tool.navwand`
+- Only for players in the game
+
+### `/tool repl <pattern>`
+
+Replaces the block you right click. A left click takes the block for the next ones.
+
+- Also: `/repl`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.tool.repl`
+- Only for players in the game
+
+### `/tool selwand`
+
+Lets the item in your hand select like the wand.
+
+- Also: `/selwand`
+- Permission: `souledit.tool.selwand`
+- Only for players in the game
+
+### `/tool stacker [range=10] [mask=#air]`
+
+Repeats the block you right click away from the side you click.
+
+- `range` – a whole number from 1 to 1000000
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.tool.stacker`
+- Only for players in the game
+
+### `/tool tree [tree=oak]`
+
+Lets a tree grow on the block you right click.
+
+- Also: `/tree`
+- `tree` – a kind of tree, such as oak, or the id of one from a data pack
+- Permission: `souledit.tool.tree`
+- Only for players in the game
+
+### `/tool none`
+
+Lets the item in your hand work as usual again, whatever tool or brush it was.
+
+- Also: `/tool unbind`, `/none`
+- Permission: `souledit.tool.none`, depends on the arguments
+- Only for players in the game
+
+## Super pickaxe
+
+`/superpickaxe` can also be typed as `/sp`, `/pickaxe`.
+
+### `// [state]`
+
+Switches the super pickaxe, with which a left click breaks blocks at once.
+
+- Also: `/,`
+- `state` – one of: on, off
+- Permission: `souledit.superpickaxe`
+- Only for players in the game
+
+### `/superpickaxe single`
+
+Lets the super pickaxe break the block you hit.
+
+- Permission: `souledit.superpickaxe`
+- Only for players in the game
+
+### `/superpickaxe area <range>`
+
+Lets the super pickaxe break all blocks of the same kind around the one you hit.
+
+- `range` – a whole number from 0 to 1000
+- Permission: `souledit.superpickaxe.area`
+- Only for players in the game
+
+### `/superpickaxe recursive <range>`
+
+Lets the super pickaxe break connected blocks of the same kind.
+
+- Also: `/superpickaxe recur`
+- `range` – a whole number from 0 to 1000
+- Permission: `souledit.superpickaxe.recursive`
+- Only for players in the game
+
+## Utility
+
+### `/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`
+
+Removes hostile mobs around you, at every height; without a radius in all loaded chunks.
+
+- `radius` – a number from -1 to 30000000
+- `-p` – Also tamed animals.
+- `-n` – Also villagers and wandering traders.
+- `-g` – Also golems.
+- `-a` – Also animals.
+- `-b` – Also bats.
+- `-w` – Also what lives in water.
+- `-t` – Also mobs with a name.
+- `-f` – All of -p -n -g -a -b -t.
+- `-r` – Also armor stands.
+- Permission: `souledit.utility.butcher`
+
+### `//calc <expression>`
+
+Calculates a formula.
+
+- Also: `//calculate`, `//eval`, `//evaluate`, `//solve`
+- `expression` – a formula, such as 2\*(3+4)^2 or sin(pi/4)
+- Permission: `souledit.utility.calc`
+
+### `//drain <radius> [-w]`
+
+Removes the water and lava connected to where you are.
+
+- `radius` – a number from 0 to 4294967295
+- `-w` – Also takes the water out of waterlogged blocks.
+- Permission: `souledit.utility.drain`
+
+### `/extinguish [radius=40]`
+
+Puts out the fire around you.
+
+- Also: `/ex`, `/ext`
+- `radius` – a whole number from 1 to 100000
+- Permission: `souledit.utility.extinguish`
+
+### `//fill <pattern> <radius> [depth=1] [direction=down]`
+
+Fills the hole you stand in, layer by layer from where you are.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `depth` – a whole number from 1 to 100000
+- `direction` – a direction: north, up, forward, left …
+- Permission: `souledit.utility.fill`
+
+### `//fillr <pattern> <radius> [depth]`
+
+Fills the hole you stand in with everything that branches off below.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `depth` – a whole number from 1 to 100000
+- Permission: `souledit.utility.fillr`
+
+### `/fixlava <radius>`
+
+Makes sources of the flowing lava connected to where you are.
+
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.utility.fixlava`
+
+### `/fixwater <radius>`
+
+Makes sources of the flowing water connected to where you are.
+
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.utility.fixwater`
+
+### `/green [radius=10] [height] [-f]`
+
+Lets grass grow on the dirt around you.
+
+- `radius` – a number from 0 to 4294967295
+- `height` – a whole number from 1 to 100000
+- `-f` – Also on coarse dirt.
+- Permission: `souledit.utility.green`
+
+### `/remove <things> <radius>`
+
+Removes things that are no mobs, such as items, arrows or boats, around you at every height; with -1 in all loaded chunks.
+
+- Also: `/rem`, `/rement`
+- `things` – one of: items, xp, arrows, boats, minecarts, tnt, fallingblocks, paintings, itemframes, armorstands, endcrystals, displays, all
+- `radius` – a number from -1 to 30000000
+- Permission: `souledit.utility.remove`
+
+### `/removeabove [size=1] [height]`
+
+Removes the blocks above you.
+
+- `size` – a whole number from 1 to 100000
+- `height` – a whole number from 1 to 100000
+- Permission: `souledit.utility.removeabove`
+
+### `/removebelow [size=1] [height]`
+
+Removes the blocks below you.
+
+- `size` – a whole number from 1 to 100000
+- `height` – a whole number from 1 to 100000
+- Permission: `souledit.utility.removebelow`
+
+### `/removenear <mask> [radius=50]`
+
+Removes the blocks around you that match a mask.
+
+- `mask` – a mask: stone, ##wool or #existing
+- `radius` – a whole number from 1 to 100000
+- Permission: `souledit.utility.removenear`
+
+### `/replacenear <radius> [mask=#existing] <pattern>`
+
+Replaces the blocks around you that match a mask, without one all but air.
+
+- `radius` – a whole number from 1 to 100000
+- `mask` – a mask: stone, ##wool or #existing
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- Permission: `souledit.utility.replacenear`
+
+### `/snow [radius=10] [height] [-s]`
+
+Covers the ground around you with snow and freezes water.
+
+- `radius` – a number from 0 to 4294967295
+- `height` – a whole number from 1 to 100000
+- `-s` – Adds a layer where snow already lies.
+- Permission: `souledit.utility.snow`
+
+### `/thaw [radius=10] [height]`
+
+Melts the snow and ice around you.
+
+- `radius` – a number from 0 to 4294967295
+- `height` – a whole number from 1 to 100000
+- Permission: `souledit.utility.thaw`
+
+## Biomes
+
+### `/biomeinfo [-t] [-p]`
+
+Shows which biomes the selection has and how much of each.
+
+- `-t` – The biome of the block you look at.
+- `-p` – The biome you are in.
+- Permission: `souledit.biome.info`
+
+### `/biomelist [-p <page>] [filter]`
+
+Lists the biomes of this server, also those of data packs; with words only those whose id contains them.
+
+- Also: `/biomels`
+- `-p` – Shows this page. (a whole number from 1 to 100000)
+- `filter` – a text up to the end of the line
+- Permission: `souledit.biome.list`
+
+### `//replacebiome <from> <biome> [-p]`
+
+Sets the biome where the selection has certain others.
+
+- `from` – biomes and tags of biomes, such as plains,#is_forest, or any mask
+- `biome` – a biome, such as plains
+- `-p` – Only changes the block you are in.
+- Permission: `souledit.biome.replace`
+
+### `//setbiome <biome> [-p]`
+
+Sets the biome of the selection.
+
+- `biome` – a biome, such as plains
+- `-p` – Only changes the block you are in.
+- Permission: `souledit.biome.set`
+
+## Chunks
+
+### `/chunkinfo`
+
+Tells about the chunk you are in.
+
+- Permission: `souledit.chunk.info`
+- Only for players in the game
+
+### `/listchunks [-p <page>]`
+
+Lists the chunks the selection touches.
+
+- `-p` – Shows this page. (a whole number from 1 to 100000)
+- Permission: `souledit.chunk.list`
+
+## Navigation
+
+### `/ascend [levels=1]`
+
+Takes you up by floors.
+
+- Also: `/asc`
+- `levels` – a whole number from 1 to 4064
+- Permission: `souledit.navigation.ascend`
+- Only for players in the game
+
+### `/ceil [clearance=0] [-f] [-g]`
+
+Takes you up to the ceiling.
+
+- `clearance` – a whole number from 0 to 4064
+- `-f` – Keeps you there by flight, if you may fly.
+- `-g` – Keeps you there on a block of glass.
+- Permission: `souledit.navigation.ceil`
+- Only for players in the game
+
+### `/descend [levels=1]`
+
+Takes you down by floors.
+
+- Also: `/desc`
+- `levels` – a whole number from 1 to 4064
+- Permission: `souledit.navigation.descend`
+- Only for players in the game
+
+### `/jumpto [place]`
+
+Takes you to the block you look at, or to coordinates.
+
+- Also: `/j`
+- `place` – x,y,z or world,x,y,z; ~ counts from your position
+- Permission: `souledit.navigation.jumpto`
+- Only for players in the game
+
+### `/thru`
+
+Takes you through the wall in front of you.
+
+- Permission: `souledit.navigation.thru`
+- Only for players in the game
+
+### `/unstuck`
+
+Gets you out of a block, to the next free place above.
+
+- Also: `/!`
+- Permission: `souledit.navigation.unstuck`
+- Only for players in the game
+
+### `/up <distance> [-f] [-g]`
+
+Takes you straight up and keeps you there.
+
+- `distance` – a whole number from 1 to 4064
+- `-f` – Keeps you there by flight, if you may fly.
+- `-g` – Keeps you there on a block of glass.
+- Permission: `souledit.navigation.up`
+- Only for players in the game
+
+## Patterns
+
+Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`) with shares (`70%stone,30%dirt`), and tags (`##wool`).
+
+| Form | Example | What it is |
+|---|---|---|
+| `#existing` | `90%#existing,10%stone` | The block that is there |
+| `*block[state=value]` | `*oak_log` | A block in a random state |
+| `^block[state=value]` | `^stone` | Another kind of block or another state value, the rest stays |
+| `$biome`, `#biomebiome` | `$plains` | Another biome, the block stays |
+| `#clipboard@[x,y,z]`, `#copy@[x,y,z]` | `#clipboard` | The clipboard over and over |
+| `#mask[mask][pattern][pattern]` | `#mask[#air][stone][dirt]` | The first pattern where the mask matches, else the second |
+| `#offset[dx][dy][dz][pattern]` | `#offset[0][3][0][#existing]` | What a pattern gives some blocks further on |
+| `#spread[dx][dy][dz][pattern]` | `#spread[2][1][2][#existing]` | What a pattern gives at a random place nearby |
+| `#linear[pattern,pattern]` | `#linear[stone,dirt]` | The blocks in turn |
+| `#linear3d[pattern,pattern][sx=1][sy=1][sz=1]`, `#l3d[pattern,pattern][sx=1][sy=1][sz=1]` | `#linear3d[stone,dirt][2][2][2]` | The blocks in diagonal stripes |
+| `=expression` | `=y%2<1?1:3` | The block with the old number that a formula over x, y and z gives |
+
+## Masks
+
+Besides these: blocks and tags as in patterns, `!` for what does not match, a comma for "or" and a space for "and".
+
+| Form | Example | What it is |
+|---|---|---|
+| `#existing` | `#existing` | Every block but air |
+| `#air` | `#air` | Air of every kind |
+| `#solid` | `#solid` | Blocks that stop movement |
+| `#fullcube` | `#fullcube` | Blocks that fill their whole cube |
+| `#liquid` | `#liquid` | Water and lava |
+| `#surface`, `#exposed` | `#surface` | Blocks that touch air on some side |
+| `#region`, `#sel`, `#selection` | `#region` | The selection as it is now |
+| `#dregion`, `#dsel`, `#dselection` | `#dregion` | The selection as it is at each edit |
+| `#offset[dx][dy][dz][mask]` | `#offset[0][-2][0][stone]` | Asks a mask some blocks further on |
+| `#id` | `#id` | The same kind of block as the clicked one |
+| `#data` | `#data` | The same state values as the clicked block |
+| `#iddata` | `#iddata` | The same block with the same state values as the clicked one |
+| `$biome` | `$plains` | Blocks in a biome |
+| `^[state=value] or =[state=value]` | `^[facing=north]` | Blocks with a state value, or without such a state; with ^= only those that have it |
+| `%percent` | `%50` | A random share of the blocks |
+| `=expression` | `=x^2+z^2<100` | Blocks for which a formula over x, y and z is above 0 |
+
+## Permissions
+
+Operators have all of them by default, nobody else any. With a permission plugin that knows wildcards, `souledit.*` and `souledit.<area>.*` give all below. `souledit.limit.<group>` gives the limits of a group from the settings `[limits.<group>]`.
+
+| Permission | Default | Allows |
+|---|---|---|
+| `souledit.anyblock` | operators | Blocks of `blocks.disallowed` in patterns. |
+| `souledit.biome.info` | operators | `/biomeinfo` |
+| `souledit.biome.list` | operators | `/biomelist` |
+| `souledit.biome.replace` | operators | `//replacebiome` |
+| `souledit.biome.set` | operators | `//setbiome` |
+| `souledit.brush.biome` | operators | `/brush biome` |
+| `souledit.brush.blendball` | operators | `/brush blendball` |
+| `souledit.brush.butcher` | operators | `/brush butcher` |
+| `souledit.brush.clipboard` | operators | `/brush clipboard` |
+| `souledit.brush.cylinder` | operators | `/brush cylinder` |
+| `souledit.brush.dilate` | operators | `/brush dilate` |
+| `souledit.brush.erode` | operators | `/brush erode` |
+| `souledit.brush.extinguish` | operators | `/brush extinguish` |
+| `souledit.brush.forest` | operators | `/brush forest` |
+| `souledit.brush.gravity` | operators | `/brush gravity` |
+| `souledit.brush.line` | operators | `/brush line` |
+| `souledit.brush.lower` | operators | `/brush lower` |
+| `souledit.brush.morph` | operators | `/brush morph` |
+| `souledit.brush.none` | operators | `/brush none` |
+| `souledit.brush.options.mask` | operators | `/mask`, `/brush mask` |
+| `souledit.brush.options.material` | operators | `/material`, `/brush material` |
+| `souledit.brush.options.range` | operators | `/range`, `/brush range` |
+| `souledit.brush.options.size` | operators | `/size`, `/brush size` |
+| `souledit.brush.options.tracemask` | operators | `/tracemask`, `/brush tracemask` |
+| `souledit.brush.raise` | operators | `/brush raise` |
+| `souledit.brush.scatter` | operators | `/brush scatter` |
+| `souledit.brush.set` | operators | `/brush set` |
+| `souledit.brush.smooth` | operators | `/brush smooth` |
+| `souledit.brush.sphere` | operators | `/brush sphere` |
+| `souledit.brush.splatter` | operators | `/brush splatter` |
+| `souledit.brush.spline` | operators | `/brush spline` |
+| `souledit.brush.surface` | operators | `/brush surface` |
+| `souledit.bypass.regions` | operators | Edits, undo and redo outside the area a protection plugin allows. |
+| `souledit.cancel` | operators | `//cancel` |
+| `souledit.cancel.others` | operators | Cancelling the edits of others. |
+| `souledit.chunk.info` | operators | `/chunkinfo` |
+| `souledit.chunk.list` | operators | `/listchunks` |
+| `souledit.clipboard.clear` | operators | `/clearclipboard` |
+| `souledit.clipboard.copy` | operators | `//copy` |
+| `souledit.clipboard.cut` | operators | `//cut` |
+| `souledit.clipboard.flip` | operators | `//flip` |
+| `souledit.clipboard.paste` | operators | `//paste` |
+| `souledit.clipboard.rotate` | operators | `//rotate` |
+| `souledit.confirm` | operators | `//confirm` |
+| `souledit.fast` | operators | `//fast` |
+| `souledit.generation.biome` | operators | `//generatebiome` |
+| `souledit.generation.cone` | operators | `//cone` |
+| `souledit.generation.cylinder` | operators | `//cyl`, `//hcyl` |
+| `souledit.generation.forest` | operators | `/forestgen` |
+| `souledit.generation.ore` | operators | `//ore`, `//ores` |
+| `souledit.generation.pumpkins` | operators | `/pumpkins` |
+| `souledit.generation.pyramid` | operators | `//hpyramid`, `//pyramid` |
+| `souledit.generation.shape` | operators | `//generate` |
+| `souledit.generation.sphere` | operators | `//hsphere`, `//sphere` |
+| `souledit.help` | operators | `//help`, `/souledit help` |
+| `souledit.history.clear` | operators | `/clearhistory` |
+| `souledit.history.clear.others` | operators | Deleting the history of others. |
+| `souledit.history.redo` | operators | `/redo` |
+| `souledit.history.redo.others` | operators | Repeating the edits of others. |
+| `souledit.history.undo` | operators | `/undo` |
+| `souledit.history.undo.others` | operators | Taking back the edits of others. |
+| `souledit.limit` | operators | `//limit` |
+| `souledit.limit.unrestricted` | operators | No limits but those of the history. |
+| `souledit.limits` | operators | `//limits` |
+| `souledit.limits.others` | operators | Seeing the limits of others with `//limits`. |
+| `souledit.navigation.ascend` | operators | `/ascend` |
+| `souledit.navigation.ceil` | operators | `/ceil` |
+| `souledit.navigation.descend` | operators | `/descend` |
+| `souledit.navigation.jumpto` | operators | `/jumpto` |
+| `souledit.navigation.jumpto.wand` | operators | Left clicks with the wand of `//wand -n`. |
+| `souledit.navigation.thru` | operators | `/thru` |
+| `souledit.navigation.thru.wand` | operators | Right clicks with the wand of `//wand -n`. |
+| `souledit.navigation.unstuck` | operators | `/unstuck` |
+| `souledit.navigation.up` | operators | `/up` |
+| `souledit.nbt` | operators | Data of block entities in patterns, and seeing it with `/tool info`. |
+| `souledit.perf` | operators | `//perf` |
+| `souledit.placement` | operators | `/placement`, `/toggleplace` |
+| `souledit.region.center` | operators | `//center` |
+| `souledit.region.curve` | operators | `//curve` |
+| `souledit.region.deform` | operators | `//deform` |
+| `souledit.region.faces` | operators | `//faces` |
+| `souledit.region.fall` | operators | `//fall` |
+| `souledit.region.flora` | operators | `//flora` |
+| `souledit.region.forest` | operators | `//forest` |
+| `souledit.region.hollow` | operators | `//hollow` |
+| `souledit.region.lay` | operators | `//lay` |
+| `souledit.region.line` | operators | `//line` |
+| `souledit.region.move` | operators | `//move` |
+| `souledit.region.naturalize` | operators | `//naturalize` |
+| `souledit.region.overlay` | operators | `//overlay` |
+| `souledit.region.replace` | operators | `//replace` |
+| `souledit.region.revolve` | operators | `//revolve` |
+| `souledit.region.set` | operators | `//set` |
+| `souledit.region.smooth` | operators | `//smooth` |
+| `souledit.region.snowsmooth` | operators | `//snowsmooth` |
+| `souledit.region.stack` | operators | `//stack` |
+| `souledit.region.walls` | operators | `//walls` |
+| `souledit.reload` | operators | `/souledit reload` |
+| `souledit.schematic.delete` | operators | `/schem delete` |
+| `souledit.schematic.formats` | operators | `/schem formats` |
+| `souledit.schematic.list` | operators | `/schem list` |
+| `souledit.schematic.load` | operators | `/schem load` |
+| `souledit.schematic.move` | operators | `/schem move` |
+| `souledit.schematic.others` | operators | Schematics in the folders of others with `schematics.per-player`. |
+| `souledit.schematic.overwrite` | operators | Overwriting, moving and deleting the schematics of others. |
+| `souledit.schematic.save` | operators | `/schem save` |
+| `souledit.search` | operators | `/searchitem` |
+| `souledit.selection.chunk` | operators | `//chunk` |
+| `souledit.selection.contract` | operators | `//contract` |
+| `souledit.selection.count` | operators | `//count` |
+| `souledit.selection.distr` | operators | `//distr` |
+| `souledit.selection.draw` | operators | `//drawsel` |
+| `souledit.selection.expand` | operators | `//expand` |
+| `souledit.selection.hpos` | operators | `//hpos1`, `//hpos2` |
+| `souledit.selection.inset` | operators | `//inset` |
+| `souledit.selection.outset` | operators | `//outset` |
+| `souledit.selection.pos` | operators | `//pos`, `//pos1`, `//pos2` |
+| `souledit.selection.sel` | operators | `//sel` |
+| `souledit.selection.shift` | operators | `//shift` |
+| `souledit.selection.size` | operators | `//size` |
+| `souledit.selection.trim` | operators | `//trim` |
+| `souledit.selection.wand` | operators | `//wand` |
+| `souledit.selection.wand.toggle` | operators | `/toggleeditwand` |
+| `souledit.status` | operators | `/souledit status` |
+| `souledit.superpickaxe` | operators | `//`, `/superpickaxe single` |
+| `souledit.superpickaxe.area` | operators | `/superpickaxe area` |
+| `souledit.superpickaxe.bedrock` | operators | Breaking bedrock with the super pickaxe. |
+| `souledit.superpickaxe.recursive` | operators | `/superpickaxe recursive` |
+| `souledit.tool.cycler` | operators | `/tool cycler` |
+| `souledit.tool.cycler.any` | operators | `/tool cycler` on blocks that `tools.cycler-blocks` does not name. |
+| `souledit.tool.deltree` | operators | `/tool deltree` |
+| `souledit.tool.farwand` | operators | `/tool farwand` |
+| `souledit.tool.floodfill` | operators | `/tool floodfill` |
+| `souledit.tool.info` | operators | `/tool info` |
+| `souledit.tool.lrbuild` | operators | `/tool lrbuild` |
+| `souledit.tool.navwand` | operators | `/tool navwand` |
+| `souledit.tool.none` | operators | `/tool none` |
+| `souledit.tool.repl` | operators | `/tool repl` |
+| `souledit.tool.selwand` | operators | `/tool selwand` |
+| `souledit.tool.stacker` | operators | `/tool stacker` |
+| `souledit.tool.tree` | operators | `/tool tree` |
+| `souledit.utility.butcher` | operators | `/butcher` |
+| `souledit.utility.calc` | operators | `//calc` |
+| `souledit.utility.drain` | operators | `//drain` |
+| `souledit.utility.extinguish` | operators | `/extinguish` |
+| `souledit.utility.fill` | operators | `//fill` |
+| `souledit.utility.fillr` | operators | `//fillr` |
+| `souledit.utility.fixlava` | operators | `/fixlava` |
+| `souledit.utility.fixwater` | operators | `/fixwater` |
+| `souledit.utility.green` | operators | `/green` |
+| `souledit.utility.remove` | operators | `/remove` |
+| `souledit.utility.removeabove` | operators | `/removeabove` |
+| `souledit.utility.removebelow` | operators | `/removebelow` |
+| `souledit.utility.removenear` | operators | `/removenear` |
+| `souledit.utility.replacenear` | operators | `/replacenear` |
+| `souledit.utility.snow` | operators | `/snow` |
+| `souledit.utility.thaw` | operators | `/thaw` |
+| `souledit.version` | operators | `/souledit version` |
+| `souledit.world` | operators | `//world` |
+
+## Settings
+
+They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
+
+### `[commands]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `familiar-names` | `true` | Whether SoulEdit also answers to names builders know from elsewhere: /worldedit, /we, /fawe and the tools without /tool, such as /tree. A name another plugin has already taken stays with it. Takes effect after a restart. |
+
+### `[permissions]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `off` | `[]` | Permissions nobody has, not even operators, the console and command blocks. Whoever types a command that needs one is told that there is none, and the help leaves it out. With .\* at the end also all below: ["souledit.selection.draw", "souledit.brush.\*"]. |
+
+### `[log]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `commands` | `false` | Whether the server's log names every command of SoulEdit with who typed it. |
+
+### `[messages]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `clicks` | `"hotbar"` | Where players read what a click with a tool or brush has done: "hotbar" is the line above the hotbar, "chat" the chat. |
+
+### `[confirm]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `seconds` | `30` | Seconds within which //confirm has to follow a command that asks for it. |
+| `blocks` | `0` | Edits that cover more blocks than this ask for it. 0 means that none does. |
+
+### `[progress]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `show` | `true` | Whether players see above the hotbar how far a long edit is. |
+| `after-seconds` | `2` | Seconds an edit has to run before they do. |
+
+### `[blocks]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `disallowed` | `[]` | Blocks that nobody without the permission souledit.anyblock may use in a pattern, such as ["bedrock", "#minecraft:beds"]. With # in front they are tags of the game. |
+
+### `[senders]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `command-blocks` | `false` | Whether command blocks, functions and /execute may run SoulEdit's commands. They do so without any check of permissions. |
+
+### `[colors]`
+
+The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the message around it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `result` | `"light_purple"` | What a command or a click has done or found. |
+| `error` | `"red"` | What went wrong or was left out, and the faulty place in what was typed. |
+| `hint` | `"gray"` | Hints and explanations. |
+| `heading` | `"light_purple"` | Titles of lists. |
+| `heading-line` | `"yellow"` | The lines on both sides of a title and of the page number. "none" leaves them out. |
+| `description` | `"white"` | Descriptions in lists, titles of the help, and settings in force. |
+| `label` | `"yellow"` | What a value belongs to, the page number, and the brackets of a usage. |
+| `value` | `"gold"` | Numbers that stand out in their line. |
+| `name` | `"gold"` | Names in lists and commands, most of them to click on. |
+| `command` | `"aqua"` | Commands a message offers to type or click. |
+| `place` | `"blue"` | Where a block is, in what /tool info tells. |
+| `schematic` | `"dark_green"` | Names of schematics. |
+
+### `[session]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keep-days` | `14` | Days until the selection, clipboard, history and settings of a player who does not come back are deleted. |
+
+### `[side-effects]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower. Players switch it for themselves with //perf. |
+
+### `[chunks]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `generate-missing` | `true` | Whether edits generate chunks that nobody has ever been to. With false they leave them out and tell their number. Commands that only read never generate any. |
+
+### `[fast]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `mode` | `"no-history"` | What //fast on does: "no-history" writes edits without a history, so that they cannot be undone; "side-effects" keeps the history and leaves out all side effects of //perf. |
+
+### `[protection]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `region-restrictions` | `true` | Whether every edit, also //undo and //redo, leaves out blocks in protected areas that the player may not edit. The permission souledit.bypass.regions has the same effect as false for a single player. |
+
+### `[engine]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `tick-budget-ms` | `8` | Milliseconds per tick and world that edits may take on the world's thread. The server needs about as much again on other threads, to compute light and to send the blocks. All settings of this section take effect after a restart. |
+| `target-tick-ms` | `40` | When a tick takes longer than this many milliseconds, edits get less time until it is shorter. |
+| `min-budget-ms` | `1` | Milliseconds per tick that edits always get, so that they end on an overloaded server too. |
+| `memory-mb` | `0` | Megabytes of blocks that all running edits hold together at most, however large they are. 0 means 256, in the WASM build 32. |
+| `workers` | `0` | Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build always has one. |
+
+### `[clipboard]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `memory-mb` | `0` | Megabytes of memory that the clipboards of all players and the blocks of running //move and //stack take together at most. What does not fit goes to disk. 0 means 64, in the WASM build 16. Takes effect after a restart. |
+| `max-file-mb` | `0` | Megabytes of disk that a clipboard takes at most. Every player's clipboard is kept there for the next visit. 0 means 1024, in the WASM build 256. |
+
+### `[schematics]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `folder` | `"schematics"` | The folder of the schematics, from the folder of this file. |
+| `per-player` | `false` | Whether every player has a folder of their own in it, named by their UUID. Those with souledit.schematic.others also reach the folders of others, with the UUID before the name. |
+| `allow-symlinks` | `false` | Whether links in the folder are followed, wherever they lead. |
+
+### `[wand]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `item` | `"minecraft:wooden_axe"` | The item that selects: left click sets the first point, right click the second. |
+| `navigation-item` | `"minecraft:compass"` | The item //wand -n gives, to move with. |
+| `navigation-range` | `100` | How many blocks away a block may be to which a left click with that wand goes. |
+
+### `[selection]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `chunk-full-height` | `false` | Whether //chunk selects the whole height of the world instead of 256 blocks. |
+| `draw-default` | `false` | Whether players see the outline of their selection without typing //drawsel. |
+
+### `[outline]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `line-block` | `"minecraft:red_concrete"` | The block the lines of //drawsel are made of. Changes of this section show with the next change of the selection. |
+| `first-block` | `"minecraft:lime_stained_glass"` | The block around the first point. |
+| `point-block` | `"minecraft:light_blue_stained_glass"` | The block around all other points. |
+| `line-width` | `0.06` | How thick the lines are, in blocks. |
+
+### `[trace]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `max-range` | `300` | How many blocks away a block may be that a player looks at, for commands such as //hpos1. |
+
+### `[brush]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `allow-blocks` | `true` | Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush. |
+| `max-waiting` | `10` | How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do nothing. max-waiting of the limits holds too. |
+
+### `[butcher]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `default-radius` | `-1` | The radius of /butcher when none is typed. -1 means all loaded chunks of the world. |
+
+### `[tools]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `cycler-blocks` | `[]` | The blocks that /tool cycler works on, such as ["oak_stairs", "lever"]. With an empty list it works on all. The permission souledit.tool.cycler.any has the same effect for a single player. |
+| `deltree-max-blocks` | `10000` | How many blocks a tree may have that /tool deltree removes. A larger one stays. |
+| `deltree-range` | `64` | How far from the clicked block, in each direction, it looks for the tree. |
+| `info-max-length` | `1000` | How many characters of a block's data /tool info shows. |
+
+### `[superpickaxe]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `max-range` | `5` | How far /superpickaxe area and recursive may reach. |
+| `drops` | `true` | Whether a block that the super pickaxe breaks drops as an item. |
+| `drops-many` | `true` | The same for /superpickaxe area and recursive, which break many blocks at once. |
+
+### `[navigation]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `max-wall` | `6` | How thick a wall may be that /thru goes through, and how far away it may begin. |
+| `max-drop` | `2` | How many blocks lower than before the ground behind the wall may be. |
+| `hold` | `"glass"` | What keeps players up after /ceil and /up: "glass" puts a block of glass below their feet, "flight" lets them fly, if they may; for others it is glass too. |
+
+### `[naturalize]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ground` | `["#minecraft:dirt", "#minecraft:grass_blocks", "#minecraft:base_stone_overworld"]` | What //naturalize takes for ground and turns into grass, dirt and stone: blocks, and with # in front the tags of the game. |
+| `top` | `"minecraft:grass_block"` | The block on top. |
+| `soil` | `"minecraft:dirt"` | The block below it. |
+| `soil-depth` | `3` | How many layers of that there are. |
+| `stone` | `"minecraft:stone"` | The block of all deeper layers. |
+
+### `[plants]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `height` | `10` | How many blocks above and below you /forestgen and /pumpkins look for ground. |
+| `pumpkin-density` | `2.0` | In how many percent of the columns with grass /pumpkins starts a patch. |
+| `left-out` | `["minecraft:wither_rose"]` | Flowers that //flora does not plant. |
+
+### `[ores]`
+
+The veins of //ores, each with a name of your choice and the arguments of //ore: which blocks they replace, what they consist of, blocks per vein, how many may start in a chunk, in how many percent of the cases they do, lowest and highest height. If this section is there, only the veins it names count.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `coal` | `["##stone_ore_replaceables", "coal_ore", 16, 20, 100, 0, 192]` | Coal in stone. |
+| `copper` | `["##stone_ore_replaceables", "copper_ore", 10, 15, 100, -16, 112]` | Copper in stone. |
+| `deepslate-coal` | `["##deepslate_ore_replaceables", "deepslate_coal_ore", 16, 20, 100, 0, 192]` | Coal in deepslate. |
+| `deepslate-copper` | `["##deepslate_ore_replaceables", "deepslate_copper_ore", 10, 15, 100, -16, 112]` | Copper in deepslate. |
+| `deepslate-diamond` | `["##deepslate_ore_replaceables", "deepslate_diamond_ore", 6, 6, 100, -64, 16]` | Diamonds in deepslate. |
+| `deepslate-emerald` | `["##deepslate_ore_replaceables", "deepslate_emerald_ore", 2, 5, 100, 0, 256]` | Emeralds in deepslate. |
+| `deepslate-gold` | `["##deepslate_ore_replaceables", "deepslate_gold_ore", 8, 5, 100, -64, 32]` | Gold in deepslate. |
+| `deepslate-iron` | `["##deepslate_ore_replaceables", "deepslate_iron_ore", 8, 14, 100, -64, 72]` | Iron in deepslate. |
+| `deepslate-lapis` | `["##deepslate_ore_replaceables", "deepslate_lapis_ore", 6, 4, 100, -64, 64]` | Lapis lazuli in deepslate. |
+| `deepslate-redstone` | `["##deepslate_ore_replaceables", "deepslate_redstone_ore", 7, 10, 100, -64, 16]` | Redstone in deepslate. |
+| `diamond` | `["##stone_ore_replaceables", "diamond_ore", 6, 6, 100, -64, 16]` | Diamonds in stone. |
+| `emerald` | `["##stone_ore_replaceables", "emerald_ore", 2, 5, 100, 0, 256]` | Emeralds in stone. |
+| `gold` | `["##stone_ore_replaceables", "gold_ore", 8, 5, 100, -64, 32]` | Gold in stone. |
+| `iron` | `["##stone_ore_replaceables", "iron_ore", 8, 14, 100, -64, 72]` | Iron in stone. |
+| `lapis` | `["##stone_ore_replaceables", "lapis_ore", 6, 4, 100, -64, 64]` | Lapis lazuli in stone. |
+| `redstone` | `["##stone_ore_replaceables", "redstone_ore", 7, 10, 100, -64, 16]` | Redstone in stone. |
+
+### `[limits.default]`
+
+Limits for everybody but operators, who have souledit.limit.unrestricted. Only those of the history hold for operators and the console too. -1 means no limit. More groups can be added as [limits.\<name>]. A player with the permission souledit.limit.\<name> has the limits of that group instead of these, stricter ones too, and with several groups the most generous value of them. What a group does not name comes from here. //limits [player] shows what holds for a player.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `max-changes` | `10000000` | Changed blocks of an edit. |
+| `max-volume` | `50000000` | Blocks an edit may look at: the volume of the selection or shape. |
+| `max-waiting` | `10` | Edits of a player that wait behind the running one. |
+| `max-radius` | `256` | Radius of generation and utility commands. |
+| `max-brush-radius` | `6` | Size of brushes. |
+| `max-iterations` | `20` | Passes of smoothing. |
+| `max-clipboard` | `50000000` | Volume of a clipboard or a loaded schematic. |
+| `max-entities` | `1000` | Entities an edit creates. |
+| `max-block-entities` | `50000` | Block entities an edit creates. |
+| `max-points` | `20` | Points of polygon, convex and curve selections. |
+| `max-history-days` | `7` | Days of history kept per player. |
+| `max-history-mb` | `1024` | Megabytes of history kept per player. |
+| `max-schematics` | `200` | Number of schematics stored per player. |
+| `max-schematic-mb` | `200` | Megabytes of schematics stored per player. |
+
+---
+
+Written with `UPDATE_REFERENCE=1 cargo test --package=souledit-commands reference`.

@@ -1,0 +1,92 @@
+//! `docs/reference.md`: written from the descriptions of everything, and compared with them.
+
+use souledit_core::parse::Named;
+use souledit_core::{mask, pattern};
+use soulkit::message::Message;
+use soulkit::testing::{Reference, code};
+
+use crate::permissions::EXTRA;
+use crate::settings::Settings;
+use crate::testing::ENGLISH;
+use crate::{COMMANDS, biome, brush, chunk, clipboard, general, generation, history, navigation};
+use crate::{Command, pickaxe, region, schematic, selection, tool, utility};
+
+/// The areas of [`COMMANDS`] in the order of the page.
+const AREAS: [(&str, &[&Command]); 14] = [
+    ("General", general::COMMANDS),
+    ("Selection", selection::COMMANDS),
+    ("Region", region::COMMANDS),
+    ("Clipboard", clipboard::COMMANDS),
+    ("Schematics", schematic::COMMANDS),
+    ("History", history::COMMANDS),
+    ("Generation", generation::COMMANDS),
+    ("Brushes", brush::COMMANDS),
+    ("Tools", tool::COMMANDS),
+    ("Super pickaxe", pickaxe::COMMANDS),
+    ("Utility", utility::COMMANDS),
+    ("Biomes", biome::COMMANDS),
+    ("Chunks", chunk::COMMANDS),
+    ("Navigation", navigation::COMMANDS),
+];
+
+const ABOUT: &str = "\
+Every command, permission, pattern, mask and setting of SoulEdit. How they work together is in
+the [specification](specification.md).
+
+`<name>` has to be typed, `[name]` can be left out, `[name=2]` counts as 2 then, and of `[name…]`
+there can be several. Flags such as `-a` can stand anywhere, several together as `-ab`. What is
+listed with one slash can also be typed with two.";
+
+fn named<P>(page: &mut Reference<'_>, all: &[&Named<P>]) {
+    let rows: Vec<_> = all
+        .iter()
+        .map(|named| {
+            let forms: Vec<_> = named
+                .names
+                .iter()
+                .map(|name| code(&format!("{name}{}", named.usage)))
+                .collect();
+            let help = page.prose(&Message::new(named.text));
+            [forms.join(", "), code(named.example), help]
+        })
+        .collect();
+    page.table(["Form", "Example", "What it is"], rows);
+}
+
+#[test]
+fn the_reference_is_up_to_date() {
+    let listed: usize = AREAS.iter().map(|(_, commands)| commands.len()).sum();
+    assert_eq!(listed, COMMANDS.concat().len(), "an area is missing");
+
+    let mut page = Reference::new("Reference", ABOUT, &ENGLISH);
+    for (title, commands) in AREAS {
+        page.section(title, "");
+        page.commands(commands.iter().copied());
+    }
+    page.section(
+        "Patterns",
+        "Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`) with \
+         shares (`70%stone,30%dirt`), and tags (`##wool`).",
+    );
+    named(&mut page, pattern::named::ALL);
+    page.section(
+        "Masks",
+        "Besides these: blocks and tags as in patterns, `!` for what does not match, a comma for \
+         \"or\" and a space for \"and\".",
+    );
+    named(&mut page, mask::named::ALL);
+    page.section(
+        "Permissions",
+        "Operators have all of them by default, nobody else any. With a permission \
+         plugin that knows wildcards, `souledit.*` and `souledit.<area>.*` give all below. `souledit.limit.<group>` gives the limits of a group \
+         from the settings `[limits.<group>]`.",
+    );
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    page.permissions(COMMANDS, EXTRA, "souledit", format!("{root}/crates"));
+    page.section(
+        "Settings",
+        "They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.",
+    );
+    page.settings::<Settings>();
+    page.check(format!("{root}/docs/reference.md"));
+}

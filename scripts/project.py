@@ -17,6 +17,8 @@ TARGET = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
 PLUGIN = next(p.parent for p in [ROOT / "package", *ROOT.glob("examples/*/package")] if p.is_dir())
 ID = tomllib.loads((PLUGIN / "package/plugin.toml").read_text())["id"]
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+# What the tests of the plugin's commands compare with the code.
+COMPARED = ("lang/", "docs/reference.md")
 LOCKED = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
 
 
@@ -61,7 +63,7 @@ def affected():
         owner = next((name for folder, name in folders.items() if file.startswith(folder)), None)
         if owner:
             hit.add(owner)
-        elif file.startswith("lang/") and f"{ID}-commands" in packages:
+        elif file.startswith(COMPARED) and f"{ID}-commands" in packages:
             hit.add(f"{ID}-commands")
         elif not file.startswith("docs/") and not file.endswith(".md"):
             return sorted(packages)
