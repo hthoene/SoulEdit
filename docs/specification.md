@@ -1,0 +1,1258 @@
+# SoulEdit: behaviour specification
+
+The scope of the first version follows the recommendations in section 22. How it is built says the [architecture plan](architecture.md).
+
+This document says **what** SoulEdit does, not how. Command names, arguments and effects follow what Minecraft builders already know; every description, algorithm and text here is our own. Where the known behaviour is unclear or unhelpful, this document decides, and section 20 lists the deliberate differences.
+
+## Contents
+
+1. How to read the entries
+2. Common rules (sender, arguments, coordinates, edits, limits, messages)
+3. Patterns
+4. Masks
+5. Expressions
+6. Selection
+7. Region commands
+8. Clipboard
+9. Schematics
+10. Generation
+11. Brushes
+12. Tools and super pickaxe
+13. Utility
+14. Biomes
+15. Chunks
+16. Navigation
+17. History
+18. General and session
+19. What the engine has to provide
+20. Deliberate differences
+21. Later, with reasons
+22. Decisions on the scope
+23. Permissions and limits at a glance
+
+---
+
+## 1. How to read the entries
+
+Each command starts with a line like this:
+
+> **`//set <pattern>`** (alias) · `souledit.region.set` · core · world · undo
+
+- `<x>` is required, `[x=5]` optional with its default, `[-a]` a flag, `[-m <mask>]` a flag with a value.
+- **Priority:** `core` (without it the plugin is not usable), `common` (builders miss it soon), `rare` (specialists, can come last).
+- **Sender:** `any` (also the console), `world` (the console too, once it has chosen a world with `//world` and, where needed, a selection), `player` (needs a body: a position, a view direction or a held item).
+- **Undo:** `undo` (one history entry, `//undo` restores everything), `no undo` (does not change the world), `not undoable` (changes something `//undo` cannot restore; the command says so).
+
+"The common edge cases apply" means section 2.8.
+
+## 2. Common rules
+
+### 2.1 Names and slashes
+
+- A command shown as `//name` is typed with two slashes: its registered name is `/name`. A command shown as `/name` also answers to `//name`. Commands shown with `//` do not answer to one slash, so they do not collide with Vanilla (`/fill`) or other plugins.
+- Short names made of symbols (`//`, `/;`, `/,`, `/!`) are ordinary aliases. The foundation has to confirm that Soulshale and the client accept them as root names; if not, that is a Soulshale report and only the alias waits.
+- If another plugin already owns a single-slash name, the `//` form still works.
+
+### 2.2 Arguments
+
+- Arguments are separated by spaces. A space inside `"…"`, `'…'`, `[…]`, `{…}` or `(…)` does not separate. `\` takes the next character literally.
+- Flags are one letter, may be combined (`-ae`) and may stand anywhere **before** an argument that takes the rest of the line. A token counts as flags only if it consists of `-` and letters; `-5` is a number, `-(x^2)` an expression. `--` ends the flags (needed for an expression such as `-x`).
+- An unknown flag, a surplus argument or a missing argument is an error that names the token and shows the usage. Nothing is edited then.
+- The **last** argument of type expression, search text or command line takes the rest of the line, so it needs no quotes. Flags after it belong to it.
+- Every argument has suggestions: blocks, states and their values, tags, biomes, named patterns and masks, schematic names, directions, tree types. Suggestions are found off the tick and only offer what the player may use.
+
+### 2.3 Types
+
+| Type | Form | Notes |
+|---|---|---|
+| integer, number | `5`, `-3`, `2.5` | A number outside the allowed range is an error, never clamped silently. |
+| radius | `5`, `4.5` | At least 0. A radius r covers blocks whose centre lies within r + 0.5 of the centre block's centre, so 0 is one block and decimals fine-tune the edge. |
+| radii | `5` or `5,3` or `5,3,7` | Cylinder and cone: north-south, east-west. Sphere: north-south, up-down, east-west. One value counts for all. |
+| direction | `north n`, `south s`, `east e`, `west w`, `up u`, `down d`, `northeast ne` …, `forward f me`, `back b`, `left l`, `right r` | Not case-sensitive. Relative ones follow the player's view: looking more than 67.5° up or down gives up or down, otherwise the nearest of the four compass directions. Diagonals only where the entry says so. |
+| directions | `n,e,up` | List; the command runs for each. |
+| offset | a direction (diagonals allowed) or `x,y,z` | `^l,u,f` counts left, up and forward from the player's view. |
+| coordinates | `x,y,z` | `~` and `~5` are relative to the sender's block position. |
+| block position | the block the player's feet are in | |
+| target block | first block in the view direction that matches the trace rule | Default rule: not air; the outline counts, so grass is hit. Default range 300 (`trace.max-range`). |
+| pattern, mask, expression | sections 3 to 5 | |
+| biome | `plains`, `minecraft:plains`, `mypack:hills` | Only biomes of the server's registry. |
+| tree type | section 10.3 | |
+| world | dimension id or world name | |
+| page | `-p 2` | Lists show 8 lines per page with clickable arrows; the console gets plain text. A page beyond the end is an error that names the last page. |
+
+### 2.4 Placement position
+
+Commands that build "where you are" (spheres, cylinders, pyramids, forests, holes, `//paste`) use the **placement position**: by default the player's block position. `/toggleplace` and `/placement` change it (section 18). The console has none until `/placement` names one that works without a body (`pos1`, `min`, `max`, `world`).
+
+### 2.5 Sessions
+
+Every player and the console has a session: selection per world, wand settings, clipboard, history, global mask, bound tools, limits set by themselves, placement, side effects, world override.
+
+- Sessions survive a relog and a server restart (history and clipboard on disk, the rest as a small file).
+- A session unused for `session.keep-days` (default 14) is deleted, with its history and clipboard.
+- The selection belongs to a world. Changing worlds shows the selection of the new world; the old one stays.
+- A command takes its inputs (region, pattern, mask, clipboard) as copies when it starts. Later changes to the selection or clipboard do not affect a running edit.
+
+### 2.6 What an edit is
+
+Every command, tool click or brush stroke that changes the world is one **edit** with one history entry.
+
+1. **Reads see the world as it was before the edit.** An edit never sees its own changes, unless its entry describes several passes (`//smooth 5`). `//replace ~spawner glowstone` therefore adds exactly one layer, whatever the order of chunks.
+2. **Random choices depend only on the edit's seed and the position**, not on the order in which blocks are computed. Undo followed by redo gives the same blocks.
+3. **Blocks are set silently:** no neighbour updates, no drops, no block-placed effects. Sand floats, water does not flow and fences keep their connections until something updates them. `//perf updates on` or `//update` runs updates (section 18).
+4. **Light, heightmaps and points of interest** always follow the new blocks.
+5. **Block entities:** a new block gets fresh data, or the data of the pattern or clipboard. The data of the replaced block goes to history; containers do not drop their contents. If only the state changes and the block stays the same kind (`^[facing=east]`), its data is kept.
+6. A position whose new block equals the old one (state and block entity data) is **not a change**: it does not count for limits, history or the result message.
+7. Players inside newly placed blocks are not moved; `/unstuck` helps.
+8. The global mask, the tool's mask, the allowed area of protection plugins and the world height apply to every edit, on top of the command's own mask.
+
+### 2.7 Running, waiting, cancelling
+
+- An edit is computed off the tick and applied in slices within a time budget per tick. The command returns at once; the result message comes when the edit is done.
+- Edits of one session run one after another in the order given. `//undo` directly after a large `//set` waits its turn and then takes that edit back.
+- Edits of different sessions run at the same time, unless their areas overlap; then the later one waits, but only for the chunk columns the earlier one is working on.
+- From two seconds on, the player sees the progress in the action bar (percentage, blocks per second, waiting edits).
+- `//cancel` stops the running edit and drops the waiting ones. What was already written stays and is one normal history entry, so `//undo` cleans it up.
+- Log out: running edits finish. Server stop: the edit stops at a slice boundary, its history entry is completed first. Crash: the history on disk is written before the world changes, so the part already applied can be undone after the start.
+
+### 2.8 Common edge cases
+
+These apply to every edit; entries only name what differs.
+
+| Situation | Behaviour |
+|---|---|
+| No or incomplete selection | Error that says which point is missing and how to set it. No edit. |
+| Selection in another world than the session's | Treated as no selection. |
+| Empty clipboard | Error that names `//copy` and `/schem load`. |
+| Below or above the world | Those positions are skipped. If any were skipped, the result message says so. If the whole area lies outside, error. |
+| Beyond ±30,000,000 blocks | Error before the edit starts. |
+| Unloaded chunks | Loaded without holding up the tick, kept only while needed. Never generated ones are generated first; `chunks.generate-missing = false` skips them and the message gives their number. |
+| World unloaded during the edit | The edit ends with an error; its history entry is kept and fails with a clear message while the world is missing. |
+| Selection larger than the limit | Error before the edit, with size and limit. |
+| Change limit reached during the edit | The edit stops there. What was written stays, can be undone, and the message says that it is incomplete. |
+| Nothing matches | Success message with 0 blocks, no history entry. |
+| Forbidden block in a pattern (`blocks.disallowed`) | Error before the edit; `souledit.anyblock` allows it. |
+| Console without `//world` | Error that names `//world <world>`. |
+| Console and a `player` command | Error: needs a player in the game. |
+| Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. |
+| Permission missing | The command does not appear in suggestions and answers as unknown to that player. |
+
+### 2.9 Limits
+
+Limits come from named groups in the configuration (`limits.default`, `limits.<name>`). A player gets every group for which they hold `souledit.limit.<name>`; of several, the most generous value counts. `souledit.limit.unrestricted` lifts all of them. -1 means unlimited.
+
+| Limit | Default | Counts |
+|---|---|---|
+| `max-changes` | 10,000,000 | changed positions per edit |
+| `max-volume` | 50,000,000 | positions an edit may look at (volume of the selection or shape) |
+| `max-waiting` | 10 | edits of a session that wait behind the running one; more are refused |
+| `max-radius` | 256 | radii of generation and utility commands |
+| `max-brush-radius` | 15 | brush size |
+| `max-iterations` | 20 | smoothing and morph passes |
+| `max-clipboard` | 50,000,000 | volume of a clipboard or a loaded schematic |
+| `max-entities` | 1,000 | entities an edit creates |
+| `max-block-entities` | 50,000 | block entities an edit creates |
+| `max-points` | 64 | points of polygon, convex and curve selections |
+| `max-history-days`, `max-history-mb` | 7, 1024 | history kept per player; the oldest entries go first |
+| `max-schematics`, `max-schematic-mb` | 200, 200 | stored files per player and their total size |
+
+Operators have `souledit.limit.unrestricted` by default; everybody else gets `limits.default`.
+
+### 2.10 Messages
+
+All texts are our own, live in language files (`en_us` and `de` from the start) and reach each player in the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are resolved before the arguments of the message are inserted.
+
+## 3. Patterns
+
+A pattern answers, for each position, which block goes there.
+
+### 3.1 Grammar
+
+```ebnf
+pattern   = choice , { "," , choice } ;
+choice    = [ number , "%" ] , element ;
+element   = block | random-state | tag | apply | clipboard | named | biome | group ;
+
+block     = ( block-id | "hand" | "offhand" | "pos1" | "slot" , digits ) ,
+            [ states ] , [ snbt-compound ] , { "|" , text } ;
+states    = "[" , state , { "," , state } , "]" ;
+state     = name , "=" , value ;
+random-state = "*" , block-id , [ states ] ;
+tag       = "##" , [ "*" ] , tag-id ;
+apply     = "^" , ( block-id | "##" , tag-id ) , [ states ]
+          | "^" , states ;
+clipboard = ( "#clipboard" | "#copy" ) , [ "@" , "[" , int , "," , int , "," , int , "]" ] ;
+named     = "#" , name , { "[" , argument , "]" } ;
+biome     = "$" , biome-id ;
+group     = "[" , pattern , "]" ;
+block-id  = [ namespace , ":" ] , path ;
+```
+
+Ids without a namespace mean `minecraft:`. Input is not case-sensitive, except in text and SNBT. Spaces around commas are allowed inside quotes or brackets.
+
+### 3.2 Meaning
+
+| Form | Meaning |
+|---|---|
+| `stone` | That block; states not named get the block's default. |
+| `spruce_stairs[facing=west,half=top]` | With these states. An unknown state or value is an error that lists the valid ones. |
+| `chest{…}` | With this block entity data (SNBT), merged over the fresh data. Needs `souledit.nbt`. Blocks without a block entity refuse it. |
+| `oak_sign\|Line 1\|\|Line 3` | Sign text, front side, up to four lines. `player_head\|Name` sets the skin, `spawner\|squid` the mob. No `souledit.nbt` needed: only plain text, never click actions. |
+| `hand`, `offhand`, `slot5` | The block of the held item or of hotbar slot 1 to 9, default states. States and data in the pattern go on top. No block in the hand: error. |
+| `pos1` | The block at the first position, with states and data. |
+| `stone,dirt,andesite` | Random with equal shares. |
+| `70%stone,30%dirt` | Weighted; weights are shares of their sum, whatever it is. Without a weight, a choice counts 1. A single weighted choice (`5%dirt`) is an error that points to the mask `%5`, since it would be plain `dirt`. |
+| `*oak_log` | A random state of the block for each position. Fixed states are kept: `*oak_stairs[half=top]`. |
+| `##wool`, `##*slabs` | A random block of the tag in its default state, or in a random state. An empty tag is an error. |
+| `^acacia_stairs` | Changes the kind of the existing block and keeps every state the new kind also has. |
+| `^[waterlogged=false]` | Changes only these states, where the existing block has them; other blocks stay. |
+| `^##stairs` | As `^kind`, with a random kind of the tag per position. |
+| `#clipboard`, `#clipboard@[2,0,1]` | The clipboard repeated endlessly in all directions, aligned to the lowest corner of the edit, optionally shifted. Includes block entities. |
+| `$desert`, `#biome[desert]` | Sets only the biome of the position (section 14 on its resolution). |
+
+Two choices side by side can combine block and biome: `#all[stone][$desert]` applies all of its arguments at every position.
+
+### 3.3 Named patterns
+
+| Name | Arguments | Meaning | Priority |
+|---|---|---|---|
+| `#existing` | | Keeps the block that is there. Useful in lists: `90%#existing,10%moss_block`. | common |
+| `#all` | `[p1][p2]…` | Applies every pattern in order; later ones win where they set the same thing. | rare |
+| `#mask` | `[mask][yes][no]` | One of two patterns, depending on the mask. | common |
+| `#offset` | `[dx][dy][dz][p]` | Asks `p` at the shifted position. | common |
+| `#spread` | `[dx][dy][dz][p]` | Asks `p` at a random position within these distances. | common |
+| `#surfacespread` | `[distance][p]` | As `#spread`, but only among exposed blocks. | rare |
+| `#solidspread` | `[dx][dy][dz][p]` | As `#spread`, but only results that are solid; otherwise the block stays. | rare |
+| `#linear` | `[p1,p2,…]` | Takes the choices in turn, counted by the position in the edit's box (x, then z, then y). Weights count as repetitions. | common |
+| `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
+| `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
+| `#simplex`, `#perlin`, `#voronoi`, `#rmf` | `[scale=10][p…]` | Picks from the list by a smooth noise; neighbours tend to get the same block. Larger scale, larger patches. | common |
+| `#relative` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. | rare |
+| `#!x`, `#!y`, `#!z` | `[p]` | Hides one coordinate from `p`: the same result along that axis. `#!y[…]` gives columns. | rare |
+| `#buffer`, `#buffer2d` | `[p]` | Per tool binding, changes each position (each column) at most once until the tool is bound again. | rare |
+| `#color` | `[r][g][b]` or `[#hex]` | The full, opaque block whose colour is nearest. | rare |
+| `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor` | amounts as numbers 0 to 100 or a colour | Swaps the existing block for the one nearest to its changed colour. | rare |
+
+An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Block colours come from a table we derive ourselves; the server's map colours are the coarse fallback.
+
+## 4. Masks
+
+A mask answers, for a position, whether an edit may touch it (or whether a block belongs to a set).
+
+### 4.1 Grammar
+
+```ebnf
+mask    = term , { and , term } ;
+and     = " " , { " " } | "&" ;
+term    = prefix , ( term | args ) | atom , [ "," , term ] ;
+prefix  = "!" | ">" | "<" | "~" ;
+args    = group , { "[" , number , "]" } ;
+atom    = block-id , [ states ] | "##" , tag-id | "^" , [ "=" ] , states
+        | "%" , number | "$" , biome-id | "=" , expression
+        | "#" , name , { "[" , argument , "]" }
+        | "/" , "[" , bound , "]" , "[" , bound , "]"
+        | "true" | "false" | group ;
+group   = "[" , mask , "]" ;
+```
+
+- A **comma** means "or", a **space** or `&` means "and". "Or" binds tighter: `stone,dirt >air` is (stone or dirt) and above air.
+- A **prefix** applies to everything after it up to the end of its term: `!dirt,stone` is neither dirt nor stone, `stone,!dirt` is stone or not dirt. Brackets limit it: `![dirt],stone`.
+- An **expression** runs to the next space or comma outside its brackets. An expression with spaces goes in brackets: `=(y < 64)`.
+- As a command argument a mask with spaces needs quotes: `//replace "stone <air" dirt`.
+
+### 4.2 Meaning
+
+| Form | Matches | Priority |
+|---|---|---|
+| `oak_fence` | The block in any state. | core |
+| `oak_fence[east=true]` | Only with these states; others may be anything. | core |
+| `##planks` | Any block of the tag. | core |
+| `!m` | What `m` does not match. | core |
+| `>m`, `<m` | The block directly above (below) a block that matches `m`. | core |
+| `~m`, `~[m][min=1][max=6]` | At least one, or min to max, of the six direct neighbours match `m`. | common |
+| `^[open=false]` | Blocks with this state value, and blocks that do not have the state at all. | common |
+| `^=[open=false]` | Only blocks that have the state with this value. | common |
+| `%50` | A random half (0 to 100, decimals allowed), decided per position and edit. | common |
+| `$plains` | Blocks in this biome. | common |
+| `=y<64` | Expression over world coordinates `x`, `y`, `z`; result above 0 matches. | common |
+| `/[0d][45d]`, `/[3][20]` | Surface slope in degrees, or height difference in blocks to the neighbouring columns within two blocks. | rare |
+| `true`, `false` | Always, never. | rare |
+
+### 4.3 Named masks
+
+| Name | Matches | Priority |
+|---|---|---|
+| `#existing` | Every block but the kinds of air (`air`, `cave_air`, `void_air`). | core |
+| `#air` | The kinds of air. | core |
+| `#solid` | Blocks that stop movement. | common |
+| `#fullcube` | Blocks whose collision shape fills the whole cube. | common |
+| `#liquid` | Water and lava, source or flowing. | common |
+| `#surface`, `#exposed` | Non-air blocks with air on at least one of six sides. | common |
+| `#wall` | Non-air blocks with air on at least one horizontal side. | rare |
+| `#region`, `#sel`, `#selection` | The selection as it is when the mask is set. | common |
+| `#dregion`, `#dsel`, `#dselection` | The current selection at the time of each edit. | common |
+| `#clipboard` | Positions whose block equals the clipboard's, the clipboard lying at its original place. | rare |
+| `#offset[dx][dy][dz][m]` | `m` at the shifted position. | common |
+| `#simplex[scale=10][min=0][max=100]` | Noise value in the range: connected patches instead of single blocks. | common |
+| `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range. | rare |
+| `#id`, `#state` | Same kind, or same state, as the clicked block (tools and brushes). | common |
+| `#distance[min][max]` | Distance from the clicked block or the placement position. | rare |
+| `#xaxis`, `#yaxis`, `#zaxis` | Same x, y or z line as the clicked block. | rare |
+
+### 4.4 Where masks apply
+
+- **Target** masks (`//gmask`, `/mask`, `//replace`) look at the world before the edit.
+- **Source** masks (`-m` of `//copy`, `//paste`, `//stack` …, `//gsmask`, `/smask`) look at the block that is about to be moved or placed. Neighbour masks then look at the neighbours inside the source, coordinates are those of the source for copying and those of the target for pasting.
+- All masks that apply are joined with "and".
+- `#dregion` without a selection matches nothing; `#region` without a selection is an error when the mask is set.
+- Masks that need a clicked block are errors in commands without one.
+- A mask that reads neighbours may look into chunks outside the selection. The engine loads them; beyond the world's height counts as `void_air`.
+
+## 5. Expressions
+
+A small calculating language on 64-bit floating point numbers, used by `//generate`, `//generatebiome`, `//deform`, `//calc`, the `=` mask and the deform brush.
+
+### 5.1 Grammar
+
+```ebnf
+program    = statement , { [ ";" ] , statement } , [ ";" ] ;
+statement  = block | if | while | do | for | "break" | "continue"
+           | "return" , [ expr ] | expr ;
+block      = "{" , { statement , [ ";" ] } , "}" ;
+if         = "if" , "(" , expr , ")" , statement , [ [ ";" ] , "else" , statement ] ;
+while      = "while" , "(" , expr , ")" , statement ;
+do         = "do" , statement , [ ";" ] , "while" , "(" , expr , ")" ;
+for        = "for" , "(" , expr , ";" , expr , ";" , expr , ")" , statement
+           | "for" , "(" , name , "=" , expr , "," , expr , ")" , statement ;
+expr       = operators of 5.2 over number | name | call | "(" , expr , ")" ;
+call       = name , "(" , [ expr , { "," , expr } ] , ")" ;
+```
+
+Two statements need the `;` between them unless the first ends with `}`. The value of a program is that of `return`, otherwise of the last statement executed. Numbers: `1`, `.5`, `2.5e-3`. Names are case-sensitive.
+
+### 5.2 Operators, tightest first
+
+| Level | Operators | Associates |
+|---|---|---|
+| 1 | postfix `x!` (factorial), `x++`, `x--` | left |
+| 2 | prefix `-x`, `+x`, `!x`, `~x`, `++x`, `--x` | right |
+| 3 | `^` (power) | right |
+| 4 | `*` `/` `%` | left |
+| 5 | `+` `-` | left |
+| 6 | `<<` `>>` | left |
+| 7 | `<` `>` `<=` `>=` | left |
+| 8 | `==` `!=` `~=` (nearly equal) | left |
+| 9 | `&&` | left |
+| 10 | `\|\|` | left |
+| 11 | `a ? b : c` | right |
+| 12 | `=` `+=` `-=` `*=` `/=` `%=` `^=` | right |
+
+- A sign binds tighter than the power: `-x^2` is `(-x)^2`. Formulas builders share rely on this; `0-x^2` or `-(x^2)` gives the other reading.
+- Above 0 is true, everything else (also NaN) is false; comparisons give 1 or 0. `&&`, `||` and `?:` evaluate only what they need.
+- `~=` holds when the difference is at most 0.000001 times the larger magnitude (at least 1).
+- `~`, `<<` and `>>` work on 32-bit integers. `!` directly before `=` is always read as `!=`.
+- Assigning creates a variable; reading an unknown one is an error. Constants `pi`, `e`, `true`, `false` cannot be assigned.
+- Division by zero gives infinity or NaN and counts as "not part of the shape", never as an error.
+
+### 5.3 Functions
+
+- **Numbers:** `abs acos asin atan atan2(y,x) cbrt ceil cos cosh exp floor ln log log10 max min rint round sin sinh sqrt tan tanh`; `max` and `min` take two or more values; `log` is the natural logarithm; angles in radians.
+- **Variables:** `rotate(x,y,angle)` turns the pair in place, `swap(x,y)` exchanges it. Arguments must be variables.
+- **Random:** `random()` in [0, 1), `randint(n)` whole number in [0, n). Both follow rule 2 of section 2.6.
+- **Noise:** `perlin(seed,x,y,z,frequency,octaves,persistence)`, `voronoi(seed,x,y,z,frequency)`, `ridgedmulti(seed,x,y,z,frequency,octaves)`. Our own implementations: values lie in the usual range but are not number for number those of other programs.
+- **World:** `query(x,y,z,type,data)`, `queryRel(dx,dy,dz,type,data)`, `queryAbs(x,y,z,type,data)` return whether the block has this pre-1.13 number and data value; -1 matches everything; a variable given for `type` or `data` receives the value. Blocks without an old number report -1. Air is 0, which covers the most common use.
+- **Memory:** `megabuf(i)`, `megabuf(i,v)` and `closest(x,y,z,index,count,stride)` on a buffer of 65,536 numbers per evaluation. The variants with `g` in front (`gmegabuf`, `gclosest`) share a buffer for the whole edit; because the engine computes in parallel, an expression that writes to it is computed on one thread.
+
+### 5.4 Limits
+
+- Each loop runs at most 256 times per entry and one evaluation at most 100,000 steps. Exceeding it stops the edit with an error before anything is written, or ends it as incomplete if writing has begun.
+- An expression is checked completely before the edit starts; errors name the character position.
+
+### 5.5 Coordinates in shapes
+
+`//generate`, `//generatebiome` and `//deform` offer four coordinate systems:
+
+| Flag | Origin | Unit |
+|---|---|---|
+| none | centre of the selection | half its size per axis: the lowest block is -1, the highest +1; on an axis of one block the value is 0 |
+| `-r` | world origin | one block |
+| `-o` | placement position | one block |
+| `-c` | centre of the selection | one block |
+
+More than one of `-r`, `-o`, `-c` is an error.
+
+## 6. Selection
+
+### 6.1 Shapes
+
+`//sel <shape>` chooses how clicks and positions form a region. "First" is left click, `//pos1`, `//hpos1`; "second" is right click, `//pos2`, `//hpos2`.
+
+| Shape | First | Second | A block belongs to it when | Priority |
+|---|---|---|---|---|
+| `cuboid` | corner 1 | corner 2 | it lies between both corners, inclusive | core |
+| `extend` | starts over with one block | grows the box to include the point | as cuboid | common |
+| `poly` | starts over with the first point | adds a point; the height grows to include it | its column's centre lies in the polygon or on its edge, and its y in the height range | common |
+| `ellipsoid` | centre | sets the radius of each axis to the distance from the centre, never smaller than before | (dx/(rx+0.5))² + (dy/(ry+0.5))² + (dz/(rz+0.5))² ≤ 1 | common |
+| `sphere` | centre | radius = distance to the point, rounded up | as ellipsoid with equal radii | common |
+| `cyl` | centre, height of one block | x and z radii as for the ellipsoid; the height grows to include the point | the ellipse test on x and z, and y in the height range | common |
+| `convex` (`hull`, `polyhedron`) | starts over with the first point | adds a point | it lies in the convex hull of all points or touches it; fewer than four points, or points in one plane, count as that point, line or area | common |
+| `fuzzy[=<mask>]` | selects all connected blocks of the clicked kind (or matching the mask), up to `max-volume` | adds the connected blocks of another click | it was reached | rare |
+
+- The order of points is kept, because `//curve` and `//line` use it.
+- An incomplete selection (one corner, a centre without radius) is an error for region commands. For `ellipsoid`, `sphere` and `cyl` a centre alone is a complete region of radius 0.
+- Points may lie above or below the world; edits skip those parts.
+
+### 6.2 Commands
+
+> **`//wand [-n]`** · `souledit.selection.wand` · core · player · no undo
+
+Gives the selection wand (`wand.item`, default `wooden_axe`), with `-n` the navigation wand (`wand.navigation-item`, default `compass`). It goes to a free slot, first the hotbar, and is selected there; an inventory without space is an error. Any item of this kind works as a wand while the player holds `souledit.selection.wand` and has not bound another tool to it. Left click sets the first, right click the second position; the click itself does nothing else (no block breaks, no strip of logs). Both hands sending the same right click count once.
+
+> **`//pos1 [coordinates]`**, **`//pos2 [coordinates]`** · `souledit.selection.pos` · core · any (console with coordinates) · no undo
+
+Sets the first or second point to the coordinates or the player's block position. The answer shows the point and, once the region is complete, its volume. Setting the same point again says so and changes nothing.
+
+> **`//pos <pos1> [pos2…] [-s <shape>]`** · `souledit.selection.pos` · rare · any · no undo
+
+Sets several points at once, the first as first point, the others in order as second points. `-s` switches the shape before.
+
+> **`//hpos1`**, **`//hpos2`** · `souledit.selection.hpos` · core · player · no undo
+
+As `//pos1` and `//pos2` with the target block. No block in range: error.
+
+> **`//chunk [coordinates] [-s] [-c]`** · `souledit.selection.chunk` · common · any (console with coordinates) · no undo
+
+Selects the whole chunk the player is in, from the lowest to the highest block of the world, as a cuboid. Coordinates `x,z` (or `x,y,z`, y ignored) choose another chunk; with `-c` they are chunk coordinates. `-s` grows the current selection to all chunks it touches and to full height.
+
+> **`//sel [shape] [-d]`** (`/;`, `//desel`, `//deselect`) · `souledit.selection.sel` · core · any · no undo
+
+Without a shape: clears the selection, keeps the shape. With one: switches and converts what can be converted (from any complete shape to its bounding box for `cuboid` and `extend`; from `cuboid` to the ellipsoid, cylinder or polygon that fills the box; otherwise empty). `-d` also makes it the player's default shape. An unknown shape lists all with one line each.
+
+> **`//expand <amount> [reverse] [directions=me]`**, **`//expand vert`** · `souledit.selection.expand` · core · any (console with a direction) · no undo
+
+Moves the side in that direction outwards by `amount`, and with `reverse` the opposite side by that much. `vert` selects the full height of the world. A second value that is not a number is read as direction. Negative amounts are errors that name `//contract`. By shape: `cuboid` and `extend` accept every direction (diagonals move two sides); `poly` only up and down; `cyl` up and down freely, sideways only when both opposite sides grow equally; `ellipsoid` and `sphere` only when opposite sides grow equally; `convex` and `fuzzy` not at all. What a shape cannot do is an error that says so. In `extend`, clicks go on from the new box.
+
+> **`//contract <amount> [reverse] [directions=me]`** · `souledit.selection.contract` · core · any (console with a direction) · no undo
+
+Shrinks: the side **opposite** to the direction moves in that direction, so `//contract 10 down` takes ten layers off the top. `reverse` moves the other side against it. A region never gets smaller than one block; shrinking further is an error and changes nothing. Shapes as for `//expand`.
+
+> **`//shift <amount> [directions=me]`** · `souledit.selection.shift` · core · any (console with a direction) · no undo
+
+Moves the selection without its blocks. Works for every shape but `fuzzy`; diagonals allowed.
+
+> **`//outset <amount> [-h] [-v]`**, **`//inset <amount> [-h] [-v]`** · `souledit.selection.outset`, `souledit.selection.inset` · common · any · no undo
+
+Grows or shrinks on all six sides, with `-h` only the four horizontal ones, with `-v` only up and down. Both flags together equal none. Rules of `//expand` and `//contract`.
+
+> **`//trim [mask=#existing]`** · `souledit.selection.trim` · rare · world · no undo
+
+Shrinks a cuboid to the smallest box that contains every matching block of it. No match: error, selection unchanged. Other shapes: error.
+
+> **`//size [-c]`** · `souledit.selection.size` · core · any · no undo
+
+Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
+
+> **`//count <mask>`** · `souledit.selection.count` · common · world · no undo
+
+Number and share of blocks in the selection that match.
+
+> **`//distr [-c] [-d] [-m <mask>] [-p <page>]`** · `souledit.selection.distr` · common · world · no undo
+
+Table of block kinds with number and percentage, most frequent first, then by name. `-d` separates states, `-c` counts the clipboard, `-m` only matching blocks. `-p` shows a page of the last result without counting again; without a last result it is an error.
+
+> **`//drawsel [on|off]`** · `souledit.selection.draw` · common · player · no undo
+
+Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Default from `selection.draw-default` (on). Off also hides points.
+
+Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; not generated chunks count as empty and are named in the message.
+
+**The engine provides:** exact, fast "is this block inside" and "rows inside this chunk section" for each shape; reading any number of chunks off the tick; a client-only outline.
+
+## 7. Region commands
+
+All need a complete selection. Undo covers every one of them. The common edge cases apply.
+
+> **`//set <pattern>`** · `souledit.region.set` · core · world · undo
+
+Sets every block of the region.
+
+> **`//replace [mask=#existing] <pattern>`** (`//re`, `//rep`) · `souledit.region.replace` · core · world · undo
+
+Sets every block of the region that matches the mask. With one argument it is the pattern.
+
+> **`//walls <pattern>`** · `souledit.region.walls` · core · world · undo
+
+Sets every block of the region that has at least one horizontal neighbour outside it: the four sides of a cuboid, the mantle of a cylinder, without floor and ceiling.
+
+> **`//faces <pattern>`** (`//outline`) · `souledit.region.faces` · core · world · undo
+
+Sets the six sides of the selection's bounding box, also for other shapes.
+
+> **`//overlay <pattern>`** · `souledit.region.overlay` · core · world · undo
+
+In each column: finds the highest non-air block of the region and puts the pattern on top of it, if that place is air. The place may be one above the selection. A column whose block directly above the selection is not air, with the region full to the top, stays unchanged.
+
+> **`//lay <pattern>`** · `souledit.region.lay` · rare · world · undo
+
+As `//overlay`, but replaces that highest block instead of covering it.
+
+> **`//center <pattern>`** (`//middle`) · `souledit.region.center` · common · world · undo
+
+Sets the middle of the bounding box: one block per axis of odd length, two per axis of even length, so one to eight blocks.
+
+> **`//naturalize`** · `souledit.region.naturalize` · common · world · undo
+
+In each column, counted from the uppermost block of natural ground (tags of dirt-like and stone-like blocks, configurable as `naturalize.ground`): the first becomes `grass_block`, the next three `dirt`, all deeper ones `stone`. Other blocks (ores, planks, plants) stay but do not restart the count. Water or solid blocks directly on top give `dirt` instead of `grass_block`.
+
+> **`//smooth [iterations=1] [mask]`** · `souledit.region.smooth` · core · world · undo
+
+Smooths terrain by height. For each column of the bounding box the height is that of the highest block matching the mask (default: solid blocks that are not logs or leaves). Each pass averages the heights with a 5×5 Gaussian kernel; at the edge the nearest column counts again. Afterwards each column is brought to its new height, rounded: its top layer (the surface block and up to three blocks below) moves along; a gap below is filled with the block that lay under it, a surplus is removed from below it. Blocks directly on top of the old surface (plants, snow) move along. Where ground gives way, the block that was above it (air or fluid) fills in. Columns without a match stay. Heights never leave the selection.
+
+> **`//snowsmooth [iterations=1] [-l <blocks=1>] [-m <mask>]`** · `souledit.region.snowsmooth` · rare · world · undo
+
+As `//smooth`, but keeps the fraction of the height and shows it as snow layers (1 to 8) on top. `-l` full snow blocks lie below the layers. The default mask matches snow, snow blocks and solid ground.
+
+> **`//hollow [thickness=1] [pattern=air]`** · `souledit.region.hollow` · common · world · undo
+
+Hollows out objects. Outside is everything reachable from the edge of the selection through blocks that do not stop movement. A solid block stays when its distance to the outside, in steps along the axes, is at most `thickness`; everything deeper becomes the pattern. Existing cavities inside are filled with the pattern too. 0 counts as 1.
+
+> **`//line <pattern> [thickness=0] [-h]`** · `souledit.region.line` · common · world · undo
+
+Straight line from the first to the second point of a cuboid, or through all points of a `convex` or `poly` selection in order. Every block the line passes most closely is set, without gaps on the longest axis. Thickness is a radius around the line (0: one block). `-h` leaves only the shell of the tube, with closed ends. Other shapes: error.
+
+> **`//curve <pattern> [thickness=0] [-h]`** · `souledit.region.curve` · common · world · undo
+
+As `//line`, but as a smooth curve through all points in order (centripetal Catmull-Rom, starting and ending at the first and last point). Needs a `convex` or `poly` selection with at least two points; two give a line.
+
+> **`//move [count=1] [offset=me] [pattern=air] [-s] [-a] [-e] [-b] [-m <mask>]`** · `souledit.region.move` · core · world · undo
+
+Moves the content of the region by `count` × `offset`. Source and target may overlap. Positions left behind get the pattern. `-s` moves the selection along, `-a` does not move air (the target keeps its blocks there), `-m` moves only matching blocks (others stay where they are), `-e` takes entities along (not players), `-b` copies the biomes, those of the source stay. Block entities keep their data. The pattern after a direction: `//move 5 up stone`.
+
+> **`//stack [count=1] [offset=me] [-s] [-a] [-e] [-b] [-r] [-m <mask>]`** · `souledit.region.stack` · core · world · undo
+
+Repeats the region `count` times. One step is the size of the bounding box in that direction, so copies touch; with `-r` offsets are single blocks. With `x,y,z` each component multiplies its axis. Copies come from the original; where they overlap, the later wins. `-s` selects the last copy; other flags as for `//move`. `count` below 1 is an error.
+
+> **`//regen [seed] [-b] [-c]`** · `souledit.region.regen` · common · world · undo
+
+Restores the region as the world's generator makes it, with trees, ores and structures, using the world's seed or the given one (number or text). `-b` also restores biomes, `-c` puts the result into the clipboard and leaves the world alone. The original chunks are generated apart from the world; entities, players' beds and points of interest outside the region are untouched. *Waits for a Soulshale function (section 19.5).*
+
+> **`//deform [-r|-o|-c] [-l] <expression>`** · `souledit.region.deform` · common · world · undo
+
+For every position the expression gets `x`, `y`, `z` and changes them to the place its block is fetched from: `y-=1` lifts everything by one block (with `-r`, `-o` or `-c`), `swap(x,y)` tips it over. Results are rounded to the nearest block. Sources outside the region are read from the world, those outside the world are air. `-l` fetches from the clipboard, mapped onto the region. Block entities come along; states are not rotated.
+
+> **`//forest [type=oak] [density=5]`** · `souledit.region.forest` · common · world · undo
+
+In each column of the region, with a chance of `density` percent (0 to 100, decimals allowed), a tree grows on the highest block that is ground for it. The trunk starts inside the selection, crowns may reach beyond it, and the same edit undoes them. Where a tree has no room or soil, nothing happens; the message gives the number of trees. Types in section 10.3.
+
+> **`//flora [density=10]`** · `souledit.region.flora` · common · world · undo
+
+As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#small_flowers` on grass; cactus and dead bushes on sand; fungi, roots on nylium. A cactus only grows where it could stand.
+
+> **`//fall [pattern=air] [-m]`** · `souledit.region.fall` · rare · world · undo
+
+Lets every non-air block of the region drop in its column until it lies on something, keeping the order. Places left empty get the pattern. With `-m` nothing falls out of the selection, otherwise blocks fall to the first ground below.
+
+> **`//update`** · `souledit.region.update` · common · world · undo
+
+Runs neighbour and shape updates for every block of the region: water flows, sand falls, fences and stairs connect, unsupported torches break. Undo covers changes inside the region and up to one block around it, as far as they happen during the edit; what water or sand does in later ticks is not part of it, and the message says so.
+
+> **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
+
+Repeats the region around the vertical axis through the placement position, `count` copies at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Angles must be multiples of 90, so `count` is 1 or 3. Copies turn as with `//rotate`.
+
+**The engine provides:** the state of the world before the edit for neighbours and overlapping sources across chunk borders; column access from top to bottom over the full height (smooth, overlay, naturalize, fall); a flood fill over any number of sections (hollow); several passes on an intermediate result (smooth); block entities, entities and biomes in the same history entry; planned trees as a list of blocks; neighbour updates as a separate pass (`//update`); generation apart from the world (`//regen`).
+
+## 8. Clipboard
+
+A clipboard holds a cuboid of blocks with states, block entity data, optionally entities and biomes, its **origin** (the player's block position at the time of copying; for the console the lowest corner) and its place in the world. Positions of the box outside the copied shape hold "nothing" and are never pasted. Rotating and flipping is remembered and applied when pasting; it can be repeated without loss.
+
+> **`//copy [-e] [-b] [-m <mask>]`** · `souledit.clipboard.copy` · core · world · no undo
+
+Copies the region. `-e` also copies entities (never players), `-b` biomes. Blocks the mask does not match become air in the clipboard. The world is not changed.
+
+> **`//cut [pattern=air] [-e] [-b] [-m <mask>]`** · `souledit.clipboard.cut` · core · world · undo
+
+As `//copy`, then sets the copied positions to the pattern. With `-m` only matching blocks are removed. `-e` removes the copied entities, `-b` copies biomes and leaves the source's unchanged. `//undo` brings back the world; the clipboard stays.
+
+> **`//paste [-a] [-e] [-b] [-n] [-o] [-s] [-v] [-m <mask>]`** · `souledit.clipboard.paste` · core · world · undo
+
+Pastes so that the placement position takes the role of the origin. `-o` pastes at the original place instead (in the current world). `-a` leaves out air, `-m` pastes only matching blocks of the clipboard. `-e` and `-b` add entities and biomes, if the clipboard has them; if not, the message says so. `structure_void` is left out unless `-v` is given. `-s` selects the pasted box, `-n` only selects it and pastes nothing. Pasted entities get new ids; hanging ones (item frames, paintings) keep their block, rotated along.
+
+> **`//rotate <y> [x=0] [z=0]`** · `souledit.clipboard.rotate` · core · any · no undo
+
+Turns the clipboard around its origin, clockwise seen from above, from east, from south. Only multiples of 90. Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
+
+> **`//flip [direction=me]`** (`//mirror`) · `souledit.clipboard.flip` · core · any (console with a direction) · no undo
+
+Mirrors through the origin across the plane at right angles to the direction; states mirror too (hinges, stair shapes, chest halves). Diagonals: error.
+
+> **`/clearclipboard`** · `souledit.clipboard.clear` · common · any · no undo
+
+Empties the clipboard and frees its memory and file.
+
+Without a clipboard, `//paste`, `//rotate` and `//flip` are errors. The clipboard has the limits `max-clipboard`, `max-entities` and `max-block-entities`; too large a copy is refused before it starts. Copies made while an earlier edit runs wait for it.
+
+**The engine provides:** block states with a rotation and mirror rule for each property; block entity data that carries no position; entities relative to the origin; a clipboard larger than memory (in sections, on disk).
+
+## 9. Schematics
+
+Files lie in `plugins/souledit/schematics/`, with `schematics.per-player = true` in a folder per player. Names may contain subfolders, letters, digits, `_`, `-`, `.` and spaces; `..`, absolute paths, links that lead out of the folder and names reserved by an operating system are errors. Without an extension the format's is added. Reading and writing runs off the tick. `/schem` is also called `/schematic`.
+
+| Format | Read | Write | Extension |
+|---|---|---|---|
+| `sponge.3` | yes | default | `.schem` |
+| `sponge.2` | yes | yes, for older programs | `.schem` |
+| `sponge.1` | yes | no | `.schem` |
+| `structure` (structure blocks) | yes | yes | `.nbt` |
+| `legacy` (numbers, before 1.13) | see open questions | no | `.schematic` |
+
+> **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
+
+Loads a file as the clipboard. The format is recognised from the content, not the extension. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner.
+
+> **`/schem save <name> [format=sponge.3] [-f]`** · `souledit.schematic.save` · core · any · no undo
+
+Saves the clipboard with its rotation applied. An existing file is an error unless `-f` is given, which needs `souledit.schematic.overwrite` for files of others. Written to a temporary file first, so that no half file remains.
+
+> **`/schem list [folder|filter] [-d] [-n] [-p <page>]`** (`all`, `ls`) · `souledit.schematic.list` · core · any · no undo
+
+Names, sizes and formats, folders first, by name; `-d` oldest first, `-n` newest first. A click on a line fills in the load command.
+
+> **`/schem delete <name>`** (`d`) · `souledit.schematic.delete` · common · any · not undoable
+
+Deletes the file after `//confirm`.
+
+> **`/schem formats`** (`listformats`, `f`) · `souledit.schematic.formats` · common · any · no undo
+
+Lists the formats of the table above with their names and what each keeps (entities, biomes).
+
+> **`/schem move <name> <folder>`** · `souledit.schematic.move` · rare · any · not undoable
+
+Moves a file to another subfolder. Never overwrites.
+
+**The engine provides:** upgrading block states, block entities and entities of older data versions; states as text, since numeric ids are only valid for one run of the server.
+
+## 10. Generation
+
+Shapes stand at the placement position and need no selection, except `//generate` and `//generatebiome`. Undo covers all. The common edge cases apply.
+
+### 10.1 Shapes
+
+> **`//sphere <pattern> <radii> [-h] [-r]`**, **`//hsphere <pattern> <radii> [-r]`** · `souledit.generation.sphere` · core · world · undo
+
+Filled or hollow (`//hsphere`, `-h`) sphere or ellipsoid around the placement position; test as for the ellipsoid selection. Hollow: the blocks of the shape with at least one of six neighbours outside it. `-r` lifts it by the vertical radius, so that its lowest block is at the placement position.
+
+> **`//cyl <pattern> <radii> [height=1] [-h]`**, **`//hcyl <pattern> <radii> [height=1]`** · `souledit.generation.cylinder` · core · world · undo
+
+Cylinder from the placement position upwards, a negative height goes downwards; 0 is an error. Height 1 gives a disc. Hollow means only the mantle, open above and below.
+
+> **`//cone <pattern> <radii> [height=1] [-h] [thickness=1]`** · `souledit.generation.cone` · rare · world · undo
+
+Cone with its base at the placement position and its radius shrinking evenly to a tip. Hollow keeps a wall of `thickness` blocks, open below. A negative height points down.
+
+> **`//pyramid <pattern> <size> [-h]`**, **`//hpyramid <pattern> <size>`** · `souledit.generation.pyramid` · common · world · undo
+
+Pyramid of `size` layers; the lowest has a side of 2 × size - 1, each further one is two shorter. Hollow keeps the four slopes, without a floor.
+
+> **`//generate [-h] [-r|-o|-c] <pattern> <expression>`** (`//gen`, `//g`) · `souledit.generation.shape` · common · world · undo
+
+Tests every block of the selection with the expression (`x`, `y`, `z` after section 5.5) and sets the pattern where the result is above 0. `-h` keeps only blocks with a neighbour outside the shape (the edge of the selection does not count as outside). The variables `type` and `data` start with the old number of the pattern's block or -1; an expression that assigns them chooses the block by its old number, others get the pattern.
+
+> **`//generatebiome [-h] [-r|-o|-c] <biome> <expression>`** (`//genbiome`, `//gb`) · `souledit.generation.biome` · rare · world · undo
+
+As `//generate`, but sets the biome; evaluated once per block, at its centre.
+
+### 10.2 Nature
+
+> **`/forestgen [size=10] [type=oak] [density=5]`** · `souledit.generation.forest` · common · world · undo
+
+As `//forest` in a square of `size` blocks to each side of the placement position, looking for ground up to ten blocks above and below it.
+
+> **`/pumpkins [size=10]`** · `souledit.generation.pumpkins` · rare · world · undo
+
+Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around.
+
+> **`//ore <mask> <pattern> <size> <frequency> <rarity> <minY> <maxY>`** · `souledit.generation.ore` · rare · world · undo
+
+Veins in the selection: per chunk `frequency` attempts, each with a chance of `rarity` percent, of about `size` blocks between the heights, only in blocks that match the mask.
+
+> **`//ores`** · `souledit.generation.ore` · rare · world · undo
+
+`//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`).
+
+> **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
+
+Places a feature of the game or a data pack (e.g. a geode) at the placement position. Trees and huge fungi work at once; *all others wait for a Soulshale function (section 19.5).* No room: error, nothing changed.
+
+> **`//structure <structure>`** · `souledit.generation.structure` · rare · world · undo
+
+Generates a structure (e.g. a village) at the placement position. *Waits for a Soulshale function.*
+
+### 10.3 Tree types
+
+`oak`, `bigoak`, `swamp`, `birch`, `tallbirch`, `spruce` (`redwood`), `pine`, `tallspruce` (`tallredwood`), `megaspruce` (`megaredwood`), `jungle`, `smalljungle`, `junglebush`, `acacia`, `darkoak`, `paleoak`, `cherry`, `mangrove`, `tallmangrove`, `azalea`, `redmushroom`, `brownmushroom`, `crimson`, `warped`, `chorus`; `randspruce`, `randbirch` and `random` choose per tree. Besides these, every tree-like feature of the server or its data packs by its id.
+
+**The engine provides:** the shape tests of the selections, without a selection; planned trees as block lists computed before writing, so that masks, limits and undo cover them; soil checks against the state before the edit; three by three chunks around each tree.
+
+## 11. Brushes
+
+### 11.1 How brushes work
+
+- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none.
+- **Right click** (block or air) finds the target and applies the brush. **Left click** runs the brush's second action, where the entry names one, otherwise nothing; with a separate brush on left click (`/secondary`) it applies that one. The click itself never breaks, places or uses anything.
+- The **target** is the first block in the view direction that the trace mask matches, up to `range`. No hit within `range`: if the player has set a range themselves, the point at that distance, otherwise the message that no block is in sight.
+- One click is one edit and one history entry. While a click is still computed, further clicks wait (up to 10, then they are dropped).
+- The permission is checked again at every click. Losing it makes the brush do nothing, with a message.
+- Clicks within one tick count once (some clients send both the click on the block and in the air).
+- Brush edits have no result message; errors appear in the action bar.
+
+### 11.2 Settings of the held brush
+
+All need a held item with a brush, otherwise error. `player`, `no undo`.
+
+| Command | Default | Permission | Meaning | Priority |
+|---|---|---|---|---|
+| `/mask [mask]` | none | `souledit.brush.options.mask` | Only changes matching blocks. Without argument: removes it. | core |
+| `/material <pattern>` (`/mat`) | from the brush | `souledit.brush.options.material` | Pattern of the brush; error for brushes without one. | core |
+| `/size <radius>` | from the brush | `souledit.brush.options.size` | 0 to `max-brush-radius`. | core |
+| `/range [blocks]` | 300 | `souledit.brush.options.range` | 1 to `trace.max-range`. Without argument: default. | common |
+| `/tracemask [mask]` (`/targetmask`) | `#existing` | `souledit.brush.options.tracemask` | What the view stops at; `#solid` looks through water and grass. | common |
+| `/smask [mask]` | none | `souledit.brush.options.mask` | Source mask: which blocks the brush may place. | rare |
+| `/target <block\|face\|ahead>` | `block` | `souledit.brush.options.target` | `face`: the free place at the hit side; `ahead`: always the point at `range`. | rare |
+| `/primary <brush …>`, `/secondary <brush …>` | | as the brush | Brush for right click, for left click. | rare |
+| `/scroll <size\|range\|pattern …\|mask …\|none>` | `none` | `souledit.brush.options.scroll` | Sneaking and changing the hotbar slot by one changes the value instead, or goes to the next of the named patterns or masks. | rare |
+| `/savebrush <name>`, `/loadbrush <name>`, `//listbrush` | | `souledit.brush.preset` | Stores a brush with its settings, binds it again, lists them. `savebrush` never overwrites without `-f`. | rare |
+
+`/brush none` (`/brush unbind`, `/none`) removes the brush of the held item; without one, a message.
+
+### 11.3 Shapes
+
+Where a brush takes a `<shape>`: `sphere`, `cylinder` (`cyl`, height 1 + 2 × radius) or `cuboid` (`cube`), centred on the target, with `radius`. Density is a percentage, 0 to 100.
+
+### 11.4 Types
+
+All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the first name in the table.
+
+| Brush | Arguments | Effect | Priority |
+|---|---|---|---|
+| `sphere` (`s`) | `<pattern> [radius=2] [-h] [-f]` | Sphere as `//sphere` around the target. `-h` hollow, `-f` lets its blocks fall onto the ground. | core |
+| `cylinder` (`cyl`, `c`) | `<pattern> [radius=2] [height=1] [-h]` | As `//cyl`, from the target upwards. | core |
+| `set` | `<shape> [radius=5] <pattern>` | Fills the shape. | common |
+| `clipboard` (`copy`) | `[-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]` | Pastes the clipboard as it was when binding, centred on the target and standing on it; `-o` relative to its origin instead; `-r` random quarter turn per click. Other flags as `//paste`. No size setting. | core |
+| `smooth` | `[radius=2] [iterations=4] [mask]` | `//smooth` in a cube around the target. | core |
+| `snowsmooth` | `[radius=2] [iterations=4] [-l <blocks=1>] [-m <mask>]` | `//snowsmooth` in a cube. | rare |
+| `gravity` (`grav`) | `[radius=5] [-h <height>]` | Lets blocks fall as `//fall`, from target + radius down to target - radius; `-h` takes that height above and below instead. | common |
+| `extinguish` (`ex`) | `[radius=5]` | Removes fire in the sphere. | common |
+| `butcher` (`kill`) | `[radius=5]`, flags of `/butcher` | `/butcher` in a cylinder over the full height. | common |
+| `forest` | `<shape> [radius=5] [density=20] <type>` | Trees on the ground in the shape. | common |
+| `biome` | `<shape> [radius=5] <biome> [-c]` | Sets the biome, `-c` over the full height. | common |
+| `raise`, `lower` | `<shape> [radius=5]` | Moves all blocks of the shape up or down by one. | common |
+| `deform` | `[-r] [-o] <shape> [radius=5] <expression>` | `//deform` in the shape; by default the origin is the target, one unit per block. | rare |
+| `erode`, `dilate` | `[radius=5]` | Wears terrain away, or lets it grow: `morph` with (2, 1, 5, 1), or (5, 1, 2, 1). | common |
+| `morph` | `[radius=5] [minErode=3] [erodePasses=1] [minDilate=3] [dilatePasses=1]` | Erosion: a solid block with at least `minErode` of six non-solid neighbours becomes the most frequent of them. Dilation: a non-solid block with at least `minDilate` solid neighbours becomes the most frequent of them. Ties go to the lower state id. Each pass reads the result of the one before. | common |
+| `snow` | `<shape> [radius=5] [-s]` | `/snow` in the shape, `-s` stacks layers. | rare |
+| `splatter` (`splat`) | `<pattern> [radius=5] [decay=1]` | Blots on surface blocks around the target, thinner towards the edge; a higher `decay` (0 to 10) thins faster. | common |
+| `scatter` | `<pattern> [radius=5] [points=5] [distance=1] [-o]` | Sets single surface blocks at random, at least `distance` apart; `-o` puts them on top. | common |
+| `paint`, `apply` | `<shape> [radius=5] [density=100] <set <pattern>\|forest <type>\|item <item>>` | `paint` applies the action to exposed blocks only, `apply` to every block. `item` acts as if the player used the item there (bone meal). | rare |
+| `heightmap` | `<image\|#clipboard> [radius=5] [intensity=5] [-e] [-f] [-r]` | Raises terrain by the brightness of a grey image, scaled to the brush. `-e` lowers, `-f` only fills up to that height, `-r` random quarter turn. Images: PNG files in `plugins/souledit/heightmaps/`. | rare |
+| `flatten`, `cliff` | `[radius=5] [-r]` | Pulls the surface to the target's height, with soft (`flatten`) or steep (`cliff`) edges. | rare |
+| `stencil` | `<pattern> [radius=5] <image\|#clipboard> [-r] [-w]` | Paints the surface where the image is bright; brightness is the chance, `-w` only full white. | rare |
+| `surface` | `<pattern> [radius=5]` | Replaces the exposed blocks in the sphere. | common |
+| `layer` | `<radius> <pattern,pattern,…>` | Replaces the surface by layers: first choice on top, then downwards. | rare |
+| `blendball` | `[radius=5] [difference=1] [-a] [-m <mask>]` | Each block becomes the most frequent among its 26 neighbours, if that leads by `difference`; `-a` only compares air with non-air. | common |
+| `recursive` | `<pattern> [radius=5]` | Replaces blocks connected to the target and of its kind, within the radius. | rare |
+| `line` | `<pattern> [radius=0] [-h] [-s] [-f]` | First click sets the start, second draws `//line`. `-s` goes on from there, `-f` keeps the height of the start. Left click forgets the start. | common |
+| `spline` | `<pattern> [radius=0] [-h]` | Each click adds a point; clicking the last again draws `//curve`. Left click forgets the points. | common |
+| `surfacespline` (`sspl`) | `<pattern> [radius=0]` | As `spline`, each point of the curve moved to the ground below or above it. | rare |
+| `catenary` | `<pattern> [slack=1.2] [radius=0] [-h] [-s]` | Hanging rope between two clicks, `slack` times as long as the distance. At least 1. | rare |
+| `sweep` | `[copies=-1]` | Points as `spline`; pastes the clipboard along the curve, turned to its direction in quarter turns; -1 without gaps, otherwise evenly spaced copies. | rare |
+| `copypaste` | `[depth=5] [-r]` | Left click copies the connected object at the target (up to `depth` steps through other blocks), right click pastes it. `-r` random quarter turn. | rare |
+| `populateschematic` | `<schematic\|folder> [mask] [radius=30] [points=5] [-r]` | Pastes random schematics of the folder at random surface points. | rare |
+| `circle` | `<pattern> [radius=5]` | Disc at right angles to the view. | rare |
+| `rock` | `<pattern> [radius=10] [roundness=100] [frequency=30] [amplitude=50]` | Sphere dented by noise. | rare |
+| `shatter` | `<pattern> [radius=10] [count=10]` | Cracks along the borders between `count` random points on the surface. | rare |
+| `pull` | `[radius=5]` | Moves the surface towards the player, strongest in the middle. | rare |
+| `feature` | `<shape> [radius=5] [density=5] <feature>` | `//feature` at random places of the shape. Same dependency. | rare |
+
+**The engine provides:** small edits (up to about 30,000 blocks) that are computed and shown within one or two ticks, past the queue of large edits of others; view tracing over 300 blocks through loaded chunks only (an unloaded chunk ends the view); clicks on blocks and in the air, cancellable; `item` needs the use of an item at a position.
+
+## 12. Tools and super pickaxe
+
+### 12.1 Tools
+
+Bound as brushes (11.1), to the kind of item in the hand. All `player`; those that change blocks `undo`.
+
+| Command | Permission | Right click | Left click | Priority |
+|---|---|---|---|---|
+| `/tool selwand` | `souledit.tool.selwand` | second position | first position | common |
+| `/tool navwand` | `souledit.tool.navwand` | `/thru` | `/jumpto` | common |
+| `/tool farwand` | `souledit.tool.farwand` | second position at the target block | first position there | common |
+| `/tool tree [type=oak]` | `souledit.tool.tree` | grows a tree on the block; no room or soil: message | nothing | common |
+| `/tool repl <pattern>` | `souledit.tool.repl` | replaces the block with the pattern | takes the clicked block, with its states, as the pattern | common |
+| `/tool cycler` | `souledit.tool.cycler` | next value of the chosen state | next state of the block; names it and its value | common |
+| `/tool floodfill <pattern> <range>` (`flood`) | `souledit.tool.floodfill` | replaces connected blocks of the same kind within the range (six directions) | nothing | common |
+| `/tool deltree` | `souledit.tool.deltree` | removes the connected logs, leaves and huge mushroom blocks (26 directions, at most 10,000), if none of them touches the ground; otherwise message | nothing | common |
+| `/tool stacker [range=10] [mask=#air]` | `souledit.tool.stacker` | repeats the block away from the clicked side as far as the mask matches | nothing | rare |
+| `/tool lrbuild <left> <right>` | `souledit.tool.lrbuild` | puts its pattern at the free side of the target, or removes the target if the pattern is air | the same with the left pattern | rare |
+| `/tool info` | `souledit.tool.info` | position, block with states, light here and above, biome, block entity (with `souledit.nbt` its data) | nothing | common |
+| `/tool none` (`unbind`) | none | removes the binding; for the wand items until the next `//wand` or `/tool selwand` | | core |
+
+`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker` and `info` work within normal reach; `farwand`, `lrbuild` and brushes from afar. The cycler refuses states whose change breaks a block in two (halves of doors, beds, tall plants), unless the player has `souledit.tool.cycler.any`.
+
+### 12.2 Super pickaxe
+
+> **`//`** `[on|off]` (`/,`) · `souledit.superpickaxe` · rare · player · no undo
+
+Switches the super pickaxe: while on, a left click with any pickaxe breaks the block at once. Off after a relog.
+
+> **`/superpickaxe single`**, **`area <range>`**, **`recursive <range>`** (`/sp`, `/pickaxe`, `recur`) · `souledit.superpickaxe`, `souledit.superpickaxe.area`, `souledit.superpickaxe.recursive` · rare · player · undo
+
+Chooses what breaks: the block; all blocks of the same kind within the range; only the connected ones among them. Also switches it on. `range` up to `superpickaxe.max-range` (5). `superpickaxe.drops` (default off) drops items; undo then does not take them back. Bedrock only with `souledit.superpickaxe.bedrock`.
+
+## 13. Utility
+
+These work around the placement position and need no selection. The common edge cases apply; radii obey `max-radius`.
+
+> **`//fill <pattern> <radius> [depth=1] [direction=down]`** · `souledit.utility.fill` · common · world · undo
+
+Fills a hole: starting at the placement position, spreads through air in its layer within the radius, and from each block reached goes straight in the direction until something other than air or `depth` layers. The start itself must be air.
+
+> **`//fillr <pattern> <radius> [depth]`** · `souledit.utility.fillr` · common · world · undo
+
+As `//fill`, but also spreads sideways in deeper layers, so overhangs are filled too. Never above the start. Without `depth` as deep as the radius.
+
+> **`//drain <radius> [-w]`** · `souledit.utility.drain` · core · world · undo
+
+Removes water and lava connected to the placement position (fluid at the position or up to one block around it), with plants that only live in water and bubble columns. `-w` also takes the water out of waterlogged blocks and spreads through them. No fluid there: message.
+
+> **`/fixwater <radius>`**, **`/fixlava <radius>`** · `souledit.utility.fixwater`, `souledit.utility.fixlava` · common · world · undo
+
+Turns every flowing block of the connected fluid into a source, at the height of the placement position and below.
+
+> **`/removeabove [size=1] [height]`**, **`/removebelow [size=1] [height]`** · `souledit.utility.removeabove`, `souledit.utility.removebelow` · common · world · undo
+
+Removes blocks in a square column with `size - 1` blocks to each side of the placement position, from it upwards or downwards (including its layer for `removeabove`, from the layer below for `removebelow`), up to `height` layers, by default to the end of the world.
+
+> **`/removenear <mask> [radius=50]`** · `souledit.utility.removenear` · common · world · undo
+
+Sets matching blocks in the cube around the position to air.
+
+> **`/replacenear <radius> [mask=#existing] <pattern>`** · `souledit.utility.replacenear` · common · world · undo
+
+`//replace` in that cube.
+
+> **`/snow [radius=10] [height=radius] [-s]`** · `souledit.utility.snow` · common · world · undo
+
+In a cylinder, on the uppermost block of each column that can carry snow: one layer; still water with open sky becomes ice. `-s` adds a layer where snow already lies, up to eight, then a snow block. Grass blocks below become snowy.
+
+> **`/thaw [radius=10] [height=radius]`** · `souledit.utility.thaw` · common · world · undo
+
+The reverse: removes snow layers on the surface, ice becomes water.
+
+> **`/green [radius=10] [height=radius] [-f]`** · `souledit.utility.green` · common · world · undo
+
+Dirt with air or a non-solid block above it, seen from the top, becomes `grass_block`; `-f` also coarse dirt.
+
+> **`/extinguish [radius=40]`** (`/ex`, `/ext`) · `souledit.utility.extinguish` · common · world · undo
+
+Removes fire and soul fire in the cube.
+
+> **`/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
+
+Removes hostile mobs in a cylinder over the full height; without a radius (or -1) in all loaded chunks of the world, unless `butcher.default-radius` says otherwise. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players and mobs of other plugins that mark them as protected stay. Undo restores the mobs with their data.
+
+> **`/remove <type> <radius>`** (`/rem`, `/rement`) · `souledit.utility.remove` · common · world · undo
+
+Removes entities other than mobs: `items`, `xp`, `arrows` (all projectiles), `boats`, `minecarts`, `tnt`, `fallingblocks`, `paintings`, `itemframes`, `armorstands`, `endcrystals`, `displays`, `all`. Radius as `/butcher`, -1 for all loaded chunks. Item frames go with their content, without drops.
+
+> **`//calc <expression>`** (`//calculate`, `//eval`, `//evaluate`, `//solve`) · `souledit.utility.calc` · common · any · no undo
+
+Shows the result of an expression, off the tick, with up to 12 significant digits. World functions are errors here.
+
+> **`//help [-s] [-p <page>] [command]`** · `souledit.help` · core · any · no undo
+
+Lists the commands the sender may use, or shows usage, arguments and flags of one; `-s` lists its subcommands. Generated from the command definitions, so that it cannot be out of date.
+
+**The engine provides:** flood fills limited by distance; the top block of a column under a mask; entities by type and area over loaded chunks, their removal with saved data and their restoring with the same data.
+
+## 14. Biomes
+
+Biomes are stored per block, as the server keeps them since Minecraft 26.4. An edit changes exactly the blocks of the region; the message gives their number.
+
+> **`//setbiome <biome> [-p]`** · `souledit.biome.set` · common · world · undo
+
+Sets the biome of the selection, with `-p` of the block the player is in. Players see it at once, without joining again. The mask, if one is set, is asked for each block.
+
+> **`//replacebiome <from> <biome> [-p]`** · `souledit.biome.replace` · common · world · undo
+
+The same, only for blocks with the biome `from` (a biome, a tag `#is_forest`, or several with commas).
+
+> **`/biomeinfo [-t] [-p]`** · `souledit.biome.info` · common · any · no undo
+
+The biomes in the selection with their shares; `-t` the biome at the target block, `-p` at the player.
+
+> **`/biomelist [filter] [-p <page>]`** (`/biomels`) · `souledit.biome.list` · common · any · no undo
+
+All biomes of the server, those of data packs included.
+
+**The engine provides:** biomes per block in the same pass and history entry as blocks; sending changed biomes to players.
+
+## 15. Chunks
+
+> **`/chunkinfo`** · `souledit.chunk.info` · rare · player · no undo
+
+Chunk coordinates, region file, load state, block entities, entities, and time players spent in it.
+
+> **`/listchunks [-p <page>]`** · `souledit.chunk.list` · rare · any · no undo
+
+The chunks the selection touches.
+
+> **`/delchunks [-o <time>]`** · `souledit.chunk.delete` · rare · world · not undoable
+
+Deletes the chunks the selection touches from the world, so that they are generated anew when next needed. Needs `//confirm`. `-o 30d` only those not saved for that long. Chunks with players in them, forced ones and those near the spawn stay; the message names their number. *Waits for a Soulshale function: the present one only removes barely visited chunks by its own rules.*
+
+## 16. Navigation
+
+All `player`, `no undo` (except the block `/up` and `/ceil` place, which is an edit of its own). A free place is two blocks high, for sneaking or small players as high as they are, without blocks that stop movement, and never in lava or fire. Teleports keep the view direction and end a ride. The search only looks into loaded chunks.
+
+> **`/unstuck`** (`/!`) · `souledit.navigation.unstuck` · core
+
+If the player is inside a block: moves to the next free place above. Not stuck: message, no move.
+
+> **`/ascend [levels=1]`** (`/asc`), **`/descend [levels=1]`** (`/desc`) · `souledit.navigation.ascend`, `souledit.navigation.descend` · common
+
+Goes up or down by floors: to the next free place with solid ground in the same column. Fewer floors than asked: as far as possible, with the number. None: message.
+
+> **`/ceil [clearance=0] [-f] [-g]`** · `souledit.navigation.ceil` · common
+
+Goes directly below the ceiling above, leaving `clearance` free blocks over the head. Holds the player with a glass block below the feet (`-g`), or by flight (`-f`), if they may fly; without a flag as `navigation.hold` says (`glass`). No ceiling: message.
+
+> **`/up <distance> [-f] [-g]`** · `souledit.navigation.up` · common
+
+Goes straight up, at most to just below the first block in the way, then holds the player as `/ceil`. The glass is only placed in air and is one history entry.
+
+> **`/thru`** · `souledit.navigation.thru` · common
+
+Goes through the wall in view to the first free place behind it, through at most `navigation.max-wall` (6) blocks. Keeps the height, or uses the nearest ground within two blocks below. Nothing in the way or too thick: message.
+
+> **`/jumpto`** (`/j`) · `souledit.navigation.jumpto` · common
+
+Goes on top of the target block, or of the wall it belongs to, at the first free place above. Nothing in sight: message.
+
+With the navigation wand, left click is `/jumpto` and right click `/thru`, each with its own permission `souledit.navigation.jumpto.wand` and `souledit.navigation.thru.wand`.
+
+## 17. History
+
+History holds for each edit: time, command, world, box, the old and new content of every changed position (state, block entity, biome), and entities added and removed. It lies on disk, compressed, with block states as text, and outlives restarts.
+
+> **`/undo [times=1] [player]`** · `souledit.history.undo`, for others `souledit.history.undo.others` · core · any · no undo
+
+Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and allowed areas do not apply, limits neither; missing chunks are loaded. Fewer edits than asked: all there are, with the number. Edits in other worlds are undone there. An undo can be cancelled and continued with a further `//undo`.
+
+> **`/redo [times=1] [player]`** · `souledit.history.redo`, `souledit.history.redo.others` · core · any · no undo
+
+Repeats edits taken back, with exactly the same content. The next edit of the player ends the possibility.
+
+> **`/clearhistory [player]`** · `souledit.history.clear`, `souledit.history.clear.others` · common · any · not undoable
+
+Deletes the history, on disk too. Waits for running edits.
+
+> **`//history [player] [-p <page>]`** · `souledit.history.list`, `souledit.history.list.others` · rare · any · no undo
+
+Lists the edits that can be undone: number, age, command, blocks, size on disk. Our own addition.
+
+If the disk is full or the entry would exceed `max-history-mb`, the edit is refused or stops, instead of going on without history; `//fast on` is the deliberate way to work without it.
+
+**The engine provides:** old content read directly before each chunk is written, on the owner of the world, so that nothing that happened since is lost; writing the entry before the world; replacing block entity data as a whole, not merging it.
+
+## 18. General and session
+
+> **`/gmask [mask]`** · `souledit.global-mask` · core · any · no undo
+
+Mask for all edits of this session (not for undo and redo). Without argument: removes it.
+
+> **`/gsmask [mask]`** · `souledit.global-mask` · rare · any · no undo
+
+The same as source mask: which blocks edits may place.
+
+> **`/toggleplace`** · `souledit.placement` · common · player · no undo
+
+Switches the placement position between the player and the first position.
+
+> **`/placement <player|pos1|here|min|max|center|world> [count=1] [offset]`** · `souledit.placement` · rare · any · no undo
+
+Chooses the placement position: the player, the first position, the place where the command is typed, a corner or the centre of the selection, or 0,0,0; optionally moved by `count` × `offset`.
+
+> **`//fast [on|off]`** · `souledit.fast` · common · any · no undo
+
+On: edits write no history. They are faster and cannot be undone; every result message says so. Off after a relog.
+
+> **`//perf [updates] [on|off]`** · `souledit.perf` · common · any · no undo
+
+Shows or switches side effects. `updates` (default off) runs neighbour updates after the blocks are written, as `//update` does.
+
+> **`//limit [blocks|-1]`** · `souledit.limit` · common · any · no undo
+
+Own change limit, at most the one of the groups. Without argument: back to that.
+
+> **`//cancel`** · `souledit.cancel` · core · any · no undo
+
+Section 2.7. With `souledit.cancel.others`, `//cancel <player>`.
+
+> **`//confirm`** · `souledit.confirm` · common · any · no undo
+
+Runs the command that waits for confirmation, for 30 seconds. Waiting are commands that cannot be undone and, if `confirm.blocks` is set (default off), edits above that size.
+
+> **`//world [world]`** · `souledit.world` · common · any · no undo
+
+World in which commands work, instead of the player's own. Commands that need the body (view, click) then are errors. Without argument: back.
+
+> **`/searchitem [-b] [-i] [-p <page>] <text>`** (`//search`, `//l`) · `souledit.search` · common · any · no undo
+
+Finds blocks and items whose id or name contains all words; `-b` only blocks, `-i` only items. A click copies the id.
+
+> **`//patterns [name]`**, **`//masks [name]`** · `souledit.help` · common · any · no undo
+
+Lists the named patterns or masks with arguments and an example.
+
+> **`/souledit <help|version|reload|status>`** (`/se`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
+
+`version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+
+## 19. What the engine has to provide
+
+The requirements that shape the architecture, collected from the areas above.
+
+### 19.1 Reading and computing
+
+1. **The world before the edit.** Neighbour masks, `//move` and `//stack` over themselves, `//deform`, `//smooth`, `//hollow` and trees need the unchanged state, also across chunk borders, while other chunks of the same edit are already written. The engine therefore keeps the old sections until no open chunk reads them. Each operation states its **reach**: none (`//set`), a fixed number of blocks (neighbour masks: 1, trees: one chunk), whole columns (`//smooth`, `//overlay`), or anywhere in a box (`//deform`, `//move`).
+2. **Order does not matter.** Random numbers, noise and `#linear` are functions of seed and position. Only this allows chunks to be computed in parallel and results to be tested.
+3. **Section-wise evaluation.** Regions, masks and patterns answer for rows or whole sections, not only for single blocks; "whole section inside", "one block everywhere" and "nothing matches" have short cuts. Block tests are tables over state ids, built once per edit.
+4. **Four kinds of operation:** per block (set, replace, shapes, paste), per column (overlay, naturalize, smooth, snow), connected areas (hollow, drain, fill, deltree, fuzzy), and planned placement (trees, features, scatter). Each needs its own way through the chunks.
+5. **Several passes** on an intermediate result without writing it to the world (`//smooth 5`, morph, blendball).
+6. **Reading operations** (`//count`, `//distr`, `//trim`, `//copy`) use the same machinery without writing.
+
+### 19.2 Writing
+
+1. **Groups of sections per write**, with blocks, biomes and block entities together and a mask for "keep". A chunk can take more than one tick. No order of single blocks is needed, since nothing reacts: torches, doors and water arrive with their final state. Between two writes the game goes on, so an update from outside may still reach an unfinished edge.
+2. **Updates are a separate pass** after all blocks are written, over changed positions and their neighbours (`//perf updates on`, `//update`).
+3. **Block entities:** read with the old block, replaced as a whole, removed without drops.
+4. **Entities** are not part of chunk data: they are read, spawned and removed on the owner of the world, after the blocks (hanging ones need their wall), and undone before them.
+5. **Unloaded chunks** are requested ahead, a limited number at once, held while needed and released afterwards.
+6. **A time budget per tick** shared by all edits, with small edits (brushes) first, so that a brush reacts within two ticks while a huge edit runs.
+7. **Overlapping edits** are serialised by area, edits of one session by time.
+
+### 19.3 History
+
+1. The old content is taken on the owner of the world directly before writing, in the same step; what a snapshot showed earlier may be out of date.
+2. The entry reaches the disk before the chunk is changed. Entries are streamed; their size never depends on free memory.
+3. States are stored as text in a palette, block entities and entities as binary data, with the data version of the game, so that a history survives an update of the server or is refused with a clear message.
+4. Undo and redo are edits of their own through the same path, without masks and limits.
+
+### 19.4 Around the engine
+
+- **Tables of block facts:** solid, full cube, air, fluid, colour, tags, all states of a kind, rotation and mirror rules for each property. Tags change with `/reload` of data packs.
+- **A filter seam:** another plugin (SoulGuard) can narrow the allowed area of a player, as boxes or per position, asked per edit and not per block. Its answer acts as a further mask. It can also be told about finished edits (world, box, player).
+- **An own command parser** behind each command name for flags, quotes and pattern suggestions; the server's command tree only knows the name and the rest of the line.
+- **Client-only display** for outlines of any size and shape.
+- **WASM:** no threads, short time slices, 64 to 256 MiB of memory. Everything above must be possible in slices with bounded memory, chosen at compile time. The behaviour is the same; only the speed and the default limits differ. History and schematics share 1 GiB there.
+
+### 19.5 Functions of Soulshale we found missing
+
+Seen in the interface documentation and definitions (not tried). They belong into the reports to Soulshale:
+
+| Needed for | What is missing | What waits |
+|---|---|---|
+| `//regen` | Generating a chunk apart from the world (blocks, biomes, block entities) for a given seed | `//regen` |
+| `//feature`, `/brush feature` | Placing or planning any configured or placed feature; today only tree-like ones | features other than trees |
+| `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
+| `/delchunks` | Deleting chosen chunks; the trim function keeps chunks by its own rules | `/delchunks` |
+| `//schem load` of older files | Upgrading block states, block entities and entities of an older data version (possible today only for whole structure files) | schematics of older game versions |
+| `//paste -e`, undo of `/butcher` | Entities in bulk; today one call each | speed only |
+
+To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
+
+## 20. Deliberate differences
+
+Where SoulEdit does not do what builders may expect from other tools:
+
+1. **No neighbour updates by default.** Water stands still and fences do not connect until `//update` or `//perf updates on`.
+2. **`//fast` means "without history"**, since updates are off anyway.
+3. **History survives restarts**, and undo covers entities, biomes, trees and `/butcher`.
+4. **Masks:** a comma joins any masks, not only blocks. Brackets group.
+5. **`//hollow` thickness** counts the layers that stay; 0 and 1 are the same.
+6. **`//line` and `//curve`** also accept polygon selections.
+7. **`5%dirt` alone** is an error with a hint instead of plain dirt.
+8. **Flags** stand before an argument that takes the rest of the line, never behind it.
+9. **`//chunk`** always selects the full height of the world.
+10. **Own output of the noise functions:** a formula with `perlin` gives a similar shape, not the same one.
+11. **Deleting files or chunks** asks for `//confirm`.
+
+## 21. Later, with reasons
+
+Not in the first version. Everything here can come later, except for switches of other programs' inner workings; section 7.3 of the [architecture plan](architecture.md) shows where each entry fits in.
+
+| Later | Why not in the first version |
+|---|---|
+| Scripts (`/cs`, `/.s`) | Run JavaScript inside the server; a language, an interface and a security question of their own. Data pack functions and Soulshale plugins do this job. |
+| `/schem share`, `/download`, `/asset`, loading from web addresses, `//image` | Need an outside service or let players make the server fetch any address. |
+| Creating worlds from images (`/cfi`) | A separate program in itself; not finished elsewhere either. |
+| Transforms (`//gtransform`, `/transform`) | Shift, turn or scale every edit while it runs. That breaks the fixed reach of operations and thus the speed of all others. `//rotate`, `//flip`, `//deform` and `#offset` cover the common cases. |
+| `//setblocklight`, `//setskylight`, `//removelight`, `//fixlighting`, `//getlighting` | The server computes light itself after every write; wrong values would not last. `/tool info` shows light. |
+| `//reorder`, `//watchdog`, `/worldedit trace`, `threads`, `cui`, `report`, `/fawe debugpaste`, `heightmapinterface` | Switches and diagnostics for the inner workings of other programs. `/souledit status` shows ours. |
+| `//timeout` | Replaced by the fixed step limit of expressions. |
+| `//lazycopy`, `//lazycut`, `//place` | Speed variants; `//copy` and `//paste` are meant to be fast enough. A lazy copy also changes when the world does. |
+| `/schem loadall`, `unload`, `show`, `clear` | Several clipboards at once: complicated for little use. `populateschematic` picks from a folder, `/clearclipboard` clears. |
+| `//caves` | The result hardly fits the surrounding terrain; caves belong to the generator. |
+| `//inspect`, `//frb` (rollback by player, place and time) | The job of a logging plugin, which also sees changes made by hand. SoulEdit reports its edits to such plugins (19.4). |
+| `/brush command`, `scmd` | Run any command per click, with the rights of the player at best; hard to undo. |
+| `/visualize` | The outline of the brush can come later as an option of `//drawsel`. |
+| Paying blocks from the inventory (survival mode) | Turns every edit into a trade with the inventory and rules out bulk writes. |
+| `/toggleeditwand` | `/tool none` and `/tool selwand` do this. |
+| Tools under bare names (`/tree`, `/info`, `/repl`, `/cycler`, `/floodfill`, `/deltree`, `/farwand`, `/lrbuild`, `/selwand`, `/navwand`) | Collide easily with other plugins; `/tool …` is the common form. `/none` stays. |
+| `//registry`, `//nbtinfo`, `//tips`, `/transforms`, `/targetoffset` | Covered by suggestions, `/tool info`, `//help` and `/target`, or part of something named above. |
+| `/worldedit tz` | Only needed for dates of snapshots (open question 1). |
+| `//wea`, `//wer` (allowed region, bypass) | Come with SoulGuard; the seam is planned (19.4). |
+| Numbers for blocks (`1`, `35:14`) in patterns and masks | Gone from the game since 1.13. The error names the block meant, if the table for old schematics exists. |
+
+## 22. Decisions on the scope
+
+The recommendations hold for the first version.
+
+1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.*
+2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* The same table serves `query`, `type` and `data` in expressions.
+3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.*
+4. **Existing permissions:** should servers that change over be able to keep their `worldedit.*` permissions through a setting? *Recommendation: no, only `souledit.*`; a table in the documentation helps with changing over.*
+5. **Limits for everybody else:** operators may do everything; are 10 million changed blocks per edit for others who get the permission a sensible default? *Recommendation: yes, adjustable per group.*
+
+## 23. Permissions and limits at a glance
+
+- By default all permissions are for operators only.
+- `souledit.<area>.*` and `souledit.*` give everything below them. Whether the server resolves `*` itself or SoulEdit registers these nodes has to be checked with the permission work.
+- `souledit.preset.builder` (comes once the server can tell a denied permission from one that is not set) bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading and saving schematics. Not included: `//fast`, `//regen`, `/delchunks`, others' history, `souledit.nbt`, `souledit.anyblock`, `souledit.limit.*`, deleting others' files.
+
+| Extra permission | Allows |
+|---|---|
+| `souledit.nbt` | block entity data in patterns, and seeing it |
+| `souledit.anyblock` | blocks from `blocks.disallowed` |
+| `souledit.limit.<group>`, `souledit.limit.unrestricted` | limits of a group, none at all |
+| `souledit.history.undo.others`, `.redo.others`, `.clear.others`, `.list.others` | the history of others |
+| `souledit.cancel.others` | cancelling edits of others |
+| `souledit.schematic.overwrite`, `souledit.schematic.others` | overwriting others' files; access to others' folders with `schematics.per-player` |
+| `souledit.tool.cycler.any`, `souledit.superpickaxe.bedrock` | exceptions of these tools |
+| `souledit.bypass.regions` | edits outside the area a protection plugin allows |
+
+All commands, generated from the entries above:
+
+| Area | Commands | Permission | Priority | Sender | Undo |
+|---|---|---|---|---|---|
+| Selection | `//wand` | `souledit.selection.wand` | core | player | no undo |
+| Selection | `//pos1`, `//pos2` | `souledit.selection.pos` | core | any (console with coordinates) | no undo |
+| Selection | `//pos` | `souledit.selection.pos` | rare | any | no undo |
+| Selection | `//hpos1`, `//hpos2` | `souledit.selection.hpos` | core | player | no undo |
+| Selection | `//chunk` | `souledit.selection.chunk` | common | any (console with coordinates) | no undo |
+| Selection | `//sel` | `souledit.selection.sel` | core | any | no undo |
+| Selection | `//expand` | `souledit.selection.expand` | core | any (console with a direction) | no undo |
+| Selection | `//contract` | `souledit.selection.contract` | core | any (console with a direction) | no undo |
+| Selection | `//shift` | `souledit.selection.shift` | core | any (console with a direction) | no undo |
+| Selection | `//outset`, `//inset` | `souledit.selection.outset`, `souledit.selection.inset` | common | any | no undo |
+| Selection | `//trim` | `souledit.selection.trim` | rare | world | no undo |
+| Selection | `//size` | `souledit.selection.size` | core | any | no undo |
+| Selection | `//count` | `souledit.selection.count` | common | world | no undo |
+| Selection | `//distr` | `souledit.selection.distr` | common | world | no undo |
+| Selection | `//drawsel` | `souledit.selection.draw` | common | player | no undo |
+| Region commands | `//set` | `souledit.region.set` | core | world | undo |
+| Region commands | `//replace` | `souledit.region.replace` | core | world | undo |
+| Region commands | `//walls` | `souledit.region.walls` | core | world | undo |
+| Region commands | `//faces` | `souledit.region.faces` | core | world | undo |
+| Region commands | `//overlay` | `souledit.region.overlay` | core | world | undo |
+| Region commands | `//lay` | `souledit.region.lay` | rare | world | undo |
+| Region commands | `//center` | `souledit.region.center` | common | world | undo |
+| Region commands | `//naturalize` | `souledit.region.naturalize` | common | world | undo |
+| Region commands | `//smooth` | `souledit.region.smooth` | core | world | undo |
+| Region commands | `//snowsmooth` | `souledit.region.snowsmooth` | rare | world | undo |
+| Region commands | `//hollow` | `souledit.region.hollow` | common | world | undo |
+| Region commands | `//line` | `souledit.region.line` | common | world | undo |
+| Region commands | `//curve` | `souledit.region.curve` | common | world | undo |
+| Region commands | `//move` | `souledit.region.move` | core | world | undo |
+| Region commands | `//stack` | `souledit.region.stack` | core | world | undo |
+| Region commands | `//regen` | `souledit.region.regen` | common | world | undo |
+| Region commands | `//deform` | `souledit.region.deform` | common | world | undo |
+| Region commands | `//forest` | `souledit.region.forest` | common | world | undo |
+| Region commands | `//flora` | `souledit.region.flora` | common | world | undo |
+| Region commands | `//fall` | `souledit.region.fall` | rare | world | undo |
+| Region commands | `//update` | `souledit.region.update` | common | world | undo |
+| Region commands | `//revolve` | `souledit.region.revolve` | rare | world | undo |
+| Clipboard | `//copy` | `souledit.clipboard.copy` | core | world | no undo |
+| Clipboard | `//cut` | `souledit.clipboard.cut` | core | world | undo |
+| Clipboard | `//paste` | `souledit.clipboard.paste` | core | world | undo |
+| Clipboard | `//rotate` | `souledit.clipboard.rotate` | core | any | no undo |
+| Clipboard | `//flip` | `souledit.clipboard.flip` | core | any (console with a direction) | no undo |
+| Clipboard | `/clearclipboard` | `souledit.clipboard.clear` | common | any | no undo |
+| Schematics | `/schem load` | `souledit.schematic.load` | core | any | no undo |
+| Schematics | `/schem save` | `souledit.schematic.save` | core | any | no undo |
+| Schematics | `/schem list` | `souledit.schematic.list` | core | any | no undo |
+| Schematics | `/schem delete` | `souledit.schematic.delete` | common | any | not undoable |
+| Schematics | `/schem formats` | `souledit.schematic.formats` | common | any | no undo |
+| Schematics | `/schem move` | `souledit.schematic.move` | rare | any | not undoable |
+| Generation | `//sphere`, `//hsphere` | `souledit.generation.sphere` | core | world | undo |
+| Generation | `//cyl`, `//hcyl` | `souledit.generation.cylinder` | core | world | undo |
+| Generation | `//cone` | `souledit.generation.cone` | rare | world | undo |
+| Generation | `//pyramid`, `//hpyramid` | `souledit.generation.pyramid` | common | world | undo |
+| Generation | `//generate` | `souledit.generation.shape` | common | world | undo |
+| Generation | `//generatebiome` | `souledit.generation.biome` | rare | world | undo |
+| Generation | `/forestgen` | `souledit.generation.forest` | common | world | undo |
+| Generation | `/pumpkins` | `souledit.generation.pumpkins` | rare | world | undo |
+| Generation | `//ore` | `souledit.generation.ore` | rare | world | undo |
+| Generation | `//ores` | `souledit.generation.ore` | rare | world | undo |
+| Generation | `//feature` | `souledit.generation.feature` | rare | world | undo |
+| Generation | `//structure` | `souledit.generation.structure` | rare | world | undo |
+| Tools and super pickaxe | `//` | `souledit.superpickaxe` | rare | player | no undo |
+| Tools and super pickaxe | `/superpickaxe single`, `/superpickaxe area`, `/superpickaxe recursive` | `souledit.superpickaxe`, `souledit.superpickaxe.area`, `souledit.superpickaxe.recursive` | rare | player | undo |
+| Utility | `//fill` | `souledit.utility.fill` | common | world | undo |
+| Utility | `//fillr` | `souledit.utility.fillr` | common | world | undo |
+| Utility | `//drain` | `souledit.utility.drain` | core | world | undo |
+| Utility | `/fixwater`, `/fixlava` | `souledit.utility.fixwater`, `souledit.utility.fixlava` | common | world | undo |
+| Utility | `/removeabove`, `/removebelow` | `souledit.utility.removeabove`, `souledit.utility.removebelow` | common | world | undo |
+| Utility | `/removenear` | `souledit.utility.removenear` | common | world | undo |
+| Utility | `/replacenear` | `souledit.utility.replacenear` | common | world | undo |
+| Utility | `/snow` | `souledit.utility.snow` | common | world | undo |
+| Utility | `/thaw` | `souledit.utility.thaw` | common | world | undo |
+| Utility | `/green` | `souledit.utility.green` | common | world | undo |
+| Utility | `/extinguish` | `souledit.utility.extinguish` | common | world | undo |
+| Utility | `/butcher` | `souledit.utility.butcher` | common | world | undo |
+| Utility | `/remove` | `souledit.utility.remove` | common | world | undo |
+| Utility | `//calc` | `souledit.utility.calc` | common | any | no undo |
+| Utility | `//help` | `souledit.help` | core | any | no undo |
+| Biomes | `//setbiome` | `souledit.biome.set` | common | world | undo |
+| Biomes | `//replacebiome` | `souledit.biome.replace` | common | world | undo |
+| Biomes | `/biomeinfo` | `souledit.biome.info` | common | any | no undo |
+| Biomes | `/biomelist` | `souledit.biome.list` | common | any | no undo |
+| Chunks | `/chunkinfo` | `souledit.chunk.info` | rare | player | no undo |
+| Chunks | `/listchunks` | `souledit.chunk.list` | rare | any | no undo |
+| Chunks | `/delchunks` | `souledit.chunk.delete` | rare | world | not undoable |
+| Navigation | `/unstuck` | `souledit.navigation.unstuck` | core | player | no undo |
+| Navigation | `/ascend`, `/descend` | `souledit.navigation.ascend`, `souledit.navigation.descend` | common | player | no undo |
+| Navigation | `/ceil` | `souledit.navigation.ceil` | common | player | no undo |
+| Navigation | `/up` | `souledit.navigation.up` | common | player | no undo |
+| Navigation | `/thru` | `souledit.navigation.thru` | common | player | no undo |
+| Navigation | `/jumpto` | `souledit.navigation.jumpto` | common | player | no undo |
+| History | `/undo` | `souledit.history.undo`, for others `souledit.history.undo.others` | core | any | no undo |
+| History | `/redo` | `souledit.history.redo`, `souledit.history.redo.others` | core | any | no undo |
+| History | `/clearhistory` | `souledit.history.clear`, `souledit.history.clear.others` | common | any | not undoable |
+| History | `//history` | `souledit.history.list`, `souledit.history.list.others` | rare | any | no undo |
+| General and session | `/gmask` | `souledit.global-mask` | core | any | no undo |
+| General and session | `/gsmask` | `souledit.global-mask` | rare | any | no undo |
+| General and session | `/toggleplace` | `souledit.placement` | common | player | no undo |
+| General and session | `/placement` | `souledit.placement` | rare | any | no undo |
+| General and session | `//fast` | `souledit.fast` | common | any | no undo |
+| General and session | `//perf` | `souledit.perf` | common | any | no undo |
+| General and session | `//limit` | `souledit.limit` | common | any | no undo |
+| General and session | `//cancel` | `souledit.cancel` | core | any | no undo |
+| General and session | `//confirm` | `souledit.confirm` | common | any | no undo |
+| General and session | `//world` | `souledit.world` | common | any | no undo |
+| General and session | `/searchitem` | `souledit.search` | common | any | no undo |
+| General and session | `//patterns`, `//masks` | `souledit.help` | common | any | no undo |
+| General and session | `/souledit` | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` | core | any | no undo |
+| Brushes | `/brush <type>` and settings | section 11 | section 11 | player | undo |
+| Tools | `/tool <name>` | section 12 | section 12 | player | undo |

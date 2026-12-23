@@ -1,0 +1,20 @@
+[package]
+name = "souledit-core"
+description = "SoulEdit's data types and edit engine, independent of the server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+alloc-counter.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "pos"
+harness = false
+
+[lints]
+workspace = true

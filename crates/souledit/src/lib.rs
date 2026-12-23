@@ -1,0 +1,8 @@
+//! The SoulEdit plugin: connects commands and engine to a Soulshale server.
+
+#![forbid(unsafe_code)]
+
+mod common;
+mod plugin;
+
+soulshale_plugin::export_plugin!(concurrent plugin::SoulEdit);

@@ -1,0 +1,18 @@
+[package]
+name = "souledit-commands"
+description = "SoulEdit's commands and sessions, independent of the server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+souledit-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
