@@ -581,8 +581,10 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
             let context = |running: &Running| {
                 let world = session.with(|session| session.world.clone());
                 let world = world.or_else(|| self.world()).unwrap_or_default();
-                let context =
-                    |session: &Session| session.context(&running.tables, &world, self.seed);
+                let position = self.position();
+                let context = |session: &Session| {
+                    session.context(&running.tables, &world, position, self.seed)
+                };
                 let mut context = session.with(context);
                 narrow(&mut context, &self.shared.state.settings(), |node| {
                     self.may(node)

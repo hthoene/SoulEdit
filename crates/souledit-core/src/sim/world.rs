@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 
 use super::SimClock;
 use crate::common::biome::BiomeId;
+use crate::common::light::{SectionLight, set_level};
 use crate::common::pos::{BlockIndex, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, Section, SectionContent};
 use crate::common::state::StateId;
@@ -23,6 +24,8 @@ pub struct SimWorld {
     /// Stands for every section that was never written.
     untouched: SectionContent,
     sections: HashMap<SectionPos, SectionContent>,
+    /// Sections that are missing are dark.
+    light: HashMap<SectionPos, SectionLight>,
     /// Requests that end from one slice to the next.
     pub loads_per_slice: usize,
     unloaded: HashSet<ChunkPos>,
@@ -51,6 +54,7 @@ impl SimWorld {
             clock,
             untouched,
             sections: HashMap::new(),
+            light: HashMap::new(),
             loads_per_slice: 8,
             unloaded: HashSet::new(),
             never_generated: HashSet::new(),
@@ -100,6 +104,14 @@ impl SimWorld {
     pub fn set_biome(&mut self, at: BlockPos, biome: BiomeId) {
         let content = self.content_mut(at.section());
         content.biomes_mut().set(at.index(), biome);
+    }
+
+    /// Changes the light of a block, from the sky and from blocks, at no cost. Nothing else does.
+    pub fn set_light(&mut self, at: BlockPos, sky: u8, block: u8) {
+        let light = self.light.entry(at.section());
+        let light = light.or_insert(SectionLight::DARK);
+        set_level(&mut light.sky, at.index(), sky);
+        set_level(&mut light.block, at.index(), block);
     }
 
     /// Gives a block a block entity, at no cost.
@@ -153,6 +165,18 @@ impl WorldAccess for SimWorld {
             self.clock.advance_ns(self.read_ns);
         }
         Ok(())
+    }
+
+    fn read_light(
+        &mut self,
+        chunk: ChunkPos,
+        heights: RangeInclusive<i32>,
+    ) -> Result<Vec<SectionLight>, WorldError> {
+        self.check(chunk, &[])?;
+        let light = heights.map(|y| self.light.get(&chunk.section(y)));
+        Ok(light
+            .map(|light| light.cloned().unwrap_or(SectionLight::DARK))
+            .collect())
     }
 
     fn write(&mut self, chunk: ChunkPos, sections: &[SectionContent]) -> Result<u32, WorldError> {
@@ -258,6 +282,10 @@ impl WorldAccess for SimWorld {
 impl OldWorld for SimWorld {
     fn section(&self, at: SectionPos) -> Option<&SectionContent> {
         self.heights.contains(&at.y).then(|| self.content(at))
+    }
+
+    fn light(&self, at: SectionPos) -> Option<&SectionLight> {
+        self.light.get(&at)
     }
 }
 

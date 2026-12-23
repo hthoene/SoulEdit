@@ -6,8 +6,10 @@ use std::io;
 use std::sync::Arc;
 
 use crate::common::biome::BiomeTable;
+use crate::common::coordinates::Coordinates;
+use crate::common::marks::{Layer, Marks};
 use crate::common::nbt::EncodedCompound;
-use crate::common::pos::BlockBox;
+use crate::common::pos::{BlockBox, BlockPos};
 use crate::common::random::PositionRandom;
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
@@ -31,17 +33,26 @@ pub struct Context {
     /// The state of the block that was clicked with a tool or brush. To check a text that is only
     /// set, any state will do.
     pub clicked: Option<StateId>,
+    /// Where distances and `#relative` count from: the clicked block or, for a command, the place
+    /// where the sender builds. To check a text that is only set, any block will do.
+    pub origin: Option<BlockPos>,
     /// What was there when the text was set.
     pub captured: Captured,
+    /// What the brush or tool has done so far, for `#buffer`.
+    pub marks: Option<Arc<Marks>>,
     /// Whether block entity data may be given.
     pub allows_data: bool,
     /// The states a pattern may not name.
     pub forbidden: StateSet,
     /// What the expressions of the edit have in common. Tells whether one of them has failed.
     pub shared: Arc<Shared>,
+    /// Whether noise has the same patches in every edit, so that neighbouring edits fit together.
+    pub has_fixed_noise: bool,
+    coordinates: Cell<Coordinates>,
     old_numbers: OnceCell<Arc<OldNumbers>>,
     random: PositionRandom,
     branches: Cell<u64>,
+    layers: Cell<u32>,
 }
 
 /// What a text refers to at the moment it is set. For a command that is the moment it runs, for a
@@ -150,6 +161,9 @@ pub trait Tile: Debug + Send + Sync {
     /// Blocks along x, y and z, each at least 1.
     fn size(&self) -> [u32; 3];
 
+    /// Where its lowest corner lay in the world it comes from.
+    fn place(&self) -> BlockPos;
+
     /// Puts blocks and block entities into `new` for the blocks of `set`. `from` tells for each
     /// axis which coordinate in the box, counted from its lowest corner, the 16 coordinates of the
     /// section stand for; those of blocks in `set` lie inside. What is not part of the tile
@@ -179,13 +193,18 @@ impl Context {
             area,
             selection: None,
             clicked: None,
+            origin: None,
             captured: Captured::default(),
+            marks: None,
             allows_data: true,
             forbidden: StateSet::new(),
             shared: Arc::default(),
+            has_fixed_noise: true,
+            coordinates: Cell::new(Coordinates::WORLD),
             old_numbers: OnceCell::new(),
             random: PositionRandom::new(seed),
             branches: Cell::new(0),
+            layers: Cell::new(0),
         }
     }
 
@@ -193,7 +212,42 @@ impl Context {
     pub fn random(&self) -> PositionRandom {
         let branch = self.branches.get();
         self.branches.set(branch.wrapping_add(1));
-        self.random.branch(branch)
+        let random = self.random.branch(branch);
+        random.hiding(self.coordinates.get().hidden)
+    }
+
+    /// Where the noise of the edit comes from.
+    pub fn noise(&self) -> PositionRandom {
+        if self.has_fixed_noise {
+            PositionRandom::new(0)
+        } else {
+            self.random()
+        }
+    }
+
+    /// The coordinates that count at the place of the text that is read now.
+    pub fn coordinates(&self) -> Coordinates {
+        self.coordinates.get()
+    }
+
+    /// Changes the coordinates for what `read` reads.
+    pub(crate) fn with_coordinates<T>(
+        &self,
+        coordinates: Coordinates,
+        read: impl FnOnce() -> T,
+    ) -> T {
+        let before = self.coordinates.replace(coordinates);
+        let result = read();
+        self.coordinates.set(before);
+        result
+    }
+
+    /// What the next `#buffer` of the text has done so far, if somebody keeps that.
+    pub(crate) fn layer(&self) -> Option<Layer> {
+        let marks = self.marks.as_ref()?;
+        let number = self.layers.get();
+        self.layers.set(number.wrapping_add(1));
+        Some(Marks::layer(marks, number))
     }
 
     /// The numbers the blocks had before Minecraft 1.13.

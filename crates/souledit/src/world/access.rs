@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use souledit_core::common::light::SectionLight;
 use souledit_core::common::pos::{ChunkPos, SectionPos};
 use souledit_core::common::section::SectionContent;
 use souledit_core::common::state::StateSet;
@@ -127,6 +128,15 @@ impl WorldAccess for LiveWorld<'_> {
                 .map_err(|e| WorldError::Refused(format!("block entities: {e}")))?;
         }
         Ok(())
+    }
+
+    fn read_light(
+        &mut self,
+        chunk: ChunkPos,
+        heights: RangeInclusive<i32>,
+    ) -> Result<Vec<SectionLight>, WorldError> {
+        chunks::read_light(self.ctx, self.world, chunk, (&self.heights, heights))
+            .map_err(|e| failure(chunk, &e))
     }
 
     fn write(&mut self, chunk: ChunkPos, sections: &[SectionContent]) -> Result<u32, WorldError> {

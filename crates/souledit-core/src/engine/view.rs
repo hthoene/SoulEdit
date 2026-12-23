@@ -6,6 +6,7 @@ use super::Failure;
 use super::memory::Permit;
 use super::plan::ChunkArea;
 use super::waiting::{Packed, Unpacked};
+use crate::common::light::SectionLight;
 use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::StateId;
@@ -17,7 +18,18 @@ pub(super) struct OldColumn {
     /// From the lowest height read upwards, without gaps; empty if they are packed.
     pub sections: Vec<SectionContent>,
     pub packed: Option<Packed>,
+    /// The light of all sections read, if the edit asks for it. It is never packed.
+    pub light: Option<Arc<OldLight>>,
     /// Gives the memory back with the sections.
+    pub _permit: Permit,
+}
+
+/// The light of a chunk from one height on.
+#[derive(Debug)]
+pub(super) struct OldLight {
+    pub from: i32,
+    pub sections: Vec<SectionLight>,
+    /// Gives the memory back with the light.
     pub _permit: Permit,
 }
 
@@ -53,6 +65,12 @@ impl OldColumn {
         let from = self.sections.first()?.y;
         self.sections
             .get(usize::try_from(y.checked_sub(from)?).ok()?)
+    }
+
+    pub fn light(&self, y: i32) -> Option<&SectionLight> {
+        let light = self.light.as_ref()?;
+        let place = usize::try_from(y.checked_sub(light.from)?).ok()?;
+        light.sections.get(place)
     }
 }
 
@@ -107,6 +125,10 @@ impl OldWorld for View {
             None if column.packed.is_some() => self.unpack(at),
             section => section,
         }
+    }
+
+    fn light(&self, at: SectionPos) -> Option<&SectionLight> {
+        self.column(at.chunk())?.light(at.y)
     }
 
     fn state(&self, at: BlockPos) -> Option<StateId> {

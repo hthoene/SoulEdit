@@ -1,8 +1,11 @@
 //! What the items of a player do.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::Captured;
+use souledit_core::common::marks::Marks;
 use souledit_core::common::pos::BlockPos;
 
 /// A brush or tool on a kind of item. Its texts are read again at every click, so that each one has its
@@ -33,6 +36,9 @@ pub struct Binding {
     /// What was in the clipboard when it was bound, for brushes that paste it. As `captured`.
     #[serde(skip)]
     pub clipboard: Option<HeldClipboard>,
+    /// What it has done so far, for `#buffer` in its arguments.
+    #[serde(skip)]
+    pub marks: Arc<Marks>,
     /// Where was clicked, for brushes that need several clicks.
     #[serde(skip)]
     pub points: Points,

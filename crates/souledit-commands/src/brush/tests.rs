@@ -156,6 +156,27 @@ fn a_brush_keeps_the_blocks_that_were_held_when_it_was_set() {
 }
 
 #[test]
+fn a_brush_counts_from_the_clicked_block_and_remembers_what_it_has_changed() {
+    let server = server("brush-origin");
+    let click = |server: &Server, block, blocks| {
+        assert_eq!(server.click(STICK), [""; 0]);
+        assert_eq!(changed(server, block), blocks);
+    };
+    server.type_line("/brush sphere #relative[=y==1?3:-1] 1");
+    // The five blocks above the middle one.
+    click(&server, "dirt", 5);
+    server.type_line("/brush sphere #buffer[sand] 1");
+    server.type_line("/mask \"!{[0][0] !#yaxis\"");
+    click(&server, "sand", 16);
+    click(&server, "sand", 0);
+    // What the mask keeps out was the brush's turn too.
+    server.type_line("/mask");
+    click(&server, "sand", 0);
+    server.type_line("/mat #buffer[sand]");
+    click(&server, "sand", 19);
+}
+
+#[test]
 fn the_view_ends_as_set() {
     let mut server = server("brush-view");
     server.type_line("/brush sphere dirt 0");

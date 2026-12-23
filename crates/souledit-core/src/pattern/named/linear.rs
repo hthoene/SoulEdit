@@ -1,7 +1,8 @@
 //! `#linear`: the choices in turn, counted by the position in the edit's box.
 
 use super::super::choices::{Choices, Choose, Pick, Picks};
-use crate::common::pos::{BlockBox, SectionPos};
+use crate::common::coordinates::Coordinates;
+use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
 use crate::parse::{Named, ParseError, ParseErrorKind, Reader};
 use crate::pattern::{PatternPlan, shares};
@@ -13,8 +14,19 @@ pub const NAMED: Named<PatternPlan> = Named {
     text: "pattern-mask.pattern.linear",
     parse: |reader| {
         let (cycle, choices, looks) = cycle(reader)?;
-        let area = reader.context().area;
-        let pick = InTurn { cycle, area };
+        let context = reader.context();
+        let (coordinates, start) = (context.coordinates(), context.area.min());
+        // Counted from the origin, where there is one.
+        let start = match coordinates.origin {
+            None => [start.x, start.y, start.z],
+            Some(_) => [0; 3],
+        };
+        let pick = InTurn {
+            cycle,
+            coordinates,
+            start,
+            size: context.area.size(),
+        };
         let choose = Choose { pick, choices };
         Ok(PatternPlan::looking(Box::new(choose), looks))
     },
@@ -63,19 +75,35 @@ pub(super) fn cycle(reader: &mut Reader<'_>) -> Result<(Vec<u16>, Choices, u64),
 #[derive(Debug)]
 struct InTurn {
     cycle: Vec<u16>,
-    area: BlockBox,
+    coordinates: Coordinates,
+    /// The first block of the box.
+    start: [i32; 3],
+    size: [u32; 3],
 }
 
 impl Pick for InTurn {
     fn pick(&self, at: SectionPos, set: &BlockSet, picks: &mut Picks) {
         let length = i64::try_from(self.cycle.len()).unwrap_or(1).max(1);
-        let start = self.area.min();
-        let [width, _, depth] = self.area.size().map(|n| i64::from(n) % length);
-        let place = |at: i32, start: i32| (i64::from(at) - i64::from(start)).rem_euclid(length);
-        for (row, first) in set.rows(at) {
-            let layer = (place(first.y, start.y) * depth + place(first.z, start.z)) % length;
-            let count = (layer * width + place(first.x, start.x)) % length;
+        let all = self.coordinates.of(at);
+        let hidden = self.coordinates.hidden;
+        let size = |axis: usize| {
+            let size = if hidden[axis] { 1 } else { self.size[axis] };
+            i64::from(size) % length
+        };
+        let place = |axis: usize, own: usize| {
+            if hidden[axis] {
+                return 0;
+            }
+            (i64::from(all[axis][own]) - i64::from(self.start[axis])).rem_euclid(length)
+        };
+        for (row, _) in set.rows(at) {
+            let layer = (place(1, row >> 8) * size(2) + place(2, row >> 4 & 15)) % length;
+            let count = (layer * size(0) + place(0, 0)) % length;
             let from = usize::try_from(count).unwrap_or(0);
+            if hidden[0] {
+                picks[row..row + 16].fill(self.cycle[from]);
+                continue;
+            }
             let choices = self.cycle.iter().cycle().skip(from);
             for (pick, choice) in picks[row..row + 16].iter_mut().zip(choices) {
                 *pick = *choice;

@@ -209,7 +209,7 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 | `columns(n)` | whole columns, n blocks around | `//smooth`, `//overlay` | until the neighbouring columns are computed |
 | `area(b)` | anywhere in a box | `//deform` | until no open column reads them |
 
-A reach can combine these, and says whether biomes are read and whether the sections have to be computed in a fixed order (`in_order`, for formulas with memory shared by the whole edit); so the reach of operation, mask and pattern together loses nothing. Up to 128 blocks, the farthest that masks and patterns may look, the engine keeps the chunks around each chunk; what looks farther is a box around the bounds of the operation.
+A reach can combine these, and says whether biomes or the light are read and whether the sections have to be computed in a fixed order (`in_order`, for formulas with memory shared by the whole edit); so the reach of operation, mask and pattern together loses nothing. Up to 128 blocks, the farthest that masks and patterns may look, the engine keeps the chunks around each chunk; what looks farther is a box around the bounds of the operation.
 
 **Few chunks in a wide box** (a move over a thousand blocks, a diagonal stack, the undo of both): the operation lists its chunks, and the engine leaves out what lies between them.
 

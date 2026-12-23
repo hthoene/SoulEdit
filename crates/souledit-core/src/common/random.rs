@@ -12,6 +12,8 @@ const SPREAD: u64 = 0x9e37_79b9_7f4a_7c15;
 #[derive(Clone, Copy, Debug)]
 pub struct PositionRandom {
     seed: u64,
+    /// For x, y and z: the bits of the coordinate that count, all or none.
+    seen: [i32; 3],
 }
 
 /// Mixes a number so that each of its bits changes about half of the answer's (the last step of
@@ -27,25 +29,45 @@ const fn bits(n: i32) -> u64 {
     n.cast_unsigned() as u64
 }
 
+const fn seen(is_hidden: bool) -> i32 {
+    if is_hidden { 0 } else { !0 }
+}
+
 impl PositionRandom {
     /// The source for a seed.
     pub const fn new(seed: u64) -> Self {
-        Self { seed: mix(seed) }
+        Self {
+            seed: mix(seed),
+            seen: [!0; 3],
+        }
+    }
+
+    /// The same numbers for all blocks that differ only along the hidden axes.
+    #[must_use]
+    pub const fn hiding(self, [x, y, z]: [bool; 3]) -> Self {
+        Self {
+            seen: [seen(x), seen(y), seen(z)],
+            ..self
+        }
     }
 
     /// Another source, independent of this one, for each number.
     #[must_use]
     pub const fn branch(self, number: u64) -> Self {
-        Self::new(self.seed ^ number.wrapping_mul(SPREAD))
+        Self {
+            seen: self.seen,
+            ..Self::new(self.seed ^ number.wrapping_mul(SPREAD))
+        }
     }
 
     const fn row(self, y: i32, z: i32) -> u64 {
+        let (y, z) = (y & self.seen[1], z & self.seen[2]);
         mix(self.seed ^ (bits(y) << 32 | bits(z)).wrapping_mul(SPREAD))
     }
 
     /// 64 random bits of a block.
     pub const fn at(self, pos: BlockPos) -> u64 {
-        mix(self.row(pos.y, pos.z) ^ bits(pos.x).wrapping_mul(SPREAD))
+        mix(self.row(pos.y, pos.z) ^ bits(pos.x & self.seen[0]).wrapping_mul(SPREAD))
     }
 
     /// Calls `each` for the rows along x with blocks in `set`: with the place of the first block
@@ -61,6 +83,9 @@ impl PositionRandom {
             for (pair, two) in (0..8).zip(numbers.as_chunks_mut().0) {
                 let random = mix(seed ^ bits(first.x >> 1 | pair).wrapping_mul(SPREAD));
                 *two = [random as u32, (random >> 32) as u32];
+            }
+            if self.seen[0] == 0 {
+                numbers = [mix(seed) as u32; 16];
             }
             each(row, &numbers);
         }
@@ -93,6 +118,15 @@ mod tests {
                 let share = (0..4096 - step).filter(same).count() * 100 / (4096 - step);
                 assert!((44..57).contains(&share), "bit {bit}, step {step}: {share}");
             }
+        }
+        for (axis, step) in [(0, 1), (1, 256), (2, 16)] {
+            let mut hidden = [false; 3];
+            hidden[axis] = true;
+            let seen = numbers(random.hiding(hidden).branch(2));
+            let along = |i: usize| i / step % 16;
+            let same = |i: &usize| seen[*i] == seen[*i - along(*i) * step];
+            assert!((0..4096).all(|i| same(&i)));
+            assert!((0..4096).filter(|&i| seen[i] == seen[0]).count() < 20);
         }
         let other = numbers(random.branch(1));
         assert!(seen.iter().zip(other).all(|(one, other)| *one != other));

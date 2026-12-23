@@ -328,7 +328,9 @@ impl Caller<SoulEdit> for Server {
     fn own(&self) -> &Own {
         self.own.get_or_init(|| {
             let session = self.state.sessions.get(self.sender);
-            let context = |session: &Session| session.context(&tables(), "minecraft:overworld", 1);
+            let context = |session: &Session| {
+                session.context(&tables(), "minecraft:overworld", self.position(), 1)
+            };
             let mut context = session.with(context);
             narrow(&mut context, &self.state.settings(), |node| self.may(node));
             Own {

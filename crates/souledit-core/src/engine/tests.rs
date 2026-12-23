@@ -585,6 +585,35 @@ fn what_is_not_allowed_stays_and_is_counted() {
 }
 
 #[test]
+fn a_mask_sees_the_light_before_the_edit() {
+    let context = landscape(1).1;
+    let mut sim = Simulation::<false>::new(2, 3);
+    let area = area([-20, 0, -20], [40, 47, 40]);
+    let lit: Vec<_> = blocks(area)
+        .filter(|at| (at.x * 7 + at.y + at.z) % 40 == 0)
+        .collect();
+    for &at in &lit {
+        sim.world.set_light(at, 3, 12);
+    }
+    let fill = Fill {
+        shape: Arc::new(area),
+        mask: Some(crate::mask::parse("#blocklight[12][12]", &context).unwrap()),
+        pattern: pattern::parse("glass", &context).unwrap(),
+        shared: Arc::clone(&context.shared),
+    };
+    sim.submit(1, Urgency::Bulk, Operation::Block(Box::new(fill)));
+    let summary = sim.finish().remove(0).summary;
+    assert_eq!(
+        (summary.end, summary.changed),
+        (End::Done, lit.len() as u64)
+    );
+    assert!(
+        lit.iter()
+            .all(|&at| sim.world.state(at) == Some(id("glass")))
+    );
+}
+
+#[test]
 fn changed_biomes_count_as_changes() {
     let mut sim = Sim::new(4, 1);
     let bounds = area([0, 0, 0], [40, 20, 9]);

@@ -4,10 +4,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::common::light::{SectionLight, level};
 use crate::common::nbt::{Compound, EncodedCompound, Limits, Tag};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, SectionContent};
-use crate::common::state::{Direction, Fact, StateId, StateTable};
+use crate::common::state::{Direction, Fact, StateId, StateTable, block_color};
 use crate::common::testing::Rng;
 use crate::mask::{self, Mask};
 use crate::op::Reach;
@@ -35,13 +36,25 @@ struct Watched<'a> {
 impl OldWorld for Watched<'_> {
     fn section(&self, at: SectionPos) -> Option<&SectionContent> {
         let allowed = self.at.bounds().grown(self.reach.blocks);
+        // In a column any height will do.
+        let lowest = SectionPos::new(at.x, self.at.y, at.z);
+        let nearest = if self.reach.columns { lowest } else { at };
         assert!(
-            allowed.intersection(&at.bounds()).is_some(),
+            allowed.intersection(&nearest.bounds()).is_some(),
             "{} reads {at:?} for {:?}",
             self.text,
             self.at
         );
         self.world.section(at)
+    }
+
+    fn light(&self, at: SectionPos) -> Option<&SectionLight> {
+        assert!(
+            self.reach.light && at == self.at,
+            "{} reads light",
+            self.text
+        );
+        self.world.light(at)
     }
 }
 
@@ -56,11 +69,19 @@ impl Small {
     const SIZE: [i32; 3] = [3, 2, 20];
     const CHEST: BlockPos = BlockPos::new(1, 0, 17);
     const GAP: BlockPos = BlockPos::new(2, 1, 3);
+    const PLACE: BlockPos = BlockPos::new(-1, 15, -5);
 }
+
+/// Where distances count from.
+const ORIGIN: BlockPos = BlockPos::new(3, 20, -2);
 
 impl Tile for Small {
     fn size(&self) -> [u32; 3] {
         Self::SIZE.map(i32::unsigned_abs)
+    }
+
+    fn place(&self) -> BlockPos {
+        Self::PLACE
     }
 
     fn fill(
@@ -97,6 +118,7 @@ fn context(seed: u64) -> (SimWorld, Context) {
     context.captured.selection = Some(Arc::new(selection));
     context.selection = Some(Arc::new(selection.grown(3)));
     context.clicked = Some(state("spruce_stairs[facing=west]"));
+    context.origin = Some(ORIGIN);
     context.captured.clipboard = Some(Arc::new(Small {
         stone: state("stone"),
         chest: BlockContent {
@@ -129,6 +151,39 @@ fn around(at: BlockPos, count: usize, matches: impl Fn(BlockPos) -> bool) -> usi
     sides
         .filter(|side| matches(at.offset(side.offset())))
         .count()
+}
+
+/// The light from the sky and from blocks.
+fn light(world: &SimWorld, at: BlockPos) -> [u8; 2] {
+    let SectionLight { sky, block } = world.light(at.section()).unwrap();
+    [sky, block].map(|levels| level(levels, at.index()))
+}
+
+/// The surface of a column that is nearest to a block.
+fn surface(world: &SimWorld, table: &StateTable, at: BlockPos) -> i32 {
+    let is_ground = |y| fact(world, table, BlockPos { y, ..at }, Fact::Solid);
+    if is_ground(at.y) {
+        return (at.y..at.y + 128).find(|y| !is_ground(y + 1)).unwrap();
+    }
+    let below = (at.y - 128..at.y).rev().find(|&y| is_ground(y));
+    below.unwrap_or(at.y - 128)
+}
+
+/// How steep the ground at a block is, in degrees, and how far down the lowest place nearby lies.
+fn slope(world: &SimWorld, table: &StateTable, at: BlockPos) -> Option<(f64, i32)> {
+    fact(world, table, at, Fact::Solid).then_some(())?;
+    let y = surface(world, table, at);
+    let top = BlockPos { y, ..at };
+    let drop = |x, z| y - surface(world, table, top.offset([x, 0, z]));
+    let (mut steepest, mut lowest) = (0.0_f64, 0);
+    for (x, z) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))) {
+        lowest = lowest.max(drop(x, z));
+        if x % 2 == 0 && z % 2 == 0 && (x, z) != (0, 0) {
+            let run = f64::from(x * x + z * z).sqrt();
+            steepest = steepest.max((f64::from(drop(x, z).abs()) / run).atan().to_degrees());
+        }
+    }
+    Some((steepest, lowest))
 }
 
 fn biome(world: &SimWorld, at: BlockPos) -> u16 {
@@ -223,6 +278,44 @@ const MASKS: &[(&str, Matches)] = &[
     ("=queryRel(0,1,0,1,0) !=query(x-1,y,z,3,0)", |w, t, p| {
         let above = is(w, t, p.offset([0, 1, 0]), "stone");
         above && !is(w, t, p.offset([-1, 0, 0]), "dirt")
+    }),
+    ("#wall", |w, t, p| {
+        !fact(w, t, p, Fact::Air) && around(p, 4, |p| fact(w, t, p, Fact::Air)) > 0
+    }),
+    ("#clipboard", |w, t, p| {
+        let place = Small::PLACE;
+        let own = [p.x - place.x, p.y - place.y, p.z - place.z];
+        let inside = own
+            .iter()
+            .zip(Small::SIZE)
+            .all(|(own, size)| (0..size).contains(own));
+        let own = BlockPos::new(own[0], own[1], own[2]);
+        inside && own != Small::GAP && own != Small::CHEST && is(w, t, p, "stone")
+    }),
+    ("#light[3][9]", |w, _, p| {
+        let [sky, block] = light(w, p);
+        (3..=9).contains(&sky.max(block))
+    }),
+    ("#skylight[0][7]", |w, _, p| light(w, p)[0] <= 7),
+    ("#blocklight[8][15]", |w, _, p| light(w, p)[1] >= 8),
+    ("#haslight", |w, _, p| light(w, p) != [0, 0]),
+    ("#nolight", |w, _, p| light(w, p) == [0, 0]),
+    ("{[2][8.5]", |_, _, p| {
+        let [x, y, z] = [p.x - ORIGIN.x, p.y - ORIGIN.y, p.z - ORIGIN.z];
+        (4..=72).contains(&(x * x + y * y + z * z))
+    }),
+    ("#xaxis", |_, _, p| (p.y, p.z) == (ORIGIN.y, ORIGIN.z)),
+    ("#yaxis", |_, _, p| (p.x, p.z) == (ORIGIN.x, ORIGIN.z)),
+    ("#zaxis", |_, _, p| (p.x, p.y) == (ORIGIN.x, ORIGIN.y)),
+    ("/[3][5]", |w, t, p| {
+        slope(w, t, p).is_some_and(|(_, lowest)| (3..=5).contains(&lowest))
+    }),
+    ("/[50d][62.5d]", |w, t, p| {
+        slope(w, t, p).is_some_and(|(steepest, _)| (50.0..=62.5).contains(&steepest))
+    }),
+    ("/[0][4][-o]", |w, t, p| {
+        let is_top = !fact(w, t, p.offset([0, 1, 0]), Fact::Solid);
+        is_top && slope(w, t, p).is_some_and(|(_, lowest)| lowest <= 4)
     }),
     ("#id", |w, t, p| is(w, t, p, "spruce_stairs")),
     ("#iddata", |w, t, p| {
@@ -367,15 +460,70 @@ const PATTERNS: &[(&str, Gives)] = &[
         }
     }),
     ("#clipboard@[1,0,-4]", |w, t, p| {
-        let place = [p.x + 2, p.y - 1, p.z + 6];
-        let [x, y, z] = std::array::from_fn(|axis| place[axis].rem_euclid(Small::SIZE[axis]));
-        match BlockPos::new(x, y, z) {
-            Small::CHEST => "chest[facing=north,type=single]".into(),
-            Small::GAP => old(w, t, p),
-            _ => "stone".into(),
+        repeated(w, t, p, [p.x + 2, p.y - 1, p.z + 6])
+    }),
+    ("#!y[#clipboard]", |w, t, p| {
+        repeated(w, t, p, [p.x + 3, -1, p.z + 2])
+    }),
+    ("#relative[#clipboard]", |w, t, p| {
+        repeated(w, t, p, [p.x - ORIGIN.x, p.y - ORIGIN.y, p.z - ORIGIN.z])
+    }),
+    ("#all[stone][#mask[>#air][dirt][#existing]]", |w, t, p| {
+        let is_above_air = fact(w, t, p.offset([0, -1, 0]), Fact::Air);
+        if is_above_air { "dirt" } else { "stone" }.into()
+    }),
+    ("#l2d[stone,dirt,sand][2][0.5]", |_, _, p| {
+        in_turn(&["stone", "dirt", "sand"], p.x.div_euclid(2) + p.z * 2)
+    }),
+    ("#relative[#l3d[stone,dirt,sand]]", |_, _, p| {
+        let own = p.x - ORIGIN.x + p.y - ORIGIN.y + p.z - ORIGIN.z;
+        in_turn(&["stone", "dirt", "sand"], own)
+    }),
+    ("#relative[#linear[stone,dirt,sand]]", |_, _, p| {
+        let layer = (p.y - ORIGIN.y) * 32 + p.z - ORIGIN.z;
+        in_turn(&["stone", "dirt", "sand"], layer * 34 + p.x - ORIGIN.x)
+    }),
+    ("#relative[=x==0?1:3]", |_, _, p| {
+        if p.x == ORIGIN.x { "stone" } else { "dirt" }.into()
+    }),
+    ("#!y[#l3d[stone,dirt]]", |_, _, p| {
+        in_turn(&["stone", "dirt"], p.x + p.z)
+    }),
+    ("#!x[#!z[=x+y+z==20?1:3]]", |_, _, p| {
+        if p.y == 20 { "stone" } else { "dirt" }.into()
+    }),
+    ("#!x[#linear[stone,dirt,sand]]", |_, _, p| {
+        in_turn(&["stone", "dirt", "sand"], (p.y - 1) * 32 + p.z + 2)
+    }),
+    ("#buffer[dirt]", |_, _, _| "dirt".into()),
+    ("#color[#993333]", |_, _, _| "red_wool".into()),
+    ("#color[153][51][51]", |_, _, _| "red_wool".into()),
+    ("#desaturate[0]", |w, t, p| old(w, t, p)),
+    ("#solidspread[0][0][0][#existing]", |w, t, p| old(w, t, p)),
+    ("#surfacespread[0][dirt]", |w, t, p| {
+        let is_exposed = around(p, 6, |p| fact(w, t, p, Fact::Air)) > 0;
+        if is_exposed && !fact(w, t, p, Fact::Air) {
+            "dirt".into()
+        } else {
+            old(w, t, p)
         }
     }),
 ];
+
+fn in_turn(names: &[&str], number: i32) -> String {
+    let length = i32::try_from(names.len()).unwrap();
+    names[usize::try_from(number.rem_euclid(length)).unwrap()].into()
+}
+
+/// What the endless clipboard has so far from the lowest corner of one of its copies.
+fn repeated(world: &SimWorld, table: &StateTable, at: BlockPos, place: [i32; 3]) -> String {
+    let [x, y, z] = std::array::from_fn(|axis| place[axis].rem_euclid(Small::SIZE[axis]));
+    match BlockPos::new(x, y, z) {
+        Small::CHEST => "chest[facing=north,type=single]".into(),
+        Small::GAP => old(world, table, at),
+        _ => "stone".into(),
+    }
+}
 
 #[test]
 fn patterns_put_what_a_look_at_each_block_says() {
@@ -419,6 +567,11 @@ const MIXED: &[&str] = &[
     "#spread[20][0][33][#linear[stone,^spruce_log,$desert,chest{a:1}]]",
     "#mask[%30][stone,dirt][#offset[0][1][0][#existing,sand]]",
     "#mask[~[stone,%10][2] $plains][#clipboard][^oak_stairs]",
+    "#all[chest{a:1}][stone,#existing,$desert]",
+    "#!y[stone,#simplex[3][dirt,sand,##wool]]",
+    "#surfacespread[9][#clipboard]",
+    "#solidspread[3][3][3][#lighten]",
+    "#buffer2d[#darken[true][60],10%$desert]",
     "#spread[3][3][3][#mask[>#air][dirt][#spread[1][1][1][#existing]]]",
 ];
 
@@ -524,6 +677,104 @@ fn random_choices_have_their_shares_whatever_the_brackets() {
     }
     assert_eq!(shares("*oak_stairs[half=top]", 1).len(), 20);
     assert_eq!(shares("##*wool,##wool", 1).len(), 2);
+}
+
+#[test]
+fn noise_forms_patches_with_the_shares_of_the_blocks() {
+    for name in ["#simplex", "#perlin", "#voronoi", "#rmf"] {
+        let text = format!("{name}[5][60%stone,40%[dirt,##wool]]");
+        let found = shares(&text, 1);
+        for (state, share) in [("stone", 60.0), ("dirt", 20.0)] {
+            let percent = f64::from(found[state]) / (20.0 * 40.96);
+            assert!((percent - share).abs() < 8.0, "{text}: {percent} % {state}");
+        }
+        assert_eq!(found, shares(&text, 2), "the same patches in every edit");
+
+        let (world, mut context) = context(1);
+        let text = text.replace("[5]", "[20]");
+        let pattern = pattern::parse(&text, &context).unwrap();
+        let at = SectionPos::new(0, 0, 0);
+        let new = filled(&*pattern, at, &world, &BlockSet::FULL);
+        let state = |x| new.blocks.get(BlockIndex::at(x & 15, x >> 4 & 15, x >> 8));
+        let pairs = (0..4096).filter(|x| x & 15 != 15);
+        let equal = pairs.filter(|&x| state(x) == state(x + 1)).count();
+        assert!(equal > 3840 * 7 / 10, "{text}: {equal} equal neighbours");
+        context.has_fixed_noise = false;
+        let pattern = pattern::parse(&text, &context).unwrap();
+        let other = filled(&*pattern, at, &world, &BlockSet::FULL);
+        assert_ne!(seen(&new), seen(&other), "patches of its own");
+    }
+    let (world, context) = context(1);
+    let mask = mask::parse("#simplex[3][20][50]", &context).unwrap();
+    let count = |y| {
+        let mut set = BlockSet::FULL;
+        mask.retain(SectionPos::new(4, y, 0), &world, &mut set);
+        set.count()
+    };
+    let count = (0..20).map(count).sum::<u32>();
+    assert!((22_000..27_000).contains(&count), "{count} of 81920");
+}
+
+#[test]
+fn a_buffer_changes_each_place_once_until_it_is_bound_again() {
+    let (world, mut context) = context(1);
+    context.marks = Some(Arc::default());
+    // Each click reads the text with a context of its own.
+    let changed = |text: &str, y, set: &BlockSet| {
+        let pattern = pattern::parse(text, &context.clone()).unwrap();
+        let new = filled(&*pattern, SectionPos::new(0, y, 0), &world, set);
+        new.blocks.blocks_where(|state| state != StateId::KEEP)
+    };
+    let one: BlockSet = [BlockIndex::at(3, 4, 5)].into_iter().collect();
+    assert_eq!(changed("#buffer[stone]", 0, &one), one);
+    let mut others = BlockSet::FULL;
+    others.subtract(&one);
+    assert_eq!(changed("#buffer[dirt]", 0, &BlockSet::FULL), others);
+    assert!(changed("#buffer[dirt]", 0, &BlockSet::FULL).is_empty());
+    assert_eq!(changed("#buffer[dirt]", 1, &BlockSet::FULL).count(), 4096);
+
+    context.marks = Some(Arc::default());
+    let changed = |y, set: &BlockSet| {
+        let pattern = pattern::parse("#buffer2d[stone]", &context.clone()).unwrap();
+        let new = filled(&*pattern, SectionPos::new(0, y, 0), &world, set);
+        new.blocks.blocks_where(|state| state != StateId::KEEP)
+    };
+    assert_eq!(changed(0, &one), one);
+    let above = changed(1, &BlockSet::FULL);
+    assert_eq!(above.count(), 4096 - 16);
+    assert!(!above.contains(BlockIndex::at(3, 0, 5)));
+}
+
+#[test]
+fn colours_and_spreads_give_what_their_names_say() {
+    let (world, context) = context(3);
+    let table = &context.states;
+    let at = SectionPos::new(0, 1, 0);
+    let compare = |text: &str, check: &dyn Fn(BlockPos, StateId, StateId)| {
+        let pattern = pattern::parse(text, &context).unwrap();
+        let new = filled(&*pattern, at, &world, &BlockSet::FULL);
+        let changed = new.blocks.blocks_where(|state| state != StateId::KEEP);
+        assert!(changed.count() > 400, "{text} changes {}", changed.count());
+        for block in changed.iter() {
+            let pos = at.block(block);
+            check(pos, world.state(pos).unwrap(), new.blocks.get(block));
+        }
+    };
+    let lightness = |state| block_color(table, state).unwrap().lightness;
+    compare("#lighten", &|_, old, new| {
+        assert!(lightness(new) > lightness(old));
+    });
+    compare("#darken[false][40]", &|_, old, new| {
+        assert!(lightness(new) < lightness(old));
+    });
+    compare("#surfacespread[4][#existing]", &|pos, old, new| {
+        let is_air = |state| table.with_fact(Fact::Air).contains(state);
+        assert!(!is_air(old) && !is_air(new));
+        assert!(around(pos, 6, |p| fact(&world, table, p, Fact::Air)) > 0);
+    });
+    compare("#solidspread[4][4][4][#existing]", &|_, _, new| {
+        assert!(table.with_fact(Fact::Solid).contains(new));
+    });
 }
 
 #[test]

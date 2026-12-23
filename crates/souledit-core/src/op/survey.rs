@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep, Walk, is_sparse};
+use crate::common::light::SectionLight;
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::{BlockSet, Section, SectionContent};
 use crate::common::shape::Shape;
@@ -189,6 +190,10 @@ impl OldWorld for OrAir<'_> {
     fn section(&self, at: SectionPos) -> Option<&SectionContent> {
         let air = || self.heights.contains(&at.y).then_some(self.air);
         self.old.section(at).or_else(air)
+    }
+
+    fn light(&self, at: SectionPos) -> Option<&SectionLight> {
+        self.old.light(at)
     }
 }
 

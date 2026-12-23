@@ -115,6 +115,20 @@ impl PatternPlan {
         Part::Other(Box::new(Choose { pick, choices }))
     }
 
+    /// The blocks of a list one by one, in the order in which they are written, with their shares.
+    /// Any other pattern is one choice.
+    pub(super) fn into_parts(self, context: &Context) -> Vec<(Part, f64)> {
+        if self.others.is_empty() && self.states.len() <= MAX_CHOICES {
+            let whole: f64 = self.states.iter().map(|&(_, share)| share).sum();
+            let states = self.states.into_iter();
+            states
+                .map(|(state, share)| (Part::State(state), share / whole))
+                .collect()
+        } else {
+            vec![(self.into_part(context), 1.0)]
+        }
+    }
+
     /// The pattern, ready to use.
     pub fn into_pattern(self, context: &Context) -> Box<dyn Pattern> {
         match self.into_part(context) {

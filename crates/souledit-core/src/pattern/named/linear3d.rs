@@ -2,9 +2,10 @@
 
 use super::super::choices::{Choose, Pick, Picks};
 use super::linear::cycle;
+use crate::common::coordinates::Coordinates;
 use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
-use crate::parse::Named;
+use crate::parse::{Named, ParseError, Reader};
 use crate::pattern::PatternPlan;
 
 /// The range of a scale.
@@ -15,52 +16,60 @@ pub const NAMED: Named<PatternPlan> = Named {
     usage: "[pattern,pattern][sx=1][sy=1][sz=1]",
     example: "#linear3d[stone,dirt][2][2][2]",
     text: "pattern-mask.pattern.linear3d",
-    parse: |reader| {
-        let (cycle, choices, looks) = cycle(reader)?;
-        let mut scales = [1.0; 3];
-        for scale in &mut scales {
-            match reader.optional_bracket(|r| r.number(SCALES))? {
-                Some(given) => *scale = given,
-                None => break,
-            }
-        }
-        let pick = Stripes { cycle, scales };
-        let choose = Choose { pick, choices };
-        Ok(PatternPlan::looking(Box::new(choose), looks))
-    },
+    parse: |reader| stripes(reader, [0, 1, 2]),
 };
+
+/// Reads a list and a scale for each of the axes that count.
+pub(super) fn stripes<const N: usize>(
+    reader: &mut Reader<'_>,
+    axes: [usize; N],
+) -> Result<PatternPlan, ParseError> {
+    let (cycle, choices, looks) = cycle(reader)?;
+    let mut coordinates = reader.context().coordinates();
+    for axis in (0..3).filter(|axis| !axes.contains(axis)) {
+        coordinates.hidden[axis] = true;
+    }
+    let mut scales = [1.0; 3];
+    for axis in axes {
+        match reader.optional_bracket(|r| r.number(SCALES))? {
+            Some(given) => scales[axis] = given,
+            None => break,
+        }
+    }
+    let pick = Stripes {
+        cycle,
+        scales,
+        coordinates,
+    };
+    let choose = Choose { pick, choices };
+    Ok(PatternPlan::looking(Box::new(choose), looks))
+}
 
 #[derive(Debug)]
 struct Stripes {
     cycle: Vec<u16>,
     /// For x, y and z.
     scales: [f64; 3],
+    coordinates: Coordinates,
 }
 
 impl Pick for Stripes {
     fn pick(&self, at: SectionPos, set: &BlockSet, picks: &mut Picks) {
         let length = self.cycle.len();
-        let corner = at.bounds().min();
-        let [sx, sy, sz] = self.scales;
         // The steps along each axis, within the cycle.
-        let steps = |corner: i32, scale: f64| -> [usize; 16] {
-            let mut steps = [0; 16];
-            for (step, own) in steps.iter_mut().zip(0..) {
+        let steps = |axis: usize, all: [i32; 16]| {
+            all.map(|own| {
                 #[allow(
                     clippy::cast_possible_truncation,
                     reason = "at most a coordinate divided by the smallest scale"
                 )]
-                let stripe = (f64::from(corner + own) / scale).floor() as i64;
+                let stripe = (f64::from(own) / self.scales[axis]).floor() as i64;
                 let length = i64::try_from(length).unwrap_or(1).max(1);
-                *step = usize::try_from(stripe.rem_euclid(length)).unwrap_or(0);
-            }
-            steps
+                usize::try_from(stripe.rem_euclid(length)).unwrap_or(0)
+            })
         };
-        let (xs, ys, zs) = (
-            steps(corner.x, sx),
-            steps(corner.y, sy),
-            steps(corner.z, sz),
-        );
+        let [xs, ys, zs] = self.coordinates.of(at);
+        let (xs, ys, zs) = (steps(0, xs), steps(1, ys), steps(2, zs));
         for (row, _) in set.rows(at) {
             let row_steps = ys[row >> 8] + zs[row >> 4 & 15];
             for (pick, x) in picks[row..row + 16].iter_mut().zip(xs) {

@@ -45,6 +45,20 @@ pub const NAMED: Named<PatternPlan> = Named {
     },
 };
 
+/// The state of another kind of block that has all values which both kinds know.
+pub(in crate::pattern) fn as_kind(table: &StateTable, old: StateId, id: BlockId) -> Option<StateId> {
+    let (from, block) = (table.block_of(old)?, table.block(id));
+    let shared = block.properties().iter().filter_map(|property| {
+        let value = from.value(old, from.property(property.name())?)?;
+        Some((property, value))
+    });
+    Some(
+        shared.fold(block.default_state(), |state, (property, value)| {
+            block.with(state, property, value).unwrap_or(state)
+        }),
+    )
+}
+
 #[derive(Debug)]
 struct Apply {
     /// The new kind of block, `None` to keep the old one.
@@ -59,17 +73,7 @@ impl Apply {
         let from = self.table.block_of(old)?;
         let (block, state) = match self.kind {
             None => (from, old),
-            Some(id) => {
-                let block = self.table.block(id);
-                let shared = block.properties().iter().filter_map(|property| {
-                    let value = from.value(old, from.property(property.name())?)?;
-                    Some((property, value))
-                });
-                let state = shared.fold(block.default_state(), |state, (property, value)| {
-                    block.with(state, property, value).unwrap_or(state)
-                });
-                (block, state)
-            }
+            Some(id) => (self.table.block(id), as_kind(&self.table, old, id)?),
         };
         Some(self.values.put_into(block, state)).filter(|&new| new != old)
     }

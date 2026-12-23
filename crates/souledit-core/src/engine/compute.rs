@@ -214,6 +214,7 @@ impl Packing {
             Ok(Ok((packed, permit))) => Ok(OldColumn {
                 sections: Vec::new(),
                 packed: Some(packed),
+                light: self.open.light.clone(),
                 _permit: permit,
             }),
             Ok(Err(error)) => Err(Failure::Record(error)),

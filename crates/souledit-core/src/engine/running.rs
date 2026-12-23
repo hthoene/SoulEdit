@@ -20,12 +20,13 @@ use super::loading::{Loading, Missing};
 use super::memory::{Memory, SECTION_BYTES};
 use super::plan::{ChunkArea, Plan, Position};
 use super::searching::{Columns, Search, Searching};
-use super::view::{Grid, OldColumn, View, ViewCache};
+use super::view::{Grid, OldColumn, OldLight, View, ViewCache};
 use super::waiting::Shelf;
 use super::{
     Allowed, Edit, EditId, End, Executor, Failure, Progress, Recorder, SessionId, Summary, Urgency,
 };
 use crate::common::biome::BiomeId;
+use crate::common::light::SectionLight;
 use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::{Section, SectionContent, SectionPool};
 use crate::op::{Operation, SearchStep};
@@ -765,8 +766,13 @@ impl Running {
                 section.biomes = Some(Section::uniform(BiomeId::KEEP));
             }
         }
-        match world.read(at, &mut sections) {
-            Ok(()) => {
+        let light = self.plan.light.then(|| self.plan.read_heights.clone());
+        let read = world.read(at, &mut sections).and_then(|()| {
+            let light = light.map(|heights| world.read_light(at, heights));
+            light.transpose()
+        });
+        match read {
+            Ok(light) => {
                 for edit in later.iter().filter(|_| self.is_guest) {
                     if let Pending::Here(column) = edit.pending(at) {
                         column.lay_over(&mut sections);
@@ -776,6 +782,14 @@ impl Running {
                     _permit: tools.memory.take(sections.len() * SECTION_BYTES),
                     sections,
                     packed: None,
+                    light: light.map(|sections| {
+                        let bytes = sections.len() * size_of::<SectionLight>();
+                        Arc::new(OldLight {
+                            from: *self.plan.read_heights.start(),
+                            sections,
+                            _permit: tools.memory.take(bytes),
+                        })
+                    }),
                 }))))
             }
             Err(error) => {

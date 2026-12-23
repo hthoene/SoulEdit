@@ -37,7 +37,8 @@ pub struct Sight {
 
 /// Whether a mask that reads so far can decide where a view ends.
 pub const fn can_stop_view(reach: Reach) -> bool {
-    reach.blocks <= MAX_REACH && !reach.columns && reach.area.is_none() && !reach.in_order
+    let is_near = reach.blocks <= MAX_REACH && !reach.columns && reach.area.is_none();
+    is_near && !reach.in_order && !reach.light
 }
 
 /// Follows a view to the first block that matches, the one with the eye in it left out. `None`

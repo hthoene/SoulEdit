@@ -11,6 +11,8 @@ mod tests;
 
 pub use shape::whole;
 
+use std::sync::Arc;
+
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
@@ -202,6 +204,11 @@ fn names_clipboard(text: &str) -> bool {
     text.contains("#clipboard") || text.contains("#copy")
 }
 
+/// Whether a pattern in a text remembers what it has done.
+fn names_buffer(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("#buffer")
+}
+
 /// Finds out whether a brush works: does everything a click does but the edit.
 fn try_out(call: &Call<'_>, binding: &Binding) -> Result<(), Failure> {
     let brush = named(&binding.brush);
@@ -286,6 +293,9 @@ fn paint(
     mut context: Context,
 ) -> Result<Stroked, Failure> {
     context.area = BlockBox::new(at, at);
+    context.origin = Some(at);
+    binding.marks.enter(&world);
+    context.marks = Some(Arc::clone(&binding.marks));
     context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
     let mut caller = WithOwn {
         caller: call.host,

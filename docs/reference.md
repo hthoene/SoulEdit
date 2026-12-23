@@ -1460,12 +1460,32 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `^block[state=value]` | `^stone` | Another kind of block or another state value, the rest stays |
 | `$biome`, `#biomebiome` | `$plains` | Another biome, the block stays |
 | `#clipboard@[x,y,z]`, `#copy@[x,y,z]` | `#clipboard` | The clipboard over and over |
+| `#all[pattern][pattern]` | `#all[stone][$plains]` | Several patterns together, such as a block and a biome |
 | `#mask[mask][pattern][pattern]` | `#mask[#air][stone][dirt]` | The first pattern where the mask matches, else the second |
 | `#offset[dx][dy][dz][pattern]` | `#offset[0][3][0][#existing]` | What a pattern gives some blocks further on |
 | `#spread[dx][dy][dz][pattern]` | `#spread[2][1][2][#existing]` | What a pattern gives at a random place nearby |
+| `#surfacespread[distance][pattern]` | `#surfacespread[3][#existing]` | What a pattern gives at a random place of the surface nearby |
+| `#solidspread[dx][dy][dz][pattern]` | `#solidspread[2][1][2][#existing]` | What a pattern gives at a random place nearby if that is solid |
 | `#linear[pattern,pattern]` | `#linear[stone,dirt]` | The blocks in turn |
+| `#linear2d[pattern,pattern][sx=1][sz=1]`, `#l2d[pattern,pattern][sx=1][sz=1]` | `#linear2d[stone,dirt][2][2]` | The blocks in diagonal stripes seen from above |
 | `#linear3d[pattern,pattern][sx=1][sy=1][sz=1]`, `#l3d[pattern,pattern][sx=1][sy=1][sz=1]` | `#linear3d[stone,dirt][2][2][2]` | The blocks in diagonal stripes |
+| `#simplex[scale=10][pattern,pattern]` | `#simplex[10][stone,dirt]` | The blocks in round patches |
+| `#perlin[scale=10][pattern,pattern]` | `#perlin[10][stone,dirt]` | The blocks in soft patches |
+| `#voronoi[scale=10][pattern,pattern]` | `#voronoi[10][stone,dirt]` | The blocks in cells with straight borders |
+| `#rmf[scale=10][pattern,pattern]` | `#rmf[10][stone,dirt]` | The blocks along winding ridges |
 | `=expression` | `=y%2<1?1:3` | The block with the old number that a formula over x, y and z gives |
+| `#relative[pattern]` | `#relative[#linear3d[stone,dirt]]` | A pattern that counts from the clicked block or from where you build |
+| `#!x[pattern]` | `#!x[stone,dirt]` | A pattern that is the same all along x |
+| `#!y[pattern]` | `#!y[stone,dirt]` | A pattern that is the same all along y, in columns |
+| `#!z[pattern]` | `#!z[stone,dirt]` | A pattern that is the same all along z |
+| `#buffer[pattern]` | `#buffer[stone]` | Changes each block only once until the brush is bound again |
+| `#buffer2d[pattern]` | `#buffer2d[stone]` | Changes each column only once until the brush is bound again |
+| `#color[r][g][b] or [#rrggbb]` | `#color[255][128][0]` | The block with the nearest colour |
+| `#lighten[randomize=true][max-complexity=100]` | `#lighten[false][50]` | A lighter block than the one that is there; max-complexity is read but changes nothing here |
+| `#darken[randomize=true][max-complexity=100]` | `#darken[false][50]` | A darker block than the one that is there; max-complexity is read but changes nothing here |
+| `#saturate[r][g][b] or [#rrggbb]` | `#saturate[255][128][0]` | The block that is there in another colour |
+| `#desaturate[percent]` | `#desaturate[50]` | The block that is there with less colour |
+| `#averagecolor[r][g][b] or [#rrggbb]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one |
 
 ## Masks
 
@@ -1479,8 +1499,10 @@ Besides these: blocks and tags as in patterns, `!` for what does not match, a co
 | `#fullcube` | `#fullcube` | Blocks that fill their whole cube |
 | `#liquid` | `#liquid` | Water and lava |
 | `#surface`, `#exposed` | `#surface` | Blocks that touch air on some side |
+| `#wall` | `#wall` | Blocks that touch air on a side, not only above or below |
 | `#region`, `#sel`, `#selection` | `#region` | The selection as it is now |
 | `#dregion`, `#dsel`, `#dselection` | `#dregion` | The selection as it is at each edit |
+| `#clipboard` | `#clipboard` | Blocks that are as in the clipboard, where it was copied |
 | `#offset[dx][dy][dz][mask]` | `#offset[0][-2][0][stone]` | Asks a mask some blocks further on |
 | `#id` | `#id` | The same kind of block as the clicked one |
 | `#data` | `#data` | The same state values as the clicked block |
@@ -1488,6 +1510,17 @@ Besides these: blocks and tags as in patterns, `!` for what does not match, a co
 | `$biome` | `$plains` | Blocks in a biome |
 | `^[state=value] or =[state=value]` | `^[facing=north]` | Blocks with a state value, or without such a state; with ^= only those that have it |
 | `%percent` | `%50` | A random share of the blocks |
+| `#simplex[scale=10][min=0][max=100]` | `#simplex[10][0][50]` | Round patches, from min to max percent of the blocks |
+| `#light[min][max]` | `#light[0][7]` | Blocks with this much light, 0 to 15 |
+| `#skylight[min][max]` | `#skylight[0][7]` | Blocks with this much light from the sky, 0 to 15 |
+| `#blocklight[min][max]` | `#blocklight[8][15]` | Blocks with this much light from torches and the like, 0 to 15 |
+| `#haslight` | `#haslight` | Blocks with any light |
+| `#nolight` | `#nolight` | Blocks without any light |
+| `{[min][max]` | `{[2][8]` | Blocks this far from the clicked block or from where you build |
+| `#xaxis` | `#xaxis` | The line along x through the clicked block or where you build |
+| `#yaxis` | `#yaxis` | The line along y through the clicked block or where you build |
+| `#zaxis` | `#zaxis` | The line along z through the clicked block or where you build |
+| `/[min][max][-o] or [min d][max d][-o]` | `/[0d][45d]` | Ground this steep in degrees, or with ground so many blocks lower next to it; with [-o] only its top |
 | `=expression` | `=x^2+z^2<100` | Blocks for which a formula over x, y and z is above 0 |
 
 ## Permissions
@@ -1703,6 +1736,12 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 | Setting | Default | What it does |
 |---|---|---|
 | `disallowed` | `[]` | Blocks that nobody without the permission souledit.anyblock may use in a pattern, such as ["bedrock", "#minecraft:beds"]. With # in front they are tags of the game. |
+
+### `[patterns]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `fixed-noise` | `true` | Whether the patches of #simplex, #perlin, #voronoi and #rmf lie at the same places in every edit, so that neighbouring edits fit together. With false each edit has patches of its own. |
 
 ### `[senders]`
 

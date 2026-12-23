@@ -12,6 +12,7 @@ use souledit_core::clipboard::{ClipFile, Clipboard, Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::state::{Direction, Turn};
 use souledit_core::parse::Context;
+use soulkit::message::Message;
 
 use crate::selection::Distribution;
 use crate::{Command, Tables};
@@ -136,8 +137,44 @@ impl Session {
         }
     }
 
-    /// What the patterns and masks of an edit in `world` refer to.
-    pub fn context(&self, tables: &Tables, world: &str, seed: u64) -> Context {
+    /// Where commands build that build "where you are", for somebody who stands at `position`.
+    pub fn place(&self, world: &str, position: Option<BlockPos>) -> Result<BlockPos, Message> {
+        let selections = &self.selections;
+        let bounds = || Ok::<_, Message>(selections.shape(world)?.bounds());
+        let at = match self.placement.anchor {
+            Anchor::Player => position.ok_or_else(|| Message::new("common.needs-placement"))?,
+            Anchor::Pos1 if selections.get(world).is_none() => {
+                return Err(Message::new("common.selection.none"));
+            }
+            Anchor::Pos1 => {
+                let first = selections.first(world);
+                first.ok_or_else(|| Message::new("common.selection.no-first"))?
+            }
+            Anchor::Min => bounds()?.min(),
+            Anchor::Max => bounds()?.max(),
+            Anchor::Center => {
+                let (min, max) = (bounds()?.min(), bounds()?.max());
+                BlockPos::new(
+                    i32::midpoint(min.x, max.x),
+                    i32::midpoint(min.y, max.y),
+                    i32::midpoint(min.z, max.z),
+                )
+            }
+            Anchor::World => BlockPos::new(0, 0, 0),
+            Anchor::Here([x, y, z]) => BlockPos::new(x, y, z),
+        };
+        Ok(at.offset(self.placement.offset))
+    }
+
+    /// What the patterns and masks of an edit in `world` refer to, for somebody who stands at
+    /// `position`.
+    pub fn context(
+        &self,
+        tables: &Tables,
+        world: &str,
+        position: Option<BlockPos>,
+        seed: u64,
+    ) -> Context {
         let selection = self.selections.shape(world).ok();
         let area = selection.as_ref().map_or_else(
             || BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(0, 0, 0)),
@@ -151,6 +188,7 @@ impl Session {
         context.captured.clipboard = tile.map(Arc::from);
         context.captured.selection.clone_from(&selection);
         context.selection = selection;
+        context.origin = self.place(world, position).ok();
         context
     }
 }

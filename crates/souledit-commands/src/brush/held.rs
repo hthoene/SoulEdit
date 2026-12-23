@@ -1,12 +1,14 @@
 //! The item in the hand and its brush.
 
+use std::sync::Arc;
+
 use soulkit::command;
 use soulkit::message::Message;
 
 use crate::session::{Binding, Session};
 use crate::{Answer, Call, Failure, Outcome, Registry, tool};
 
-use super::{capture, names_clipboard, try_out};
+use super::{capture, names_buffer, names_clipboard, try_out};
 
 /// The item in the hand.
 pub fn item(call: &Call<'_>) -> Result<String, Message> {
@@ -81,6 +83,9 @@ pub fn change_argument(
             captured.clipboard = None;
         }
         binding.captured = Some(captured);
+        if names_buffer(value) {
+            binding.marks = Arc::default();
+        }
         Ok(())
     })
 }

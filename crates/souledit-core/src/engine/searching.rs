@@ -9,6 +9,7 @@ use super::memory::Permit;
 use super::plan::ChunkArea;
 use super::view::OldColumn;
 use super::{Failure, Piece};
+use crate::common::light::SectionLight;
 use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::op::{SearchOperation, SearchStep};
@@ -136,5 +137,9 @@ impl Job for Search {
 impl OldWorld for Columns {
     fn section(&self, at: SectionPos) -> Option<&SectionContent> {
         self.get(&at.chunk())?.as_ref()?.section(at.y)
+    }
+
+    fn light(&self, at: SectionPos) -> Option<&SectionLight> {
+        self.get(&at.chunk())?.as_ref()?.light(at.y)
     }
 }

@@ -12,7 +12,7 @@ use crate::common::testing::Rng;
 use crate::parse::Context;
 
 /// A world of the heights 0 to 47 with random blocks, some of them with data, and random biomes in
-/// the box from -20 to 35, and the context of an edit there. Around it lies air.
+/// the box from -20 to 35, random light there, and the context of an edit there. Around it lies air.
 #[allow(
     clippy::expect_used,
     reason = "the content is fixed; a mistake here fails every test"
@@ -55,6 +55,13 @@ pub fn landscape(seed: u64) -> (SimWorld, Context) {
                     world.set_block_entity(at, BlockEntity { block, data });
                 }
             }
+        }
+    }
+    let mut rng = Rng::new(seed);
+    for (x, z) in (-20..=35).flat_map(|x| (-20..=35).map(move |z| (x, z))) {
+        for y in 0..48 {
+            let [sky, block] = [(); 2].map(|()| u8::try_from(rng.below(16)).unwrap_or(0));
+            world.set_light(BlockPos::new(x, y, z), sky, block);
         }
     }
     let biomes = BiomeTable::new(["minecraft:plains", "minecraft:desert", "mod:hills"]);

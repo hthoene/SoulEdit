@@ -1,6 +1,7 @@
 //! Patterns and masks as arguments.
 
 use souledit_core::common::biome::BiomeId;
+use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::{StateSet, StateTable};
 use souledit_core::mask::{self, MaskPlan};
 use souledit_core::parse::{self, Context, ParseError};
@@ -23,6 +24,7 @@ const ANY_BLOCK: &str = "souledit.anyblock";
 /// Narrows a context to what a sender may use in patterns.
 pub fn narrow(context: &mut Context, settings: &Settings, may: impl Fn(&str) -> bool) {
     context.allows_data = may(DATA);
+    context.has_fixed_noise = settings.patterns.fixed_noise;
     let names = &settings.blocks.disallowed;
     if !names.is_empty() && !may(ANY_BLOCK) {
         for name in names {
@@ -186,10 +188,12 @@ pub fn named_states(table: &StateTable, name: &str) -> Option<StateSet> {
     Some(numbers.filter_map(|number| table.state(number)).collect())
 }
 
-/// The context to check a text with that is read again at a click: any block counts as clicked.
+/// The context to check a text with that is read again at a click: any block counts as clicked,
+/// and any place will do.
 pub fn before_click(context: &Context) -> Context {
     let mut context = context.clone();
     context.clicked = context.states.states().next();
+    context.origin = context.origin.or(Some(BlockPos::new(0, 0, 0)));
     context
 }
 
