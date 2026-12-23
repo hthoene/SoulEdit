@@ -2,7 +2,7 @@
 //! the server, so everything here is tested without one.
 //!
 //! A new command is one file in the folder of its area plus its name in the `area!` list there.
-//! Its texts go into `lang/<area>/`.
+//! It is described with [`Command::new`](CommandSpec::new), its texts go into `lang/<area>/`.
 
 #![forbid(unsafe_code)]
 

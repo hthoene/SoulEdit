@@ -57,6 +57,69 @@ pub enum SenderKind {
     Player,
 }
 
+/// How a command is written. Only what must not be forgotten is asked for at once, so a new field
+/// changes no command.
+///
+/// ```ignore
+/// pub const COMMAND: Command = Command::new(&["/set"], "plugin.region.set", |given, call| {
+///     let input = Input::read(given)?;
+///     …
+/// })
+/// .text("region.set")
+/// .takes(Input::PARAMS);
+/// ```
+impl<R> CommandSpec<R> {
+    /// A command of its own for everybody, without arguments. `R` has to be known here, as it is in
+    /// `Command`: the types of a closure's arguments come from it.
+    pub const fn new(names: &'static [&'static str], permission: &'static str, run: R) -> Self {
+        Self {
+            group: None,
+            names,
+            familiar: &[],
+            permission,
+            sender: SenderKind::Any,
+            text: "",
+            params: &[],
+            run,
+        }
+    }
+
+    /// Puts it into a group.
+    #[must_use]
+    pub const fn within(mut self, group: &'static Group) -> Self {
+        self.group = Some(group);
+        self
+    }
+
+    /// The beginning of its text keys: `<text>.help`, and `<text>.flag-a` for each flag.
+    #[must_use]
+    pub const fn text(mut self, text: &'static str) -> Self {
+        self.text = text;
+        self
+    }
+
+    /// Its arguments, declared with `arguments!`.
+    #[must_use]
+    pub const fn takes(mut self, params: &'static [Param]) -> Self {
+        self.params = params;
+        self
+    }
+
+    /// Only players in the game can use it.
+    #[must_use]
+    pub const fn player(mut self) -> Self {
+        self.sender = SenderKind::Player;
+        self
+    }
+
+    /// Names of its own, outside of the group, that can be switched off.
+    #[must_use]
+    pub const fn familiar(mut self, names: &'static [&'static str]) -> Self {
+        self.familiar = names;
+        self
+    }
+}
+
 impl<R> CommandSpec<R> {
     /// The command as typed by its first name: `//name` or `/group name`.
     pub fn typed(&self) -> String {
@@ -174,4 +237,79 @@ fn spellings(names: &'static [&'static str]) -> impl Iterator<Item = String> {
 fn with_two_slashes(name: &str) -> Option<String> {
     name.starts_with(char::is_alphanumeric)
         .then(|| format!("/{name}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::args::{Switch, arguments};
+    use super::*;
+
+    type Double = CommandSpec<fn(&str, u32) -> usize>;
+
+    const GROUP: Group = Group {
+        names: &["group"],
+        familiar: &[],
+    };
+
+    arguments! {
+        #[allow(dead_code, reason = "only its description is looked at")]
+        struct Input {
+            twice: bool = Switch('t'),
+        }
+    }
+
+    #[test]
+    fn a_built_command_is_the_same_as_one_written_out() {
+        const PLAIN: Double = Double::new(&["/plain"], "x.plain", |text, more| {
+            text.len() + usize::try_from(more).unwrap()
+        });
+        const BUILT: Double = Double::new(&["a", "b"], "x.a", |text, _| text.len())
+            .within(&GROUP)
+            .text("x.a")
+            .takes(Input::PARAMS)
+            .player()
+            .familiar(&["/c"]);
+        let written = Double {
+            group: Some(&GROUP),
+            names: &["a", "b"],
+            familiar: &["/c"],
+            permission: "x.a",
+            sender: SenderKind::Player,
+            text: "x.a",
+            params: Input::PARAMS,
+            run: |text, _| text.len(),
+        };
+        let shown = |command: &Double| {
+            let CommandSpec {
+                group,
+                names,
+                familiar,
+                permission,
+                sender,
+                text,
+                params,
+                run,
+            } = command;
+            format!(
+                "{:?}",
+                (
+                    group,
+                    names,
+                    familiar,
+                    permission,
+                    sender,
+                    text,
+                    params,
+                    run("abc", 1)
+                )
+            )
+        };
+        assert_eq!(shown(&BUILT), shown(&written));
+        assert_eq!(
+            (PLAIN.typed(), PLAIN.usage()),
+            ("//plain".into(), String::new())
+        );
+        assert_eq!((PLAIN.group, PLAIN.sender), (None, SenderKind::Any));
+        assert_eq!((PLAIN.run)("abc", 2), 5);
+    }
 }
