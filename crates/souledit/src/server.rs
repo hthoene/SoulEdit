@@ -10,7 +10,7 @@ use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{
-    Host, NewEdit, NewReplay, Recording, Registry, SoulEdit, State, Tables, Tell, edit,
+    Host, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State, Tables, Task, Tell, edit,
 };
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateSet;
@@ -18,7 +18,6 @@ use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
-use souledit_core::parse::Context;
 use souledit_core::trace::{Ray, Sight, trace};
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
@@ -97,7 +96,7 @@ pub struct Server<P = Anywhere> {
     place: P,
     /// Of the random choices of its edit.
     seed: u64,
-    context: OnceCell<Option<Context>>,
+    own: OnceCell<Own>,
 }
 
 /// Tells the sender of an edit how it goes.
@@ -125,6 +124,10 @@ struct Replaying {
 /// Tells how the steps of an undo or redo go.
 #[derive(Debug)]
 struct StepReport(Arc<Replaying>);
+
+/// Tells nothing about what comes before a task: that speaks for itself.
+#[derive(Debug)]
+struct Silent;
 
 /// Tells that a history is deleted.
 #[derive(Debug)]
@@ -168,6 +171,12 @@ impl Listener for ClearReport {
     fn finished(&mut self, summary: &Summary) {
         self.0.send(history::cleared(&summary.end));
     }
+}
+
+impl Listener for Silent {
+    fn progress(&mut self, _: &Progress, _: usize) {}
+
+    fn finished(&mut self, _: &Summary) {}
 }
 
 impl Replaying {
@@ -217,7 +226,7 @@ impl<P: Place> Server<P> {
             sender,
             place,
             seed: random(),
-            context: OnceCell::new(),
+            own: OnceCell::new(),
         }
     }
 
@@ -374,6 +383,26 @@ impl<P: Place> Server<P> {
         });
     }
 
+    /// Works through a task in the background, now or after the sender's edits so far.
+    pub fn work(&self, task: Box<dyn Task>, after_edits: bool) {
+        let Some(running) = self.shared.running.get() else {
+            return;
+        };
+        let (edits, server) = (running.edits.clone(), self.anywhere());
+        let begin = move || edits.work_through(task, move |lines| server.send(lines));
+        if !after_edits {
+            return begin();
+        }
+        running.edits.submit(Order {
+            session: session(self.sender),
+            work: Work::Prepare(Box::new(move || {
+                begin();
+                Ok(None)
+            })),
+            listener: Box::new(Silent),
+        });
+    }
+
     fn show_progress(&self, progress: &Progress, waiting: usize) {
         self.hint(&edit::progress(progress, waiting));
     }
@@ -434,13 +463,18 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
         who::find(name)
     }
 
-    fn own(&self) -> &Option<Context> {
-        self.context.get_or_init(|| {
-            let tables = &self.shared.running.get()?.tables;
+    fn own(&self) -> &Own {
+        self.own.get_or_init(|| {
             let session = self.shared.state.sessions.get(self.sender);
-            let world = session.with(|session| session.world.clone());
-            let world = world.or_else(|| self.world()).unwrap_or_default();
-            Some(session.with(|session| session.context(tables, &world, self.seed)))
+            let context = |running: &Running| {
+                let world = session.with(|session| session.world.clone());
+                let world = world.or_else(|| self.world()).unwrap_or_default();
+                session.with(|session| session.context(&running.tables, &world, self.seed))
+            };
+            Own {
+                context: self.shared.running.get().map(context),
+                shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
+            }
         })
     }
 

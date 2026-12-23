@@ -52,8 +52,9 @@ fn hills(bounds: BlockBox, memory: &Arc<Memory>) -> HeldClipboard {
             section.fill_set(&BlockSet::from_box(at, &bounds), state("air"));
             let top = 12 + (chunk.x * 5 + chunk.z * 3).rem_euclid(9);
             let inside = BlockSet::from_box(at, &bounds);
-            let below =
-                |block: &BlockIndex| at.block(*block).y < top + i32::from(block.get() & 3 == 0);
+            let below = |block: &BlockIndex| {
+                at.block(*block).y < top + i32::from(block.get().is_multiple_of(4))
+            };
             let below: BlockSet = inside.iter().filter(below).collect();
             section.fill_with(&below, &ground, |_| rng.below(40) as usize / 11);
             builder.put(at, &mut section, Vec::new(), None).unwrap();

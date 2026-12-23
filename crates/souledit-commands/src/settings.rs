@@ -1,7 +1,7 @@
 //! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
 //! and the defaults come from that.
 
-use soulkit::config::{Choice, Id, Switch, Whole};
+use soulkit::config::{Choice, Id, Switch, Text, Whole};
 use soulkit::settings;
 
 use crate::limits::LimitGroups;
@@ -39,6 +39,7 @@ settings! {
         protection: Protection,
         engine: Engine,
         clipboard: Clipboard,
+        schematics: Schematics,
         wand: Wand,
         selection: Selecting,
         trace: Trace,
@@ -134,6 +135,18 @@ settings! {
 }
 
 settings! {
+    pub struct Schematics {
+        /// The folder of the schematics, from the folder of this file.
+        folder: String = "schematics".to_owned() => Text,
+        /// Whether every player has a folder of their own in it, named by their UUID. Those with
+        /// souledit.schematic.others also reach the folders of others, with the UUID before the name.
+        per_player: bool = false => Switch,
+        /// Whether links in the folder are followed, wherever they lead.
+        allow_symlinks: bool = false => Switch,
+    }
+}
+
+settings! {
     pub struct Wand {
         /// The item that selects: left click sets the first point, right click the second.
         item: String = "minecraft:wooden_axe".to_owned() => Id,
@@ -177,8 +190,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Nineteen settings and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 33);
+        // Twenty-two settings and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 36);
     }
 
     #[test]

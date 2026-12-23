@@ -101,7 +101,7 @@ impl Kind<SoulEdit> for OneShape {
 
     fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         if let Some(typed) = offers.typed.strip_prefix(FUZZY)
-            && let Some(context) = caller.own().as_ref()
+            && let Some(context) = caller.own().context.as_ref()
         {
             let found = mask::suggest(typed, context);
             offers.from(FUZZY.len() + found.from);

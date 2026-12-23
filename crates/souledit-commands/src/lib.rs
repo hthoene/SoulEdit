@@ -27,13 +27,16 @@ mod expression;
 mod general;
 pub mod history;
 mod region;
+mod schematic;
 mod selection;
 mod utility;
 
 pub use host::{
-    Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry, Tables, Tell,
+    Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry, Tables, Task,
+    Tell,
 };
 pub use run::{Call, click, is_bound, is_wand_on, run, use_brush};
+pub use schematic::Shelf;
 pub use state::State;
 
 use souledit_core::common::context::Context;
@@ -45,13 +48,30 @@ use soulkit::command::{self, App, args};
 pub struct SoulEdit;
 
 impl App for SoulEdit {
-    /// What patterns and masks refer to. `None` until the server has told us its blocks.
-    type Own = Option<Context>;
+    type Own = Own;
     /// Our own [`Outcome`] says what a command wants.
     type Effect = ();
 
     /// `stone[a=b, c=d]` is one piece.
     const BRACKETS: Brackets = Brackets::Together;
+}
+
+/// What argument types know besides the server.
+#[derive(Clone, Debug, Default)]
+pub struct Own {
+    /// What patterns and masks refer to. `None` until the server has told us its blocks.
+    pub context: Option<Context>,
+    /// The schematics of the sender.
+    pub shelf: Option<Shelf>,
+}
+
+impl From<Context> for Own {
+    fn from(context: Context) -> Self {
+        Self {
+            context: Some(context),
+            shelf: None,
+        }
+    }
 }
 
 /// What a command runs: it reads its arguments and answers.
@@ -76,6 +96,7 @@ pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
     general::COMMANDS,
     history::COMMANDS,
     region::COMMANDS,
+    schematic::COMMANDS,
     selection::COMMANDS,
     utility::COMMANDS,
 ];
