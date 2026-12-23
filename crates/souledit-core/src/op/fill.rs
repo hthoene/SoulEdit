@@ -7,6 +7,7 @@ use super::{BlockOperation, Reach};
 use crate::common::pos::{BlockBox, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::shape::Shape;
+use crate::common::shared::{Failure, Shared};
 use crate::mask::Mask;
 use crate::pattern::Pattern;
 use crate::world::OldWorld;
@@ -20,6 +21,8 @@ pub struct Fill {
     pub mask: Option<Box<dyn Mask>>,
     /// With what.
     pub pattern: Box<dyn Pattern>,
+    /// That of the context mask and pattern were read with.
+    pub shared: Arc<Shared>,
 }
 
 impl BlockOperation for Fill {
@@ -32,6 +35,10 @@ impl BlockOperation for Fill {
         self.mask
             .as_ref()
             .map_or(pattern, |mask| mask.reach().and(pattern))
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.shared.failure()
     }
 
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {

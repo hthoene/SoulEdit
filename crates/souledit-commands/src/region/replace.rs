@@ -6,7 +6,6 @@ use souledit_core::pattern::Pattern;
 
 use crate::common::args::{Ignored, Or, Required, arguments};
 use crate::blocks::{BlockMask, BlockPattern};
-use crate::common::message::Message;
 use crate::{Command, SenderKind};
 
 arguments! {
@@ -28,14 +27,12 @@ pub const COMMAND: Command = Command {
     run: |given, call| {
         let region = call.region()?;
         let input = Input::read(given)?;
-        let context = call
-            .host
-            .context()
-            .ok_or_else(|| Message::new("common.starting"))?;
+        let context = call.context()?;
         let fill = Fill {
             shape: region.shape.clone(),
             mask: Some(input.mask.into_mask(&context.states)),
             pattern: input.pattern,
+            shared: context.shared.clone(),
         };
         call.edit(region, Operation::Block(Box::new(fill)))
     },

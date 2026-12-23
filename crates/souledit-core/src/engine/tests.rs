@@ -145,6 +145,7 @@ fn fill(area: BlockBox, from: Option<&str>, to: &str) -> Operation {
         shape: Arc::new(area),
         mask,
         pattern: Box::new(Single(id(to))),
+        shared: Arc::default(),
     }))
 }
 
@@ -683,6 +684,7 @@ fn peak(length: i32, bytes: usize) -> usize {
         shape: Arc::new(bounds),
         mask: Some(Box::new(Wide(States::new(mask, &STATES)))),
         pattern: Box::new(Single(id("dirt"))),
+        shared: Arc::default(),
     };
     sim.submit(1, Urgency::Bulk, Operation::Block(Box::new(operation)));
     let mut most = 0;

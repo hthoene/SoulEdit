@@ -27,6 +27,7 @@ pub const COMMAND: Command = Command {
             shape: region.shape.clone(),
             mask: None,
             pattern: Input::read(given)?.pattern,
+            shared: call.context()?.shared.clone(),
         };
         call.edit(region, Operation::Block(Box::new(fill)))
     },

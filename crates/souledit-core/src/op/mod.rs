@@ -10,6 +10,7 @@ use std::fmt::Debug;
 
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
+use crate::common::shared::Failure;
 use crate::world::OldWorld;
 
 /// What an edit does, by the way it goes through the world.
@@ -29,6 +30,11 @@ pub trait BlockOperation: Debug + Send + Sync {
     /// What it reads besides the section it computes.
     fn reach(&self) -> Reach;
 
+    /// Why computing cannot go on, if so. What was computed since then does not count.
+    fn failure(&self) -> Option<&Failure> {
+        None
+    }
+
     /// Computes one section. `new` starts as [`SectionContent::keep`]; only what changes has to
     /// be put in. Writing the old state again is allowed and counts as no change.
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent);
@@ -41,6 +47,11 @@ pub trait ColumnOperation: Debug + Send + Sync {
 
     /// What it reads besides the sections it computes.
     fn reach(&self) -> Reach;
+
+    /// Why computing cannot go on, if so. What was computed since then does not count.
+    fn failure(&self) -> Option<&Failure> {
+        None
+    }
 
     /// Computes the sections of a chunk that touch the bounds, the lowest one first. They start
     /// as [`SectionContent::keep`], as with [`BlockOperation::compute`].
@@ -61,6 +72,14 @@ impl Operation {
         match self {
             Self::Block(op) => op.reach(),
             Self::Column(op) => op.reach(),
+        }
+    }
+
+    /// Why computing cannot go on, if so.
+    pub fn failure(&self) -> Option<&Failure> {
+        match self {
+            Self::Block(op) => op.failure(),
+            Self::Column(op) => op.failure(),
         }
     }
 }

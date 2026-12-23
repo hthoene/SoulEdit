@@ -14,6 +14,9 @@ pub struct Reach {
     pub area: Option<BlockBox>,
     /// Biomes, not only blocks.
     pub biomes: bool,
+    /// Whether the result depends on the order of the sections. Such an edit is computed by one
+    /// job after another.
+    pub in_order: bool,
 }
 
 impl Reach {
@@ -23,6 +26,7 @@ impl Reach {
         columns: false,
         area: None,
         biomes: false,
+        in_order: false,
     };
 
     /// So many blocks in every direction.
@@ -61,6 +65,7 @@ impl Reach {
                 (one, two) => one.or(two),
             },
             biomes: self.biomes || other.biomes,
+            in_order: self.in_order || other.in_order,
         }
     }
 

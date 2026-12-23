@@ -620,7 +620,7 @@ fn the_memory_of_an_edit_lasts_and_the_own_one_does_not() {
         let formula = Formula::parse(text, Space::WORLD, &[], &context).unwrap();
         let mut last = 0.0;
         formula.each(at, &world, &BlockSet::FULL, |_, value, _| last = value);
-        (last, formula.expression().shares_memory())
+        (last, formula.reach().in_order)
     };
     assert_eq!(last("megabuf(300,megabuf(300)+1)"), (1.0, false));
     assert_eq!(last("gmegabuf(300,gmegabuf(300)+1)"), (4096.0, true));
@@ -641,7 +641,13 @@ fn a_failure_stops_every_expression_of_the_edit() {
     assert_eq!(count(&*fine), 4096);
     assert_eq!(count(&*broken), 0);
     assert_eq!(count(&*fine), 0);
-    let failure = context.shared.failure().unwrap();
+    let operation = crate::op::Fill {
+        shape: std::sync::Arc::new(at.bounds()),
+        mask: Some(broken),
+        pattern: crate::pattern::parse("stone", &context).unwrap(),
+        shared: context.shared.clone(),
+    };
+    let failure = crate::op::BlockOperation::failure(&operation).unwrap();
     assert_eq!(
         (failure.at.clone(), &failure.what),
         (6..29, &K::TooFar.text())

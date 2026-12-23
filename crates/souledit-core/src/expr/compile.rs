@@ -89,13 +89,22 @@ impl Expression {
         self.looks.any
     }
 
-    /// Whether it uses the memory of the whole edit, so that the order of the blocks matters.
+    /// Whether it uses the memory of the whole edit, so that the order of the blocks matters:
+    /// [`Reach::in_order`].
     pub const fn shares_memory(&self) -> bool {
         self.shares
     }
 
     /// What it reads of the world.
     pub fn reach(&self, space: &Space) -> Reach {
+        let own = Reach {
+            in_order: self.shares,
+            ..Reach::NONE
+        };
+        own.and(self.looks_to(space))
+    }
+
+    fn looks_to(&self, space: &Space) -> Reach {
         if !self.looks.any {
             return Reach::NONE;
         }
