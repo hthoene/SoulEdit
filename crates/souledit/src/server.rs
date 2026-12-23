@@ -10,13 +10,12 @@ use souledit_commands::common::caller::{Caller, Tables, View, WorldName};
 use souledit_commands::common::config::Problem;
 use souledit_commands::common::message::Message;
 use souledit_commands::common::overrides;
-use souledit_commands::history::{self, NotLoaded, Steps};
+use souledit_commands::history::{self, Steps};
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, Tell, edit};
 use souledit_core::common::pos::BlockPos;
-use souledit_core::engine::{Progress, SessionId, Summary, Urgency};
+use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
-use souledit_core::mask::Mask;
 use souledit_core::parse::Context;
 use soulshale_plugin::abi::worlds::{ray_hit, raytrace_flag};
 use soulshale_plugin::prelude::*;
@@ -26,7 +25,7 @@ use crate::common::exec;
 use crate::common::texts::Texts;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
-use crate::world::Allowed;
+use crate::world::Protection;
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -125,7 +124,6 @@ struct Replaying {
     sender: Sender,
     /// Whose edits.
     slot: Arc<Slot>,
-    respects_regions: bool,
     steps: Steps,
 }
 
@@ -181,20 +179,19 @@ impl Replaying {
         let running = self.shared.running.get()?;
         let history = self.shared.state.sessions.history(&self.slot);
         let found = Cell::new(None);
-        let allowed = |world: &str| {
-            let world = find_world(world).ok_or(NotLoaded)?;
-            found.set(Some(world.0));
-            let player = self.server().player().filter(|_| self.respects_regions);
-            Ok(player
-                .and_then(|player| Allowed::of(player.uuid(), world))
-                .map(|allowed| Box::new(allowed) as Box<dyn Mask>))
+        let is_loaded = |world: &str| {
+            found.set(find_world(world));
+            found.get().is_some()
         };
-        let replay = self.steps.prepare(history, &running.names(), allowed)?;
+        let replay = self.steps.prepare(history, &running.names(), is_loaded)?;
+        let world = found.get()?;
         Some(Start {
-            world: found.get()?,
+            world: world.0,
             urgency: Urgency::Bulk,
             operation: replay.operation,
             limit: None,
+            // Of the one who has typed it, not of the one whose edits they are.
+            allowed: self.server().allowed(world),
             recorder: Some(replay.recorder),
         })
     }
@@ -253,19 +250,27 @@ impl<P: Place> Server<P> {
         Ok(false)
     }
 
+    /// Where the sender may change something in a world; `None` for everywhere. Every edit asks.
+    fn allowed(&self, world: World) -> Option<Box<dyn Allowed>> {
+        let protection = Protection::of(self.player()?.uuid(), world)?;
+        let settings = self.shared.state.settings();
+        let is_restricted = edit::is_restricted(&settings, |node| self.may(node));
+        is_restricted.then(|| Box::new(protection) as _)
+    }
+
     /// Orders an edit. It tells its result itself.
     pub fn start(&self, edit: NewEdit) {
-        let (Some(World(world)), Some(running)) =
-            (find_world(&edit.world), self.shared.running.get())
+        let (Some(world), Some(running)) = (find_world(&edit.world), self.shared.running.get())
         else {
             return self.send(vec![Message::new("common.edit.world-gone").arg(edit.world)]);
         };
         let is_recorded = edit.recording.is_some();
         let start = Start {
-            world,
+            world: world.0,
             urgency: Urgency::Bulk,
             operation: edit.operation,
             limit: edit.limit,
+            allowed: self.allowed(world),
             recorder: None,
         };
         let work = match edit.recording {
@@ -327,7 +332,6 @@ impl<P: Place> Server<P> {
             shared: Arc::clone(&self.shared),
             sender: self.sender,
             slot: self.shared.state.sessions.get(replay.whose),
-            respects_regions: replay.respects_regions,
             steps: Steps::new(replay.direction, replay.times),
         });
         for _ in 0..replay.times {

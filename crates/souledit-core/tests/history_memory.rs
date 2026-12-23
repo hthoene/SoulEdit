@@ -68,6 +68,7 @@ fn peaks(chunks: i32) -> [usize; 2] {
     let summary = Summary {
         end: End::Done,
         changed: 1,
+        left_out: 0,
         not_loaded: 0,
         took_ns: 0,
     };
@@ -78,7 +79,7 @@ fn peaks(chunks: i32) -> [usize; 2] {
     // The same chunk again and again, since the world of the test would grow otherwise.
     world.write(at(0), &new).unwrap();
     let ((), reading) = alloc_counter::measure(|| {
-        let replay = history.replay(Direction::Undo, &tables, None);
+        let replay = history.replay(Direction::Undo, &tables);
         let replay = replay.unwrap().unwrap();
         let Operation::Column(operation) = &replay.operation else {
             panic!("an undo goes by chunks");

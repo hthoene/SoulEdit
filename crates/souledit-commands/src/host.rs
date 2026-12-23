@@ -159,8 +159,6 @@ pub struct NewReplay {
     pub direction: Direction,
     /// How many.
     pub times: u32,
-    /// Whether what the sender of the command may not edit is left out.
-    pub respects_regions: bool,
 }
 
 /// Work in the background: files, long computing.
