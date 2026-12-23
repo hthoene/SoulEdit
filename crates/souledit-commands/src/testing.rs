@@ -21,7 +21,8 @@ use crate::common::message::{Content, Message};
 use crate::common::testing::{Somebody, folder, pick};
 use crate::session::Sender;
 use crate::{
-    AREAS, About, Command, Host, NewEdit, Outcome, Registry, Root, State, commands, run, run_group,
+    AREAS, About, Command, Host, NewEdit, NewReplay, Outcome, Registry, Root, State, commands, run,
+    run_group,
 };
 
 /// A few blocks and biomes.
@@ -46,6 +47,10 @@ pub struct Server {
     pub cancelled: Cell<Option<Sender>>,
     /// The edits that commands have asked for.
     pub edits: RefCell<Vec<NewEdit>>,
+    /// What commands wanted to take back or repeat.
+    pub replays: RefCell<Vec<NewReplay>>,
+    /// Whose history was deleted.
+    pub cleared: Cell<Option<Sender>>,
     context: OnceCell<Context>,
     folder: PathBuf,
 }
@@ -63,6 +68,8 @@ impl Server {
             waiting: 0,
             cancelled: Cell::new(None),
             edits: RefCell::default(),
+            replays: RefCell::default(),
+            cleared: Cell::new(None),
             context: OnceCell::new(),
             folder,
         };
@@ -110,6 +117,14 @@ impl Server {
             Outcome::Give { item, done, full } => vec![Message::text(item), done, full],
             Outcome::Edit(edit) => {
                 self.edits.borrow_mut().push(edit);
+                Vec::new()
+            }
+            Outcome::Replay(replay) => {
+                self.replays.borrow_mut().push(replay);
+                Vec::new()
+            }
+            Outcome::ClearHistory(whose) => {
+                self.cleared.set(Some(whose));
                 Vec::new()
             }
         };
@@ -190,7 +205,7 @@ impl Host for Server {
         (name == "other").then_some(Sender::Player(2))
     }
 
-    fn waiting(&self) -> usize {
+    fn waiting(&self, _: Sender) -> usize {
         self.waiting
     }
 

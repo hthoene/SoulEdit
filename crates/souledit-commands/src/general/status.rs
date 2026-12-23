@@ -31,13 +31,19 @@ pub const COMMAND: Command = Command {
     },
 };
 
-/// The size of the files in a folder in KiB, rounded up. What cannot be read does not count.
+/// The size of all files below a folder in KiB, rounded up. What cannot be read does not count.
 fn size_kb(folder: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return 0;
-    };
-    let sizes = entries.flatten().filter_map(|entry| entry.metadata().ok());
-    sizes.map(|data| data.len()).sum::<u64>().div_ceil(1024)
+    fn size(folder: &Path) -> u64 {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return 0;
+        };
+        let sizes = entries.flatten().map(|entry| match entry.metadata() {
+            Ok(data) if data.is_dir() => size(&entry.path()),
+            data => data.map_or(0, |data| data.len()),
+        });
+        sizes.sum()
+    }
+    size(folder).div_ceil(1024)
 }
 
 #[cfg(test)]

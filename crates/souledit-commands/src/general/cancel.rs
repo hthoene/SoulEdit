@@ -1,7 +1,6 @@
 //! `//cancel`: ends the running edit and drops the waiting ones.
 
 use crate::common::args::{Optional, arguments};
-use crate::common::fault::Fault;
 use crate::common::kind::Word;
 use crate::common::message::Message;
 use crate::{Command, Outcome, SenderKind};
@@ -24,16 +23,7 @@ pub const COMMAND: Command = Command {
     text: "general.cancel",
     params: Input::PARAMS,
     run: |given, call| {
-        let whose = match Input::read(given)?.player {
-            None => call.sender,
-            Some(_) if !call.host.may(OTHERS) => {
-                return Err(Message::new("general.cancel.not-others").into());
-            }
-            Some(name) => call
-                .host
-                .player(&name)
-                .ok_or_else(|| Fault::all(&name, Message::new("general.cancel.no-player")))?,
-        };
+        let whose = call.whose(Input::read(given)?.player, OTHERS)?;
         // The running edit tells its result itself.
         let lines = match call.host.cancel(whose) {
             None => vec![Message::new("general.cancel.nothing")],

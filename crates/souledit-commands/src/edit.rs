@@ -7,15 +7,21 @@ use souledit_core::common::pos::{BlockBox, BlockPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::Shape;
 use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary};
+use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
 use souledit_core::world::WorldError;
 
 use crate::common::message::{Message, Tone};
 use crate::limits::{Limit, UNLIMITED};
-use crate::{Answer, Call, Failure, NewEdit, Outcome};
+use crate::session::Sender;
+use crate::settings::FastMode;
+use crate::{Answer, Call, Failure, NewEdit, Outcome, Recording};
 
 /// The world ends this far from its middle along x and z.
 const WORLD_EDGE: i32 = 30_000_000;
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+const MB: u64 = 1 << 20;
 
 /// Where a command works.
 #[derive(Clone, Debug)]
@@ -92,32 +98,76 @@ impl Call<'_> {
         })
     }
 
+    /// Fails if too many edits of a sender wait already.
+    pub fn may_wait(&self, whose: Sender) -> Result<(), Message> {
+        let most = self.limits().get(Limit::Waiting);
+        let waiting = self.host.waiting(whose);
+        if u64::try_from(waiting).unwrap_or(UNLIMITED) >= most {
+            return Err(Message::new("common.edit.too-many-waiting").arg(waiting));
+        }
+        Ok(())
+    }
+
+    /// What the history notes about an edit; `None` with `//fast`.
+    fn recording(&self, bounds: BlockBox) -> Option<Recording> {
+        let fast = self.session.with(|session| session.fast);
+        if fast && self.settings.fast_mode == FastMode::NoHistory {
+            return None;
+        }
+        let limits = match self.sender {
+            Sender::Console | Sender::Player(_) => self.limits(),
+            // They have no permissions, and nobody looks after what they leave on the disk.
+            Sender::Block(..) | Sender::Entity(_) => self.settings.limits.of(|_| false),
+        };
+        Some(Recording {
+            command: format!("{} {}", self.command.typed(), self.line)
+                .trim_end()
+                .to_owned(),
+            bounds,
+            keep: KeepLimits {
+                age_ms: limits.get(Limit::HistoryDays).saturating_mul(DAY_MS),
+                bytes: limits.get(Limit::HistoryMb).saturating_mul(MB),
+            },
+        })
+    }
+
     /// Orders an edit, if not too many wait already.
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
-        let most = self.limits().get(Limit::Waiting);
-        let waiting = self.host.waiting();
-        if u64::try_from(waiting).unwrap_or(UNLIMITED) >= most {
-            let what = Message::new("common.edit.too-many-waiting");
-            return Err(what.arg(waiting).into());
-        }
+        self.may_wait(self.sender)?;
         Ok(Outcome::Edit(NewEdit {
             world: region.world,
             operation,
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),
             outside: region.outside,
+            recording: self.recording(region.shape.bounds()),
         }))
     }
 }
 
-/// What is told when an edit is over.
-pub fn finished(summary: &Summary, outside: bool) -> Vec<Message> {
+/// What is told when an edit is over. `outside`: a part lay above or below the world.
+pub fn finished(summary: &Summary, outside: bool, is_recorded: bool) -> Vec<Message> {
+    let Some(first) = result(summary) else {
+        return Vec::new();
+    };
+    let mut lines = vec![first];
+    lines.extend(not_loaded(summary.not_loaded));
+    if outside {
+        lines.push(Message::new("common.edit.outside").tone(Tone::Quiet));
+    }
+    if !is_recorded && summary.changed > 0 {
+        lines.push(Message::new("common.edit.no-history").tone(Tone::Quiet));
+    }
+    lines
+}
+
+/// How an edit ended; `None` for one that was cancelled before it ran.
+pub fn result(summary: &Summary) -> Option<Message> {
     let changed = grouped(summary.changed);
-    let first = match &summary.end {
+    Some(match &summary.end {
         End::Done => Message::new("common.edit.done")
             .arg(changed)
             .arg(seconds(summary.took_ns)),
-        // One that never ran.
-        End::Cancelled if summary.took_ns == 0 => return Vec::new(),
+        End::Cancelled if summary.took_ns == 0 => return None,
         End::Cancelled => Message::new("common.edit.cancelled").arg(changed),
         End::LimitReached => Message::new("common.edit.limit-reached")
             .arg(changed)
@@ -127,16 +177,13 @@ pub fn finished(summary: &Summary, outside: bool) -> Vec<Message> {
             .arg(why(failure))
             .arg(changed)
             .tone(Tone::Error),
-    };
-    let mut lines = vec![first];
-    if summary.not_loaded > 0 {
-        let what = Message::new("common.edit.not-loaded").arg(grouped(summary.not_loaded));
-        lines.push(what.tone(Tone::Error));
-    }
-    if outside {
-        lines.push(Message::new("common.edit.outside").tone(Tone::Quiet));
-    }
-    lines
+    })
+}
+
+/// So many chunks were left out.
+pub fn not_loaded(chunks: u64) -> Option<Message> {
+    let what = Message::new("common.edit.not-loaded").arg(grouped(chunks));
+    (chunks > 0).then(|| what.tone(Tone::Error))
 }
 
 fn why(failure: &Broken) -> Message {
@@ -180,7 +227,8 @@ pub fn grouped(number: u64) -> String {
     out
 }
 
-fn seconds(ns: u64) -> String {
+/// Seconds with one digit behind the point.
+pub fn seconds(ns: u64) -> String {
     let tenths = ns.div_ceil(100_000_000);
     format!("{}.{}", tenths / 10, tenths % 10)
 }
@@ -200,12 +248,16 @@ mod tests {
             took_ns: 2_080_000_000,
         };
         let lines = |summary: &Summary, outside| -> Vec<String> {
-            finished(summary, outside).iter().map(english).collect()
+            finished(summary, outside, true)
+                .iter()
+                .map(english)
+                .collect()
         };
         assert_eq!(
             lines(&summary, false),
             ["1,204,331 blocks changed in 2.1 s."]
         );
+        assert!(english(&finished(&summary, false, false)[1]).contains("//fast"));
         summary.not_loaded = 2;
         assert_eq!(lines(&summary, true).len(), 3);
         for failure in [
@@ -223,6 +275,6 @@ mod tests {
             assert!(lines(&summary, false)[0].contains("1,204,331"));
         }
         summary.took_ns = 0;
-        assert_eq!(finished(&summary, false), []);
+        assert_eq!(finished(&summary, false, false), []);
     }
 }

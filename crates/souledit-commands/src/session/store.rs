@@ -1,15 +1,26 @@
 //! Keeps the sessions in memory and as small files. Files are only touched by the functions that
 //! say so; they belong into the background.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 use std::{fs, io};
 
+use souledit_core::history::{self, Folder, HistoryError, WeakHistory};
+
 use super::{Sender, Session};
 
+/// The history of a session on disk.
+pub type History = history::History<Folder>;
+
+/// The file with what a session remembers, in the folder of the session.
+const FILE: &str = "session.json";
+/// The folder with its history, next to it.
+const HISTORY: &str = "history";
+/// What the folders of command blocks and entities begin with.
+const OTHERS: [&str; 2] = ["block-", "entity-"];
 /// Sessions of command blocks and entities kept at the same time.
 const MAX_OTHERS: usize = 256;
 
@@ -18,6 +29,8 @@ const MAX_OTHERS: usize = 256;
 pub struct Sessions {
     folder: PathBuf,
     slots: RwLock<HashMap<Sender, Arc<Slot>>>,
+    /// All histories in use. That of a player who has left is among them as long as an edit runs.
+    histories: Mutex<HashMap<Sender, WeakHistory<Folder>>>,
 }
 
 /// The place of one session.
@@ -27,6 +40,8 @@ pub struct Slot {
     state: Mutex<State>,
     /// Held while the file is read or written, so that this happens in order.
     file: Mutex<()>,
+    /// Opened for the first edit, undo or redo.
+    history: OnceLock<History>,
 }
 
 #[derive(Debug)]
@@ -67,6 +82,7 @@ impl Slot {
                 online: true,
             }),
             file: Mutex::new(()),
+            history: OnceLock::new(),
         })
     }
 
@@ -110,16 +126,23 @@ impl Slot {
         wanted
     }
 
+    /// The history if it is open; [`Sessions::history`] opens it.
+    pub fn history(&self) -> Option<&History> {
+        self.history.get()
+    }
+
     const fn is_stored(&self) -> bool {
         matches!(self.sender, Sender::Console | Sender::Player(_))
     }
 
-    fn file_name(&self) -> String {
+    /// The name of its folder.
+    fn name(&self) -> String {
+        let [block, entity] = OTHERS;
         match self.sender {
             Sender::Player(uuid) => {
                 let hex = format!("{uuid:032x}");
                 format!(
-                    "{}-{}-{}-{}-{}.json",
+                    "{}-{}-{}-{}-{}",
                     &hex[..8],
                     &hex[8..12],
                     &hex[12..16],
@@ -127,18 +150,43 @@ impl Slot {
                     &hex[20..]
                 )
             }
-            _ => "console.json".to_owned(),
+            Sender::Console => "console".to_owned(),
+            Sender::Block(world, [x, y, z]) => format!("{block}{world:x}-{x}-{y}-{z}"),
+            Sender::Entity(uuid) => format!("{entity}{uuid:032x}"),
         }
     }
 }
 
 impl Sessions {
-    /// No sessions yet; their files are in `folder`.
+    /// No sessions yet; each has a folder in `folder`.
     pub fn new(folder: PathBuf) -> Self {
         Self {
             folder,
             slots: RwLock::default(),
+            histories: Mutex::default(),
         }
+    }
+
+    /// The history of a session. Touches files if [`Slot::history`] does not know it yet.
+    pub fn history(&self, slot: &Slot) -> Result<History, HistoryError> {
+        if let Some(history) = slot.history() {
+            return Ok(history.clone());
+        }
+        let mut histories = self
+            .histories
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let known = histories.get(&slot.sender).and_then(WeakHistory::upgrade);
+        let history = if let Some(history) = known {
+            history
+        } else {
+            let folder = self.folder.join(slot.name()).join(HISTORY);
+            let history = History::open(Folder::new(folder))?;
+            histories.retain(|_, history| history.upgrade().is_some());
+            histories.insert(slot.sender, history.downgrade());
+            history
+        };
+        Ok(slot.history.get_or_init(|| history).clone())
     }
 
     /// The folder of the files.
@@ -188,16 +236,17 @@ impl Sessions {
         slot
     }
 
-    /// Reads the file of a session if that has not happened yet. Files unused for `keep` before
-    /// `now` count as missing. A damaged file is put aside and the session is new; the error
+    /// Reads the file of a session if that has not happened yet. A session unused for `keep` before
+    /// `now` is deleted with its history. A damaged file is put aside and the session is new; the error
     /// says so.
     pub fn load(&self, slot: &Slot, now: SystemTime, keep: Duration) -> io::Result<()> {
         let _file = slot.file.lock().unwrap_or_else(PoisonError::into_inner);
         if slot.is_ready() {
             return Ok(());
         }
-        let path = self.folder.join(slot.file_name());
-        let read = read(&path, now, keep);
+        let folder = self.folder.join(slot.name());
+        let path = folder.join(FILE);
+        let read = delete_old(&folder, now, keep).and_then(|()| read(&path));
         let mut state = slot.state();
         state.file = FileState::Same;
         match read {
@@ -226,9 +275,10 @@ impl Sessions {
             state.file = FileState::Same;
             serde_json::to_vec(&state.session)
         };
-        let path = self.folder.join(slot.file_name());
+        let folder = self.folder.join(slot.name());
+        let path = folder.join(FILE);
         let written = json.map_err(io::Error::from).and_then(|json| {
-            fs::create_dir_all(&self.folder)?;
+            fs::create_dir_all(&folder)?;
             // The old file stays whole until the new one is.
             let part = path.with_extension("part");
             fs::write(&part, json)?;
@@ -241,16 +291,19 @@ impl Sessions {
     }
 
     /// Saves the session of a player who has left and forgets it, unless the player is back.
-    /// The file counts as used today.
+    /// Session and history count as used today.
     pub fn leave(&self, sender: Sender, now: SystemTime) -> io::Result<()> {
         let Some(slot) = self.read().get(&sender).cloned() else {
             return Ok(());
         };
+        let folder = self.folder.join(slot.name());
+        let path = folder.join(FILE);
+        if folder.exists() && !path.exists() {
+            // The history needs somebody who says when it was used.
+            slot.change(|_| ());
+        }
         self.save(&slot)?;
-        match fs::File::options()
-            .append(true)
-            .open(self.folder.join(slot.file_name()))
-        {
+        match fs::File::options().append(true).open(path) {
             Ok(file) => file.set_modified(now)?,
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -280,36 +333,54 @@ impl Sessions {
         saved.filter_map(Result::err).collect()
     }
 
-    /// Deletes the files that nobody has used for `keep` before `now`.
+    /// Deletes what nobody has used for `keep` before `now`, and what command blocks and entities
+    /// have left in earlier runs of the server: they are other ones now.
     pub fn sweep(&self, now: SystemTime, keep: Duration) -> io::Result<()> {
         let entries = match fs::read_dir(&self.folder) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
             entries => entries?,
         };
+        let in_use: HashSet<_> = self.read().values().map(|slot| slot.name()).collect();
         for entry in entries {
             let entry = entry?;
-            let data = entry.metadata()?;
-            if data.is_file() && is_old(data.modified()?, now, keep) {
-                fs::remove_file(entry.path())?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if in_use.contains(&name) || !entry.file_type()?.is_dir() {
+                continue;
+            }
+            if OTHERS.iter().any(|others| name.starts_with(others)) {
+                fs::remove_dir_all(entry.path())?;
+            } else {
+                delete_old(&entry.path(), now, keep)?;
             }
         }
         Ok(())
     }
 }
 
-fn is_old(used: SystemTime, now: SystemTime, keep: Duration) -> bool {
-    now.duration_since(used).is_ok_and(|unused| unused > keep)
+/// Deletes the folder of a session that nobody has used for `keep` before `now`.
+fn delete_old(folder: &Path, now: SystemTime, keep: Duration) -> io::Result<()> {
+    let used = |path: PathBuf| match fs::metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        data => data?.modified().map(Some),
+    };
+    // Every edit, undo and redo writes into the folder of the history.
+    let history = folder.join(HISTORY);
+    let used = [folder.join(FILE), history.join("index"), history]
+        .into_iter()
+        .map(used)
+        .collect::<io::Result<Vec<_>>>()?;
+    let last = used.into_iter().flatten().max();
+    if last.is_some_and(|last| now.duration_since(last).is_ok_and(|unused| unused > keep)) {
+        fs::remove_dir_all(folder)?;
+    }
+    Ok(())
 }
 
-fn read(path: &Path, now: SystemTime, keep: Duration) -> io::Result<Option<Session>> {
-    let used = match fs::metadata(path) {
+fn read(path: &Path) -> io::Result<Option<Session>> {
+    let json = match fs::read(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        data => data?.modified()?,
+        json => json?,
     };
-    if is_old(used, now, keep) {
-        return Ok(None);
-    }
-    let json = fs::read(path)?;
     serde_json::from_slice(&json)
         .map(Some)
         .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
@@ -317,8 +388,13 @@ fn read(path: &Path, now: SystemTime, keep: Duration) -> io::Result<Option<Sessi
 
 #[cfg(test)]
 mod tests {
+    use souledit_core::common::pos::{BlockBox, BlockPos};
+    use souledit_core::engine::{End, Recorder as _, Summary};
+    use souledit_core::history::{EditInfo, KeepLimits};
+
     use super::super::{Anchor, Placement};
     use super::*;
+    use crate::testing::tables;
 
     const ANNA: Sender = Sender::Player(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
     const DAY: Duration = Duration::from_hours(24);
@@ -402,13 +478,86 @@ mod tests {
         assert_eq!(fs::read_dir(sessions.folder()).unwrap().count(), 0);
     }
 
+    /// Notes an edit of entities.
+    fn edit(sessions: &Sessions, slot: &Slot) {
+        let info = EditInfo {
+            id: 1,
+            player: 1,
+            time_ms: 0,
+            seed: 0,
+            bounds: BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(0, 0, 0)),
+            world: "minecraft:overworld".to_owned(),
+            command: "//edit".to_owned(),
+        };
+        let keep = KeepLimits {
+            age_ms: u64::MAX,
+            bytes: u64::MAX,
+        };
+        let tables = tables();
+        let tables = history::Tables {
+            states: tables.states,
+            biomes: tables.biomes,
+        };
+        let history = sessions.history(slot).unwrap();
+        let mut recorder = history.recorder(info, tables, keep);
+        recorder.record_entities(&[], &[]).unwrap();
+        recorder.finish(&DONE, &[]).unwrap();
+    }
+
+    const DONE: Summary = Summary {
+        end: End::Done,
+        changed: 0,
+        not_loaded: 0,
+        took_ns: 1,
+    };
+
+    #[test]
+    fn a_history_is_never_open_twice() {
+        let sessions = sessions("history-once");
+        let slot = join(&sessions, SystemTime::now());
+        assert!(slot.history().is_none());
+        // As an edit does that still runs.
+        let used = sessions.history(&slot).unwrap();
+        leave(&sessions, SystemTime::now());
+        drop(slot);
+        let slot = join(&sessions, SystemTime::now());
+        assert!(slot.history().is_none());
+        edit(&sessions, &slot);
+        assert_eq!(used.entries().len(), 1);
+    }
+
+    #[test]
+    fn history_lasts_as_long_as_its_session() {
+        let sessions = sessions("history-lasts");
+        let now = SystemTime::now();
+        let count = |slot: &Slot| sessions.history(slot).unwrap().entries().len();
+        edit(&sessions, &join(&sessions, now));
+        leave(&sessions, now + KEEP);
+        sessions.sweep(now + KEEP + KEEP, KEEP).unwrap();
+        let slot = join(&sessions, now + KEEP + KEEP);
+        assert_eq!(count(&slot), 1);
+        leave(&sessions, now + KEEP + KEEP);
+        drop(slot);
+        assert_eq!(count(&join(&sessions, now + KEEP * 3 + DAY)), 0);
+
+        let block = sessions.get(Sender::Block(0, [1, -2, 3]));
+        edit(&sessions, &block);
+        sessions.sweep(now, KEEP).unwrap();
+        assert_eq!(count(&block), 1);
+        let later = Sessions::new(sessions.folder().to_owned());
+        later.sweep(now, KEEP).unwrap();
+        assert!(!sessions.folder().join("block-0-1--2-3").exists());
+    }
+
     #[test]
     fn a_damaged_file_is_put_aside() {
         let sessions = sessions("damaged");
-        fs::create_dir_all(sessions.folder()).unwrap();
         let slot = sessions.join(ANNA);
-        let file = sessions.folder().join(slot.file_name());
-        assert!(file.ends_with("01234567-89ab-cdef-0123-456789abcdef.json"));
+        let folder = sessions
+            .folder()
+            .join("01234567-89ab-cdef-0123-456789abcdef");
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("session.json");
         fs::write(&file, "{\"placement\":").unwrap();
         assert!(sessions.load(&slot, SystemTime::now(), KEEP).is_err());
         assert!(slot.is_ready());
