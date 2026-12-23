@@ -93,6 +93,17 @@ impl Kind<SoulEdit> for OneBiome {
     }
 }
 
+/// The states of a block, or with `#` in front those of all blocks with a tag. `None` if the server
+/// has no such block or tag.
+pub fn named_states(table: &StateTable, name: &str) -> Option<StateSet> {
+    let blocks = match name.strip_prefix('#') {
+        Some(tag) => table.tag(tag)?.to_vec(),
+        None => vec![table.find(name)?],
+    };
+    let numbers = blocks.iter().flat_map(|&id| table.block(id).states());
+    Some(numbers.filter_map(|number| table.state(number)).collect())
+}
+
 /// The context to check a text with that is read again at a click: any block counts as clicked.
 pub fn before_click(context: &Context) -> Context {
     let mut context = context.clone();

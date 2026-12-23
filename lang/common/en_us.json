@@ -1,4 +1,5 @@
 {
+  "souledit.common.config.not-block": "Must be a block such as \"minecraft:stone\" or a tag such as \"#minecraft:dirt\".",
   "souledit.common.config.not-id": "Must be an id such as \"minecraft:wooden_axe\".",
   "souledit.common.confirm": "Type %s within %s seconds to go on.",
   "souledit.common.edit.all-outside": "All of it lies above or below the world.",

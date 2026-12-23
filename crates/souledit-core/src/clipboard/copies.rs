@@ -1,4 +1,4 @@
-//! Copies at regular steps: `//move` and `//stack`.
+//! Copies of a region in the same edit: `//move`, `//stack` and `//revolve`.
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -6,29 +6,39 @@ use std::sync::Arc;
 use super::paste::put;
 use super::{Clipboard, Filter, HeldClipboard};
 use crate::common::context::Tile;
-use crate::common::nbt::{Compound, EncodedCompound};
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
-use crate::common::section::{BlockEntity, BlockSet, SectionContent};
+use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shared::{Failure, Shared};
-use crate::common::state::{StateId, StateSet, StateTable};
-use crate::op::{BlockOperation, Fill, Reach, is_sparse};
+use crate::common::state::{StateId, StateSet, StateTable, Turn};
+use crate::op::{BlockOperation, Fill, Reach, empty_replaced, is_sparse};
 use crate::world::OldWorld;
 
-/// Puts what a clipboard holds into the world several times, each one a step farther from its
-/// original place. Where two of them overlap, the later one wins.
+/// Puts what a clipboard holds into the world several times. Where two of them overlap, the later
+/// one wins.
 #[derive(Debug)]
 pub struct Copies {
     clipboard: Arc<Clipboard>,
-    tile: Box<dyn Tile>,
+    places: Places,
     /// States that are not put anywhere.
     skipped: StateSet,
-    step: [i32; 3],
-    count: u32,
     /// The part of a box around all copies that lies in the world.
     bounds: BlockBox,
     /// What takes the place of the blocks that were copied.
     left: Option<Fill>,
     shared: Arc<Shared>,
+}
+
+/// Where the copies are.
+#[derive(Debug)]
+enum Places {
+    /// Each one is a step farther from the original place.
+    Steps {
+        tile: Box<dyn Tile>,
+        step: [i32; 3],
+        count: u32,
+    },
+    /// Turned around the origin of the clipboard, each with the box it covers.
+    Turned(Vec<(Box<dyn Tile>, BlockBox)>),
 }
 
 impl Copies {
@@ -41,16 +51,36 @@ impl Copies {
         skipped: StateSet,
         (states, shared): (&Arc<StateTable>, Arc<Shared>),
     ) -> Self {
-        let filter = Filter {
-            skipped: skipped.clone(),
-            mask: None,
-        };
+        let held = HeldClipboard::new(Arc::clone(&clipboard));
+        let tile = held.tile(states, only(&skipped));
         Self {
-            tile: HeldClipboard::new(Arc::clone(&clipboard)).tile(states, filter),
+            clipboard,
+            places: Places::Steps { tile, step, count },
+            skipped,
+            bounds,
+            left: None,
+            shared,
+        }
+    }
+
+    /// One copy for each turn, all around the origin of the clipboard.
+    pub fn turned(
+        clipboard: Arc<Clipboard>,
+        turns: &[Turn],
+        bounds: BlockBox,
+        skipped: StateSet,
+        (states, shared): (&Arc<StateTable>, Arc<Shared>),
+    ) -> Self {
+        let held = HeldClipboard::new(Arc::clone(&clipboard));
+        let copies = turns.iter().map(|&turn| {
+            let held = held.turned(turn);
+            let tile = held.tile(states, only(&skipped));
+            (tile, held.bounds_at(clipboard.origin()))
+        });
+        Self {
+            places: Places::Turned(copies.collect()),
             clipboard,
             skipped,
-            step,
-            count,
             bounds,
             left: None,
             shared,
@@ -62,38 +92,50 @@ impl Copies {
         Self { left, ..self }
     }
 
-    /// The box of a copy.
-    fn copy(&self, number: u32) -> BlockBox {
+    /// A copy, the first one having the number 1: its blocks and its box.
+    fn copy(&self, number: u32) -> Option<(&dyn Tile, BlockBox)> {
+        let (tile, step) = match &self.places {
+            Places::Steps { tile, step, .. } => (tile, step),
+            Places::Turned(copies) => {
+                let (tile, area) = copies.get(usize::try_from(number).ok()?.checked_sub(1)?)?;
+                return Some((&**tile, *area));
+            }
+        };
         let from = self.clipboard.bounds();
         // Whoever orders copies makes sure that they lie in the world, but for the height.
-        let by = self.step.map(|step| {
+        let by = step.map(|step| {
             let by = i64::from(step) * i64::from(number);
             i32::try_from(by).unwrap_or(if by < 0 { i32::MIN } else { i32::MAX })
         });
-        BlockBox::new(from.min().offset(by), from.max().offset(by))
+        let area = BlockBox::new(from.min().offset(by), from.max().offset(by));
+        Some((&**tile, area))
     }
 
     /// The numbers of the copies that touch a box, and perhaps of some between them that do not.
     fn touching(&self, area: &BlockBox) -> RangeInclusive<u32> {
+        let (step, count) = match &self.places {
+            Places::Steps { step, count, .. } => (step, *count),
+            Places::Turned(copies) => return 1..=u32::try_from(copies.len()).unwrap_or(u32::MAX),
+        };
         let from = self.clipboard.bounds();
         let axes = [
             (
-                self.step[0],
+                step[0],
                 [from.min().x, from.max().x],
                 [area.min().x, area.max().x],
             ),
             (
-                self.step[1],
+                step[1],
                 [from.min().y, from.max().y],
                 [area.min().y, area.max().y],
             ),
             (
-                self.step[2],
+                step[2],
                 [from.min().z, from.max().z],
                 [area.min().z, area.max().z],
             ),
         ];
-        let (mut first, mut last) = (1, i64::from(self.count));
+        let (mut first, mut last) = (1, i64::from(count));
         for (step, from, area) in axes {
             let step = i64::from(step);
             // `number * step` has to lie between these two.
@@ -130,7 +172,8 @@ impl Copies {
         }
         let mut chunks: Vec<_> = other.into_iter().flat_map(|other| other.chunks()).collect();
         for number in copies {
-            if let Some(part) = self.copy(number).intersection(&self.bounds) {
+            let copy = self.copy(number);
+            if let Some(part) = copy.and_then(|(_, area)| area.intersection(&self.bounds)) {
                 chunks.extend(part.chunks());
             }
         }
@@ -164,13 +207,15 @@ impl BlockOperation for Copies {
         let mut open = BlockSet::from_box(at, &self.bounds);
         let numbers = self.touching(&at.bounds());
         for number in numbers.rev() {
-            let copy = self.copy(number);
+            let Some((tile, copy)) = self.copy(number) else {
+                continue;
+            };
             let mut set = BlockSet::from_box(at, &copy);
             set.intersect(&open);
             if set.is_empty() {
                 continue;
             }
-            put(&*self.tile, copy.min(), (at, &set), new);
+            put(tile, copy.min(), (at, &set), new);
             open.subtract(&written(new));
             if open.is_empty() {
                 break;
@@ -196,20 +241,10 @@ fn written(new: &SectionContent) -> BlockSet {
     new.blocks.blocks_where(|state| state != StateId::KEEP)
 }
 
-/// Gives fresh data to blocks that are replaced by one of the same state without data. Writing the
-/// state alone would change nothing, and what lay in a chest would be there twice.
-fn empty_replaced(old: &SectionContent, new: &mut SectionContent) {
-    if old.block_entities.is_empty() {
-        return;
-    }
-    let with_data: BlockSet = new.block_entities.iter().map(|e| e.block).collect();
-    for &BlockEntity { block, .. } in &old.block_entities {
-        let state = new.blocks.get(block);
-        if state == old.blocks.get(block)
-            && !with_data.contains(block)
-            && let Ok(data) = EncodedCompound::new(&Compound::new())
-        {
-            new.block_entities.push(BlockEntity { block, data });
-        }
+/// Lets all through but these states.
+fn only(skipped: &StateSet) -> Filter {
+    Filter {
+        skipped: skipped.clone(),
+        mask: None,
     }
 }

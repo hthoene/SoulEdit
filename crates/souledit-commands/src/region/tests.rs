@@ -323,6 +323,18 @@ fn what_cannot_be_moved_is_explained() {
         "walls stone",
         "faces stone",
         "overlay stone",
+        "lay stone",
+        "center stone",
+        "naturalize",
+        "snowsmooth",
+        "hollow",
+        "line stone",
+        "curve stone",
+        "deform x+=1",
+        "forest",
+        "flora",
+        "fall",
+        "revolve 3",
         "move",
         "stack",
     ] {
@@ -334,4 +346,296 @@ fn what_cannot_be_moved_is_explained() {
         assert_eq!(server.type_line(&format!("//{command}")).len(), 1);
         assert!(server.edits.borrow().is_empty(), "{name}");
     }
+}
+
+/// Selects points in order as a convex shape.
+fn select_points(server: &Server, points: &[[i32; 3]]) {
+    let session = server.state.sessions.get(server.sender);
+    session.change(|session| {
+        let mut selection = Selection::new(SelectionKind::Convex);
+        selection.first(block(points[0]));
+        for &point in &points[1..] {
+            selection.second(block(point), 20).unwrap();
+        }
+        *session.selections.of(WORLD) = selection;
+    });
+}
+
+#[test]
+fn the_middle_has_one_or_two_blocks_along_each_axis() {
+    let server = Server::new("center");
+    let mut world = empty();
+    world::select(&server, [0, 10, 0], [4, 13, 5]);
+    run(&server, &mut world, "//center stone");
+    let middle = [[2, 11, 2], [2, 11, 3], [2, 12, 2], [2, 12, 3]];
+    assert_eq!(places(&world, "stone", [-2, 8, -2], [8, 16, 8]), middle);
+}
+
+#[test]
+fn lay_replaces_the_highest_block() {
+    let server = Server::new("lay");
+    let mut world = empty();
+    for [x, y] in [[0, 14], [0, 15], [1, 12], [3, 16], [3, 17], [4, 9]] {
+        put(&mut world, [x, y, 0], "stone");
+    }
+    world::select(&server, [0, 10, 0], [4, 16, 0]);
+    run(&server, &mut world, "//lay sand");
+    let sand = [[1, 12, 0], [0, 15, 0], [3, 16, 0]];
+    assert_eq!(places(&world, "sand", [0, 0, 0], [6, 20, 0]), sand);
+}
+
+#[test]
+fn ground_becomes_grass_dirt_and_stone() {
+    let server = Server::new("naturalize");
+    let mut world = empty();
+    for x in 0..3 {
+        for y in 0..=20 {
+            put(&mut world, [x, y, 0], "stone");
+        }
+    }
+    put(&mut world, [0, 18, 0], "red_wool");
+    put(&mut world, [0, 5, 0], "dirt");
+    put(&mut world, [1, 21, 0], "water[level=0]");
+    put(&mut world, [2, 21, 0], "poppy");
+    let column = |world: &SimWorld, x| {
+        let rows = (15..=20).rev().map(|y| at(world, [x, y, 0]));
+        rows.collect::<Vec<_>>().join(" ")
+    };
+    world::select(&server, [0, 4, 0], [2, 25, 0]);
+    run(&server, &mut world, "//naturalize");
+    let grass = "grass_block[snowy=false]";
+    assert_eq!(
+        column(&world, 0),
+        format!("{grass} dirt red_wool dirt stone stone")
+    );
+    assert_eq!(column(&world, 1), "dirt dirt dirt dirt stone stone");
+    assert_eq!(
+        column(&world, 2),
+        format!("{grass} dirt dirt dirt stone stone")
+    );
+    assert_eq!(at(&world, [0, 5, 0]), "stone");
+
+    server.configure("naturalize.ground = [\"red_wool\"]");
+    run(&server, &mut world, "//naturalize");
+    assert_eq!(at(&world, [0, 18, 0]), "dirt");
+    assert_eq!(at(&world, [0, 20, 0]), grass);
+    server.configure("naturalize.ground = [\"#mod:rock\"]");
+    let told = run(&server, &mut world, "//naturalize");
+    assert!(told[0].contains("#mod:rock"), "{told:?}");
+}
+
+#[test]
+fn snow_lies_on_smooth_ground() {
+    let server = Server::new("snowsmooth");
+    for (line, expected) in [
+        ("//snowsmooth", ["stone", "snow_block", "snow[layers=1]"]),
+        ("//snowsmooth 3 -l 0", ["stone", "stone", "snow[layers=1]"]),
+        (
+            "//snowsmooth -l 2 -m stone",
+            ["snow_block", "snow_block", "snow[layers=1]"],
+        ),
+    ] {
+        let mut world = empty();
+        for (x, z) in (0..6).flat_map(|x| (0..6).map(move |z| (x, z))) {
+            for y in 0..=20 {
+                put(&mut world, [x, y, z], "stone");
+            }
+        }
+        world::select(&server, [0, 10, 0], [5, 30, 5]);
+        run(&server, &mut world, line);
+        let column = [19, 20, 21].map(|y| at(&world, [2, y, 2]));
+        assert_eq!(column, expected, "{line}");
+    }
+}
+
+#[test]
+fn a_shell_stays_of_what_is_hollowed_out() {
+    let server = Server::new("hollow");
+    for (line, left, filled) in [
+        ("//hollow", 98, 0),
+        ("//hollow 0 dirt", 98, 27),
+        ("//hollow 2 dirt", 124, 1),
+        ("//hollow 5 dirt", 125, 0),
+    ] {
+        let mut world = empty();
+        world::select(&server, [14, 14, 14], [18, 18, 18]);
+        run(&server, &mut world, "//set stone");
+        world::select(&server, [10, 10, 10], [20, 20, 20]);
+        run(&server, &mut world, line);
+        let count = |kind| places(&world, kind, [9, 9, 9], [21, 21, 21]).len();
+        assert_eq!((count("stone"), count("dirt")), (left, filled), "{line}");
+    }
+}
+
+#[test]
+fn lines_and_curves_go_through_the_points_of_the_selection() {
+    let server = Server::new("line");
+    let mut world = empty();
+    // From the first point to the second, which are not the corners of the box.
+    select(&server, [Some([0, 14, 0]), Some([4, 10, 0])]);
+    run(&server, &mut world, "//line stone");
+    let line: Vec<_> = (0..5).map(|n| [4 - n, 10 + n, 0]).collect();
+    assert_eq!(places(&world, "stone", [-2, 5, -2], [8, 20, 2]), line);
+    run(&server, &mut world, "//line dirt 1 -h");
+    assert_eq!(places(&world, "stone", [-2, 5, -2], [8, 20, 2]), line);
+    assert!(places(&world, "dirt", [-2, 5, -2], [8, 20, 2]).len() > 5);
+    assert!(server.type_line("//curve stone")[0].contains("//sel convex"));
+
+    let points = [[0, 40, 0], [10, 40, 0], [10, 40, 10]];
+    select_points(&server, &points);
+    run(&server, &mut world, "//line red_wool");
+    let wool = places(&world, "red_wool", [-5, 35, -5], [20, 45, 20]);
+    assert!(wool.len() == 21 && points.iter().all(|point| wool.contains(point)));
+    run(&server, &mut world, "//curve sand");
+    let sand = places(&world, "sand", [-5, 35, -5], [20, 45, 20]);
+    assert!(points.iter().all(|point| sand.contains(point)));
+    assert!(sand.iter().any(|place| !wool.contains(place)));
+
+    select_points(&server, &points[..1]);
+    assert_eq!(server.type_line("//curve stone").len(), 1);
+    let session = server.state.sessions.get(server.sender);
+    session.change(|s| {
+        let mut sphere = Selection::new(SelectionKind::Sphere);
+        sphere.first(block([0, 5, 0]));
+        sphere.second(block([3, 5, 0]), 20).unwrap();
+        *s.selections.of(WORLD) = sphere;
+    });
+    assert!(server.type_line("//line stone")[0].contains("cuboid"));
+    assert!(server.edits.borrow().is_empty());
+}
+
+#[test]
+fn a_formula_moves_blocks_from_the_world_or_the_clipboard() {
+    let server = Server::new("deform");
+    let mut world = empty();
+    for (number, x) in (1..).zip(0..5) {
+        chest(&mut world, [x, 10, 0], number);
+    }
+    // One block to the east, seen from the world, from the player and from the middle.
+    world::select(&server, [1, 10, 0], [5, 10, 0]);
+    let row: Vec<_> = (0..9).map(|x| [x, 10, 0]).collect();
+    for line in ["-r x-=1", "-o x-=1", "-c x-=1", "x=-x"] {
+        run(&server, &mut world, &format!("//deform {line}"));
+    }
+    let numbers = chests(&world, &row);
+    assert_eq!(numbers[0], Some(1));
+    assert_eq!(numbers[1..6], [Some(3), Some(2), Some(1), Some(1), Some(1)]);
+    assert_eq!(numbers[6..], [None; 3]);
+
+    run(&server, &mut world, "//copy");
+    world::select(&server, [1, 30, 0], [5, 30, 0]);
+    run(&server, &mut world, "//deform -l x=-x");
+    let above: Vec<_> = (1..6).map(|x| [x, 30, 0]).collect();
+    let expected = [Some(1), Some(1), Some(1), Some(2), Some(3)];
+    assert_eq!(chests(&world, &above), expected);
+    for (line, why) in [("//deform -rc x=1", "Only one"), ("//deform y+=", "← here")] {
+        let told = server.type_line(line).join(" ");
+        assert!(told.contains(why), "{line}: {told}");
+    }
+    assert!(server.edits.borrow().is_empty());
+}
+
+#[test]
+fn trees_and_plants_grow_on_their_ground() {
+    let server = Server::new("nature");
+    let mut world = empty();
+    world::select(&server, [0, 10, 0], [19, 10, 9]);
+    run(&server, &mut world, "//set grass_block");
+    world::select(&server, [10, 10, 0], [19, 10, 9]);
+    run(&server, &mut world, "//set sand");
+    world::select(&server, [0, 5, 0], [19, 10, 9]);
+    let told = run(&server, &mut world, "//flora 100");
+    let count = |world: &SimWorld, kind| places(world, kind, [0, 11, 0], [19, 11, 9]).len();
+    let [grass, poppies, cactuses, bushes] =
+        ["short_grass", "poppy", "cactus", "dead_bush"].map(|kind| count(&world, kind));
+    assert!(told[0].starts_with(&format!("{} blocks", grass + poppies + cactuses + bushes)));
+    assert!(grass + poppies == 100 && grass > poppies && poppies > 0);
+    assert!(cactuses > 0 && bushes > cactuses);
+
+    world::select(&server, [0, 11, 0], [19, 12, 9]);
+    run(&server, &mut world, "//set air");
+    world::select(&server, [0, 5, 0], [19, 10, 9]);
+    let told = run(&server, &mut world, "//forest oak 30");
+    let trees = count(&world, "oak_log");
+    assert!((10..60).contains(&trees));
+    assert_eq!(told[1], format!("Trees: {trees}"));
+    for line in ["//forest tulip", "//forest oak 101"] {
+        assert!(!server.type_line(line).is_empty() && server.edits.borrow().is_empty());
+    }
+}
+
+#[test]
+fn blocks_fall_until_they_lie_on_something() {
+    for (flags, low, high) in [("", 6, 7), (" stone", 6, 7), (" -m", 10, 11)] {
+        let server = Server::new("fall");
+        let mut world = empty();
+        put(&mut world, [0, 5, 0], "sand");
+        chest(&mut world, [0, 14, 0], 3);
+        put(&mut world, [0, 18, 0], "red_wool");
+        // Nothing carries this one but the ground of the world.
+        put(&mut world, [1, 12, 0], "dirt");
+        world::select(&server, [0, 10, 0], [1, 20, 0]);
+        run(&server, &mut world, &format!("//fall{flags}"));
+        assert_eq!(chests(&world, &[[0, low, 0], [0, 14, 0]]), [Some(3), None]);
+        assert_eq!(at(&world, [0, high, 0]), "red_wool", "{flags}");
+        let ground = if flags == " -m" { 10 } else { -64 };
+        assert_eq!(at(&world, [1, ground, 0]), "dirt", "{flags}");
+        let left = if flags == " stone" { "stone" } else { "air" };
+        assert_eq!([18, 14].map(|y| at(&world, [0, y, 0])), [left; 2]);
+        assert_eq!(
+            places(&world, "stone", [0, -64, 0], [1, 30, 0]).len() % 3,
+            0
+        );
+    }
+}
+
+#[test]
+fn copies_turn_around_the_player() {
+    let server = Server::new("revolve");
+    let around = [[12, 64, -5], [10, 64, -3], [8, 64, -5], [10, 64, -7]];
+    let facings = |world: &SimWorld| {
+        around.map(|place| {
+            let state = at(world, place);
+            let facing = state.strip_prefix("chest[facing=");
+            facing.map_or(state.clone(), |f| f.split(',').next().unwrap().to_owned())
+        })
+    };
+    for (line, expected) in [
+        ("//revolve 3", ["north", "east", "south", "west"]),
+        ("//revolve 3 -r", ["north", "east", "south", "west"]),
+        ("//revolve 1", ["north", "dirt", "south", "air"]),
+        ("//revolve 3 -m stone", ["north", "dirt", "air", "air"]),
+    ] {
+        let mut world = empty();
+        chest(&mut world, around[0], 4);
+        put(&mut world, [12, 65, -5], "stone");
+        put(&mut world, around[1], "dirt");
+        // Air changes nothing where it is copied to.
+        put(&mut world, [10, 66, -3], "sand");
+        world::select(&server, [12, 64, -5], [12, 66, -5]);
+        run(&server, &mut world, line);
+        assert_eq!(facings(&world), expected, "{line}");
+        let copies = expected
+            .iter()
+            .filter(|&&name| name != "dirt" && name != "air");
+        let numbers = chests(&world, &around).into_iter().flatten();
+        assert_eq!(
+            numbers.filter(|&number| number == 4).count(),
+            copies.count()
+        );
+        assert_eq!(at(&world, [10, 66, -3]), "sand");
+        let stones = places(&world, "stone", [5, 65, -10], [15, 65, 0]).len();
+        assert_eq!(stones, if line.contains('1') { 2 } else { 4 }, "{line}");
+    }
+    // The later copy wins, and `-r` turns the other way.
+    for (line, state) in [("//revolve 3", "west"), ("//revolve 3 -r", "east")] {
+        let mut world = empty();
+        put(&mut world, [10, 64, -5], "chest[facing=north]");
+        world::select(&server, [10, 64, -5], [10, 64, -5]);
+        run(&server, &mut world, line);
+        assert!(at(&world, [10, 64, -5]).contains(state), "{line}");
+    }
+    assert!(server.type_line("//revolve 2")[0].contains("90"));
+    let told = run(&server, &mut empty(), "//revolve 1 -eb");
+    assert!(told.join(" ").contains("-e has no effect yet."), "{told:?}");
 }

@@ -60,6 +60,29 @@ impl FoundBlocks {
         }
     }
 
+    /// Whether nothing is left after [`take`](Self::take).
+    pub fn is_empty(&self) -> bool {
+        self.volume == 0
+    }
+
+    /// Takes blocks of one section out. Leaves in `blocks` those that were there. The box around
+    /// all stays as it was.
+    pub fn take(&mut self, section: SectionPos, blocks: &mut BlockSet) {
+        let Some(kept) = self.sections.get_mut(&section) else {
+            *blocks = BlockSet::EMPTY;
+            return;
+        };
+        if let Some(set) = kept {
+            blocks.intersect(set);
+        }
+        if blocks.is_empty() {
+            return;
+        }
+        kept.get_or_insert_with(|| Box::new(BlockSet::FULL))
+            .subtract(blocks);
+        self.volume -= u64::from(blocks.count());
+    }
+
     /// Adds all blocks of another set.
     pub fn unite(&mut self, other: &Self) {
         for (&section, blocks) in &other.sections {

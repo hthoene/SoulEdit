@@ -7,11 +7,11 @@ use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::Shape;
 use souledit_core::common::state::{Fact, StateSet, StateTable};
 use souledit_core::op::{Forest, TREE_AREA, TreePlanner, TreeSite};
-
 use soulkit::command::{Caller, Fault, Kind, Offers};
 use soulkit::message::Message;
 
 use crate::SoulEdit;
+use crate::blocks::named_states;
 
 /// What a tree grows on, by tags of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,6 +185,7 @@ impl Tree {
             loose: loose(states),
             planner,
             random: context.random(),
+            grown: Arc::default(),
         })
     }
 
@@ -211,9 +212,7 @@ impl Tree {
 
 /// The states of all blocks with a tag of the game.
 pub fn tagged(table: &StateTable, tag: &str) -> StateSet {
-    let blocks = table.tag(&format!("minecraft:{tag}")).unwrap_or_default();
-    let numbers = blocks.iter().flat_map(|&id| table.block(id).states());
-    numbers.filter_map(|number| table.state(number)).collect()
+    named_states(table, &format!("#minecraft:{tag}")).unwrap_or_default()
 }
 
 /// What gives way where trees meet: leaves and whatever is not solid.
