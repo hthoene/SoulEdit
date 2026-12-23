@@ -402,11 +402,12 @@ More than one of `-r`, `-o`, `-c` is an error.
 | `ellipsoid` | centre | sets the radius of each axis to the distance from the centre, never smaller than before | (dx/(rx+0.5))² + (dy/(ry+0.5))² + (dz/(rz+0.5))² ≤ 1 | common |
 | `sphere` | centre | radius = distance to the point, rounded up | as ellipsoid with equal radii | common |
 | `cyl` | centre, height of one block | x and z radii as for the ellipsoid; the height grows to include the point | the ellipse test on x and z, and y in the height range | common |
-| `convex` (`hull`, `polyhedron`) | starts over with the first point | adds a point | it lies in the convex hull of all points or touches it; fewer than four points, or points in one plane, count as that point, line or area | common |
+| `convex` (`hull`, `polyhedron`) | starts over with the first point | adds a point | it lies in the convex hull of all points or on its surface; points that span no body count as the point, line or area they span, one block thick without gaps | common |
 | `fuzzy[=<mask>]` | selects all connected blocks of the clicked kind (or matching the mask), up to `max-volume` | adds the connected blocks of another click | it was reached | rare |
 
 - The order of points is kept, because `//curve` and `//line` use it for `convex`.
-- An incomplete selection (one corner, a centre without radius) is an error for region commands. For `ellipsoid`, `sphere` and `cyl` a centre alone is a complete region of radius 0.
+- Where the edges of a `poly` cross, parts inside an even number of loops are outside.
+- An incomplete selection (one corner, fewer than three points of a `poly`) is an error for region commands. For `ellipsoid`, `sphere` and `cyl` a centre alone is a complete region of radius 0.
 - Points may lie above or below the world; edits skip those parts.
 
 ### 6.2 Commands
@@ -437,7 +438,7 @@ Selects the chunk the player is in, as a cuboid 256 blocks high: the section fro
 
 > **`//sel [shape] [-d]`** (`/;`, `//desel`, `//deselect`) · `souledit.selection.sel` · core · any · no undo
 
-Without a shape: clears the selection, keeps the shape. With one: switches and converts what can be converted (from any complete shape to its bounding box for `cuboid` and `extend`; from `cuboid` to the ellipsoid, cylinder or polygon that fills the box; otherwise empty). `-d` also makes it the player's default shape. An unknown shape lists all with one line each.
+Without a shape: clears the selection, keeps the shape. With one: switches and converts what can be converted (from any complete shape to its bounding box for `cuboid` and `extend`; from `cuboid` to the ellipsoid, cylinder or polygon that fills the box, its centre between two blocks where the box has an even size; otherwise empty). `-d` also makes it the player's default shape. An unknown shape lists all with one line each.
 
 > **`//expand <amount> [reverse] [directions=me]`**, **`//expand vert`** · `souledit.selection.expand` · core · any (console with a direction) · no undo
 
@@ -461,7 +462,7 @@ Shrinks a cuboid to the smallest box that contains every matching block of it. N
 
 > **`//size [-c]`** · `souledit.selection.size` · core · any · no undo
 
-Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
+Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box; estimated closely for an ellipsoid more than 1,000 blocks and a polygon more than 16,000 blocks wide, and for a `convex` whose bounding box touches more than 16,384 sections). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
 
 > **`//count <mask>`** · `souledit.selection.count` · common · world · no undo
 
@@ -473,7 +474,7 @@ Table of block kinds with number and percentage, most frequent first, then by na
 
 > **`//drawsel [on|off]`** · `souledit.selection.draw` · common · player · no undo
 
-Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points.
+Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points.
 
 Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; not generated chunks count as empty and are named in the message.
 
@@ -1119,6 +1120,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/brush clipboard -m`: pastes what matches, as `//paste`, not the opposite.
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
+- `//size` of very large round, polygonal and convex shapes: estimated, because counting would hold up the tick.
+- `convex` with points in one line or plane: one block thick, because hardly any block centre lies exactly on it.
 - `/unstuck`: the nearest free place above, not the highest of the column.
 - `//hollow 0`: the same as 1.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
