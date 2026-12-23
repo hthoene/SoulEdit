@@ -299,6 +299,7 @@ def heights(server, tester):
     assert "1b" in server.ask(f"data get entity {player.name} abilities.flying", "entity data")
     stays(server, (0, -46, 0), "air")
     server.ask("fill 0 -53 0 0 -49 0 air", "filled")
+    player.leave()
 
 
 def utility(server, tester):

@@ -14,5 +14,6 @@
   "souledit.expression.error.too-many-repeats": "A loop can repeat at most %s times.",
   "souledit.expression.error.too-many-steps": "The formula takes more than %s steps. Use fewer or shorter loops.",
   "souledit.expression.error.too-far": "Other blocks can be at most %s blocks away.",
+  "souledit.expression.error.too-scattered": "The blocks it fetches lie too far apart.",
   "souledit.expression.error.outside-memory": "The memory has places from 0 to %s."
 }

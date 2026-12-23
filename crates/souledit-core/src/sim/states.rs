@@ -103,6 +103,9 @@ pub fn states() -> StateTable {
         ),
         ("minecraft:snow_block", &[Solid, FullCube], &[]),
         ("minecraft:short_grass", &[], &[]),
+        ("minecraft:poppy", &[], &[]),
+        ("minecraft:cactus", &[Solid], &[]),
+        ("minecraft:dead_bush", &[], &[]),
         ("minecraft:soul_fire", &[], &[]),
         (
             "minecraft:lava",
@@ -125,12 +128,17 @@ pub fn states() -> StateTable {
             .add_block(name, id, id, states)
             .expect("regular blocks");
     }
-    let tags: [(&str, &[&str]); 7] = [
+    let tags: [(&str, &[&str]); 12] = [
         ("minecraft:wool", &["white_wool", "red_wool"]),
         ("minecraft:stairs", &["oak_stairs", "spruce_stairs"]),
         ("minecraft:logs", &["oak_log", "spruce_log"]),
         ("minecraft:nothing", &[]),
         ("minecraft:supports_vegetation", &["dirt", "grass_block"]),
+        ("minecraft:dirt", &["dirt"]),
+        ("minecraft:grass_blocks", &["grass_block"]),
+        ("minecraft:base_stone_overworld", &["stone"]),
+        ("minecraft:sand", &["sand"]),
+        ("minecraft:small_flowers", &["poppy"]),
         ("minecraft:support_override_snow_layer", &["mud"]),
         ("minecraft:cannot_support_snow_layer", &["ice"]),
     ];

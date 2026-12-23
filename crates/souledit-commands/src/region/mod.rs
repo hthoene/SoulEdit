@@ -6,7 +6,10 @@ use crate::Command;
 
 mod copies;
 
-area! { Command: faces, r#move, overlay, replace, set, smooth, stack, walls }
+area! {
+    Command: center, curve, deform, faces, fall, flora, forest, hollow, lay, line, r#move,
+    naturalize, overlay, replace, revolve, set, smooth, snowsmooth, stack, walls
+}
 
 pub use smooth::{checked_iterations, smoothing};
 

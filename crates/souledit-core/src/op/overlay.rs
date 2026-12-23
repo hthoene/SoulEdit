@@ -1,4 +1,4 @@
-//! Covering a surface: `//overlay`.
+//! Covering a surface: `//overlay` and `//lay`.
 
 use std::sync::Arc;
 
@@ -12,13 +12,24 @@ use crate::common::state::StateSet;
 use crate::pattern::Pattern;
 use crate::world::OldWorld;
 
-/// Puts a pattern on top of the highest block of a shape in each column, if there is air.
+/// Where the pattern of an [`Overlay`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cover {
+    /// Above the highest block, if there is air.
+    OnTop,
+    /// In its place.
+    Instead,
+}
+
+/// Puts a pattern on the highest block of a shape in each column, or in its place.
 #[derive(Debug)]
 pub struct Overlay {
     /// Where to look for the highest block. The pattern may come to lie right above it.
     pub shape: Arc<dyn Shape>,
     /// What does not count as a block and gives way.
     pub air: StateSet,
+    /// Where to put the pattern.
+    pub cover: Cover,
     /// What to put there.
     pub pattern: Box<dyn Pattern>,
     /// That of the context the pattern was read with.
@@ -28,7 +39,8 @@ pub struct Overlay {
 impl ColumnOperation for Overlay {
     fn bounds(&self) -> BlockBox {
         let area = self.shape.bounds();
-        BlockBox::new(area.min(), area.max().offset([0, 1, 0]))
+        let above = i32::from(self.cover == Cover::OnTop);
+        BlockBox::new(area.min(), area.max().offset([0, above, 0]))
     }
 
     fn reach(&self) -> Reach {
@@ -48,12 +60,16 @@ impl ColumnOperation for Overlay {
             found.subtract(&content.blocks.matching(&self.air));
         });
         for top in tops.into_iter().flatten() {
-            let place = top.offset([0, 1, 0]);
-            let is_air = old
-                .state(place)
-                .is_some_and(|state| self.air.contains(state));
+            let place = match self.cover {
+                Cover::OnTop => top.offset([0, 1, 0]),
+                Cover::Instead => top,
+            };
+            let is_free = self.cover == Cover::Instead
+                || old
+                    .state(place)
+                    .is_some_and(|state| self.air.contains(state));
             let section = usize::try_from((place.y >> 4) - first).ok();
-            if is_air && let Some(set) = section.and_then(|section| places.get_mut(section)) {
+            if is_free && let Some(set) = section.and_then(|section| places.get_mut(section)) {
                 set.insert(place.index());
             }
         }

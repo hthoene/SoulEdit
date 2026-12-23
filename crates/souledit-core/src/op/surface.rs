@@ -47,3 +47,14 @@ pub(super) fn highest(
 fn rows() -> impl Iterator<Item = (BlockIndex, usize)> {
     BlockIndex::all().step_by(16).zip((0..16).cycle())
 }
+
+/// The number that the upper half of a random one has to stay below to happen in `percent` of 100
+/// cases.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "from 0 to 2^32"
+)]
+pub(super) fn chance(percent: f64) -> u64 {
+    (percent / 100.0 * f64::from(u32::MAX)).ceil() as u64
+}

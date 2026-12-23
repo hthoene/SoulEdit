@@ -1,7 +1,8 @@
 //! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
 //! and the defaults come from that.
 
-use soulkit::config::{Choice, Id, List, Switch, Whole};
+use soulkit::config::{Choice, Id, List, Rule, Switch, Value, Whole};
+use soulkit::message::Message;
 use soulkit::settings;
 
 use crate::limits::LimitGroups;
@@ -57,6 +58,7 @@ settings! {
         tools: Tools,
         superpickaxe: SuperPickaxe,
         navigation: Navigation,
+        naturalize: Naturalizing,
         limits: LimitGroups,
     }
 }
@@ -210,6 +212,43 @@ settings! {
     }
 }
 
+settings! {
+    pub struct Naturalizing {
+        /// What //naturalize takes for ground and turns into grass, dirt and stone: blocks, and with # in
+        /// front the tags of the game.
+        ground: Vec<String> = ["#minecraft:dirt", "#minecraft:grass_blocks", "#minecraft:base_stone_overworld"]
+            .map(str::to_owned).into() => List(BlockOrTag, 100),
+    }
+}
+
+/// The id of a block or, with `#` in front, of a tag; `minecraft:` may be missing.
+#[derive(Clone, Copy, Debug)]
+struct BlockOrTag;
+
+impl Rule for BlockOrTag {
+    type Value = String;
+
+    fn read(&self, value: &Value<'_>) -> Result<String, Message> {
+        let text = value.as_str().unwrap_or_default();
+        let id = text.strip_prefix('#').unwrap_or(text);
+        let (space, name) = id.split_once(':').unwrap_or(("minecraft", id));
+        let is_valid = |text: &str, more: &[u8]| {
+            let is_known =
+                |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || more.contains(&b);
+            !text.is_empty() && text.bytes().all(is_known)
+        };
+        if !is_valid(space, b"_-.") || !is_valid(name, b"_-./") {
+            return Err(Message::new("common.config.not-block"));
+        }
+        let mark = if id == text { "" } else { "#" };
+        Ok(format!("{mark}{space}:{name}"))
+    }
+
+    fn write(&self, value: &String) -> String {
+        format!("\"{value}\"")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use soulkit::config::Section as _;
@@ -222,8 +261,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Twenty-six settings and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 40);
+        // Twenty-seven settings and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 41);
     }
 
     #[test]

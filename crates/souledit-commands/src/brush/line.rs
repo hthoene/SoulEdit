@@ -8,9 +8,10 @@ use soulkit::command::{Or, Required, Switch};
 use soulkit::command::kind::SIZE;
 use soulkit::message::Message;
 
-use super::points::{draw, point};
+use super::points::point;
 use super::{Brush, binds, checked_size};
 use crate::blocks::BlockPattern;
+use crate::paths::draw;
 use crate::SoulEdit;
 
 arguments! {
@@ -42,8 +43,9 @@ pub const BRUSH: Brush = Brush::new(
             ..target.at
         };
         let path = (&[start, end][..], radius, Path::straight as _);
+        let place = (target.world.clone(), &target.context.shared);
         let mut stroked =
-            super::Stroked::from(draw(call, target, path, input.hollow, input.pattern)?);
+            super::Stroked::from(draw(call, place, path, input.hollow, input.pattern)?);
         if input.goes_on {
             stroked.points = vec![end];
         }

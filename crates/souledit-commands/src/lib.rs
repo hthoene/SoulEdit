@@ -14,6 +14,7 @@ mod host;
 pub mod limits;
 pub mod mobs;
 pub mod outline;
+mod paths;
 mod run;
 pub mod session;
 pub mod settings;

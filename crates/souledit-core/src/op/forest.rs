@@ -2,7 +2,9 @@
 
 use std::fmt::Debug;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::surface::{chance, highest};
 use super::{Placed, PlacementOperation, Reach};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos};
 use crate::common::random::PositionRandom;
@@ -62,6 +64,8 @@ pub struct Forest {
     pub planner: Arc<dyn TreePlanner>,
     /// Decides about places, kinds and shapes.
     pub random: PositionRandom,
+    /// Counts the trees that had room.
+    pub grown: Arc<AtomicU64>,
 }
 
 /// The states of a chunk and those around it, with the trees that are planned so far.
@@ -157,25 +161,10 @@ impl PlacementOperation for Forest {
         if self.kinds.is_empty() {
             return;
         }
-        // The highest ground of each column that gets a tree, by the places of a layer.
-        let mut tops: [Option<BlockPos>; 256] = [None; 256];
-        for y in self.shape.bounds().section_heights() {
-            let section = at.section(y);
-            let Some(content) = old.section(section) else {
-                continue;
-            };
-            let mut ground = self.shape.blocks_in(section);
-            content.blocks.retain_matching(&mut ground, &self.ground);
-            for block in ground.iter() {
-                tops[block.get() & 255] = Some(section.block(block));
-            }
-        }
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "from 0 to 2^32"
-        )]
-        let chance = (self.density / 100.0 * f64::from(u32::MAX)).ceil() as u64;
+        let tops = highest(&*self.shape, at, old, |content, found| {
+            content.blocks.retain_matching(found, &self.ground);
+        });
+        let chance = chance(self.density);
         let number = |top: BlockPos| self.random.at(BlockPos { y: 0, ..top });
         let mut starts = tops
             .into_iter()
@@ -209,6 +198,9 @@ impl PlacementOperation for Forest {
                 min,
                 states,
             });
+            if blocks.as_ref().is_some_and(|blocks| !blocks.is_empty()) {
+                self.grown.fetch_add(1, Ordering::Relaxed);
+            }
             // The next tree of the chunk makes room for this one.
             for (block, state) in blocks.into_iter().flatten() {
                 if let Some(place) = around.place(block) {
@@ -281,6 +273,7 @@ mod tests {
             }
         }
         let area = BlockBox::new(BlockPos::new(-20, 18, -12), BlockPos::new(10, 25, 9));
+        let grown = Arc::default();
         let forest = Forest {
             shape: Arc::new(area),
             density,
@@ -290,6 +283,7 @@ mod tests {
             loose: [id("red_wool")].into_iter().collect(),
             planner: Arc::new(Simple(states())),
             random: PositionRandom::new(3),
+            grown: Arc::clone(&grown),
         };
         let Operation::Column(operation) = Operation::placement(forest) else {
             unreachable!()

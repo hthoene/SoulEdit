@@ -6,7 +6,7 @@ use soulkit::arguments;
 use soulkit::command::{Or, Setting, Switch};
 use soulkit::command::kind::Offset;
 
-use super::copies::{COUNT, Order, put};
+use super::copies::{COUNT, Order, Way, put};
 use crate::{Command, SoulEdit};
 use crate::blocks::{BlockMask, BlockPattern};
 
@@ -29,8 +29,10 @@ pub const COMMAND: Command = Command::with(&["/move"], "souledit.region.move", |
     let input = Input::read(given)?;
     let distance = |step: i32| i64::from(step) * i64::from(input.count);
     let moved = Order {
-        step: input.offset.map(distance),
-        count: 1,
+        way: Way::Steps {
+            step: input.offset.map(distance),
+            count: 1,
+        },
         left: Some(input.pattern),
         mask: input.mask,
         air: !input.no_air,
