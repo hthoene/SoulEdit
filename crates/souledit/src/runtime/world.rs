@@ -256,6 +256,7 @@ impl Home {
                     limit: start.limit,
                     generate: start.generate,
                     allowed: start.allowed,
+                    breaker: start.breaker,
                     recorder: start.recorder,
                 });
                 self.listeners.insert(id, listener);

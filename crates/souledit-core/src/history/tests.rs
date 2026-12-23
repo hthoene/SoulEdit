@@ -262,6 +262,7 @@ impl Sim {
             limit: None,
             generate: true,
             allowed,
+            breaker: None,
             recorder: Some(recorder),
         });
     }

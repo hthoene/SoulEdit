@@ -2,6 +2,7 @@
 
 mod blend;
 mod dense;
+mod detached;
 mod entities;
 mod fall;
 mod fill;
@@ -21,6 +22,7 @@ mod smooth;
 mod whole;
 
 pub use blend::Blend;
+pub use detached::Detached;
 pub use entities::{EntityOperation, Within};
 pub use fall::FallingFill;
 pub use fill::Fill;

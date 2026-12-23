@@ -231,6 +231,7 @@ fn the_brush_pastes_what_was_copied_when_it_was_bound() {
     server.held = Some(STICK);
     server.sight = Some(Sight {
         at: block([100, 40, 100]),
+        before: block([100, 40, 100]).offset([0, 1, 0]),
         state: states().parse("stone").ok(),
         is_hit: true,
     });

@@ -9,10 +9,11 @@ use souledit_core::common::section::SectionContent;
 use souledit_core::common::state::StateSet;
 use souledit_core::world::{Entity, WorldAccess, WorldError};
 use soulkit_server::sdk::abi::chunks::chunk_state;
-use soulkit_server::sdk::{Ctx, Error, ErrorCode, World, WorldHandle, error, raw};
+use soulkit_server::sdk::{Ctx, Error, ErrorCode, Uuid, World, WorldHandle, error, raw};
 
 use super::block_entities;
 use super::chunks::{self, Buffers};
+use super::drops::Drops;
 use super::entities;
 
 /// From so many changed blocks on, players get the whole chunk again instead of each block.
@@ -136,6 +137,25 @@ impl WorldAccess for LiveWorld<'_> {
         if changed >= REFRESH_FROM {
             raw::chunks::refresh(self.ctx, self.world, chunk.x, chunk.z)
                 .map_err(|e| failure(chunk, &e))?;
+        }
+        Ok(changed)
+    }
+
+    fn break_blocks(
+        &mut self,
+        chunk: ChunkPos,
+        sections: &[SectionContent],
+        breaker: u128,
+    ) -> Result<u32, WorldError> {
+        self.check(chunk, sections)?;
+        let place = (self.ctx, self.world);
+        let breaker = Uuid::from_u128(breaker);
+        let drops = Drops::of(place, chunk, sections, breaker, self.with_data)
+            .map_err(|e| failure(chunk, &e))?;
+        let changed = self.write(chunk, sections)?;
+        // The blocks are gone, whatever becomes of their items.
+        if let Err(e) = drops.fall(self.ctx, self.world) {
+            error!("the server does not take all items that blocks drop: {e}");
         }
         Ok(changed)
     }

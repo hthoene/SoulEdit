@@ -1,6 +1,12 @@
 //! The kinds of trees players can name.
 
+use std::sync::Arc;
+
+use souledit_core::common::context::Context;
+use souledit_core::common::pos::BlockPos;
+use souledit_core::common::shape::Shape;
 use souledit_core::common::state::{Fact, StateSet, StateTable};
+use souledit_core::op::{Forest, TREE_AREA, TreePlanner, TreeSite};
 
 use soulkit::command::{Caller, Fault, Kind, Offers};
 use soulkit::message::Message;
@@ -138,7 +144,7 @@ impl Ground {
 
 impl Tree {
     /// What it grows on.
-    pub fn ground(&self, table: &StateTable) -> StateSet {
+    fn ground(&self, table: &StateTable) -> StateSet {
         let mut ground = StateSet::new();
         for tag in self.ground.tags() {
             ground.unite(&tagged(table, tag));
@@ -147,7 +153,7 @@ impl Tree {
     }
 
     /// What must not be right above the ground.
-    pub fn blocked(&self, table: &StateTable) -> StateSet {
+    fn blocked(&self, table: &StateTable) -> StateSet {
         let mut blocked = table.with_fact(Fact::Solid).clone();
         if !matches!(self.ground, Ground::Swamp | Ground::Any) {
             blocked.unite(table.with_fact(Fact::Liquid));
@@ -156,15 +162,62 @@ impl Tree {
     }
 }
 
+impl Tree {
+    /// Such trees on a share of the ground in a shape, from 0 to 100. Fails if the server knows no
+    /// tree with the id a player has typed; it is tried out at `at`.
+    pub fn forest(
+        self,
+        shape: Arc<dyn Shape>,
+        density: f64,
+        at: BlockPos,
+        context: &Context,
+        planner: Option<Arc<dyn TreePlanner>>,
+    ) -> Result<Forest, Message> {
+        let planner = planner.ok_or_else(|| Message::new("common.starting"))?;
+        self.check(&*planner, at)?;
+        let states = &context.states;
+        Ok(Forest {
+            shape,
+            density,
+            ground: self.ground(states),
+            blocked: self.blocked(states),
+            kinds: self.features,
+            loose: loose(states),
+            planner,
+            random: context.random(),
+        })
+    }
+
+    fn check(&self, planner: &dyn TreePlanner, at: BlockPos) -> Result<(), Message> {
+        if !self.is_foreign {
+            return Ok(());
+        }
+        let nothing = vec![0; TREE_AREA * TREE_AREA * 16];
+        // The tree stands in the chunk in the middle.
+        let min = at.section().bounds().min().offset([-16, 0, -16]);
+        for kind in &self.features {
+            let site = TreeSite {
+                kind,
+                at,
+                seed: 0,
+                min,
+                states: &nothing,
+            };
+            planner.plan(&site).ok_or_else(|| unknown(kind))?;
+        }
+        Ok(())
+    }
+}
+
 /// The states of all blocks with a tag of the game.
-fn tagged(table: &StateTable, tag: &str) -> StateSet {
+pub fn tagged(table: &StateTable, tag: &str) -> StateSet {
     let blocks = table.tag(&format!("minecraft:{tag}")).unwrap_or_default();
     let numbers = blocks.iter().flat_map(|&id| table.block(id).states());
     numbers.filter_map(|number| table.state(number)).collect()
 }
 
 /// What gives way where trees meet: leaves and whatever is not solid.
-pub fn loose(table: &StateTable) -> StateSet {
+fn loose(table: &StateTable) -> StateSet {
     let mut loose = table.all_but(table.with_fact(Fact::Solid));
     loose.unite(&tagged(table, "leaves"));
     loose
@@ -212,6 +265,6 @@ impl Kind<SoulEdit> for OneTree {
 }
 
 /// Says that there is no such kind of tree.
-pub fn unknown(name: &str) -> Message {
+fn unknown(name: &str) -> Message {
     Message::new("common.unknown-tree").arg(name)
 }

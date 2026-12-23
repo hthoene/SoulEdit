@@ -1,7 +1,7 @@
 //! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
 //! and the defaults come from that.
 
-use soulkit::config::{Choice, Id, Switch, Whole};
+use soulkit::config::{Choice, Id, List, Switch, Whole};
 use soulkit::settings;
 
 use crate::limits::LimitGroups;
@@ -43,6 +43,9 @@ settings! {
         selection: Selecting,
         trace: Trace,
         brush: Brushes,
+        tools: Tools,
+        superpickaxe: SuperPickaxe,
+        navigation: Navigation,
         limits: LimitGroups,
     }
 }
@@ -139,6 +142,8 @@ settings! {
         item: String = "minecraft:wooden_axe".to_owned() => Id,
         /// The item //wand -n gives, to move with.
         navigation_item: String = "minecraft:compass".to_owned() => Id,
+        /// How many blocks away a block may be to which a left click with that wand goes.
+        navigation_range: u32 = 100 => Whole(1, 1000),
     }
 }
 
@@ -165,6 +170,32 @@ settings! {
     }
 }
 
+settings! {
+    pub struct Tools {
+        /// The blocks that /tool cycler works on, such as ["oak_stairs", "lever"]. With an empty list it
+        /// works on all. The permission souledit.tool.cycler.any has the same effect for a single player.
+        cycler_blocks: Vec<String> = Vec::new() => List(Id, 10_000),
+    }
+}
+
+settings! {
+    pub struct SuperPickaxe {
+        /// How far /superpickaxe area and recursive may reach.
+        max_range: u32 = 5 => Whole(0, 16),
+        /// Whether a block that the super pickaxe breaks drops as an item.
+        drops: bool = true => Switch,
+        /// The same for /superpickaxe area and recursive, which break many blocks at once.
+        drops_many: bool = true => Switch,
+    }
+}
+
+settings! {
+    pub struct Navigation {
+        /// How thick a wall may be that /thru goes through, and how far away it may begin.
+        max_wall: u32 = 6 => Whole(1, 64),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use soulkit::config::Section as _;
@@ -177,8 +208,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Nineteen settings and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 33);
+        // Twenty-five settings and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 39);
     }
 
     #[test]

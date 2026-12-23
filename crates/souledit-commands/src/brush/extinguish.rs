@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use souledit_core::common::state::{StateSet, StateTable};
 use souledit_core::mask::MaskPlan;
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Single;
@@ -12,6 +11,7 @@ use soulkit::command::kind::SIZE;
 
 use super::shape::BrushShape;
 use super::{Brush, binds};
+use crate::blocks::{FIRE, states_of};
 use crate::clipboard::air;
 use crate::SoulEdit;
 
@@ -19,16 +19,6 @@ arguments! {
     struct Input for SoulEdit {
         radius: f64 = Or(SIZE, "5"),
     }
-}
-
-/// Fire of both kinds.
-fn fire(table: &StateTable) -> StateSet {
-    let blocks = ["minecraft:fire", "minecraft:soul_fire"].map(|name| table.find(name));
-    let numbers = blocks
-        .into_iter()
-        .flatten()
-        .flat_map(|block| table.block(block).states());
-    numbers.filter_map(|number| table.state(number)).collect()
 }
 
 pub const BRUSH: Brush = Brush::new(
@@ -44,7 +34,7 @@ pub const BRUSH: Brush = Brush::new(
         let states = &target.context.states;
         let fill = Fill {
             shape: Arc::clone(&region.shape),
-            mask: Some(MaskPlan::states(fire(states)).into_mask(states)),
+            mask: Some(MaskPlan::states(states_of(states, &FIRE)).into_mask(states)),
             pattern: Box::new(Single(air(states)?)),
             shared: Arc::clone(&target.context.shared),
         };

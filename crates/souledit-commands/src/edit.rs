@@ -240,6 +240,7 @@ impl Call<'_> {
             outside: region.outside,
             urgency: Urgency::Bulk,
             is_quiet: false,
+            drops: false,
             recording: self.recording(region.shape.bounds()),
             tell: None,
             world: region.world,

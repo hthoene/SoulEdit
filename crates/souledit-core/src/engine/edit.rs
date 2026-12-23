@@ -33,6 +33,8 @@ pub struct Edit {
     pub generate: bool,
     /// Where it may change something; everywhere without one.
     pub allowed: Option<Box<dyn Allowed>>,
+    /// The player as whose work the blocks it replaces drop; without one nothing drops.
+    pub breaker: Option<u128>,
     /// Who keeps the old content. Without one the edit cannot be taken back.
     pub recorder: Option<Box<dyn Recorder>>,
 }

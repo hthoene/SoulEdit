@@ -91,6 +91,7 @@ impl Sim {
             limit: None,
             generate: true,
             allowed: None,
+            breaker: None,
             recorder: None,
         });
     }
@@ -468,6 +469,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             limit: Some(123_456),
             generate: true,
             allowed: None,
+            breaker: None,
             recorder: None,
         });
         let summary = sim.finish().remove(0).summary;
@@ -558,6 +560,7 @@ fn what_is_not_allowed_stays_and_is_counted() {
         limit: None,
         generate: true,
         allowed: Some(Box::new(Inside(allowed))),
+        breaker: None,
         recorder: None,
     });
     let summary = sim.finish().remove(0).summary;
@@ -706,6 +709,7 @@ fn recorded(sim: &mut Sim, operation: Operation, fail_after: usize) -> Arc<Mutex
         limit: None,
         generate: true,
         allowed: None,
+        breaker: None,
         recorder: Some(Box::new(TestRecorder {
             log: Arc::clone(&log),
             fail_after,
@@ -840,6 +844,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         limit: Some(1000),
         generate: true,
         allowed: None,
+        breaker: None,
         recorder: None,
     });
     // The first tick computes chunks before and behind the failure; the first one has enough.
@@ -897,6 +902,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         limit: None,
         generate: true,
         allowed: None,
+        breaker: None,
         recorder: None,
     });
     while !engine.is_idle() {

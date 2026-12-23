@@ -15,6 +15,9 @@
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
 - `/brush sphere`, `/brush cylinder` and `/brush smooth` bind a brush to the item in your hand; a right click works wherever you look, also while a huge edit runs. `/mask`, `/material`, `/size`, `/range` and `/tracemask` change the brush, `/brush none` removes it. Brushes are kept over a restart.
 - More brushes: `set` fills a shape, `surface`, `splatter` and `scatter` paint the ground, `raise`, `lower`, `gravity`, `erode`, `dilate`, `morph` and `blendball` shape terrain, `line` and `spline` draw from click to click, `forest` lets trees grow, `biome` sets the biome, `extinguish` puts out fires and `butcher` removes hostile mobs, others too with its flags.
+- `/tool` binds tools to the item in your hand: `tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker`, `lrbuild`, `info`, `selwand`, `farwand` and `navwand`. `/tool none` removes them. The short names, such as `/tree`, work too unless `commands.familiar-names` is off.
+- `//` switches the super pickaxe on, with which a left click breaks blocks at once; `/superpickaxe single`, `area` and `recursive` choose how many. Broken blocks drop their items unless the settings say otherwise.
+- `/thru` goes through a wall and `/jumpto` to the block in view. `//wand -n` gives a wand that does both.
 - `/undo` also takes back biomes set with the pattern `$<biome>`.
 - `//walls` and `//faces` set the sides of the selection, `//overlay` covers its surface. `//move` moves the selected blocks and `//stack` repeats them, with the contents of chests and the texts of signs.
 - `//smooth` evens out the terrain in the selection.

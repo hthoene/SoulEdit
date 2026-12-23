@@ -76,6 +76,7 @@ fn old_sections_that_wait_are_packed_and_go_to_disk_when_memory_is_short() {
                 limit: None,
                 generate: true,
                 allowed: None,
+                breaker: None,
                 recorder: Some(Box::new(TestRecorder {
                     log: Arc::clone(&log),
                     fail_after: usize::MAX,

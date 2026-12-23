@@ -23,6 +23,14 @@ pub trait WorldAccess {
     /// changed. Neighbours are not updated and nothing drops.
     fn write(&mut self, chunk: ChunkPos, sections: &[SectionContent]) -> Result<u32, WorldError>;
 
+    /// The same, but what is replaced drops as if this player had broken it, once it is written.
+    fn break_blocks(
+        &mut self,
+        chunk: ChunkPos,
+        sections: &[SectionContent],
+        breaker: u128,
+    ) -> Result<u32, WorldError>;
+
     /// Whether a chunk can be read and written now.
     fn is_loaded(&self, chunk: ChunkPos) -> bool;
 

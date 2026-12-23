@@ -15,8 +15,9 @@ use souledit_core::common::state::StateId;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
 use souledit_core::parse::Context;
-use souledit_core::sim::states;
+use souledit_core::sim::{SimWorld, states};
 use souledit_core::trace::Sight;
+use souledit_core::world::OldWorld as _;
 use soulkit::command::caller::{About, Caller, OnlinePlayer, Sender, View, WorldName};
 use soulkit::command::help;
 use soulkit::command::run::suggest;
@@ -27,8 +28,8 @@ use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
 use crate::mobs::{MobKind, MobKinds};
 use crate::{
-    COMMANDS, Command, Host, NewEdit, NewReplay, Outcome, RENAMED_TEXTS, Reader, Registry,
-    SoulEdit, State, Tables, run, use_brush,
+    COMMANDS, Click, Command, Host, Look, NewEdit, NewReplay, Outcome, RENAMED_TEXTS, Reader,
+    Registry, SoulEdit, State, Tables, click, run, taker,
 };
 
 static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -94,6 +95,10 @@ pub struct Server {
     pub sight: Option<Sight>,
     /// Whether the sneak key is held.
     pub sneaking: bool,
+    /// The blocks of the world.
+    pub world: SimWorld,
+    /// Where the player was put last.
+    pub moved: RefCell<Option<(String, BlockPos)>>,
     /// How far the player looked last, and through a mask that reads so far.
     pub looked: Cell<Option<(u32, Reach)>>,
     /// The edits that commands have asked for.
@@ -121,6 +126,8 @@ impl Server {
             held: None,
             sight: None,
             sneaking: false,
+            world: world::empty(),
+            moved: RefCell::default(),
             looked: Cell::new(None),
             edits: RefCell::default(),
             replays: RefCell::default(),
@@ -167,9 +174,19 @@ impl Server {
         }
     }
 
-    /// What a player gets who clicks with an item.
+    /// What a player gets who right clicks with an item in the air.
     pub fn click(&self, item: &str) -> Vec<String> {
-        self.lines(use_brush(item, self.sender, &self.state, self))
+        let click = Click {
+            is_left: false,
+            on: None,
+        };
+        self.click_as(item, click).unwrap_or_default()
+    }
+
+    /// What a player gets who clicks with an item; `None` if the game handles it.
+    pub fn click_as(&self, item: &str, made: Click) -> Option<Vec<String>> {
+        let taker = taker(item, made, self.sender, &self.state, self)?;
+        Some(self.lines(click(taker, item, made, self.sender, &self.state, self)))
     }
 
     fn lines(&self, outcome: Outcome) -> Vec<String> {
@@ -178,6 +195,10 @@ impl Server {
             Outcome::Hint(message) => vec![message],
             Outcome::Later(job) => job(self),
             Outcome::Give { item, done, full } => vec![Message::text(item), done, full],
+            Outcome::Move { world, to } => {
+                self.moved.replace(Some((world, to)));
+                Vec::new()
+            }
             Outcome::Edit(edit) => {
                 self.edits.borrow_mut().push(edit);
                 Vec::new()
@@ -278,6 +299,19 @@ impl Host for Server {
     fn sight(&self, range: u32, mask: &dyn Mask) -> Option<Sight> {
         self.looked.set(Some((range, mask.reach())));
         self.sight
+    }
+
+    fn state(&self, at: BlockPos) -> Option<StateId> {
+        self.world.state(at)
+    }
+
+    fn look(&self, _: BlockPos, with_data: bool) -> Option<Look> {
+        Some(Look {
+            light: [15, 0],
+            light_above: Some([14, 3]),
+            biome: "minecraft:plains".to_owned(),
+            data: with_data.then(|| "{Items:[]}".to_owned()),
+        })
     }
 
     fn held(&self) -> Option<String> {

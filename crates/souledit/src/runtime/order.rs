@@ -48,6 +48,8 @@ pub struct Start {
     pub generate: bool,
     /// Where it may change something; everywhere without one.
     pub allowed: Option<Box<dyn Allowed>>,
+    /// The player for whom the blocks it replaces drop.
+    pub breaker: Option<u128>,
     /// Who keeps the old content.
     pub recorder: Option<Box<dyn Recorder>>,
 }

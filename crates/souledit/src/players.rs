@@ -4,7 +4,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use souledit_commands::session::{Sender, Slot};
+use souledit_commands::session::{Sender, Session, Slot};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
 
@@ -46,17 +46,17 @@ fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
         if let Err(error) = outline::follow(&all, &slot) {
             warn!("The outline of a selection cannot be shown: {error}");
         }
-        if has_brushes(&slot) {
+        if expects_edits(&slot) {
             open_history(shared, &slot);
         }
         loaded
     })
 }
 
-/// Opens the history of a player with a brush in the background, so that the first click does not
+/// Opens the history of a player with a brush or tool in the background, so that the first click does not
 /// have to wait for it.
 pub fn expect_clicks(shared: &Arc<Shared>, slot: &Arc<Slot>) -> Result<()> {
-    if slot.history().is_some() || !has_brushes(slot) {
+    if slot.history().is_some() || !expects_edits(slot) {
         return Ok(());
     }
     let slot = Arc::clone(slot);
@@ -66,8 +66,8 @@ pub fn expect_clicks(shared: &Arc<Shared>, slot: &Arc<Slot>) -> Result<()> {
     })
 }
 
-fn has_brushes(slot: &Slot) -> bool {
-    slot.with(|session| !session.bindings.is_empty())
+fn expects_edits(slot: &Slot) -> bool {
+    slot.with(Session::expects_clicks)
 }
 
 fn open_history(shared: &Shared, slot: &Slot) {

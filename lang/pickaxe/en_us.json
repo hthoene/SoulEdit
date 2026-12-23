@@ -1,0 +1,12 @@
+{
+  "souledit.pickaxe.area.done": "The super pickaxe is on and breaks all blocks of the same kind up to %s blocks away.",
+  "souledit.pickaxe.area.help": "Lets the super pickaxe break all blocks of the same kind around the one you hit.",
+  "souledit.pickaxe.recursive.done": "The super pickaxe is on and breaks connected blocks of the same kind up to %s blocks away.",
+  "souledit.pickaxe.recursive.help": "Lets the super pickaxe break connected blocks of the same kind.",
+  "souledit.pickaxe.single.done": "The super pickaxe is on and breaks single blocks.",
+  "souledit.pickaxe.single.help": "Lets the super pickaxe break the block you hit.",
+  "souledit.pickaxe.toggle.help": "Switches the super pickaxe, with which a left click breaks blocks at once.",
+  "souledit.pickaxe.toggle.off": "The super pickaxe is off.",
+  "souledit.pickaxe.toggle.on": "The super pickaxe is on: left click with any pickaxe.",
+  "souledit.pickaxe.too-far": "The super pickaxe reaches at most %s blocks far here."
+}

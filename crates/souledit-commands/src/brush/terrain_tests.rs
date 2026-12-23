@@ -38,6 +38,7 @@ fn plain() -> SimWorld {
 fn click(server: &mut Server, world: &mut SimWorld, target: [i32; 3]) -> Vec<String> {
     server.sight = Some(Sight {
         at: block(target),
+        before: block(target).offset([0, 1, 0]),
         state: Some(world.state(block(target)).unwrap()),
         is_hit: true,
     });
@@ -301,6 +302,7 @@ fn biomes_are_set_and_noted_for_the_history() {
         server.type_line(line);
         server.sight = Some(Sight {
             at: BlockPos::new(0, 64, 0),
+            before: BlockPos::new(0, 64, 0).offset([0, 1, 0]),
             state: Some(states().parse("stone").unwrap()),
             is_hit: true,
         });
@@ -355,6 +357,7 @@ fn the_flags_say_which_mobs_go() {
         assert!(server.type_line(line.trim_end())[0].contains("is now"));
         server.sight = Some(Sight {
             at: BlockPos::new(0, 64, 0),
+            before: BlockPos::new(0, 64, 0).offset([0, 1, 0]),
             state: Some(states().parse("stone").unwrap()),
             is_hit: true,
         });

@@ -3,6 +3,7 @@
 mod access;
 mod block_entities;
 mod chunks;
+mod drops;
 mod entities;
 mod mobs;
 mod protection;

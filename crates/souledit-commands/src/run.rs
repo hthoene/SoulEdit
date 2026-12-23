@@ -3,16 +3,15 @@
 use std::sync::Arc;
 
 use souledit_core::common::context::Context;
-use souledit_core::common::pos::BlockPos;
 use soulkit::command::caller::OnlinePlayer;
 use soulkit::command::spec::SenderKind;
 use soulkit::command::{self, Caller, Sender};
 use soulkit::message::{Click, Message, Tone};
 
 use crate::limits::{Limit, Limits};
-use crate::session::{Slot, Waiting, Which};
+use crate::session::{Slot, Waiting};
 use crate::settings::Settings;
-use crate::{Command, Failure, Host, Outcome, Reader, SoulEdit, State, brush, selection};
+use crate::{Command, Failure, Host, Outcome, Reader, SoulEdit, State};
 
 /// How long a command waits for `//confirm`.
 const CONFIRM_MS: u64 = 30_000;
@@ -46,7 +45,31 @@ impl std::fmt::Debug for Call<'_> {
     }
 }
 
-impl Call<'_> {
+impl<'a> Call<'a> {
+    /// Collects what a command works with, for a sender who may run it.
+    pub(crate) fn new(
+        command: &'static Command,
+        line: &'a str,
+        sender: Sender,
+        state: &'a Arc<State>,
+        host: &'a dyn Host,
+    ) -> Result<Self, Failure> {
+        let session = state.sessions.get(sender);
+        if !session.is_ready() {
+            return Err(Message::new("common.session-loading").into());
+        }
+        Ok(Self {
+            host,
+            sender,
+            state,
+            settings: state.settings(),
+            session,
+            command,
+            line,
+            confirmed: false,
+        })
+    }
+
     /// The limits of the sender's groups.
     pub fn limits(&self) -> Limits {
         self.settings.limits.of(|node| self.host.may(node))
@@ -119,71 +142,21 @@ pub fn run(
     }
 }
 
-/// Whether the item of the wand works as one for a player now.
-pub fn is_wand_on(sender: Sender, state: &State, host: &dyn Host) -> bool {
-    let session = state.sessions.get(sender);
-    session.is_ready()
-        && !session.with(|session| session.selections.wand_off)
-        && host.may(selection::WAND.permission)
-}
-
-/// A click on a block with the wand.
-pub fn click(
-    which: Which,
-    at: BlockPos,
-    sender: Sender,
-    state: &Arc<State>,
-    host: &dyn Host,
-) -> Outcome {
-    prepare(&selection::WAND, "", sender, state, host)
-        .and_then(|call| selection::click(&call, which, at))
-        .unwrap_or_else(|failure| explain(&selection::WAND, "", failure))
-}
-
-/// Whether a kind of item is a brush of a player.
-pub fn is_bound(item: &str, sender: Sender, state: &State) -> bool {
-    let session = state.sessions.get(sender);
-    session.with(|session| session.bindings.contains_key(item))
-}
-
-/// A right click with an item that is a brush.
-pub fn use_brush(item: &str, sender: Sender, state: &Arc<State>, host: &dyn Host) -> Outcome {
-    let session = state.sessions.get(sender);
-    let Some(binding) = session.with(|session| session.bindings.get(item).cloned()) else {
-        return Outcome::Reply(Vec::new());
-    };
-    let hint = |what: Message| Outcome::Hint(what.tone(Tone::Error));
-    let Some(brush) = brush::named(&binding.brush) else {
-        return hint(Message::new("brush.gone").arg(binding.brush));
-    };
-    if !host.may(brush.command.permission) {
-        return hint(Message::new("brush.not-allowed"));
-    }
-    let outcome = prepare(&brush.command, &binding.line, sender, state, host)
-        .and_then(|call| brush::stroke(&call, brush, &binding, item));
-    match outcome {
-        Ok(outcome) => outcome,
-        Err(Failure::Wrong(command::Failure::Typed(fault))) => hint(fault.what),
-        Err(Failure::Wrong(command::Failure::Refused(what))) => hint(what),
-        // A brush asks for no confirmation.
-        Err(_) => Outcome::Reply(Vec::new()),
-    }
-}
-
 /// Checks whether the sender may run a command and collects what it works with.
-fn prepare<'a>(
+pub(crate) fn prepare<'a>(
     command: &'static Command,
     line: &'a str,
     sender: Sender,
     state: &'a Arc<State>,
     host: &'a dyn Host,
 ) -> Result<Call<'a>, Failure> {
-    let settings = state.settings();
     match sender {
-        Sender::Console | Sender::Player(_) if !host.may(command.permission) => {
+        Sender::Console | Sender::Player(_)
+            if !command.asks_itself && !host.may(command.permission) =>
+        {
             return Err(Message::new("common.unknown-command").into());
         }
-        Sender::Block(..) | Sender::Entity(_) if !settings.senders.command_blocks => {
+        Sender::Block(..) | Sender::Entity(_) if !state.settings().senders.command_blocks => {
             return Err(Message::new("common.no-command-blocks").into());
         }
         _ => {}
@@ -191,20 +164,7 @@ fn prepare<'a>(
     if command.sender == SenderKind::Player && !matches!(sender, Sender::Player(_)) {
         return Err(Message::new("common.players-only").into());
     }
-    let session = state.sessions.get(sender);
-    if !session.is_ready() {
-        return Err(Message::new("common.session-loading").into());
-    }
-    Ok(Call {
-        host,
-        sender,
-        state,
-        settings,
-        session,
-        command,
-        line,
-        confirmed: false,
-    })
+    Call::new(command, line, sender, state, host)
 }
 
 fn attempt(
@@ -231,7 +191,7 @@ fn attempt(
     answer
 }
 
-fn explain(command: &Command, line: &str, failure: Failure) -> Outcome {
+pub(crate) fn explain(command: &Command, line: &str, failure: Failure) -> Outcome {
     let lines = match failure {
         Failure::Wrong(failure) => command::run::explain(command, line, &failure),
         Failure::Confirm(why) => {
