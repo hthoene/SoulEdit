@@ -22,6 +22,10 @@ impl Pattern for Single {
             new.blocks.fill_set(set, self.0);
         }
     }
+
+    fn only_state(&self) -> Option<StateId> {
+        Some(self.0).filter(|&state| state != StateId::KEEP)
+    }
 }
 
 /// The same block with the same data everywhere.
@@ -43,5 +47,9 @@ impl Pattern for WithData {
                 block,
                 data: self.data.clone(),
             }));
+    }
+
+    fn only_state(&self) -> Option<StateId> {
+        Some(self.state)
     }
 }

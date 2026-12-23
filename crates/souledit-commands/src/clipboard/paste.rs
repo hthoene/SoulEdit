@@ -2,17 +2,16 @@
 
 use souledit_core::common::pos::BlockBox;
 use souledit_core::common::shape::Selection;
-use souledit_core::engine::End;
 use souledit_core::mask::MaskPlan;
 use soulkit::arguments;
 use soulkit::command::{Setting, Switch};
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
-use super::pasting::{Parts, paste};
+use super::pasting::{Parts, finished, paste};
 use super::{held, not_yet};
 use crate::blocks::BlockMask;
 use crate::selection::shown;
-use crate::{Call, Command, Outcome, SoulEdit, Tell, edit};
+use crate::{Call, Command, Outcome, SoulEdit, Tell};
 
 arguments! {
     #[allow(clippy::struct_excessive_bools, reason = "independent flags of a command")]
@@ -53,12 +52,7 @@ pub const COMMAND: Command = Command::with(&["/paste"], "souledit.clipboard.past
         let selected = input.select.then(|| select(call, &world, bounds));
         let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
         edit.tell = Some(Tell::new(move |summary| {
-            let is_empty = held.clipboard.content().is_err();
-            let mut lines = if is_empty && summary.end == End::Done {
-                vec![Message::new("clipboard.unfinished").tone(Tone::Error)]
-            } else {
-                edit::finished(summary, outside, is_recorded)
-            };
+            let mut lines = finished(&held, summary, outside, is_recorded);
             lines.extend(selected);
             lines.extend(not_yet(input.entities, input.biomes));
             lines

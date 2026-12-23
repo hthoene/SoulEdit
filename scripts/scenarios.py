@@ -274,16 +274,121 @@ def walls(server, tester):
     player.leave()
 
 
+def generation(server, _):
+    """Each command that builds, and its undo, high above the ground or on the grass."""
+    server.ask("forceload add 64 64 111 111", "force loaded")
+    for line in ("//world overworld", "//pos1 80,0,80", "//pos2 84,4,84", "/placement pos1"):
+        server.say(line)
+    at = (80, 0, 80)
+    for line, count, place, block in (
+        ("//sphere stone 3", None, (80, -3, 80), "stone"),
+        ("//sphere stone 1,2,3 -r", None, (83, 2, 80), "stone"),
+        ("//hsphere glass 1", 18, (80, 1, 80), "glass"),
+        ("//cyl gold_block 1 3", 27, (81, 2, 80), "gold_block"),
+        ("//hcyl gold_block 1 -2", 16, (80, -1, 81), "gold_block"),
+        ("//cone stone 4 6", None, (80, 5, 80), "stone"),
+        ("//cone stone 6 9 -h 2", None, (80, 8, 80), "stone"),
+        ("//pyramid sandstone 3", 35, (80, 2, 80), "sandstone"),
+        ("//hpyramid sandstone 3", 25, (82, 0, 82), "sandstone"),
+        ("//generate stone x^2+y^2+z^2<1.1", None, (80, 2, 82), "stone"),
+        ("//g -h stone x^2+y^2+z^2<1.1", None, (80, 2, 82), "stone"),
+        ("//g -o white_wool data=x;1", 125, (84, 3, 81), "yellow_wool"),
+    ):
+        told = run(server, line)
+        assert count in (None, changed(told)), f"{line}: {told}"
+        assert changed(told) > 0, f"{line}: {told}"
+        expect(server, place, block)
+        run(server, "//undo")
+        expect(server, place, "air")
+        assert server.is_block(at, "air"), f"{line} is left after its undo"
+
+    def is_desert():
+        return "passed" in server.ask("execute if biome 84 2 82 desert", r"Test (passed|failed)")
+
+    run(server, "//gb desert x>0")
+    assert is_desert(), "the biome has not changed"
+    run(server, "//undo")
+    assert not is_desert(), "the biome is still there after its undo"
+
+    server.say("//pos1 88,-60,88")
+    for line in ("/forestgen 15 birch 10", "/pumpkins 20"):
+        assert changed(run(server, line)) > 20, line
+        run(server, "//undo")
+        left = server.ask("execute if blocks 72 -60 72 103 -50 103 72 0 72 all", r"Test (passed|failed)")
+        assert "passed" in left, f"something of {line} is left"
+
+    for corners, block in (("64,0,64 95,20,95", "stone"), ("64,-20,64 95,-1,95", "deepslate")):
+        first, second = corners.split()
+        for line in (f"//pos1 {first}", f"//pos2 {second}"):
+            server.say(line)
+        run(server, f"//set {block}")
+    server.say("//pos2 95,20,95")
+    found = changed(run(server, "//ores"))
+    assert 500 < found < 5000, f"{found} blocks of ore"
+    run(server, "//undo")
+    found = changed(run(server, "//ore deepslate sculk 20 10 50 -20 20"))
+    assert 100 < found < 300, f"{found} blocks in veins"
+    assert changed(run(server, "//replace sculk deepslate")) == found, "veins of something else"
+    run(server, "//set air")
+
+
+def changed(told):
+    """The number of blocks in the message of an edit."""
+    return int(re.search(CHANGED, told)[1].replace(",", ""))
+
+
+def utility(server, tester):
+    """Each command around the player with its undo, in a pit below HOME: 3 x 3 x 2 blocks."""
+    player = builder(server, tester, name="Digger")
+    low, high = "-1 -62 -1", "1 -61 1"
+    middle, floor, corner = (0, -61, 0), (0, -62, 0), (1, -62, 1)
+
+    def tries(line, before, after, **around):
+        """`before` fills the pit; `after` are places with what the command makes of them."""
+        # Strict: without updates, so that fluids do not flow away.
+        server.say(f"fill {low} {high} {before} strict")
+        for command in around.get("setup", ()):
+            server.say(command)
+        player.go(0.5, around.get("y", -61), 0.5)
+        expect(server, floor, around.get("floor", before))
+        old = {at: around.get("old", before) for at, _ in after}
+        player.slowly(line)
+        for at, block in after:
+            expect(server, at, block)
+        player.slowly("//undo")
+        for at, block in old.items():
+            expect(server, at, block)
+
+    tries("//fill gold_block 5 2", "air", [(middle, "gold_block"), (corner, "gold_block")])
+    tries("//fillr gold_block 5", "air", [(middle, "gold_block"), (corner, "gold_block")])
+    tries("//drain 5", "water", [(middle, "air"), (corner, "air")])
+    tries("/fixwater 5", "water[level=3]", [(middle, "water[level=0]"), (corner, "water[level=0]")])
+    tries("/fixlava 5", "lava[level=2]", [(middle, "lava[level=0]"), (corner, "lava[level=0]")], y=-60)
+    tries("/removeabove 2 1", "stone", [(middle, "air")])
+    tries("/removebelow 2 1", "stone", [(corner, "air")])
+    tries("/removenear stone 3", "stone", [(middle, "air"), (corner, "air")])
+    tries("/replacenear 3 stone gold_block", "stone", [(middle, "gold_block"), (corner, "gold_block")])
+    tries("/snow 5", "stone", [((0, -60, 0), "snow[layers=1]")], y=-60, old="air")
+    tries("/thaw 5", "ice", [(middle, "water")], y=-60)
+    tries("/green 5", "dirt", [(middle, "grass_block")], y=-60)
+    tries("/extinguish 5", "air", [(floor, "air")], setup=("setblock 0 -62 0 fire strict",), floor="fire", old="fire")
+    server.say(f"fill {low} {high} dirt")
+    server.say("fill -1 -61 -1 1 -61 1 grass_block")
+    player.leave()
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
     ("copy, turn, paste, cut and undo of a full chest", chests),
     ("the clipboard brush", clipboard_brush),
+    ("the utility commands and their undo", utility),
     ("clicks of the other hand", off_hand),
     ("a player without rights", without_rights),
     ("tools", tools),
     ("the super pickaxe", pickaxe),
     ("/thru and /jumpto", walls),
+    ("shapes, formulas, plants and ores", generation),
 ]
 
 # Runs: each gets a `Bench` (bench.py) and calls `bench.record(target, what, value)`.

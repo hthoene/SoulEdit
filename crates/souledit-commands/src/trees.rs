@@ -1,17 +1,20 @@
 //! The kinds of trees players can name.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use souledit_core::common::context::Context;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::Shape;
 use souledit_core::common::state::{Fact, StateSet, StateTable};
-use souledit_core::op::{Forest, TREE_AREA, TreePlanner, TreeSite};
-
+use souledit_core::engine::End;
+use souledit_core::op::{Forest, Operation, TREE_AREA, TreePlanner, TreeSite};
 use soulkit::command::{Caller, Fault, Kind, Offers};
 use soulkit::message::Message;
 
-use crate::SoulEdit;
+use crate::blocks::named_states;
+use crate::edit::{Region, finished, grouped};
+use crate::{Answer, Call, Outcome, SoulEdit, Tell};
 
 /// What a tree grows on, by tags of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,7 +188,31 @@ impl Tree {
             loose: loose(states),
             planner,
             random: context.random(),
+            grown: Arc::default(),
         })
+    }
+
+    /// Lets trees grow in a region: `density` of 100 columns get one. Tells how many there are.
+    pub fn plant(self, call: &Call<'_>, mut region: Region, density: f64) -> Answer {
+        let at = region.shape.bounds().min();
+        let shape = Arc::clone(&region.shape);
+        let forest = self.forest(shape, density, at, call.context()?, call.host.trees())?;
+        let grown = Arc::clone(&forest.grown);
+        let operation = Operation::placement(forest);
+        region.shape = Arc::new(operation.bounds());
+        call.may_wait(call.sender)?;
+        let mut edit = call.new_edit(region, operation);
+        let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
+        edit.tell = Some(Tell::new(move |summary| {
+            let mut lines = finished(summary, outside, is_recorded);
+            // An edit that ended early may have planned more trees than it has set.
+            if summary.end == End::Done {
+                let count = grouped(grown.load(Ordering::Relaxed));
+                lines.push(Message::new("common.trees-grown").arg(count));
+            }
+            lines
+        }));
+        Ok(Outcome::Edit(edit))
     }
 
     fn check(&self, planner: &dyn TreePlanner, at: BlockPos) -> Result<(), Message> {
@@ -211,9 +238,7 @@ impl Tree {
 
 /// The states of all blocks with a tag of the game.
 pub fn tagged(table: &StateTable, tag: &str) -> StateSet {
-    let blocks = table.tag(&format!("minecraft:{tag}")).unwrap_or_default();
-    let numbers = blocks.iter().flat_map(|&id| table.block(id).states());
-    numbers.filter_map(|number| table.state(number)).collect()
+    named_states(table, &format!("#minecraft:{tag}")).unwrap_or_default()
 }
 
 /// What gives way where trees meet: leaves and whatever is not solid.

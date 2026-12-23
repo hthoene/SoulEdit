@@ -519,7 +519,7 @@ Sets the middle of the bounding box: one block per axis of odd length, two per a
 
 > **`//naturalize`** · `souledit.region.naturalize` · common · world · undo
 
-In each column, counted from the uppermost block of natural ground (tags of dirt-like and stone-like blocks, configurable as `naturalize.ground`): the first becomes `grass_block`, the next three `dirt`, all deeper ones `stone`. Other blocks (ores, planks, plants) stay but do not restart the count. Water or solid blocks directly on top give `dirt` instead of `grass_block`.
+In each column, counted from the uppermost block of natural ground (by default the tags `#dirt`, `#grass_blocks` and `#base_stone_overworld`; `naturalize.ground` takes blocks and `#tags`): the first becomes `grass_block`, the next three `dirt`, all deeper ones `stone`. Other blocks (ores, planks, plants) stay and count as depth, without starting anew. Water or solid blocks directly on top give `dirt` instead of `grass_block`.
 
 > **`//smooth [iterations=1] [mask]`** · `souledit.region.smooth` · core · world · undo
 
@@ -527,7 +527,7 @@ Smooths terrain by height. For each column of the bounding box the height is tha
 
 > **`//snowsmooth [iterations=1] [-l <blocks=1>] [-m <mask>]`** · `souledit.region.snowsmooth` · rare · world · undo
 
-As `//smooth`, but keeps the fraction of the height and shows it as snow layers (1 to 8) on top. `-l` full snow blocks lie below the layers. The default mask matches snow, snow blocks and solid ground.
+As `//smooth`, but keeps the fraction of the height and shows it as snow layers (1 to 8) on top. `-l` full snow blocks lie below the layers, in place of the ground there. The default mask matches solid ground as `//smooth` does, and snow layers on such ground. Every column with ground gets at least one layer, except under water. Plants in the way of the snow go.
 
 > **`//hollow [thickness=1] [pattern=air]`** · `souledit.region.hollow` · common · world · undo
 
@@ -559,19 +559,19 @@ The result is not always block for block the original chunk. Trees, ores and oth
 
 > **`//deform [-r|-o|-c] [-l] <expression>`** · `souledit.region.deform` · common · world · undo
 
-For every position the expression gets `x`, `y`, `z` and changes them to the place its block is fetched from: `y-=1` lifts everything by one block (with `-r`, `-o` or `-c`), `swap(x,y)` tips it over. Results are rounded to the nearest block. Sources outside the region are read from the world, those outside the world are air. `-l` fetches from the clipboard, mapped onto the region. Block entities come along; states are not rotated.
+For every position the expression gets `x`, `y`, `z` and changes them to the place its block is fetched from: `y-=1` lifts everything by one block (with `-r`, `-o` or `-c`), `swap(x,y)` tips it over. Results are rounded to the nearest block. Sources outside the region are read from the world, those outside the world are air. `-l` fetches from the clipboard, mapped onto the region. Block entities come along; states are not rotated. Without a flag the coordinates run from -1 to 1 across the selection. Only one of `-r`, `-o` and `-c` can be given. With `-l` the same coordinates hold in the box of the clipboard: `-o` counts from where it was copied, `-r` in the world. A block for which the formula gives no number stays, as does one whose source is not loaded. Sources may lie far away, but in at most 65,536 chunks; otherwise an error, and nothing changes.
 
 > **`//forest [type=oak] [density=5]`** · `souledit.region.forest` · common · world · undo
 
-In each column of the region, with a chance of `density` percent (0 to 100, decimals allowed), a tree grows on the highest block that is ground for it. The trunk starts inside the selection, crowns may reach beyond it, and the same edit undoes them. Where a tree has no room or soil, nothing happens; the message gives the number of trees. Types in section 10.3.
+In each column of the region, with a chance of `density` percent (0 to 100, decimals allowed), a tree grows on the highest block that is ground for it. The ground lies inside the selection, trunk and crown may reach beyond it, and the same edit undoes them. Where a tree has no room or soil, nothing happens; the message gives the number of trees. Types in section 10.3.
 
 > **`//flora [density=10]`** · `souledit.region.flora` · common · world · undo
 
-As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#small_flowers` on grass; cactus and dead bushes on sand; fungi, roots on nylium. A cactus only grows where it could stand.
+As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#small_flowers` on grass; cactus and dead bushes on sand; fungi, roots and nether sprouts on nylium. No wither roses. A cactus only grows where it could stand.
 
 > **`//fall [pattern=air] [-m]`** · `souledit.region.fall` · rare · world · undo
 
-Lets every non-air block of the region drop in its column until it lies on something, keeping the order. Places left empty get the pattern. With `-m` nothing falls out of the selection, otherwise blocks fall to the first ground below.
+Lets every non-air block of the region drop in its column until it lies on something, keeping the order. Everything but air falls and carries what is above it, water and plants too; block entities keep their data. Places left empty get the pattern. With `-m` nothing falls out of the selection, otherwise blocks fall to the first ground below.
 
 > **`//update [side effects=neighbors]`** · `souledit.region.update` · common · world · undo
 
@@ -579,7 +579,7 @@ Runs neighbour and shape updates for every block of the region: water flows, san
 
 > **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
 
-Repeats the region around the vertical axis through the placement position, `count` copies at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Angles must be multiples of 90, so `count` is 1 or 3. Copies turn as with `//rotate`. Other counts come later (section 21).
+Repeats the region around the vertical axis through the placement position, `count` copies at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Angles must be multiples of 90, so `count` is 1 or 3. Copies turn as with `//rotate`. Air is not copied, so that copies which meet at the axis do not cut into each other; where they overlap, the later wins. `-m` copies only matching blocks; `-e` and `-b` as for `//move`. Other counts come later (section 21).
 
 **The engine provides:** the state of the world before the edit for neighbours and overlapping sources across chunk borders; column access from top to bottom over the full height (smooth, overlay, naturalize, fall); a flood fill over any number of sections (hollow); several passes on an intermediate result (smooth); block entities, entities and biomes in the same history entry; planned trees as a list of blocks; neighbour updates as a separate pass (`//update`); generation apart from the world (`//regen`).
 
@@ -677,7 +677,7 @@ Cylinder from the placement position upwards, a negative height goes downwards; 
 
 > **`//cone <pattern> <radii> [height=1] [-h] [thickness=1]`** · `souledit.generation.cone` · rare · world · undo
 
-Cone with its base at the placement position and its radius shrinking evenly to a tip. Hollow keeps a wall of `thickness` blocks, open below. A negative height points down.
+Cone with its base at the placement position and its radius shrinking evenly to a tip: it would be 0 one layer above the last one. Hollow keeps the blocks up to `thickness` steps away from the outside, open below. A negative height points down.
 
 > **`//pyramid <pattern> <size> [-h]`**, **`//hpyramid <pattern> <size>`** · `souledit.generation.pyramid` · common · world · undo
 
@@ -685,7 +685,7 @@ Pyramid of `size` layers; the lowest has a side of 2 × size - 1, each further o
 
 > **`//generate [-h] [-r|-o|-c] <pattern> <expression>`** (`//gen`, `//g`) · `souledit.generation.shape` · common · world · undo
 
-Tests every block of the selection with the expression (`x`, `y`, `z` after section 5.5) and sets the pattern where the result is above 0. `-h` keeps only blocks with a neighbour outside the shape (the edge of the selection does not count as outside). The variables `type` and `data` start with the old number of the pattern's block or -1; an expression that assigns them chooses the block by its old number, others get the pattern.
+Tests every block of the selection with the expression (`x`, `y`, `z` after section 5.5) and sets the pattern where the result is above 0. `-h` keeps only blocks with a neighbour outside the shape (the edge of the selection does not count as outside). The variables `type` and `data` start with the old number of the pattern's block or -1; where the expression changes them (also through `query`) they choose the block by its old number, elsewhere, and for numbers without a block, the pattern counts.
 
 > **`//generatebiome [-h] [-r|-o|-c] <biome> <expression>`** (`//genbiome`, `//gb`) · `souledit.generation.biome` · rare · world · undo
 
@@ -699,15 +699,15 @@ As `//forest` in a square of `size` blocks to each side of the placement positio
 
 > **`/pumpkins [size=10]`** · `souledit.generation.pumpkins` · rare · world · undo
 
-Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around.
+Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around. They replace air, short grass and ferns.
 
 > **`//ore <mask> <pattern> <size> <frequency> <rarity> <minY> <maxY>`** · `souledit.generation.ore` · rare · world · undo
 
-Veins in the selection: per chunk `frequency` attempts, each with a chance of `rarity` percent, of about `size` blocks between the heights, only in blocks that match the mask.
+Veins in the selection: per chunk `frequency` attempts, each with a chance of `rarity` percent, of about `size` blocks between the heights, only in blocks that match the mask. `size` and `frequency` go up to 1,000.
 
 > **`//ores`** · `souledit.generation.ore` · rare · world · undo
 
-`//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`).
+`//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`): a name and the arguments of `//ore` for each kind of vein.
 
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
@@ -846,23 +846,23 @@ Chooses what breaks: the block; all blocks of the same kind within the range; on
 
 ## 13. Utility
 
-These work around the placement position and need no selection. The common edge cases apply; radii obey `max-radius`.
+These work around the placement position and need no selection. The common edge cases apply; radii obey `max-radius`. For commands that follow connected blocks (`//fill`, `//fillr`, `//drain`, `/fixwater`, `/fixlava`), `max-volume` counts the blocks they reach; at the limit they stop, and the message says so.
 
 > **`//fill <pattern> <radius> [depth=1] [direction=down]`** · `souledit.utility.fill` · common · world · undo
 
-Fills a hole: starting at the placement position, spreads through air in its layer within the radius, and from each block reached goes straight in the direction until something other than air or `depth` layers. The start itself must be air.
+Fills a hole: starting at the placement position, spreads through air in its layer within the radius, and from each block reached goes straight in the direction until something other than air or `depth` layers. The start itself must be air, otherwise message. The first layer lies across the direction: level for `up` and `down`, upright for the others.
 
 > **`//fillr <pattern> <radius> [depth]`** · `souledit.utility.fillr` · common · world · undo
 
-As `//fill`, but also spreads sideways in deeper layers, so overhangs are filled too. Never above the start. Without `depth` as deep as the radius.
+As `//fill`, but also spreads sideways in deeper layers, so overhangs are filled too. Never above the start. The radius counts sideways, in every layer the same. Without `depth` as many layers as the radius.
 
 > **`//drain <radius> [-w]`** · `souledit.utility.drain` · core · world · undo
 
-Removes water and lava connected to the placement position (fluid at the position or up to one block around it). Bubble columns count as water. Plants that only live in water (kelp, seagrass) stay and stop the spread; `/removenear` takes them away first. `-w` also takes the water out of waterlogged blocks and spreads through them. No fluid there: message.
+Removes water and lava connected to the placement position (fluid at the position or up to one block around it), within a ball. Bubble columns count as water. Plants that only live in water (kelp, seagrass) stay and stop the spread; `/removenear` takes them away first. `-w` also takes the water out of waterlogged blocks and spreads through them. No fluid there: message.
 
 > **`/fixwater <radius>`**, **`/fixlava <radius>`** · `souledit.utility.fixwater`, `souledit.utility.fixlava` · common · world · undo
 
-Turns every flowing block of the connected fluid into a source, at the height of the placement position and below.
+Turns every flowing block of the connected fluid into a source, at the height of the placement position and below, within a ball. It starts as `//drain`; no such fluid there: message.
 
 > **`/removeabove [size=1] [height]`**, **`/removebelow [size=1] [height]`** · `souledit.utility.removeabove`, `souledit.utility.removebelow` · common · world · undo
 
@@ -878,19 +878,19 @@ Sets matching blocks in the cube around the position to air. The cube has `radiu
 
 > **`/snow [radius=10] [height=radius] [-s]`** · `souledit.utility.snow` · common · world · undo
 
-In a cylinder, on the uppermost block of each column that can carry snow: one layer; still water with open sky becomes ice. `-s` adds a layer where snow already lies, up to eight, then a snow block. Grass blocks below become snowy.
+In a cylinder that reaches `height` blocks up and down, on the uppermost block of each column, if it can carry snow: one layer. Still water there becomes ice. Uppermost means that only air lies above it in the cylinder and right above that; a roof higher up does not count. Snow stays on blocks with a full upper face, not on ice. `-s` adds a layer where snow already lies, up to eight, then a snow block. Grass blocks below become snowy.
 
 > **`/thaw [radius=10] [height=radius]`** · `souledit.utility.thaw` · common · world · undo
 
-The reverse: removes snow layers on the surface, ice becomes water.
+The reverse, in the same cylinder: removes snow layers on the surface, ice becomes water. Grass blocks below lose their snow.
 
 > **`/green [radius=10] [height=radius] [-f]`** · `souledit.utility.green` · common · world · undo
 
-Dirt with air or a non-solid block above it, seen from the top, becomes `grass_block`; `-f` also coarse dirt.
+In the same cylinder: dirt with air, a layer of snow or another non-solid block above it, seen from the top, becomes `grass_block`; `-f` also coarse dirt. Not below water or lava, where grass would die.
 
 > **`/extinguish [radius=40]`** (`/ex`, `/ext`) · `souledit.utility.extinguish` · common · world · undo
 
-Removes fire and soul fire in the cube.
+Removes fire and soul fire in the cube of `/removenear`.
 
 > **`/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
 
@@ -1126,6 +1126,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |
+| **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
+| **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
@@ -1140,10 +1142,19 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/brush clipboard -m`: pastes what matches, as `//paste`, not the opposite.
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
+- `//cone`: the last layer is no point but as wide as the slope has it there, so that all layers shrink alike.
+- `//ores` and `/pumpkins`: the numbers of the default table and the look of the patches are our own.
+- `//fill` with a horizontal direction: the first layer stands upright, across the direction, so that it fills a tunnel. `//fillr` with a `depth` beyond the radius goes that deep.
+- `/snow`, `/thaw` and `/green`: `height` counts up and down from the position, and only the cylinder decides what is the surface, so they also work below a high roof. `/green` leaves out dirt below water.
 - `//size` of very large round, polygonal and convex shapes: estimated, because counting would hold up the tick.
 - `convex` with points in one line or plane: one block thick, because hardly any block centre lies exactly on it.
 - `/unstuck`: the nearest free place above, not the highest of the column.
 - `//hollow 0`: the same as 1.
+- `//revolve` leaves out air, and the later copy wins where two overlap.
+- `//fall`: the pattern goes where a block left and none came to lie, not into all air.
+- `//snowsmooth`: snow does not lie under water and takes the place of plants.
+- `//forest`: the ground has to be inside the selection, not the trunk, so that a selection up to the surface gets trees, as with `//overlay`.
+- `//deform`: results that are no numbers leave the block as it is.
 - The pattern `=`: that its result is a number is documented, but not which one. We take the old block number, as `query` and `//generate` do.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
 

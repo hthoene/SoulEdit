@@ -689,3 +689,79 @@ fn a_shell_is_what_touches_the_outside() {
         }
     }
 }
+
+/// Every block in and around the bounds of a shape, with whether it is part of it.
+fn check(shape: &dyn Shape, seed: u64, expected: impl Fn(BlockPos) -> bool) {
+    let around = shape.bounds().grown(2);
+    for chunk in around.chunks() {
+        for section in around.section_heights().map(|y| chunk.section(y)) {
+            let blocks = shape.blocks_in(section);
+            for index in BlockIndex::all() {
+                let pos = section.block(index);
+                assert_eq!(
+                    blocks.contains(index),
+                    expected(pos),
+                    "{seed}, {pos:?}, {shape:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn cones_equal_the_slow_version() {
+    for seed in SEEDS {
+        let mut rng = Rng::new(seed);
+        let base = point(&mut rng, 20);
+        let radii = [0; 2].map(|_| rng.below(22));
+        let height = within(&mut rng, 1, 25);
+        let up = if seed % 2 == 0 { 1 } else { -1 };
+        let holds = |x: i32, layer: i32, z: i32| {
+            let [along, across, rest] = [
+                2 * i128::from(x),
+                2 * i128::from(z),
+                i128::from(height - layer),
+            ];
+            let [wide, deep] = radii.map(|radius| i128::from(2 * radius + 1));
+            let height = i128::from(height);
+            let distance = (along * deep).pow(2) + (across * wide).pow(2);
+            layer >= 0 && rest > 0 && distance * height.pow(2) <= (wide * deep * rest).pow(2)
+        };
+        let from_base = |at: BlockPos| (at.x - base.x, (at.y - base.y) * up, at.z - base.z);
+        let tip = base.y + (height - 1) * up;
+        let cone = Cone::new(base, radii.map(f64::from), tip);
+        check(&cone, seed, |at| {
+            let (x, layer, z) = from_base(at);
+            holds(x, layer, z)
+        });
+        let thick = within(&mut rng, 1, 4);
+        let steps: Vec<_> = (-thick..=thick)
+            .flat_map(|x| (0..=thick).map(move |y| (x, y)))
+            .flat_map(|(x, y)| (-thick..=thick).map(move |z| (x, y, z)))
+            .filter(|(x, y, z)| x.abs() + y + z.abs() <= thick)
+            .collect();
+        check(&cone.hollow(thick.unsigned_abs()), seed, |at| {
+            let (x, layer, z) = from_base(at);
+            let is_inside = |&(dx, dy, dz): &(i32, i32, i32)| holds(x + dx, layer + dy, z + dz);
+            holds(x, layer, z) && !steps.iter().all(is_inside)
+        });
+    }
+}
+
+#[test]
+fn pyramids_get_two_blocks_narrower_with_each_layer() {
+    for seed in SEEDS {
+        let mut rng = Rng::new(seed);
+        let base = point(&mut rng, 20);
+        let size = within(&mut rng, 1, 30);
+        let pyramid = Pyramid::new(base, size.unsigned_abs());
+        let by = size - 1;
+        let bounds = BlockBox::new(base.offset([-by, 0, -by]), base.offset([by, by, by]));
+        assert_eq!(pyramid.bounds(), bounds);
+        check(&pyramid, seed, |at| {
+            let up = at.y - base.y;
+            let aside = (at.x - base.x).abs().max((at.z - base.z).abs());
+            up >= 0 && aside <= by - up
+        });
+    }
+}

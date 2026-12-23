@@ -112,7 +112,7 @@ impl Flood {
 impl Steps {
     /// The blocks one step away from `blocks`, by the distance of their section. The first entry
     /// is the section itself.
-    fn from(self, blocks: &BlockSet) -> Vec<([i32; 3], BlockSet)> {
+    pub(super) fn from(self, blocks: &BlockSet) -> Vec<([i32; 3], BlockSet)> {
         match self {
             Self::Sides(sides) => {
                 let mut here = BlockSet::EMPTY;

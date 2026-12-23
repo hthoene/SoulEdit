@@ -13,7 +13,9 @@ pub mod edit;
 mod host;
 pub mod limits;
 pub mod mobs;
+mod ores;
 pub mod outline;
+mod paths;
 mod run;
 pub mod session;
 pub mod settings;
@@ -26,6 +28,7 @@ mod brush;
 mod clipboard;
 mod expression;
 mod general;
+mod generation;
 pub mod history;
 mod navigation;
 mod pickaxe;
@@ -99,6 +102,7 @@ pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
     brush::COMMANDS,
     clipboard::COMMANDS,
     general::COMMANDS,
+    generation::COMMANDS,
     history::COMMANDS,
     navigation::COMMANDS,
     pickaxe::COMMANDS,

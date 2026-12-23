@@ -9,6 +9,8 @@ mod terrain_tests;
 #[cfg(test)]
 mod tests;
 
+pub use shape::whole;
+
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};

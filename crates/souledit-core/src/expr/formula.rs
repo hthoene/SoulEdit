@@ -1,6 +1,7 @@
 //! Expressions for the blocks of whole sections.
 
 use std::fmt::Debug;
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::{ExprError, Expression, Frame, Memory, Place, Space, Surroundings, Variables, length};
@@ -74,6 +75,24 @@ impl Formula {
     /// The expression.
     pub const fn expression(&self) -> &Expression {
         &self.expression
+    }
+
+    /// Whether the text names a variable. It may then have another value after a run.
+    pub fn names(&self, variable: &str) -> bool {
+        let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        self.text
+            .split(|c| !is_part(c))
+            .any(|word| word == variable)
+    }
+
+    /// The coordinates it calculates with.
+    pub const fn space(&self) -> &Space {
+        &self.space
+    }
+
+    /// What went wrong with an expression of the edit.
+    pub fn failure(&self) -> Option<&Failure> {
+        self.shared.failure()
     }
 
     /// What it reads besides the section itself.
@@ -159,11 +178,27 @@ impl Formula {
         let Err(error) = result else {
             return true;
         };
+        self.fail(error);
+        false
+    }
+
+    /// Ends the edit because of this expression.
+    pub(crate) fn fail(&self, error: ExprError) {
         self.shared.fail(Failure {
             text: self.text.clone(),
             what: error.kind.text(),
             at: error.at,
         });
-        false
+    }
+
+    /// The whole expression, to be marked as wrong.
+    pub(crate) fn span(&self) -> Range<usize> {
+        0..self.text.len()
+    }
+
+    /// Forgets what the expressions of the edit keep in the memory they share, so that computing
+    /// starts from the beginning.
+    pub(crate) fn forget(&self) {
+        self.shared.memory().clear();
     }
 }

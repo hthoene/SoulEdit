@@ -7,10 +7,11 @@ use soulkit::command::{Or, Required, Switch};
 use soulkit::command::kind::SIZE;
 use soulkit::message::Message;
 
-use super::points::{draw, point};
+use super::points::point;
 use super::{Brush, binds, checked_size};
 use crate::blocks::BlockPattern;
 use crate::limits::Limit;
+use crate::paths::draw;
 use crate::SoulEdit;
 
 arguments! {
@@ -45,7 +46,8 @@ pub const BRUSH: Brush = Brush::new(
             return Ok(point(points, Message::new("brush.points.too-few")));
         }
         let path = (&points[..], radius, Path::curved as _);
-        Ok(draw(call, target, path, input.hollow, input.pattern)?.into())
+        let place = (target.world.clone(), &target.context.shared);
+        Ok(draw(call, place, path, input.hollow, input.pattern)?.into())
     },
 )
 .with_points();
