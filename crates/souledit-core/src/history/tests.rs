@@ -10,7 +10,7 @@ use crate::common::nbt::{Compound, EncodedCompound, Limits, Tag, parse};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::{DataVersion, Fact, StateId, StateSet, StateTable, StateTableBuilder};
-use crate::common::testing::{Rng, block_states};
+use crate::common::testing::{Rng, block_states, side_by_side};
 use crate::engine::{
     Allowed, Edit, End, Engine, EntityChange, Executor, Failure, Memory, Piece, RecordError,
     Recorder, SessionId, Settings, Summary, Urgency,

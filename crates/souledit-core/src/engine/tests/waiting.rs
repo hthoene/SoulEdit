@@ -51,8 +51,12 @@ fn old_sections_that_wait_are_packed_and_go_to_disk_when_memory_is_short() {
         (everything, [-70, 9, 120], 640 << 10, true),
         (Reach::blocks(20), [20, -3, -17], 448 << 10, true),
     ];
-    for (seed, (reach, offset, limit, needs_disk)) in (0..).zip(table) {
-        for column in [false, true] {
+    let cases = (0..)
+        .zip(table)
+        .flat_map(|(seed, case)| [(seed, case, false), (seed, case, true)]);
+    side_by_side(
+        cases,
+        |(seed, (reach, offset, limit, needs_disk), column)| {
             let disk = SimDisk::default();
             let mut sim = Sim::with(4, seed, Memory::with_files(limit, disk.clone()));
             fill_world(&mut sim, seed);
@@ -109,8 +113,8 @@ fn old_sections_that_wait_are_packed_and_go_to_disk_when_memory_is_short() {
                 let new = expected.get(&at).map_or(old, |_| Some(sand));
                 sim.world.state(at) == new
             }));
-        }
-    }
+        },
+    );
 }
 
 #[test]

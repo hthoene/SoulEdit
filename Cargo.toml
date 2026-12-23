@@ -60,12 +60,18 @@ debug = "line-tables-only"
 [profile.dev.package.souledit-core]
 opt-level = 1
 
+# Thin LTO takes a fraction of the time of a fat one, and the core runs through as many
+# instructions with it. That holds only while each crate with hot loops stays one unit.
 [profile.release]
-lto = "fat"
+lto = "thin"
 codegen-units = 1
 # The server catches a panic in a callback; aborting would take it down.
 panic = "unwind"
 strip = "debuginfo"
+
+# The plugin itself only connects, and the packages wait for it at the end.
+[profile.release.package.souledit]
+codegen-units = 16
 
 # For trying a package out: after an edit it is ready in a fraction of the time.
 [profile.trial]
