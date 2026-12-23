@@ -6,9 +6,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod blocks;
 pub mod common;
+pub mod edit;
 mod host;
 pub mod limits;
+pub mod outline;
 mod run;
 pub mod session;
 pub mod settings;
@@ -18,11 +21,13 @@ mod testing;
 
 mod expression;
 mod general;
+mod region;
+mod selection;
 mod utility;
 
 pub use common::spec::{CommandSpec, Group, Root, SenderKind};
-pub use host::{About, Answer, Failure, Host, Job, Outcome, Registry};
-pub use run::{Call, run, run_group, suggest};
+pub use host::{About, Answer, Failure, Host, Job, NewEdit, Outcome, Registry};
+pub use run::{Call, click, is_wand_on, run, run_group, suggest};
 pub use state::State;
 
 /// What a command runs: it reads its arguments and answers.
@@ -34,6 +39,8 @@ pub type Command = CommandSpec<Handler>;
 /// The commands of each area, by the name of its folder here and in `lang/`.
 pub const AREAS: &[(&str, &[&Command])] = &[
     ("general", general::COMMANDS),
+    ("region", region::COMMANDS),
+    ("selection", selection::COMMANDS),
     ("utility", utility::COMMANDS),
 ];
 

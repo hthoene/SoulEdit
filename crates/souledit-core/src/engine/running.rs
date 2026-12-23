@@ -527,11 +527,13 @@ impl Running {
                 Err(error) => return self.leave_out(tools, column, error),
             }
         }
+        // The world does not count blocks of which only the data changes.
+        let changed: u32 = column.changed[part.clone()].iter().sum();
         let before = tools.executor.now_ns();
         let result = world.write(column.chunk, &column.sections[part]);
         tools.cost.learn(cost, tools.executor.now_ns() - before);
         match result {
-            Ok(changed) => self.changed += u64::from(changed),
+            Ok(_) => self.changed += u64::from(changed),
             Err(error) => return self.leave_out(tools, column, error),
         }
         self.queued_units -= cost;

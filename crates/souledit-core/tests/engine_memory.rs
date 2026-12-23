@@ -51,7 +51,7 @@ fn allocations(rows: i32) -> usize {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation: Operation::Block(Box::new(Fill {
-                shape: Box::new(bounds),
+                shape: Arc::new(bounds),
                 mask: None,
                 pattern: Box::new(Single(state(to))),
             })),

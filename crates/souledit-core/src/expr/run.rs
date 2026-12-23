@@ -172,11 +172,11 @@ impl Expression {
                 Code::Query | Code::QueryRelative | Code::QueryAbsolute => {
                     query(op.code, &mut r[row..], at)
                 }
-                Code::Load => memory.load(a),
-                Code::Store => memory.store(a, b).map(|()| b),
+                Code::Load => memory.load(a).map_err(Into::into),
+                Code::Store => memory.store(a, b).map(|()| b).map_err(Into::into),
                 Code::Closest => closest(memory, &r[row..], &mut steps),
-                Code::LoadShared => at.shared.load(a),
-                Code::StoreShared => at.shared.store(a, b).map(|()| b),
+                Code::LoadShared => at.shared.load(a).map_err(Into::into),
+                Code::StoreShared => at.shared.store(a, b).map(|()| b).map_err(Into::into),
                 Code::ClosestShared => closest(at.shared, &r[row..], &mut steps),
                 _ => {
                     r[place(op.to)] = compute(op, a, b);
@@ -266,5 +266,5 @@ fn closest(memory: &Memory, values: &[f64], steps: &mut u32) -> Outcome {
     };
     let count = whole(count);
     count_steps(steps, count)?;
-    memory.closest([x, y, z], index, count, stride)
+    Ok(memory.closest([x, y, z], index, count, stride)?)
 }

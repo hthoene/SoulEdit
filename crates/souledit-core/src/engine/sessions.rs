@@ -40,6 +40,11 @@ impl<T> Sessions<T> {
         next
     }
 
+    /// Whether an edit of the session runs.
+    pub fn is_running(&self, session: SessionId) -> bool {
+        self.waiting.contains_key(&session)
+    }
+
     /// How many edits wait behind the running one.
     pub fn waiting(&self, session: SessionId) -> usize {
         self.waiting.get(&session).map_or(0, VecDeque::len)

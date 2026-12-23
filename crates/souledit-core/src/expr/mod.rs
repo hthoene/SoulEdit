@@ -11,7 +11,6 @@ mod compile;
 mod error;
 mod formula;
 mod functions;
-mod memory;
 mod op;
 mod run;
 mod space;
@@ -19,11 +18,12 @@ mod token;
 
 pub use compile::{Expression, Variables};
 pub use error::{ExprError, ExprErrorKind};
-pub use formula::{Failure, Formula, Shared};
-pub use memory::Memory;
+pub use formula::Formula;
 pub use run::{Frame, Place, Surroundings};
 pub use space::Space;
 pub use token::assigns;
+
+pub use crate::common::memory::Memory;
 pub(crate) use token::length;
 
 /// How often a loop may repeat each time it is entered.

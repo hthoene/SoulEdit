@@ -28,8 +28,84 @@ pub struct Settings {
     pub neighbors: bool,
     /// `fast.mode`: what `//fast` does.
     pub fast_mode: FastMode,
+    /// `engine`: the time and memory of edits.
+    pub engine: Engine,
+    /// `wand` and `selection`: how areas are selected.
+    pub selection: Selecting,
+    /// `trace.max-range`: how far away a block may be that a player looks at.
+    pub trace_range: u32,
     /// `limits`: what players may do.
     pub limits: LimitGroups,
+}
+
+/// The time and memory of edits. Changes take effect after a restart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Engine {
+    /// `tick-budget-ms`: the most time per tick and world.
+    pub budget_ms: u32,
+    /// `target-tick-ms`: the time a whole tick may take before edits get less.
+    pub target_tick_ms: u32,
+    /// `min-budget-ms`: the least time per tick.
+    pub min_budget_ms: u32,
+    /// `memory-mb`: the most memory of all edits together; 0 for the default of the build.
+    pub memory_mb: u32,
+    /// `workers`: threads that compute; 0 for the default of the machine.
+    pub workers: u32,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self {
+            budget_ms: 8,
+            target_tick_ms: 40,
+            min_budget_ms: 1,
+            memory_mb: 0,
+            workers: 0,
+        }
+    }
+}
+
+impl Engine {
+    fn read(&mut self, reader: &mut Reader<'_>) {
+        reader.whole("engine.tick-budget-ms", &mut self.budget_ms, 1..=40);
+        reader.whole("engine.target-tick-ms", &mut self.target_tick_ms, 10..=1000);
+        reader.whole("engine.min-budget-ms", &mut self.min_budget_ms, 1..=40);
+        reader.whole("engine.memory-mb", &mut self.memory_mb, 0..=65_536);
+        reader.whole("engine.workers", &mut self.workers, 0..=64);
+    }
+}
+
+/// How areas are selected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selecting {
+    /// `wand.item`: the item that selects.
+    pub wand: String,
+    /// `wand.navigation-item`: the item that moves its player.
+    pub navigation_wand: String,
+    /// `selection.chunk-full-height`: whether `//chunk` selects the whole height of the world.
+    pub chunk_full_height: bool,
+    /// `selection.draw-default`: whether the outline is shown until a player switches it off.
+    pub draw_default: bool,
+}
+
+impl Default for Selecting {
+    fn default() -> Self {
+        Self {
+            wand: "minecraft:wooden_axe".to_owned(),
+            navigation_wand: "minecraft:compass".to_owned(),
+            chunk_full_height: false,
+            draw_default: false,
+        }
+    }
+}
+
+impl Selecting {
+    fn read(&mut self, reader: &mut Reader<'_>) {
+        reader.id("wand.item", &mut self.wand);
+        reader.id("wand.navigation-item", &mut self.navigation_wand);
+        reader.switch("selection.chunk-full-height", &mut self.chunk_full_height);
+        reader.switch("selection.draw-default", &mut self.draw_default);
+    }
 }
 
 /// What `//fast` does.
@@ -49,6 +125,9 @@ impl Default for Settings {
             keep_days: 14,
             neighbors: false,
             fast_mode: FastMode::NoHistory,
+            engine: Engine::default(),
+            selection: Selecting::default(),
+            trace_range: 300,
             limits: LimitGroups::default(),
         }
     }
@@ -75,6 +154,9 @@ impl Settings {
             ("side-effects", FastMode::SideEffects),
         ];
         reader.choice("fast.mode", &mut self.fast_mode, &modes);
+        self.engine.read(reader);
+        self.selection.read(reader);
+        reader.whole("trace.max-range", &mut self.trace_range, 1..=1000);
         self.limits.read(reader);
     }
 
@@ -126,8 +208,8 @@ mod tests {
             .join("\n");
         let (settings, problems) = Settings::parse(&broken);
         assert_eq!(settings, Settings::default());
-        // Version, five settings and fourteen limits.
-        assert_eq!(problems.len(), 20);
+        // Version, fifteen settings and fourteen limits.
+        assert_eq!(problems.len(), 30);
         let unknown = Message::new("common.config.unknown-key");
         assert!(problems.iter().all(|problem| problem.what != unknown));
 

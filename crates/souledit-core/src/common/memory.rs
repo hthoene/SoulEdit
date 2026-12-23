@@ -1,12 +1,14 @@
-//! The numbers an expression can keep under an index: `megabuf`.
-
-use super::ExprErrorKind;
+//! Numbers kept under an index: `megabuf` of expressions.
 
 /// How many numbers there are.
 pub const MEMORY_SIZE: u32 = 1 << 16;
 
 /// Numbers per page, the unit in which they are cleared.
 const PAGE: usize = 256;
+
+/// An index without a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutsideMemory;
 
 /// The numbers of `megabuf`, all 0 at the beginning. Takes memory only when one is written.
 #[derive(Clone, Debug, Default)]
@@ -26,7 +28,7 @@ impl Memory {
     }
 
     /// Makes all numbers 0 again.
-    pub(super) fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         if self.written == [0; 4] {
             return;
         }
@@ -38,12 +40,12 @@ impl Memory {
         self.written = [0; 4];
     }
 
-    pub(super) fn load(&self, index: f64) -> Result<f64, ExprErrorKind> {
+    pub(crate) fn load(&self, index: f64) -> Result<f64, OutsideMemory> {
         let at = place(index)?;
         Ok(self.numbers.get(at).copied().unwrap_or(0.0))
     }
 
-    pub(super) fn store(&mut self, index: f64, value: f64) -> Result<(), ExprErrorKind> {
+    pub(crate) fn store(&mut self, index: f64, value: f64) -> Result<(), OutsideMemory> {
         let at = place(index)?;
         if self.numbers.is_empty() {
             self.numbers.resize(MEMORY_SIZE as usize, 0.0);
@@ -55,13 +57,13 @@ impl Memory {
 
     /// The index of the point nearest to `at` among `count` points of three numbers, the first
     /// one at `index` and each `stride` behind the one before; -1 if there are none.
-    pub(super) fn closest(
+    pub(crate) fn closest(
         &self,
         at: [f64; 3],
         index: f64,
         count: u32,
         stride: f64,
-    ) -> Result<f64, ExprErrorKind> {
+    ) -> Result<f64, OutsideMemory> {
         let (mut nearest, mut found) = (f64::INFINITY, -1.0);
         for number in 0..count {
             let first = index.trunc() + f64::from(number) * stride.trunc();
@@ -78,7 +80,7 @@ impl Memory {
     }
 }
 
-fn place(index: f64) -> Result<usize, ExprErrorKind> {
+fn place(index: f64) -> Result<usize, OutsideMemory> {
     if index > -1.0 && index < f64::from(MEMORY_SIZE) {
         #[allow(
             clippy::cast_possible_truncation,
@@ -87,5 +89,5 @@ fn place(index: f64) -> Result<usize, ExprErrorKind> {
         )]
         return Ok(index as usize);
     }
-    Err(ExprErrorKind::OutsideMemory)
+    Err(OutsideMemory)
 }

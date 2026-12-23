@@ -1,0 +1,192 @@
+//! The selection commands as a player and the console see them.
+
+use souledit_core::common::pos::{BlockBox, BlockPos};
+
+use crate::limits::UNRESTRICTED;
+use crate::session::{Sender, Which};
+use crate::testing::Server;
+use crate::{Outcome, click, is_wand_on};
+
+const WORLD: &str = "minecraft:overworld";
+
+fn area(server: &Server) -> Option<BlockBox> {
+    let session = server.state.sessions.get(server.sender);
+    session.with(|s| s.selections.shape(WORLD).ok().map(|shape| shape.bounds()))
+}
+
+fn block(x: i32, y: i32, z: i32) -> BlockPos {
+    BlockPos::new(x, y, z)
+}
+
+fn boxed(a: [i32; 3], b: [i32; 3]) -> BlockBox {
+    let [a, b] = [a, b].map(|[x, y, z]| block(x, y, z));
+    BlockBox::new(a, b)
+}
+
+#[test]
+fn points_belong_to_a_world_and_tell_the_volume() {
+    let mut server = Server::new("pos");
+    assert_eq!(server.type_line("//pos1"), ["First point: 10, 64, -5."]);
+    assert_eq!(
+        server.type_line("//pos2 ~1,~,~-1"),
+        ["Second point: 11, 64, -6. Selected blocks: 4."]
+    );
+    assert_eq!(
+        server.type_line("//pos2 11,64,-6"),
+        ["The point is already at 11, 64, -6. Selected blocks: 4."]
+    );
+    assert_eq!(
+        server.type_line("//hpos1"),
+        ["First point: 20, 70, 5. Selected blocks: 840."]
+    );
+    server.type_line("//world world_nether");
+    assert_eq!(server.type_line("//pos2"), ["Second point: 10, 64, -5."]);
+    assert!(server.type_line("//size")[0].contains("//pos1"));
+    assert_eq!(area(&server), Some(boxed([11, 64, -6], [20, 70, 5])));
+
+    server.sender = Sender::Console;
+    server.state.start(std::time::SystemTime::now()).unwrap();
+    assert!(server.type_line("//pos1")[0].contains("coordinates"));
+    assert!(server.type_line("//pos1 1,2,3")[0].contains("//world"));
+    server.type_line("//world overworld");
+    assert_eq!(server.type_line("//pos1 1,2,3"), ["First point: 1, 2, 3."]);
+}
+
+#[test]
+fn sides_move_as_typed() {
+    let mut server = Server::new("sides");
+    let steps: &[(&str, [i32; 3], [i32; 3])] = &[
+        // The player looks south.
+        ("//expand 5", [0, 60, 0], [9, 69, 14]),
+        ("//expand 5 2", [0, 60, -2], [9, 69, 14]),
+        ("//expand 1 up,east", [0, 60, 0], [10, 70, 9]),
+        ("//expand 1 2 ne", [-2, 60, -1], [10, 69, 11]),
+        ("//expand vert", [0, -64, 0], [9, 319, 9]),
+        ("//contract 3 down", [0, 60, 0], [9, 66, 9]),
+        ("//contract 3 1 north", [0, 60, 1], [9, 69, 6]),
+        ("//contract 10 up", [0, 60, 0], [9, 69, 9]),
+        ("//shift 4 west", [-4, 60, 0], [5, 69, 9]),
+        ("//outset 2", [-2, 58, -2], [11, 71, 11]),
+        ("//outset 2 -h", [-2, 60, -2], [11, 69, 11]),
+        ("//inset 2 -v", [0, 62, 0], [9, 67, 9]),
+        ("//chunk -s", [0, 0, 0], [15, 255, 15]),
+    ];
+    let commands = |server: &Server| {
+        for (line, low, high) in steps {
+            server.type_line("//pos 0,60,0 9,69,9");
+            let answer = server.type_line(line);
+            assert_eq!(area(server), Some(boxed(*low, *high)), "{line}: {answer:?}");
+        }
+    };
+    commands(&server);
+    assert!(server.type_line("//expand -5")[0].contains("//contract"));
+    assert!(server.type_line("//contract -5 up")[0].contains("//expand"));
+    server.type_line("//sel extend");
+    commands(&server);
+
+    server.sender = Sender::Console;
+    server.state.start(std::time::SystemTime::now()).unwrap();
+    server.type_line("//world overworld");
+    server.type_line("//pos 0,60,0 9,69,9");
+    assert!(server.type_line("//expand 5")[0].contains("fixed direction"));
+    server.type_line("//expand vert");
+    assert_eq!(area(&server), Some(boxed([0, -64, 0], [9, 319, 9])));
+}
+
+#[test]
+fn chunks_are_chosen_by_blocks_or_by_number() {
+    let server = Server::new("chunk");
+    for (line, low) in [
+        ("//chunk", [0, 0, -16]),
+        ("//chunk 100,-20", [96, 0, -32]),
+        ("//chunk 100,-1,-20", [96, -256, -32]),
+        ("//chunk -c 3,1,-2", [48, 256, -32]),
+        ("//chunk -c ~1,~", [16, 0, -16]),
+    ] {
+        server.type_line(line);
+        let high = [low[0] + 15, low[1] + 255, low[2] + 15];
+        assert_eq!(area(&server), Some(boxed(low, high)), "{line}");
+    }
+    assert!(server.type_line("//chunk -c 999999999,0")[0].contains("outside"));
+    server.configure("selection.chunk-full-height = true");
+    server.type_line("//chunk");
+    assert_eq!(area(&server), Some(boxed([0, -64, -16], [15, 319, -1])));
+}
+
+#[test]
+fn shapes_are_converted_and_keep_their_rules() {
+    let server = Server::new("sel");
+    server.type_line("//pos 0,60,0 9,69,9");
+    assert!(server.type_line("//sel sphere")[0].contains("sphere"));
+    assert_eq!(area(&server), None);
+    let line = server.type_line("//pos 0,60,0 3,60,0");
+    assert_eq!(line[0], "Centre: 0, 60, 0.");
+    assert!(line[1].starts_with("The shape now reaches to 3, 60, 0. Selected blocks: "));
+    assert!(server.type_line("//expand 2 up")[0].contains("opposite sides"));
+    assert_eq!(server.type_line("//size")[0], "Shape: sphere");
+    server.type_line("//sel");
+    assert_eq!(area(&server), None);
+    assert_eq!(
+        server.type_line("//pos1"),
+        ["Centre: 10, 64, -5. Selected blocks: 1."]
+    );
+
+    let unknown = server.type_line("//sel ball").remove(0);
+    assert_eq!(unknown.lines().count(), 9);
+    assert!(server.type_line("//sel cuboid=stone")[0].contains("no such shape"));
+    server.type_line("/; hull -d");
+    server.type_line("//world the_nether");
+    assert_eq!(
+        server.type_line("//pos2")[0],
+        "Point 1: 10, 64, -5. Selected blocks: 1."
+    );
+}
+
+#[test]
+fn points_are_limited() {
+    let mut server = Server::new("points");
+    server.denied.push(UNRESTRICTED);
+    server.type_line("//sel poly");
+    server.type_line("//pos1 0,0,0");
+    for n in 1..20 {
+        assert!(server.type_line(&format!("//pos2 {n},0,{}", n * n))[0].starts_with("Point"));
+    }
+    assert!(server.type_line("//pos2 0,0,99")[0].contains("20 points"));
+}
+
+#[test]
+fn fuzzy_selections_say_that_they_cannot_search() {
+    let server = Server::new("fuzzy");
+    assert!(server.type_line("//sel fuzzy=stone")[1].contains("yet"));
+    assert!(server.type_line("//pos1")[0].contains("yet"));
+}
+
+#[test]
+fn the_wand_sets_points_until_it_is_switched_off() {
+    let mut server = Server::new("wand");
+    assert_eq!(server.type_line("//wand")[0], "minecraft:wooden_axe");
+    assert_eq!(server.type_line("//wand -n")[0], "minecraft:compass");
+    let press = |server: &Server, which, at| {
+        let outcome = click(which, at, server.sender, &server.state, server);
+        assert!(matches!(&outcome, Outcome::Reply(lines) if lines.len() == 1));
+    };
+    press(&server, Which::First, block(1, 2, 3));
+    press(&server, Which::Second, block(3, 2, 1));
+    assert_eq!(area(&server), Some(boxed([1, 2, 1], [3, 2, 3])));
+
+    let is_on = |server: &Server| is_wand_on(server.sender, &server.state, server);
+    assert!(is_on(&server));
+    assert!(server.type_line("/toggleeditwand")[0].contains("/tool none"));
+    assert!(!is_on(&server));
+    server.type_line("/toggleeditwand");
+    server.denied.push("souledit.selection.wand");
+    assert!(!is_on(&server));
+}
+
+#[test]
+fn the_outline_is_off_until_it_is_switched_on() {
+    let server = Server::new("drawsel");
+    assert!(server.type_line("//drawsel")[0].contains("shown"));
+    assert!(server.type_line("//drawsel")[0].contains("hidden"));
+    assert!(server.type_line("//drawsel off")[0].contains("hidden"));
+}

@@ -4,6 +4,9 @@
 
 - `/souledit version` shows version, build and server, `/souledit status` what the plugin is doing, `/souledit reload` reads settings and texts again.
 - `//help` lists the commands and explains each one; `/searchitem` finds blocks and items.
+- `//wand` gives the selection wand; `//pos1`, `//pos2`, `//pos`, `//hpos1`, `//hpos2` and `//chunk` select without it. `/toggleeditwand` switches the wand off and on.
+- `//sel` switches between cuboid, extend, poly, ellipsoid, sphere, cyl and convex; `//expand`, `//contract`, `//shift`, `//outset` and `//inset` change the selection, `//size` describes it. The shape `fuzzy` can be chosen but cannot search for blocks yet.
+- `//drawsel` shows the outline of your selection. Only you see it, and no client mod is needed.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.
 - Settings are in `plugins/souledit/config.toml`. Texts can be changed and translated in `plugins/souledit/lang/`.

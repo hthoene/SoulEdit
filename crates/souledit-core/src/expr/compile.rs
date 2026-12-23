@@ -89,8 +89,7 @@ impl Expression {
         self.looks.any
     }
 
-    /// Whether it uses the memory of the whole edit, so that the order of the blocks matters. An
-    /// edit with such an expression is computed on one thread.
+    /// Whether it uses the memory of the whole edit, so that the order of the blocks matters.
     pub const fn shares_memory(&self) -> bool {
         self.shares
     }

@@ -3,8 +3,8 @@
 use std::fmt;
 use std::ops::Range;
 
-use super::memory::MEMORY_SIZE;
 use super::{MAX_REPEATS, MAX_STEPS};
+use crate::common::memory::{MEMORY_SIZE, OutsideMemory};
 use crate::parse::{MAX_DISTANCE, Text};
 
 /// Why an expression has no value, and where.
@@ -56,6 +56,12 @@ pub enum ExprErrorKind {
     TooFar,
     /// The memory has no such place.
     OutsideMemory,
+}
+
+impl From<OutsideMemory> for ExprErrorKind {
+    fn from(_: OutsideMemory) -> Self {
+        Self::OutsideMemory
+    }
 }
 
 impl ExprErrorKind {

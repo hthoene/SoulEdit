@@ -1,45 +1,18 @@
 //! Expressions for the blocks of whole sections.
 
 use std::fmt::Debug;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::Arc;
 
 use super::{ExprError, Expression, Frame, Memory, Place, Space, Surroundings, Variables, length};
 use crate::common::buffers::Buffers;
 use crate::common::pos::{BlockIndex, SectionPos};
 use crate::common::random::PositionRandom;
 use crate::common::section::BlockSet;
+use crate::common::shared::{Failure, Shared};
 use crate::common::state::OldNumbers;
 use crate::op::Reach;
 use crate::parse::{Context, ParseError, ParseErrorKind, Reader};
 use crate::world::OldWorld;
-
-/// What all expressions of one edit have in common.
-#[derive(Debug, Default)]
-pub struct Shared {
-    memory: Mutex<Memory>,
-    failure: OnceLock<Failure>,
-}
-
-/// An expression that could not go on while an edit was computed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Failure {
-    /// The text of the expression.
-    pub text: String,
-    /// What is wrong, with its place in this text.
-    pub error: ExprError,
-}
-
-impl Shared {
-    /// The first failure. From then on no expression of the edit matches or changes anything, so
-    /// whoever runs the edit looks here before writing and ends it.
-    pub fn failure(&self) -> Option<&Failure> {
-        self.failure.get()
-    }
-
-    fn memory(&self) -> MutexGuard<'_, Memory> {
-        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
 
 /// An expression together with everything it needs to run for the blocks of an edit.
 #[derive(Debug)]
@@ -171,7 +144,7 @@ impl Formula {
             world,
             shared: guard.as_deref_mut().unwrap_or(&mut own),
         };
-        let mut run = |frame: &mut Frame| {
+        let mut run = |frame: &mut Frame| -> Result<(), ExprError> {
             for block in set.iter() {
                 place.at = at.block(block);
                 variables[..3].copy_from_slice(&self.space.of(place.at));
@@ -186,10 +159,10 @@ impl Formula {
         let Err(error) = result else {
             return true;
         };
-        // The first failure is the one that is shown.
-        let _ = self.shared.failure.set(Failure {
+        self.shared.fail(Failure {
             text: self.text.clone(),
-            error,
+            what: error.kind.text(),
+            at: error.at,
         });
         false
     }

@@ -1,5 +1,6 @@
 //! What can be wrong in the text of a pattern or mask.
 
+use crate::common::shared::Text;
 use std::fmt;
 use std::ops::Range;
 
@@ -110,15 +111,6 @@ pub enum ParseErrorKind {
     NoSelection,
     /// Only makes sense with a tool or brush, which clicks a block.
     NoClickedBlock,
-}
-
-/// A text of the language files with what stands for its `%s`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Text {
-    /// The key without the plugin's name.
-    pub key: &'static str,
-    /// What the `%s` stand for: names, numbers and typed text.
-    pub args: Vec<String>,
 }
 
 impl ParseErrorKind {

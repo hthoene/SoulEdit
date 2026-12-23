@@ -643,8 +643,8 @@ fn a_failure_stops_every_expression_of_the_edit() {
     assert_eq!(count(&*fine), 0);
     let failure = context.shared.failure().unwrap();
     assert_eq!(
-        (failure.error.at.clone(), &failure.error.kind),
-        (6..29, &K::TooFar)
+        (failure.at.clone(), &failure.what),
+        (6..29, &K::TooFar.text())
     );
     assert_eq!(&failure.text[6..14], "queryRel");
 }

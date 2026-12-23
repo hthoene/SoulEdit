@@ -10,8 +10,8 @@ use crate::common::pos::{BlockBox, SectionPos};
 use crate::common::random::PositionRandom;
 use crate::common::section::SectionContent;
 use crate::common::shape::Shape;
+use crate::common::shared::Shared;
 use crate::common::state::{OldNumbers, StateId, StateSet, StateTable};
-use crate::expr::Shared;
 
 /// What the texts of one edit refer to. All patterns and masks of an edit are read with the same
 /// one, so that their random choices are independent of each other.
