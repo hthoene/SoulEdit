@@ -17,7 +17,7 @@ use crate::common::state::{
     Axis, Block, DataVersion, Fact, StateId, StateSet, StateTable, StateTableBuilder, Turn,
 };
 use crate::common::storage::Storage as _;
-use crate::common::testing::{Rng, block_states};
+use crate::common::testing::{Rng, block_states, side_by_side};
 use crate::engine::Memory;
 use crate::history::Tables;
 use crate::mask;
@@ -737,8 +737,11 @@ fn on_disk_and_after_a_restart_a_clipboard_is_what_it_was_in_memory() {
     assert!(memory.used() <= memory.limit());
     assert_eq!(disk.names().unwrap().len(), 1);
 
-    let context = Context::new(Arc::clone(&table), landscape(1).1.biomes, from, 1);
-    let mask = || mask::parse(">oak_stairs", &context).ok();
+    let biomes = landscape(1).1.biomes;
+    let mask = || {
+        let context = Context::new(Arc::clone(&table), Arc::clone(&biomes), from, 1);
+        mask::parse(">oak_stairs", &context).ok()
+    };
     let is_same = |other: &HeldClipboard| {
         let of = |held: &HeldClipboard| {
             let content = held.clipboard.content().unwrap();
@@ -747,13 +750,13 @@ fn on_disk_and_after_a_restart_a_clipboard_is_what_it_was_in_memory() {
         };
         assert_eq!(of(other), of(&in_memory));
         assert_eq!(of(other).1.len() as u64, inside);
-        for turn in turns().into_iter().step_by(5) {
+        side_by_side(turns().into_iter().step_by(5), |turn| {
             let paste = |held: &HeldClipboard, mask| {
                 paste_all(&held.turned(turn), origin, &table, mask).unwrap()
             };
             assert!(same(&paste(other, None), &paste(&in_memory, None)));
             assert!(same(&paste(other, mask()), &paste(&in_memory, mask())));
-        }
+        });
     };
     is_same(&on_disk);
 
@@ -767,7 +770,8 @@ fn on_disk_and_after_a_restart_a_clipboard_is_what_it_was_in_memory() {
     // Damage is found, wherever it is.
     let whole = after.content(&names[0]).unwrap();
     let expected = paste_all(&in_memory, origin, &table, None).unwrap();
-    for at in (0..whole.len()).step_by(whole.len() / 150) {
+    side_by_side((0..whole.len()).step_by(whole.len() / 150), |at| {
+        let after = after.restarted(false);
         let mut bytes = whole.clone();
         bytes[at] ^= 16;
         after.set_content("clipboard-1", bytes);
@@ -781,7 +785,7 @@ fn on_disk_and_after_a_restart_a_clipboard_is_what_it_was_in_memory() {
                     && same(&paste_all(&held, origin, &table, None).unwrap(), &expected)
             }
         );
-    }
+    });
 
     // Nothing stays that nobody needs.
     let kept = names.len();

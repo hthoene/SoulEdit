@@ -11,7 +11,7 @@ use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, SectionContent};
 use crate::common::state::{StateId, StateSet, StateTable};
-use crate::common::testing::Rng;
+use crate::common::testing::{Rng, side_by_side};
 use crate::engine::{
     Allowed, Change, Edit, End, Engine, EntityChange, EntityTruth, Executor, Failure, Finished,
     Memory, Piece, RecordError, Recorder, SessionId, Settings, Summary, Urgency,
