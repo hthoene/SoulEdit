@@ -48,14 +48,6 @@ impl Shape for Cut {
 }
 
 impl Call<'_> {
-    /// The id of the world the command works in.
-    pub fn world(&self) -> Result<String, Failure> {
-        let chosen = self.session.with(|session| session.world.clone());
-        chosen
-            .or_else(|| self.host.world())
-            .ok_or_else(|| Message::new("common.edit.no-world").into())
-    }
-
     /// The selection as the region of an edit.
     pub fn region(&self) -> Result<Region, Failure> {
         let world = self.world()?;

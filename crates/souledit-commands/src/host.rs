@@ -19,6 +19,9 @@ pub trait Host: Caller {
     /// Whether the sender has a permission.
     fn may(&self, node: &str) -> bool;
 
+    /// The id of the world the sender is in; `None` for the console.
+    fn world(&self) -> Option<String>;
+
     /// Milliseconds on a clock that never goes back.
     fn now_ms(&self) -> u64;
 

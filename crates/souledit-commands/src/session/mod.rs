@@ -10,7 +10,7 @@ use souledit_core::parse::Context;
 use crate::Command;
 use crate::common::caller::Tables;
 
-pub use selection::Selections;
+pub use selection::{Selection, Selections, Which};
 pub use store::{Sessions, Slot};
 
 /// Who types commands and has a session.
@@ -40,10 +40,10 @@ pub struct Session {
     pub neighbors: Option<bool>,
     /// The change limit the player has set; `None` for that of the groups.
     pub change_limit: Option<u64>,
-    /// What is selected.
-    pub selections: Selections,
     /// The id of the world commands work in; `None` for the player's own.
     pub world: Option<String>,
+    /// What is selected in each world.
+    pub selections: Selections,
     /// The command that waits for `//confirm`.
     #[serde(skip)]
     pub waiting: Option<Waiting>,

@@ -6,15 +6,17 @@ use souledit_core::op::Operation;
 use souledit_core::sim::{SimClock, SimWorld, states};
 
 use crate::limits::UNRESTRICTED;
-use crate::session::Selections;
+use crate::session::Which;
 use crate::testing::Server;
 
 fn select(server: &Server, corners: [Option<[i32; 3]>; 2]) {
     let session = server.state.sessions.get(server.sender);
     session.change(|session| {
-        session.selections = Selections {
-            world: "minecraft:overworld".to_owned(),
-            corners,
+        let selection = session.selections.of("minecraft:overworld");
+        for (which, corner) in [Which::First, Which::Second].into_iter().zip(corners) {
+            if let Some([x, y, z]) = corner {
+                selection.set(which, BlockPos::new(x, y, z));
+            }
         }
     });
 }
@@ -24,7 +26,7 @@ fn nothing_happens_without_a_selection_that_may_be_edited() {
     let mut server = Server::new("no-region");
     server.denied.push(UNRESTRICTED);
     let answer = |server: &Server| server.type_line("//set stone").join(" ");
-    assert!(answer(&server).contains("//pos1 and //pos2"));
+    assert!(answer(&server).contains("//wand"));
     select(&server, [Some([0, 0, 0]), None]);
     assert!(answer(&server).contains("//pos2"));
     select(&server, [Some([0, 0, 0]), Some([999, 99, 999])]);
@@ -35,7 +37,7 @@ fn nothing_happens_without_a_selection_that_may_be_edited() {
     assert!(answer(&server).contains("30,000,000"));
     select(&server, [Some([0, 0, 0]), Some([9, 9, 9])]);
     server.type_line("//world the_nether");
-    assert!(answer(&server).contains("//pos1 and //pos2"));
+    assert!(answer(&server).contains("//wand"));
     server.type_line("//world");
     server.waiting = 10;
     assert!(answer(&server).contains("//cancel"));

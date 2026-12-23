@@ -142,6 +142,10 @@ impl Host for Server {
         !self.denied.contains(&node)
     }
 
+    fn world(&self) -> Option<String> {
+        matches!(self.sender, Sender::Player(_)).then(|| "minecraft:overworld".to_owned())
+    }
+
     fn now_ms(&self) -> u64 {
         self.now_ms
     }
@@ -160,10 +164,6 @@ impl Host for Server {
             Registry::Items => &["minecraft:oak_log", "minecraft:oak_boat"],
         };
         ids.iter().map(|&id| id.to_owned()).collect()
-    }
-
-    fn world(&self) -> Option<String> {
-        matches!(self.sender, Sender::Player(_)).then(|| "minecraft:overworld".to_owned())
     }
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {

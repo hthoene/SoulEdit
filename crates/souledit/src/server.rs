@@ -168,17 +168,7 @@ impl Caller for Server {
 
     fn worlds(&self) -> Vec<WorldName> {
         let worlds = World::all().unwrap_or_default();
-        let names = worlds.iter().filter_map(|world| {
-            let names = raw::strings(|name| {
-                world.info(|info| {
-                    name(&info.dimension);
-                    name(&info.folder);
-                })
-            });
-            let [id, folder] = names.ok()?.try_into().ok()?;
-            Some(WorldName { id, folder })
-        });
-        names.collect()
+        worlds.into_iter().filter_map(name).collect()
     }
 
     fn context(&self) -> Option<&Context> {
@@ -195,16 +185,10 @@ impl Caller for Server {
     }
 }
 
-/// The id of a world's dimension; `None` when the world is gone.
-fn dimension(world: WorldHandle) -> Option<String> {
-    let id = raw::strings(|name| World(world).info(|info| name(&info.dimension)));
-    id.ok()?.pop()
-}
-
 /// The loaded world with this dimension.
 fn find_world(id: &str) -> Option<World> {
     let mut worlds = World::all().ok()?.into_iter();
-    worlds.find(|&World(world)| dimension(world).is_some_and(|found| found == id))
+    worlds.find(|&world| name(world).is_some_and(|found| found.id == id))
 }
 
 /// A number for each sender. Those of players and entities are their UUIDs, which are random;
@@ -219,6 +203,29 @@ fn session(sender: Sender) -> SessionId {
             u128::from(world) << 64 | bits(x, 26) << 38 | bits(y, 12) << 26 | bits(z, 26)
         }
     })
+}
+
+/// A world by the number `input` makes of it for command blocks.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the number holds two of 32 bits"
+)]
+fn handle(world: u64) -> WorldHandle {
+    WorldHandle {
+        index: (world >> 32) as u32,
+        generation: world as u32,
+    }
+}
+
+fn name(world: World) -> Option<WorldName> {
+    let names = raw::strings(|name| {
+        world.info(|info| {
+            name(&info.dimension);
+            name(&info.folder);
+        })
+    });
+    let [id, folder] = names.ok()?.try_into().ok()?;
+    Some(WorldName { id, folder })
 }
 
 /// The block a position is in.
@@ -254,6 +261,14 @@ impl Host for Server {
             .is_none_or(|player| player.has_permission(node).unwrap_or(false))
     }
 
+    fn world(&self) -> Option<String> {
+        let world = match self.sender {
+            Sender::Block(world, _) => handle(world),
+            _ => self.player()?.position().ok()?.world,
+        };
+        name(World(world)).map(|world| world.id)
+    }
+
     fn now_ms(&self) -> u64 {
         u64::try_from(self.shared.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
@@ -268,16 +283,6 @@ impl Host for Server {
             Registry::Items => "minecraft:item",
         })
         .unwrap_or_default()
-    }
-
-    fn world(&self) -> Option<String> {
-        if let Sender::Block(world, _) = self.sender {
-            return dimension(WorldHandle {
-                index: u32::try_from(world >> 32).ok()?,
-                generation: u32::try_from(world & u64::from(u32::MAX)).ok()?,
-            });
-        }
-        dimension(self.player()?.info().ok()?.world)
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {
