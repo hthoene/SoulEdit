@@ -462,7 +462,7 @@ Shrinks a cuboid to the smallest box that contains every matching block of it. N
 
 > **`//size [-c]`** · `souledit.selection.size` · core · any · no undo
 
-Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box; estimated to less than 0.01 % for shapes far beyond the default `max-volume`). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
+Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box; estimated closely for an ellipsoid more than 1,000 blocks and a polygon more than 16,000 blocks wide, and for a `convex` whose bounding box touches more than 16,384 sections). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
 
 > **`//count <mask>`** · `souledit.selection.count` · common · world · no undo
 
@@ -1119,7 +1119,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/brush clipboard -m`: pastes what matches, as `//paste`, not the opposite.
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
-- `//size` of shapes with billions of blocks: estimated, because counting would hold up the tick.
+- `//size` of very large round, polygonal and convex shapes: estimated, because counting would hold up the tick.
 - `convex` with points in one line or plane: one block thick, because hardly any block centre lies exactly on it.
 - `/unstuck`: the nearest free place above, not the highest of the column.
 - `//hollow 0`: the same as 1.
