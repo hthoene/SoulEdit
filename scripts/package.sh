@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Builds the packages from the same code: dist/<id>.soul (native, for this system) and
-# dist/<id>.wasm (every system). With --native or --wasm only one of them.
+# dist/<id>.wasm (every system). With --native or --wasm only one of them. PROFILE=trial builds
+# them much faster, to try something out: never for a release or a measurement.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
+export PROFILE=${PROFILE:-release}
 
 # The packer of the same soulshale-wasm commit as the guest in Cargo.lock, built once.
 # A debug build: it is ready sooner, and packing takes no time.
@@ -16,11 +18,11 @@ packer() {
 }
 
 native() {
-    cargo build --release --locked -p "$ID" && python3 scripts/bundle.py soul
+    cargo build --profile "$PROFILE" --locked -p "$ID" && python3 scripts/bundle.py soul
 }
 
 component() {
-    packer && wasm build --release && python3 scripts/bundle.py wasm "$PACKER"
+    packer && wasm build --profile "$PROFILE" && python3 scripts/bundle.py wasm "$PACKER"
 }
 
 case ${1:-} in
