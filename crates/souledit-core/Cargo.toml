@@ -26,5 +26,9 @@ harness = false
 name = "pattern_mask"
 harness = false
 
+[[bench]]
+name = "shape"
+harness = false
+
 [lints]
 workspace = true
