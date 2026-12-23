@@ -1,12 +1,16 @@
-//! `//set` and `//replace` up to the edit they ask for.
+//! The commands of the region, with most of their edits carried out in a simulated world.
 
-use souledit_core::common::pos::{BlockIndex, BlockPos, SectionPos};
-use souledit_core::common::section::SectionContent;
+use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
+use souledit_core::common::pos::{BlockBox, BlockIndex, BlockPos, SectionPos};
+use souledit_core::common::section::{BlockEntity, SectionContent};
+use souledit_core::common::shape::{Selection, SelectionKind};
 use souledit_core::op::Operation;
 use souledit_core::sim::{SimClock, SimWorld, states};
+use souledit_core::world::OldWorld;
 
 use crate::limits::UNRESTRICTED;
 use crate::testing::Server;
+use crate::testing::world::{self, WORLD, at, block, empty, put, run};
 
 fn select(server: &Server, corners: [Option<[i32; 3]>; 2]) {
     let session = server.state.sessions.get(server.sender);
@@ -80,5 +84,254 @@ fn the_edit_does_what_was_typed() {
                 .count();
         }
         assert_eq!(found, changed, "{line}");
+    }
+}
+
+/// Where a block of this kind lies in a box, as `x y z`.
+fn places(world: &SimWorld, kind: &str, min: [i32; 3], max: [i32; 3]) -> Vec<[i32; 3]> {
+    let mut places = Vec::new();
+    for y in min[1]..=max[1] {
+        for z in min[2]..=max[2] {
+            for x in min[0]..=max[0] {
+                if at(world, [x, y, z]).starts_with(kind) {
+                    places.push([x, y, z]);
+                }
+            }
+        }
+    }
+    places
+}
+
+/// The selected blocks as a box.
+fn selected(server: &Server) -> BlockBox {
+    let session = server.state.sessions.get(server.sender);
+    session.with(|s| s.selections.shape(WORLD).unwrap().bounds())
+}
+
+fn chest(world: &mut SimWorld, place: [i32; 3], number: i32) {
+    put(world, place, "chest[facing=north]");
+    let data = Compound::from_iter([(Box::from("Items"), Tag::Int(number))]);
+    let data = EncodedCompound::new(&data).unwrap();
+    let place = block(place);
+    let entity = BlockEntity {
+        block: place.index(),
+        data,
+    };
+    world.set_block_entity(place, entity);
+}
+
+/// The chests of a world with the numbers in them.
+fn chests(world: &SimWorld, places: &[[i32; 3]]) -> Vec<Option<i32>> {
+    let number = |place: &[i32; 3]| {
+        let place = block(*place);
+        let section = world.section(place.section()).unwrap();
+        let mut entities = section.block_entities.iter();
+        let entity = entities.find(|entity| entity.block == place.index())?;
+        (0..100).find(|&number| {
+            let data = Compound::from_iter([(Box::from("Items"), Tag::Int(number))]);
+            EncodedCompound::new(&data).unwrap() == entity.data
+        })
+    };
+    places.iter().map(number).collect()
+}
+
+#[test]
+fn walls_have_no_floor_and_faces_are_those_of_the_box() {
+    for kind in [SelectionKind::Cuboid, SelectionKind::Cylinder] {
+        for line in ["//walls stone", "//faces stone", "//outline stone"] {
+            let server = Server::new("walls");
+            let mut world = empty();
+            world::select(&server, [14, 62, -3], [18, 66, 1]);
+            let session = server.state.sessions.get(server.sender);
+            session.change(|s| {
+                let selection = s.selections.of(WORLD);
+                *selection = selection.converted(kind);
+            });
+            let shape = session.with(|s| s.selections.shape(WORLD).unwrap());
+            let bounds = shape.bounds();
+            let [min, max] = [bounds.min(), bounds.max()].map(|at| [at.x, at.y, at.z]);
+            let inside = |at: i32, axis: usize| min[axis] < at && at < max[axis];
+            let holds = |[x, y, z]: [i32; 3]| {
+                let at = BlockPos::new(x, y, z);
+                shape.blocks_in(at.section()).contains(at.index())
+            };
+            let is_side = |[x, y, z]: [i32; 3]| {
+                if line.starts_with("//walls") {
+                    let beside = [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1]];
+                    holds([x, y, z]) && !beside.into_iter().all(holds)
+                } else {
+                    !(inside(x, 0) && inside(y, 1) && inside(z, 2))
+                }
+            };
+            run(&server, &mut world, line);
+            let mut expected = places(&empty(), "air", min, max);
+            expected.retain(|&at| is_side(at));
+            assert_eq!(places(&world, "stone", min, max), expected, "{line}");
+            let around = places(&world, "stone", [12, 60, -5], [21, 68, 3]);
+            assert_eq!(around, expected);
+        }
+    }
+    // Where the world cuts the selection off there is no side.
+    let server = Server::new("faces-outside");
+    let mut world = empty();
+    world::select(&server, [0, 317, 0], [2, 330, 2]);
+    run(&server, &mut world, "//faces stone");
+    assert_eq!(at(&world, [1, 319, 1]), "air");
+}
+
+#[test]
+fn an_overlay_covers_the_highest_block_where_there_is_air() {
+    let server = Server::new("overlay");
+    let mut world = empty();
+    // From west to east: a hill, a cave, nothing, one that is covered, one up to the top of the
+    // selection and one below it.
+    for [x, y] in [[0, 14], [0, 15], [1, 12], [1, 14], [3, 13], [4, 16], [5, 9]] {
+        put(&mut world, [x, y, 0], "stone");
+    }
+    put(&mut world, [3, 14, 0], "water[level=0]");
+    put(&mut world, [6, 16, 0], "stone");
+    put(&mut world, [6, 17, 0], "dirt");
+    world::select(&server, [0, 10, 0], [6, 16, 0]);
+    let told = run(&server, &mut world, "//overlay sand");
+    assert!(told[0].starts_with("4 blocks changed"), "{told:?}");
+    let covered = [[1, 15, 0], [3, 15, 0], [0, 16, 0], [4, 17, 0]];
+    assert_eq!(places(&world, "sand", [0, 0, 0], [6, 20, 0]), covered);
+
+    put(&mut world, [0, 319, 5], "stone");
+    world::select(&server, [0, 300, 5], [0, 319, 5]);
+    let told = run(&server, &mut world, "//overlay sand");
+    assert!(told[0].starts_with("0 blocks changed"), "{told:?}");
+}
+
+#[test]
+fn a_move_takes_chests_along_over_itself_and_chunk_borders() {
+    let server = Server::new("move");
+    let mut world = empty();
+    let row: Vec<_> = (10..15).map(|x| [x, 64, -5]).collect();
+    for (number, &place) in (1..).zip(&row) {
+        chest(&mut world, place, number);
+    }
+    put(&mut world, [12, 64, -5], "air");
+    world::select(&server, [10, 64, -5], [14, 64, -5]);
+    let told = run(&server, &mut world, "//move 3 east stone -se");
+    assert_eq!(told[1], "-e has no effect yet.");
+    assert_eq!(selected(&server).min(), block([13, 64, -5]));
+    let all: Vec<_> = (10..18).map(|x| [x, 64, -5]).collect();
+    let numbers = [None, None, None, Some(1), Some(2), None, Some(4), Some(5)];
+    assert_eq!(chests(&world, &all), numbers);
+    assert_eq!(places(&world, "stone", all[0], all[7]), all[..3]);
+    assert_eq!(at(&world, [15, 64, -5]), "air");
+
+    // Without -a air moves along too; with it, the target keeps its blocks. The player looks south.
+    put(&mut world, [15, 64, -4], "dirt");
+    run(&server, &mut world, "//move -a");
+    assert_eq!(at(&world, [15, 64, -4]), "dirt");
+    let moved: Vec<_> = (13..18).map(|x| [x, 64, -4]).collect();
+    assert_eq!(chests(&world, &moved), numbers[3..]);
+    assert_eq!(chests(&world, &all), [None; 8]);
+    assert_eq!(places(&world, "chest", [0, 60, -9], [30, 68, 9]).len(), 4);
+}
+
+#[test]
+fn a_mask_decides_what_moves() {
+    for (flags, expected) in [
+        ("", ["sand", "dirt", "sand", "stone", "air", "stone"]),
+        (
+            " -a",
+            ["sand", "dirt", "sand", "stone", "red_wool", "stone"],
+        ),
+    ] {
+        let server = Server::new("move-mask");
+        let mut world = empty();
+        for (x, state) in (0..).zip(["stone", "dirt", "stone", "air", "red_wool"]) {
+            put(&mut world, [x, 5, 0], state);
+        }
+        world::select(&server, [0, 5, 0], [2, 5, 0]);
+        run(
+            &server,
+            &mut world,
+            &format!("//move 3,0,0 sand -m stone{flags}"),
+        );
+        let row = [0, 1, 2, 3, 4, 5].map(|x| at(&world, [x, 5, 0]));
+        assert_eq!(row, expected, "{flags}");
+    }
+}
+
+#[test]
+fn a_stack_repeats_the_selection_side_by_side_or_block_by_block() {
+    let server = Server::new("stack");
+    let mut world = empty();
+    chest(&mut world, [0, 5, 0], 7);
+    put(&mut world, [1, 6, 0], "stone");
+    world::select(&server, [0, 5, 0], [1, 6, 1]);
+    run(&server, &mut world, "//stack 9 east -s");
+    let row: Vec<_> = (0..11).map(|n| [n * 2, 5, 0]).collect();
+    assert_eq!(places(&world, "chest", [-3, 0, -3], [30, 9, 3]), row[..10]);
+    let mut numbers = vec![Some(7); 10];
+    numbers.push(None);
+    assert_eq!(chests(&world, &row), numbers);
+    assert_eq!(places(&world, "stone", [0, 6, 0], [30, 6, 0]).len(), 10);
+    assert_eq!(selected(&server).min(), block([18, 5, 0]));
+
+    // Later copies win, also with their air.
+    world::select(&server, [0, 5, 0], [1, 6, 1]);
+    run(&server, &mut world, "//stack 3 0,20,1 -r");
+    let ways = [[0, 25, 1], [0, 45, 2], [0, 65, 3]];
+    assert_eq!(chests(&world, &ways), [Some(7); 3]);
+    run(&server, &mut world, "//stack 2 0,0,1 -r");
+    assert_eq!(
+        places(&world, "chest", [0, 5, 0], [0, 5, 9]),
+        [[0, 5, 0], [0, 5, 1], [0, 5, 2]]
+    );
+    assert_eq!(at(&world, [1, 6, 1]), "stone");
+    put(&mut world, [0, 5, 1], "air");
+    put(&mut world, [0, 5, 2], "dirt");
+    run(&server, &mut world, "//stack 0,0,1 -r");
+    assert_eq!(at(&world, [0, 5, 2]), "air");
+
+    world::select(&server, [0, 5, 0], [1, 6, 1]);
+    run(&server, &mut world, "//stack 2 10,0,-10");
+    assert_eq!(chests(&world, &[[20, 5, -20], [40, 5, -40]]), [Some(7); 2]);
+}
+
+#[test]
+fn what_cannot_be_moved_is_explained() {
+    let mut server = Server::new("move-errors");
+    world::select(&server, [0, 5, 0], [9, 9, 9]);
+    for (line, why) in [
+        ("//stack 0", "from 1 to"),
+        ("//move -1", "from 1 to"),
+        ("//move 5 sideways", "sideways"),
+        ("//move 30000000 east", "30,000,000"),
+        ("//stack 60000000 2147483647,0,0", "30,000,000"),
+        ("//move 400 up", "above or below"),
+    ] {
+        let told = server.type_line(line).join(" ");
+        assert!(told.contains(why), "{line}: {told}");
+    }
+    server.configure("limits.default.max-volume = 5000");
+    server.denied.push(UNRESTRICTED);
+    assert!(server.type_line("//stack 11 1,0,0 -r")[0].contains("5,500"));
+    assert_eq!(server.type_line("//stack 10 100,0,100 -r"), [""; 0]);
+    server.edits.take();
+    let session = server.state.sessions.get(server.sender);
+    session.change(|s| *s.selections.of(WORLD) = Selection::new(SelectionKind::Fuzzy));
+    assert_eq!(server.type_line("//move").len(), 1);
+    assert!(server.edits.borrow().is_empty());
+
+    for command in [
+        "walls stone",
+        "faces stone",
+        "overlay stone",
+        "move",
+        "stack",
+    ] {
+        let name = command.split(' ').next().unwrap();
+        let mut server = Server::new("region-permissions");
+        world::select(&server, [0, 5, 0], [9, 9, 9]);
+        let node = format!("souledit.region.{name}");
+        server.denied.push(node.leak());
+        assert_eq!(server.type_line(&format!("//{command}")).len(), 1);
+        assert!(server.edits.borrow().is_empty(), "{name}");
     }
 }

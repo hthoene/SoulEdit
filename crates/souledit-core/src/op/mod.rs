@@ -5,6 +5,7 @@ mod fall;
 mod fill;
 mod flood;
 mod masked;
+mod overlay;
 mod placement;
 mod reach;
 mod search;
@@ -15,6 +16,7 @@ pub use entities::{EntityOperation, Within};
 pub use fall::FallingFill;
 pub use fill::Fill;
 pub use flood::{Flood, Reached, Steps, Through};
+pub use overlay::Overlay;
 pub use placement::{Placed, PlacementOperation};
 pub use reach::Reach;
 pub use search::{CHUNKS_AT_ONCE, SearchOperation, SearchStep};
@@ -44,6 +46,12 @@ pub trait BlockOperation: Debug + Send + Sync {
     /// The blocks it may change; the engine asks for no section outside.
     fn bounds(&self) -> BlockBox;
 
+    /// The chunks it may change, if they are only a small part of those in the bounds; the engine
+    /// then leaves out the others.
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        None
+    }
+
     /// What it reads besides the section it computes.
     fn reach(&self) -> Reach;
 
@@ -63,6 +71,12 @@ pub trait ColumnOperation: Debug + Send + Sync {
     /// The blocks it may change; the engine asks for no chunk outside.
     fn bounds(&self) -> BlockBox;
 
+    /// The chunks it may change, if they are only a small part of those in the bounds; the engine
+    /// then leaves out the others.
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        None
+    }
+
     /// What it reads besides the sections it computes.
     fn reach(&self) -> Reach;
 
@@ -77,6 +91,15 @@ pub trait ColumnOperation: Debug + Send + Sync {
     fn compute(&self, at: ChunkPos, old: &dyn OldWorld, new: &mut [SectionContent]);
 }
 
+/// Whether listing `count` chunks is worth it instead of going through all in a box.
+pub(crate) fn is_sparse(bounds: &BlockBox, count: usize) -> bool {
+    let (low, high) = (bounds.min().section(), bounds.max().section());
+    let [x, z] =
+        [(low.x, high.x), (low.z, high.z)].map(|(low, high)| u64::from(high.abs_diff(low)));
+    let all = (x + 1).saturating_mul(z + 1);
+    all / 2 > count as u64
+}
+
 impl Operation {
     /// Changes no blocks, for an edit of entities alone.
     pub fn nothing() -> Self {
@@ -89,6 +112,16 @@ impl Operation {
             Self::Block(op) => op.bounds(),
             Self::Column(op) => op.bounds(),
             Self::Search(op) => op.bounds(),
+        }
+    }
+
+    /// The chunks it may look at as such or change, if they are only a small part of those in the
+    /// bounds.
+    pub fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        match self {
+            Self::Block(op) => op.chunks(),
+            Self::Column(op) => op.chunks(),
+            Self::Search(op) => op.chunks(),
         }
     }
 

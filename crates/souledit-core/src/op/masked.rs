@@ -66,6 +66,10 @@ impl BlockOperation for Masked<dyn BlockOperation> {
         self.operation.bounds()
     }
 
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        self.operation.chunks()
+    }
+
     fn reach(&self) -> Reach {
         self.operation.reach().and(self.mask.reach())
     }
@@ -83,6 +87,10 @@ impl BlockOperation for Masked<dyn BlockOperation> {
 impl ColumnOperation for Masked<dyn ColumnOperation> {
     fn bounds(&self) -> BlockBox {
         self.operation.bounds()
+    }
+
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        self.operation.chunks()
     }
 
     fn reach(&self) -> Reach {
@@ -105,6 +113,10 @@ impl ColumnOperation for Masked<dyn ColumnOperation> {
 impl SearchOperation for Masked<dyn SearchOperation> {
     fn bounds(&self) -> BlockBox {
         self.operation.bounds()
+    }
+
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        self.operation.chunks()
     }
 
     fn reach(&self) -> Reach {

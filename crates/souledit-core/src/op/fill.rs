@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::{BlockOperation, Reach};
 use crate::common::pos::{BlockBox, SectionPos};
-use crate::common::section::SectionContent;
+use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::{Failure, Shared};
 use crate::mask::Mask;
@@ -43,7 +43,19 @@ impl BlockOperation for Fill {
     }
 
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
-        let mut set = self.shape.blocks_in(at);
+        self.fill(at, old, self.shape.blocks_in(at), new);
+    }
+}
+
+impl Fill {
+    /// Fills only those blocks of the shape in a section that are in `set`.
+    pub(crate) fn fill(
+        &self,
+        at: SectionPos,
+        old: &dyn OldWorld,
+        mut set: BlockSet,
+        new: &mut SectionContent,
+    ) {
         if set.is_empty() {
             return;
         }

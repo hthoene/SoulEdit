@@ -1,9 +1,9 @@
-//! Copying: `//copy` and `//cut`.
+//! Copying: `//copy` and `//cut`, and the first half of `//move` and `//stack`.
 
 use std::fmt;
 use std::sync::Arc;
 
-use super::{Clipboard, ContentBuilder, Missing};
+use super::{Clipboard, ContentBuilder, Copies, Missing};
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, Section};
 use crate::common::shape::Shape;
@@ -11,7 +11,9 @@ use crate::common::shared::{Failure, Shared};
 use crate::common::state::StateId;
 use crate::engine::Memory;
 use crate::mask::Mask;
-use crate::op::{CHUNKS_AT_ONCE, Fill, Operation, Reach, SearchOperation, SearchStep};
+use crate::op::{
+    BlockOperation, CHUNKS_AT_ONCE, Fill, Operation, Reach, SearchOperation, SearchStep,
+};
 use crate::pattern::Pattern;
 use crate::world::OldWorld;
 
@@ -32,6 +34,8 @@ pub struct Copy {
     pub air: StateId,
     /// What to put in the place of the copied blocks, for a cut.
     pub cut: Option<Box<dyn Pattern>>,
+    /// Where to put the copied blocks in the same edit.
+    pub copies: Option<Copies>,
     /// The memory of all clipboards.
     pub memory: Arc<Memory>,
     /// Bytes that may be used beyond its bound, since a clipboard that is replaced frees them.
@@ -126,21 +130,33 @@ impl Copying {
         if let Some(builder) = self.builder.take() {
             self.copy.clipboard.fill(Ok(builder.finish()));
         }
-        Ok(match self.copy.cut.take() {
-            Some(pattern) => SearchStep::Go(Operation::Block(Box::new(Fill {
-                shape: Arc::clone(&self.copy.shape),
-                mask: self.copy.mask.take(),
-                pattern,
-                shared: Arc::clone(&self.copy.shared),
-            }))),
-            None => SearchStep::Done,
+        let mask = self.copy.mask.take();
+        let left = self.copy.cut.take().map(|pattern| Fill {
+            shape: Arc::clone(&self.copy.shape),
+            mask,
+            pattern,
+            shared: Arc::clone(&self.copy.shared),
+        });
+        Ok(match (self.copy.copies.take(), left) {
+            (Some(copies), left) => {
+                SearchStep::Go(Operation::Block(Box::new(copies.leaving(left))))
+            }
+            (None, Some(fill)) => SearchStep::Go(Operation::Block(Box::new(fill))),
+            (None, None) => SearchStep::Done,
         })
     }
 }
 
 impl SearchOperation for Copying {
     fn bounds(&self) -> BlockBox {
-        self.copy.shape.bounds()
+        let source = self.copy.shape.bounds();
+        let copies = self.copy.copies.as_ref();
+        copies.map_or(source, |copies| copies.bounds().union(&source))
+    }
+
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        let copies = self.copy.copies.as_ref()?;
+        copies.chunks_with(Some(self.copy.shape.bounds()))
     }
 
     fn reach(&self) -> Reach {
