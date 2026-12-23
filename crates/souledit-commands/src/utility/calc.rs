@@ -5,11 +5,12 @@ use std::hash::{BuildHasher, RandomState};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::random::PositionRandom;
 use souledit_core::expr::{ExprError, Expression, Memory, Place, Variables};
+use soulkit::arguments;
+use soulkit::command::Required;
+use soulkit::message::{Click, Message, Tone};
 
-use crate::common::args::{Required, arguments};
-use crate::common::message::{Click, Message, Tone};
 use crate::expression::{Formula, fault};
-use crate::{Command, Outcome, SenderKind};
+use crate::{Command, Outcome, SoulEdit};
 
 /// Nothing is known from outside.
 const NOTHING: Variables<'static> = Variables {
@@ -18,20 +19,12 @@ const NOTHING: Variables<'static> = Variables {
 };
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         expression: String = Required(Formula(NOTHING)),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/calc", "/calculate", "/eval", "/evaluate", "/solve"],
-    familiar: &[],
-    permission: "souledit.utility.calc",
-    sender: SenderKind::Any,
-    text: "utility.calc",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/calc", "/calculate", "/eval", "/evaluate", "/solve"], "souledit.utility.calc", |given, call| {
         let text = Input::read(given)?.expression;
         let typed = call.command.typed();
         Ok(Outcome::Later(Box::new(move |_| match value(&text) {
@@ -46,8 +39,9 @@ pub const COMMAND: Command = Command {
                 vec![fault.what.clone().tone(Tone::Error), fault.mark(&typed, &text)]
             }
         })))
-    },
-};
+    })
+.text("utility.calc")
+.takes(Input::PARAMS);
 
 fn value(text: &str) -> Result<f64, ExprError> {
     let expression = Expression::parse(text, NOTHING)?;

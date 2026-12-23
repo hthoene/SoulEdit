@@ -482,8 +482,8 @@ version = "0.1.0"
 dependencies = [
  "souledit-commands",
  "souledit-core",
- "soulshale-plugin",
- "soulshale-wasm-guest",
+ "soulkit",
+ "soulkit-server",
 ]
 
 [[package]]
@@ -493,7 +493,7 @@ dependencies = [
  "serde",
  "serde_json",
  "souledit-core",
- "toml",
+ "soulkit",
 ]
 
 [[package]]
@@ -506,6 +506,27 @@ dependencies = [
  "flate2",
  "lz4_flex",
  "souledit-core",
+ "soulkit",
+]
+
+[[package]]
+name = "soulkit"
+version = "0.1.1"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.1#8440f20f5a5d516ccc6a690975108da397dc262c"
+dependencies = [
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "soulkit-server"
+version = "0.1.1"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.1#8440f20f5a5d516ccc6a690975108da397dc262c"
+dependencies = [
+ "serde_json",
+ "soulkit",
+ "soulshale-plugin",
+ "soulshale-wasm-guest",
 ]
 
 [[package]]

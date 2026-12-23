@@ -6,14 +6,12 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 
-use souledit_commands::common::caller::{Caller, Tables, View, WorldName};
-use souledit_commands::common::config::Problem;
-use souledit_commands::common::message::Message;
-use souledit_commands::common::overrides;
 use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Slot};
-use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, Tell, edit};
+use souledit_commands::{
+    Host, NewEdit, NewReplay, Recording, Registry, SoulEdit, State, Tables, Tell, edit,
+};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
@@ -22,12 +20,14 @@ use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
 use souledit_core::parse::Context;
 use souledit_core::trace::{Ray, Sight, trace};
-use soulshale_plugin::abi::worlds::{ray_hit, raytrace_flag};
-use soulshale_plugin::prelude::*;
-use soulshale_plugin::{WorldHandle, info, raw, registry_entries, server, warn};
+use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
+use soulkit::files::Problem;
+use soulkit::message::Message;
+use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
+use soulkit_server::sdk::prelude::*;
+use soulkit_server::sdk::{registry_entries, server};
+use soulkit_server::{Soon, Texts, Who, who, worlds};
 
-use crate::common::exec;
-use crate::common::texts::Texts;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
 use crate::world::{Buffers, LiveWorld, Mobs, Protection, Trees};
@@ -37,6 +37,8 @@ use crate::world::{Buffers, LiveWorld, Mobs, Protection, Trees};
 pub struct Shared {
     /// Settings and sessions.
     pub state: Arc<State>,
+    /// Saves the sessions that have changed.
+    pub saving: Soon,
     /// All texts.
     pub texts: Texts,
     /// Known from `enable` on; no command runs earlier.
@@ -50,30 +52,16 @@ pub struct Shared {
 /// What needs the server to have started.
 #[derive(Debug)]
 pub struct Running {
-    /// Name and version of the server.
-    pub server: String,
-    /// Its blocks, biomes and entities.
+    /// The server's blocks, biomes and entities.
     pub tables: Tables,
     /// All edits.
     pub edits: Edits,
 }
 
 impl Shared {
-    /// Writes messages to the log.
-    pub fn log_problems(&self, problems: &[Problem]) {
-        for problem in problems {
-            warn!("{}", self.texts.plain(&problem.message()));
-        }
-    }
-
     /// Reads the texts an admin has changed. Touches files.
     pub fn read_texts(&self) -> Vec<Problem> {
-        let (changed, mut problems) = overrides::load(&self.state.texts());
-        match self.texts.change(&changed) {
-            Ok(unknown) => problems.extend(unknown),
-            Err(error) => warn!("The changed texts were not taken over: {error}"),
-        }
-        problems
+        self.texts.read(&self.state.texts())
     }
 }
 
@@ -150,7 +138,7 @@ impl Listener for Report {
     fn finished(&mut self, summary: &Summary) {
         if self.is_quiet {
             if let Some(line) = edit::finished_quietly(summary) {
-                self.server.hint(line);
+                self.server.hint(&line);
             }
             return;
         }
@@ -193,7 +181,7 @@ impl Replaying {
         let history = self.shared.state.sessions.history(&self.slot);
         let found = Cell::new(None);
         let is_loaded = |world: &str| {
-            found.set(find_world(world));
+            found.set(worlds::find(world));
             found.get().is_some()
         };
         let replay = self.steps.prepare(history, &running.names(), is_loaded)?;
@@ -204,7 +192,7 @@ impl Replaying {
             operation: replay.operation,
             entities: replay.entities,
             limit: None,
-            generate: self.shared.state.settings().generate_missing,
+            generate: self.shared.state.settings().chunks.generate_missing,
             // Of the one who has typed it, not of the one whose edits they are.
             allowed: self.server().allowed(world),
             recorder: Some(replay.recorder),
@@ -275,7 +263,7 @@ impl<P: Place> Server<P> {
 
     /// Orders an edit. It tells its result itself.
     pub fn start(&self, edit: NewEdit) {
-        let (Some(world), Some(running)) = (find_world(&edit.world), self.shared.running.get())
+        let (Some(world), Some(running)) = (worlds::find(&edit.world), self.shared.running.get())
         else {
             return self.send(vec![Message::new("common.edit.world-gone").arg(edit.world)]);
         };
@@ -387,81 +375,87 @@ impl<P: Place> Server<P> {
     }
 
     fn show_progress(&self, progress: &Progress, waiting: usize) {
-        self.hint(edit::progress(progress, waiting));
+        self.hint(&edit::progress(progress, waiting));
     }
 
     /// Shows a player a line above the hotbar.
-    pub fn hint(&self, line: Message) {
+    pub fn hint(&self, line: &Message) {
         if let Some(player) = self.player() {
             // Fails only when the player has left.
-            let _ = player.action_bar(self.shared.texts.text(line));
+            let text = self.shared.texts.text(line, Some(player.uuid()));
+            let _ = player.action_bar(text);
         }
     }
 
     /// Answers the sender. What command blocks and entities get goes to the log.
     pub fn send(&self, lines: Vec<Message>) {
-        for line in lines {
-            if let Sender::Player(uuid) = self.sender {
-                let player = Player::new(Uuid::from_u128(uuid));
-                // Fails only when the player has left.
-                let _ = player.send(self.shared.texts.text(line));
-            } else {
-                info!("{}", self.shared.texts.plain(&line));
-            }
-        }
+        self.shared.texts.send(self.sender, lines);
+    }
+
+    fn who(&self) -> Who<'_> {
+        Who::new(self.sender, self.place.owner())
     }
 
     fn player(&self) -> Option<Player> {
-        match self.sender {
-            Sender::Player(uuid) => Some(Player::new(Uuid::from_u128(uuid))),
-            _ => None,
-        }
+        self.who().player()
     }
 }
 
-impl<P: Place> Caller for Server<P> {
+impl<P: Place> Caller<SoulEdit> for Server<P> {
+    fn sender(&self) -> Sender {
+        self.sender
+    }
+
+    fn may(&self, node: &str) -> bool {
+        self.who().may(node)
+    }
+
     fn position(&self) -> Option<BlockPos> {
-        if let Sender::Block(_, [x, y, z]) = self.sender {
-            return Some(BlockPos::new(x, y, z));
-        }
-        let at = self.player()?.position().ok()?.pos;
-        Some(block(at))
+        self.who().position()
     }
 
     fn view(&self) -> Option<View> {
-        let at = self.player()?.position().ok()?;
-        Some(View {
-            yaw: at.yaw,
-            pitch: at.pitch,
-        })
+        self.who().view()
+    }
+
+    fn world(&self) -> Option<String> {
+        self.who().world()
     }
 
     fn worlds(&self) -> Vec<WorldName> {
-        let worlds = World::all().unwrap_or_default();
-        worlds.into_iter().filter_map(name).collect()
+        worlds::all()
     }
 
-    fn context(&self) -> Option<&Context> {
-        let context = self.context.get_or_init(|| {
+    fn players(&self) -> Vec<OnlinePlayer> {
+        who::online()
+    }
+
+    fn player(&self, name: &str) -> Option<OnlinePlayer> {
+        who::find(name)
+    }
+
+    fn own(&self) -> &Option<Context> {
+        self.context.get_or_init(|| {
             let tables = &self.shared.running.get()?.tables;
             let session = self.shared.state.sessions.get(self.sender);
             let world = session.with(|session| session.world.clone());
             let world = world.or_else(|| self.world()).unwrap_or_default();
             Some(session.with(|session| session.context(tables, &world, self.seed)))
-        });
-        context.as_ref()
+        })
+    }
+
+    fn about(&self) -> About {
+        who::about("souledit")
+    }
+
+    fn reload_texts(&self) -> Vec<Problem> {
+        self.shared.read_texts()
     }
 }
 
 /// A random number. The standard library draws the keys of its hashers at random.
 fn random() -> u64 {
     RandomState::new().hash_one(())
-}
-
-/// The loaded world with this dimension.
-fn find_world(id: &str) -> Option<World> {
-    let mut worlds = World::all().ok()?.into_iter();
-    worlds.find(|&world| name(world).is_some_and(|found| found.id == id))
 }
 
 /// A number for each sender. Those of players and entities are their UUIDs, which are random;
@@ -478,75 +472,7 @@ fn session(sender: Sender) -> SessionId {
     })
 }
 
-/// A world by the number `input` makes of it for command blocks.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the number holds two of 32 bits"
-)]
-fn handle(world: u64) -> WorldHandle {
-    WorldHandle {
-        index: (world >> 32) as u32,
-        generation: world as u32,
-    }
-}
-
-/// The id of a loaded world.
-pub fn world_id(world: WorldHandle) -> Option<String> {
-    name(World(world)).map(|world| world.id)
-}
-
-fn name(world: World) -> Option<WorldName> {
-    let names = raw::strings(|name| {
-        world.info(|info| {
-            name(&info.dimension);
-            name(&info.folder);
-        })
-    });
-    let [id, folder] = names.ok()?.try_into().ok()?;
-    Some(WorldName { id, folder })
-}
-
-/// The block a position is in.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "a cast to a smaller number stops at its limits"
-)]
-pub fn block(at: Vec3) -> BlockPos {
-    BlockPos::new(
-        at.x.floor() as i32,
-        at.y.floor() as i32,
-        at.z.floor() as i32,
-    )
-}
-
 impl<P: Place> Host for Server<P> {
-    fn about(&self) -> About {
-        About {
-            version: env!("CARGO_PKG_VERSION"),
-            format: exec::FORMAT,
-            server: self
-                .shared
-                .running
-                .get()
-                .map(|running| running.server.clone())
-                .unwrap_or_default(),
-        }
-    }
-
-    fn may(&self, node: &str) -> bool {
-        // The console may do everything, and so may command blocks once they are switched on.
-        self.player()
-            .is_none_or(|player| player.has_permission(node).unwrap_or(false))
-    }
-
-    fn world(&self) -> Option<String> {
-        let world = match self.sender {
-            Sender::Block(world, _) => handle(world),
-            _ => self.player()?.position().ok()?.world,
-        };
-        world_id(world)
-    }
-
     fn now_ms(&self) -> u64 {
         u64::try_from(self.shared.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
@@ -627,16 +553,11 @@ impl<P: Place> Host for Server<P> {
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {
         let mut heights = None;
-        let info = find_world(world)?.info(|info| {
+        let info = worlds::find(world)?.info(|info| {
             let height = i32::try_from(info.height).unwrap_or(0);
             heights = Some(info.min_y..=info.min_y.saturating_add(height) - 1);
         });
         info.ok().and(heights)
-    }
-
-    fn player(&self, name: &str) -> Option<Sender> {
-        let player = Player::find(name).ok()?;
-        Some(Sender::Player(player.uuid().to_u128()))
     }
 
     fn waiting(&self, whose: Sender) -> usize {
@@ -646,9 +567,5 @@ impl<P: Place> Host for Server<P> {
 
     fn cancel(&self, whose: Sender) -> Option<usize> {
         self.shared.running.get()?.edits.cancel(session(whose))
-    }
-
-    fn reload_texts(&self) -> Vec<Problem> {
-        self.shared.read_texts()
     }
 }

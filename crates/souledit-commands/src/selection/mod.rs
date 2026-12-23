@@ -5,9 +5,11 @@ mod fuzzy;
 #[cfg(test)]
 mod tests;
 
-use crate::common::spec::area;
+use soulkit::area;
 
-area! {
+use crate::Command;
+
+area! { Command:
     chunk, contract, drawsel, expand, hpos1, hpos2, inset, outset, pos, pos1, pos2, sel, shift,
     size, toggleeditwand, wand,
 }

@@ -5,6 +5,7 @@
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
 export PROFILE=${PROFILE:-release}
+ID=$(python3 scripts/project.py id) || exit 1
 
 # The packer of the same soulshale-wasm commit as the guest in Cargo.lock, built once.
 # A debug build: it is ready sooner, and packing takes no time.
@@ -22,7 +23,7 @@ native() {
 }
 
 component() {
-    packer && wasm build --profile "$PROFILE" && python3 scripts/bundle.py wasm "$PACKER"
+    packer && wasm build --profile "$PROFILE" -p "$ID" && python3 scripts/bundle.py wasm "$PACKER"
 }
 
 case ${1:-} in

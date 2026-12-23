@@ -1,17 +1,10 @@
 //! `//confirm`: runs the command that waits for it.
 
-use crate::common::message::Message;
-use crate::{Command, Failure, SenderKind};
+use soulkit::message::Message;
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/confirm"],
-    familiar: &[],
-    permission: "souledit.confirm",
-    sender: SenderKind::Any,
-    text: "general.confirm",
-    params: &[],
-    run: |_, call| {
+use crate::{Command, Failure, };
+
+pub const COMMAND: Command = Command::with(&["/confirm"], "souledit.confirm", |_, call| {
         let now_ms = call.host.now_ms();
         let waiting = call.session.change(|session| session.waiting.take());
         Err(match waiting {
@@ -20,5 +13,5 @@ pub const COMMAND: Command = Command {
             }
             _ => Message::new("general.confirm.nothing").into(),
         })
-    },
-};
+    })
+.text("general.confirm");

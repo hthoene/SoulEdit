@@ -1,0 +1,29 @@
+# What the server tests need inside a server and as a player. Not part of the plugin's workspace, so
+# that its checks stay fast. `scripts/server.py` builds it.
+[workspace]
+
+[package]
+name = "tester"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# A plugin that writes down every tick.
+[lib]
+name = "probe"
+crate-type = ["cdylib"]
+
+# A player who does what stdin says.
+[[bin]]
+name = "player"
+path = "src/player.rs"
+
+[dependencies]
+# The commit of the plugin's SDK.
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale", rev = "a609e2e48f6e94fc8b5ad57a520ee400d2973df6" }
+soulshale-protocol = { git = "https://github.com/hthoene/soulshale", rev = "a609e2e48f6e94fc8b5ad57a520ee400d2973df6" }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"

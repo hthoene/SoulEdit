@@ -8,9 +8,9 @@ use souledit_core::common::biome::BiomeId;
 use souledit_core::common::pos::{ChunkPos, SECTION_BLOCKS};
 use souledit_core::common::section::{Section, SectionContent};
 use souledit_core::common::state::StateId;
-use soulshale_plugin::abi::chunks::{ChunkData, ChunkSection};
-use soulshale_plugin::abi::{ByteSink, Bytes, ItemsMut, block_state};
-use soulshale_plugin::{Ctx, Error, Result, WorldHandle, raw, record_size};
+use soulkit_server::sdk::abi::chunks::{ChunkData, ChunkSection};
+use soulkit_server::sdk::abi::{ByteSink, Bytes, ItemsMut, block_state};
+use soulkit_server::sdk::{Ctx, Error, Result, WorldHandle, raw, record_size};
 
 /// `batch_flag::REPLACE_BLOCK_ENTITIES`, since 1.5 of the interface; the pinned SDK is older than
 /// the oldest supported server.

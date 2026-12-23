@@ -5,18 +5,20 @@ use std::sync::Arc;
 use souledit_core::common::shape::{Cylinder, Shape, Shell};
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
+use soulkit::arguments;
+use soulkit::command::{Or, Required, Switch};
+use soulkit::command::kind::{SIZE, Whole};
+use soulkit::message::Message;
 
 use super::{Brush, binds, checked_size};
 use crate::blocks::BlockPattern;
-use crate::common::args::{Or, Required, Switch, arguments};
-use crate::common::kind::{SIZE, Whole};
-use crate::common::message::Message;
+use crate::SoulEdit;
 
 /// The radius when none is typed.
 const RADIUS: f64 = 2.0;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
         radius: f64 = Or(SIZE, "2"),
         height: i32 = Or(Whole(-10_000, 10_000), "1"),

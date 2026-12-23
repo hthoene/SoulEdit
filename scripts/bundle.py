@@ -13,7 +13,7 @@ import tempfile
 import tomllib
 import zipfile
 
-from project import ID, ROOT, TARGET, VERSION, run
+from project import ID, PLUGIN, ROOT, TARGET, VERSION, run
 
 DIST = ROOT / "dist"
 PROFILE = os.environ.get("PROFILE", "release")
@@ -22,13 +22,13 @@ WASM = DIST / f"{ID}.wasm"
 
 
 def manifest(name):
-    return (ROOT / "package" / name).read_text().replace("@version@", VERSION)
+    return (PLUGIN / "package" / name).read_text().replace("@version@", VERSION)
 
 
 def languages():
-    """One file per language, merged from lang/<area>/<locale>.json."""
+    """One file per language, merged from all <locale>.json below lang/."""
     merged = {}
-    for file in sorted((ROOT / "lang").glob("*/*.json")):
+    for file in sorted((PLUGIN / "lang").rglob("*.json")):
         texts = merged.setdefault(file.stem, {})
         for key, text in json.loads(file.read_text()).items():
             if key in texts:

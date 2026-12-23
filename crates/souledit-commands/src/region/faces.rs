@@ -5,18 +5,19 @@ use std::sync::Arc;
 use souledit_core::common::shape::Shell;
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
+use soulkit::arguments;
+use soulkit::command::Required;
 
-use crate::Command;
+use crate::{Command, SoulEdit};
 use crate::blocks::BlockPattern;
-use crate::common::args::{Required, arguments};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
     }
 }
 
-pub const COMMAND: Command = Command::new(
+pub const COMMAND: Command = Command::with(
     &["/faces", "/outline"],
     "souledit.region.faces",
     |given, call| {

@@ -5,24 +5,25 @@ mod steps;
 mod tests;
 
 use souledit_core::history::Direction;
+use soulkit::command::caller::OnlinePlayer;
+use soulkit::command::kind::{OnePlayer, Whole};
+use soulkit::command::{Optional, Or};
+use soulkit::{area, arguments};
 
-use crate::common::args::{Optional, Or, Reader, arguments};
-use crate::common::kind::{Whole, Word};
-use crate::common::spec::area;
-use crate::{Answer, Call, NewReplay, Outcome};
+use crate::{Answer, Call, Command, NewReplay, Outcome, Reader, SoulEdit};
 
 pub use steps::{Steps, cleared};
 
-area! { clearhistory, redo, undo }
+area! { Command: clearhistory, redo, undo }
 
 /// Each edit is an order of its own, so there has to be an end.
 const MOST: u32 = 10_000;
 
 arguments! {
     /// The arguments of `//undo` and `//redo`.
-    struct Which {
+    struct Which for SoulEdit {
         times: u32 = Or(Whole(1_u32, MOST), "1"),
-        player: Option<String> = Optional(Word),
+        player: Option<OnlinePlayer> = Optional(OnePlayer),
     }
 }
 

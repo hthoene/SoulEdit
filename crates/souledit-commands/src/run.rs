@@ -4,16 +4,15 @@ use std::sync::Arc;
 
 use souledit_core::common::context::Context;
 use souledit_core::common::pos::BlockPos;
+use soulkit::command::caller::OnlinePlayer;
+use soulkit::command::spec::SenderKind;
+use soulkit::command::{self, Caller, Sender};
+use soulkit::message::{Click, Message, Tone};
 
-use crate::common::args::Reader;
-use crate::common::fault::Fault;
-use crate::common::message::{Click, Message, Tone};
-use crate::common::spec::SenderKind;
-use crate::common::suggest::{self, Suggestions};
 use crate::limits::{Limit, Limits};
-use crate::session::{Sender, Slot, Waiting, Which};
+use crate::session::{Slot, Waiting, Which};
 use crate::settings::Settings;
-use crate::{Command, Failure, Group, Host, Outcome, Root, State, brush, general, selection};
+use crate::{Command, Failure, Host, Outcome, Reader, SoulEdit, State, brush, selection};
 
 /// How long a command waits for `//confirm`.
 const CONFIRM_MS: u64 = 30_000;
@@ -71,21 +70,17 @@ impl Call<'_> {
 
     /// Whom a command is about: the player it names, which needs a permission of its own, or the
     /// sender.
-    pub fn whose(&self, name: Option<String>, permission: &str) -> Result<Sender, Failure> {
-        let Some(name) = name else {
-            return Ok(self.sender);
-        };
-        if !self.host.may(permission) {
-            return Err(Message::new("common.not-others").into());
+    pub fn whose(&self, named: Option<OnlinePlayer>, permission: &str) -> Result<Sender, Message> {
+        match named {
+            None => Ok(self.sender),
+            Some(player) if self.host.may(permission) => Ok(Sender::Player(player.id)),
+            Some(_) => Err(Message::new("common.not-others")),
         }
-        let player = self.host.player(&name);
-        Ok(player.ok_or_else(|| Fault::all(&name, Message::new("common.no-player")))?)
     }
 
     /// What the patterns and masks of the command refer to.
     pub fn context(&self) -> Result<&Context, Message> {
-        let context = self.host.context();
-        context.ok_or_else(|| Message::new("common.starting"))
+        context_of(self.host)
     }
 
     /// Lets a command go on only after `//confirm`. `why` says what is about to happen.
@@ -96,6 +91,12 @@ impl Call<'_> {
             Err(Failure::Confirm(why()))
         }
     }
+}
+
+/// What the patterns and masks of a caller refer to.
+pub fn context_of(caller: &dyn Caller<SoulEdit>) -> Result<&Context, Message> {
+    let context = caller.own().as_ref();
+    context.ok_or_else(|| Message::new("common.starting"))
 }
 
 /// Runs a command. `line` is everything behind its name.
@@ -162,9 +163,10 @@ pub fn use_brush(item: &str, sender: Sender, state: &Arc<State>, host: &dyn Host
         .and_then(|call| brush::stroke(&call, brush, &binding, item));
     match outcome {
         Ok(outcome) => outcome,
-        Err(Failure::Typed(Fault { what, .. }) | Failure::Refused(what)) => hint(what),
+        Err(Failure::Wrong(command::Failure::Typed(fault))) => hint(fault.what),
+        Err(Failure::Wrong(command::Failure::Refused(what))) => hint(what),
         // A brush asks for no confirmation.
-        Err(Failure::Confirm(_) | Failure::Confirmed(..)) => Outcome::Reply(Vec::new()),
+        Err(_) => Outcome::Reply(Vec::new()),
     }
 }
 
@@ -181,7 +183,7 @@ fn prepare<'a>(
         Sender::Console | Sender::Player(_) if !host.may(command.permission) => {
             return Err(Message::new("common.unknown-command").into());
         }
-        Sender::Block(..) | Sender::Entity(_) if !settings.command_blocks => {
+        Sender::Block(..) | Sender::Entity(_) if !settings.senders.command_blocks => {
             return Err(Message::new("common.no-command-blocks").into());
         }
         _ => {}
@@ -231,7 +233,7 @@ fn attempt(
 
 fn explain(command: &Command, line: &str, failure: Failure) -> Outcome {
     let lines = match failure {
-        Failure::Typed(fault) => explain_fault(command, line, &fault),
+        Failure::Wrong(failure) => command::run::explain(command, line, &failure),
         Failure::Confirm(why) => {
             let click = Message::text("//confirm")
                 .tone(Tone::Accent)
@@ -243,80 +245,32 @@ fn explain(command: &Command, line: &str, failure: Failure) -> Outcome {
                     .arg(CONFIRM_MS / 1000),
             ]
         }
-        Failure::Refused(message) => vec![message.tone(Tone::Error)],
         // Only `//confirm` says so, and what it has confirmed is never `//confirm`.
         Failure::Confirmed(..) => Vec::new(),
     };
     Outcome::Reply(lines)
 }
 
-fn explain_fault(command: &Command, line: &str, fault: &Fault) -> Vec<Message> {
-    let typed = command.typed();
-    let usage = Message::text(format!("{typed}{}", command.usage()))
-        .tone(Tone::Accent)
-        .click(Click::Suggest(format!("{typed} ")));
-    vec![
-        fault.what.clone().tone(Tone::Error),
-        fault.mark(&typed, line),
-        Message::new("common.usage").arg(usage),
-    ]
-}
-
-/// Runs a group without a command behind it: lists its commands.
-pub fn run_group(group: &'static Group, host: &dyn Host) -> Outcome {
-    Outcome::Reply(general::group_overview(group, host))
-}
-
-/// What can stand at the end of a command. `line` is everything behind its name.
-pub fn suggest(command: &Command, line: &str, host: &dyn Host) -> Suggestions {
-    if host.may(command.permission) {
-        suggest::suggest(command.params, line, host)
-    } else {
-        Suggestions::default()
-    }
-}
-
-impl Root<crate::Handler> {
-    /// The command a line runs, and where its arguments start. `rest` is everything behind the
-    /// first word.
-    pub fn command(&self, rest: &str) -> Option<(&'static Command, usize)> {
-        match self {
-            Self::Command(command) => Some((command, 0)),
-            Self::Group(_, commands) => {
-                let (name, _) = rest.split_once(' ')?;
-                let command = commands.iter().find(|c| c.names.contains(&name))?;
-                Some((command, name.len() + 1))
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use crate::common::args::{Param, Required};
-    use crate::common::kind::Whole;
+    use soulkit::command::Required;
+    use soulkit::command::kind::Whole;
+
     use crate::testing::Server;
-    use crate::{Answer, Command, Outcome, SenderKind};
+    use crate::{Command, Outcome, Param};
 
     use super::*;
 
-    static DELETE: Command = Command {
-        group: None,
-        names: &["/delete"],
-        familiar: &[],
-        permission: "souledit.delete",
-        sender: SenderKind::Any,
-        text: "general.version",
-        params: &[Param {
-            name: "count",
-            shape: &Required(Whole(1_u8, 9)),
-        }],
-        run: |given, call| -> Answer {
-            let count = given.next(&Required(Whole(1_u8, 9)))?;
-            call.confirm(|| Message::text(format!("deletes {count}")))?;
-            Ok(Outcome::reply(Message::text(format!("deleted {count}"))))
-        },
-    };
+    static DELETE: Command = Command::with(&["/delete"], "souledit.delete", |given, call| {
+        let count = given.next(&Required(Whole(1_u8, 9)))?;
+        call.confirm(|| Message::text(format!("deletes {count}")))?;
+        Ok(Outcome::reply(Message::text(format!("deleted {count}"))))
+    })
+    .text("general.version")
+    .takes(&[Param {
+        name: "count",
+        shape: &Required(Whole(1_u8, 9)),
+    }]);
 
     #[test]
     fn faults_show_place_and_usage() {

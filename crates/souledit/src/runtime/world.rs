@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Instant;
 
 use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
@@ -10,11 +11,11 @@ use souledit_core::engine::{
     Summary, Urgency,
 };
 use souledit_core::world::WorldError;
-use soulshale_plugin::{Ctx, Result, WorldHandle, error, raw, server};
+use soulkit_server::sdk::{Ctx, Result, WorldHandle, error, raw, server};
 
 use super::{Listener, Start};
-use crate::common::exec::Background;
 use crate::world::{Arrivals, Buffers, LiveWorld};
+use soulkit_server::Background;
 
 /// Ticks between two reports of progress.
 const PROGRESS_TICKS: u32 = 20;
@@ -70,6 +71,8 @@ pub struct Slice {
 #[derive(Debug)]
 struct Worker {
     background: Background,
+    /// The beginning of the clock.
+    started: Instant,
     edits: Weak<WorldEdits>,
 }
 
@@ -94,7 +97,7 @@ impl Executor for Worker {
     }
 
     fn now_ns(&self) -> u64 {
-        self.background.now_ns()
+        u64::try_from(self.started.elapsed().as_nanos()).unwrap_or(u64::MAX)
     }
 }
 
@@ -114,6 +117,7 @@ impl WorldEdits {
                     engine: Engine::new(
                         Worker {
                             background,
+                            started: Instant::now(),
                             edits: Weak::clone(edits),
                         },
                         memory,

@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use souledit_commands::common::caller::Tables;
+use souledit_commands::Tables;
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::state::{
     DataVersion, Fact, StateId, StateInfo, StateTable, StateTableBuilder,
 };
-use soulshale_plugin::abi::data::block_type_flag as flag;
-use soulshale_plugin::{BlockPos, Error, Key, Result, block_type, raw, registry_entries};
-use soulshale_plugin::{registry_tags, tag_entries};
+use soulkit_server::sdk::abi::data::block_type_flag as flag;
+use soulkit_server::sdk::{BlockPos, Error, Key, Result, block_type, raw, registry_entries};
+use soulkit_server::sdk::{registry_tags, tag_entries};
 
 const BLOCKS: &str = "minecraft:block";
 const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];

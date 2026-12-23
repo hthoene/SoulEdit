@@ -5,15 +5,17 @@ use std::sync::Arc;
 use souledit_core::common::state::Fact;
 use souledit_core::mask::MaskPlan;
 use souledit_core::op::{Blend, Operation};
+use soulkit::arguments;
+use soulkit::command::{Or, Setting, Switch};
+use soulkit::command::kind::{SIZE, Whole};
 
 use super::shape::BrushShape;
 use super::{Brush, binds};
 use crate::blocks::BlockMask;
-use crate::common::args::{Or, Setting, Switch, arguments};
-use crate::common::kind::{SIZE, Whole};
+use crate::SoulEdit;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         radius: f64 = Or(SIZE, "5"),
         difference: u32 = Or(Whole(0_u32, 26), "1"),
         only_air: bool = Switch('a'),

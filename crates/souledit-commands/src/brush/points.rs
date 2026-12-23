@@ -6,9 +6,9 @@ use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::{Path, Shape, Shell};
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
+use soulkit::message::Message;
 
 use super::{Stroked, Target};
-use crate::common::message::Message;
 use crate::edit::Region;
 use crate::session::Points;
 use crate::{Call, Failure};

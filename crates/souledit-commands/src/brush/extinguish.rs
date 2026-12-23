@@ -6,15 +6,17 @@ use souledit_core::common::state::{StateSet, StateTable};
 use souledit_core::mask::MaskPlan;
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Single;
+use soulkit::arguments;
+use soulkit::command::Or;
+use soulkit::command::kind::SIZE;
 
 use super::shape::BrushShape;
 use super::{Brush, binds};
 use crate::clipboard::air;
-use crate::common::args::{Or, arguments};
-use crate::common::kind::SIZE;
+use crate::SoulEdit;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         radius: f64 = Or(SIZE, "5"),
     }
 }

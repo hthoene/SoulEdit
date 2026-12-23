@@ -6,17 +6,19 @@ use souledit_core::common::shape::{Ellipsoid, Shape, Shell};
 use souledit_core::common::state::Fact;
 use souledit_core::op::{FallingFill, Fill, Operation};
 use souledit_core::pattern::Pattern;
+use soulkit::arguments;
+use soulkit::command::{Or, Required, Switch};
+use soulkit::command::kind::SIZE;
 
 use super::{Brush, binds, checked_size};
 use crate::blocks::BlockPattern;
-use crate::common::args::{Or, Required, Switch, arguments};
-use crate::common::kind::SIZE;
+use crate::SoulEdit;
 
 /// The radius when none is typed.
 const RADIUS: f64 = 2.0;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
         radius: f64 = Or(SIZE, "2"),
         hollow: bool = Switch('h'),

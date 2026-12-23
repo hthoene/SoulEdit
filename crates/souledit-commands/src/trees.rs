@@ -2,11 +2,10 @@
 
 use souledit_core::common::state::{Fact, StateSet, StateTable};
 
-use crate::common::caller::Caller;
-use crate::common::fault::Fault;
-use crate::common::kind::Kind;
-use crate::common::message::Message;
-use crate::common::suggest::Offers;
+use soulkit::command::{Caller, Fault, Kind, Offers};
+use soulkit::message::Message;
+
+use crate::SoulEdit;
 
 /// What a tree grows on, by tags of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,10 +170,10 @@ pub fn loose(table: &StateTable) -> StateSet {
     loose
 }
 
-impl Kind for OneTree {
+impl Kind<SoulEdit> for OneTree {
     type Value = Tree;
 
-    fn parse(&self, text: &str, _: &dyn Caller) -> Result<Tree, Fault> {
+    fn parse(&self, text: &str, _: &dyn Caller<SoulEdit>) -> Result<Tree, Fault> {
         let name = text.to_ascii_lowercase();
         let mut kinds = KINDS.iter();
         if let Some((_, features, ground)) = kinds.find(|(names, ..)| names.contains(&&*name)) {
@@ -201,7 +200,7 @@ impl Kind for OneTree {
         })
     }
 
-    fn suggest(&self, _: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, _: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         for name in KINDS.iter().filter_map(|(names, ..)| names.first()) {
             offers.add(name);
         }

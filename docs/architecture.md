@@ -51,19 +51,19 @@ flowchart TD
     plugin["souledit (cdylib)<br/>server adapter, executor, events"]
     commands["souledit-commands (rlib)<br/>commands, sessions, brushes, texts"]
     core["souledit-core (rlib)<br/>engine, data types, shapes, patterns, history, formats"]
-    sdk["soulshale-plugin (SDK)"]
-    guest["soulshale-wasm-guest<br/>(wasm32 only)"]
-    plugin --> commands --> core
+    kit["soulkit (library)<br/>commands, settings, messages, files, positions"]
+    server["soulkit-server (library)<br/>brings the SDK and, on wasm32 only, the guest"]
+    plugin --> commands --> core --> kit
     plugin --> core
-    plugin --> sdk
-    plugin -.-> guest
+    commands --> kit
+    plugin --> server --> kit
 ```
 
 | Crate | Responsibility | May depend on | Must not |
 |---|---|---|---|
-| `souledit-core` | Block data, shapes, masks, patterns, expressions, operations, the edit engine as a state machine, history, clipboard, schematic formats, NBT | small permissive crates: `lz4_flex`, `flate2` (pure Rust backend), `crc32fast`, `rustc-hash`, `png` | Soulshale, clocks, threads, global state; `unsafe` (`forbid`) |
-| `souledit-commands` | Command definitions and their logic, argument parser, suggestions, sessions, brushes and tools, limits, configuration types, message keys | `souledit-core`, `serde`, `toml`, `serde_json` | Soulshale; `unsafe` (`forbid`) |
-| `souledit` | Implements the ports of the other two with the SDK: world access, executor, commands, events, permissions, texts, placeholders, protection | both, `soulshale-plugin`; on wasm32 also `soulshale-wasm-guest` | game logic, parsing, algorithms |
+| `souledit-core` | Block data, shapes, masks, patterns, expressions, operations, the edit engine as a state machine, history, clipboard, schematic formats, NBT | small permissive crates: `soulkit` without its features; `lz4_flex`, `flate2` (pure Rust backend), `crc32fast`, `rustc-hash`, `png` | Soulshale, clocks, threads, global state; `unsafe` (`forbid`) |
+| `souledit-commands` | Commands and their logic, argument types of our own, sessions, brushes and tools, limits, settings, message keys | `souledit-core`, `soulkit`, `serde`, `serde_json` | Soulshale; `unsafe` (`forbid`) |
+| `souledit` | Implements the ports of the other two with the SDK: world access, edits, commands, clicks, placeholders, protection | both, `soulkit`, `soulkit-server`, which hands on the SDK | game logic, parsing, algorithms |
 
 Files are read and written with `std::fs` in all three crates; it works natively and in the WASM folder `/data`. Paths come from the plugin crate.
 
@@ -71,7 +71,7 @@ Files are read and written with `std::fs` in all three crates; it works natively
 
 | `souledit-core` | Holds |
 |---|---|
-| `common::pos` | block, section and chunk positions, boxes, the index order `(y * 16 + z) * 16 + x` |
+| `common::pos` | block, section and chunk positions, boxes, the index order `(y * 16 + z) * 16 + x`; from SoulKit |
 | `common::state` | `StateId`, `StateTable` (names, properties, facts), `StateSet`, rotation and mirror tables |
 | `common::section` | `Section`, `BlockSet`, buffer pool |
 | `common::shape` | cuboid, ellipsoid, cylinder, polygon, hull, … |
@@ -87,33 +87,33 @@ Files are read and written with `std::fs` in all three crates; it works natively
 
 | `souledit-commands` | Holds |
 |---|---|
-| `common::spec`, `common::line` | command definitions, splitting and parsing of a line, usage, suggestions |
-| `common::config`, `common::message`, `common::limits` | typed settings, message keys and arguments, limit groups |
+| `run`, `host` | how our commands run: `Call`, `Outcome`, `Failure`, `//confirm`; what they ask of the server |
+| `settings`, `limits` | the settings of `config.toml`, limit groups |
 | `session` | session, bindings, persistence |
 | `region`, `selection`, `clipboard`, `schematic`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
 | `souledit` | Holds |
 |---|---|
-| `common::exec::{native,wasm}` | the compile-time seam of section 5 |
-| `common::{tables,rights,protection,texts,placeholders}` | filling the `StateTable`; permissions; protection; texts; placeholders |
-| `world` | the only place that reads and writes the world |
+| `server` | the server as the sender of a command sees it, and the answers to commands |
+| `tables` | filling the `StateTable` |
+| `world` | the only place that reads and writes the world; protection |
 | `runtime` | one engine per world and the task that calls it, the order of each session's edits over all worlds; chunk requests and tickets follow with 6b |
-| `input` | commands, clicks, hotbar, joins, locale changes |
+| `input`, `players` | commands and clicks; sessions that come and go |
 | `outline` | display of the selection |
 
-### Parts that further plugins could share
+### What comes from SoulKit
 
-More plugins follow in this project, SoulGuard first. Candidates for a shared library later are exactly the modules below `common`:
+[SoulKit](https://github.com/hthoene/SoulKit) is the library of all plugins of this project. SoulEdit has no copies of what is in it.
 
-| Part | SoulGuard would need it for |
-|---|---|
-| positions, shapes, `BlockSet` | regions, answers for whole areas |
-| command definitions, parser, suggestions, help | its own commands |
-| configuration, limits, messages, language files | the same handling for admins |
-| permissions, protection contract, placeholders, executor | the same behaviour on native and WASM |
-| lint configuration, check, package and benchmark scripts | taken over as files from work package 4 |
+| Part | What SoulEdit uses | What stays here |
+|---|---|---|
+| `soulkit::command` | descriptions, arguments, the reading of a line, faults with their place, suggestions, help | `Command::with` our own handler: a command gets a `Call` with session and settings and answers with our `Outcome`; masks, patterns, trees and formulas as argument types |
+| `soulkit::config` | `settings!`, reading with line numbers, the written file, reloading | the settings; the table for each limit group |
+| `soulkit::message`, `texts`, `files` | messages, changed texts, files that survive a crash | our texts in `lang/`; one of ours with a key of the library replaces it |
+| `soulkit::{pos, polygon}` | positions, boxes, the outline of polygons | `BlockSet`, sections, all shapes |
+| `soulkit_server` | names, permissions, suggestions, texts, what is known of a sender, background work, saving, the difference between native and WASM | edits, the world, protection, the outline |
 
-They stay in our three crates until a second plugin really needs them. To keep the later move cheap, one rule holds from the start: **a file below `common` imports only `common` and outside crates**, and never contains the name of the plugin; id and prefix come in as a value. One search in the quick check enforces it.
+SoulEdit uses the parts one by one and not `Kit`, because its commands need more than an answer: an edit with a history, a confirmation, a session that has to be loaded first. What a second plugin needs as well moves to SoulKit, never into a copy.
 
 ### Public seams
 
@@ -348,7 +348,7 @@ flowchart LR
 - **Cost of a column:** reserved with the worst case, 8 KiB per section for the old and as much for the new content. An edit whose waiting old sections take more than a quarter of the pool, that is 64 MiB or 8,192 sections, packs them, always in the background and never on the world's thread, and the difference is returned at once. Usual terrain needs 4 bits per block, 2 KiB per section; a section of one state needs 32 bytes. All smaller edits, and what is computed right away, are not packed at all and cost nothing extra.
 - **To disk** go packed sections as soon as those in memory take three quarters of the pool, that is for `//deform` over some hundred million blocks. The last quarter always remains for work in progress, so such an edit cannot block itself or others. Each edit has its own file in `plugins/souledit/temp/`, deleted with the edit; what a crash leaves goes with the next start. Jobs read single sections back when they need them, mostly from the system's cache of the disk. On a real server with `memory-mb = 16`, `//smooth 20` over 33 million random blocks put 10 MiB into the file, took 6 s, and the server did not grow **[M]**.
 - *Alternative: the history file.* It holds a section only once its change is computed, while an area is read as a whole before that, and nothing with `//fast on`.
-- **How the bounds are chosen:** N2 runs T1, T2, T5 and a large `//move` with 32 to 512 MiB, read-ahead of 5 to 40 ticks and 64 to 1,024 held chunks. The default is the smallest value that is at most 2 % slower than the best one. The numbers here are starting values **[A]**.
+- **How the bounds are chosen:** N2 runs T1, T2, T5 and a large `//move` with 32 to 512 MiB, read-ahead of 5 to 40 ticks and 64 to 1,024 held chunks. The default is the smallest value that is at most 2 % slower than the best one. **Result [M]:** no reason to change a default. Three runs of the same value differ by far more than 2 %, and neither the bound of the memory, a read-ahead of 5, 20 or 40 ticks, nor 16 or 256 chunks computed at once stood out from that. Edits of 10 million equal blocks peak at 5 to 10 MiB with every bound, so they never reach it. Only `//move` over itself was slower with 32 MiB (median 2.6 s) than with 64 (2.1 s) and 128 to 512 (1.8 to 1.9 s). To be repeated on a quiet machine after **[S3]**.
 - **No blockade:** every running edit is guaranteed the few columns its reach needs at once. If that is not possible for one more edit, it waits instead of starting.
 - **Reused buffers:** each worker has one set of buffers, each world one read and one write buffer of the SDK (576 KiB for 24 sections). After warm-up a block operation allocates nothing per section.
 
@@ -510,9 +510,9 @@ A format is a reader and a writer over a stream, with the clipboard's sections a
 
 ## 5. Native and WASM
 
-Both come from the same crates. The seam is one module of the plugin crate, chosen by `cfg(target_arch = "wasm32")`:
+Both come from the same crates. The seam is one file of `soulkit-server`, `target.rs`; values of our own that differ come from its `by_target`:
 
-| | `exec/native.rs` | `exec/wasm.rs` |
+| | native | WASM |
 |---|---|---|
 | Background jobs | `scheduler::run_async`, several at once; Soulshale provides as many plugin threads as it has workers | one job at a time from the same queue, in slices of 2 ms |
 | Workers | half of the cores, 1 to 8 (`engine.workers`) | constant 1 |
@@ -538,7 +538,7 @@ Both come from the same crates. The seam is one module of the plugin crate, chos
 
 ### 6.1 Commands
 
-- Each command is a constant description: names, arguments, flags, permission, sender, priority class, handler. Parser, usage, `//help`, suggestions, permission nodes and the reference in the documentation are generated from it.
+- Each command is a constant description: names, arguments, flags, permission, sender, priority class, handler. Parser, usage, `//help`, suggestions, permission nodes and the reference in the documentation are generated from it, by SoulKit.
 - The server's command tree only knows the name and one argument "rest of the line". Our own parser handles quotes, brackets, flags and positions for error marks.
 - Handlers get a snapshot of session and sender and return an `Outcome`.
 - Suggestions are answered off the tick, from the event `TabComplete`, which also knows where a text belongs. They only read the session and the tables. The WASM build answers from the command tree, on the tick, because an admin has to allow a WASM plugin the event first.
@@ -547,7 +547,7 @@ Both come from the same crates. The seam is one module of the plugin crate, chos
 
 ### 6.2 Sessions
 
-A session is a value behind one lock per player. The lock is held only to copy something out or in, never during a call into the server and never while an edit is computed. It is saved in the background after changes, at the latest 5 seconds later, and when the player leaves.
+A session is a value behind one lock per player. The lock is held only to copy something out or in, never during a call into the server and never while an edit is computed. It is saved in the background 5 seconds after a change, all changed ones at once, and when the player leaves.
 
 ### 6.3 Permissions and limits
 
@@ -605,7 +605,7 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 
 | New | File | One line in | Provides |
 |---|---|---|---|
-| Command | `commands/<area>/<name>.rs` | that area's `mod.rs` | description with the handler, built with `Command::new` |
+| Command | `commands/<area>/<name>.rs` | that area's `mod.rs` | description with the handler, built with `Command::with` |
 | Brush | `commands/brush/<name>.rs` | `brush/mod.rs` | arguments, which settings it accepts, function from a click to an `Operation` |
 | Tool | `commands/tool/<name>.rs` | `tool/mod.rs` | left and right click |
 | Named pattern | `core/pattern/named/<name>.rs` | `named/mod.rs` | arguments, "fill this set in this section" |
@@ -617,7 +617,7 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 
 The line is a small macro that declares the module and adds it to the list, for example `area! { set, replace, walls }`. Texts go into `lang/<area>/`.
 
-**New commands use the builder:** `Command::new(names, permission, run)`, then what differs from the default: `.within(&GROUP)`, `.text("region.walls")`, `.takes(Input::PARAMS)`, `.player()`, `.familiar(names)`. This is the form the shared library keeps. Descriptions written out as a structure stay valid, but no new ones are added.
+**A command** is `Command::with(names, permission, |given, call| …)`, then what differs from the default: `.within(&GROUP)`, `.text("region.walls")`, `.takes(Input::PARAMS)`, `.player()`, `.familiar(names)`. Its arguments are a structure of `arguments! { struct Input for SoulEdit { … } }`. There is no other form.
 
 ### 7.2 What comes for free
 
@@ -724,24 +724,26 @@ The quick check runs the first five in the affected crates. Server tests and ben
 
 ### 9.2 Performance targets
 
-Reference: the machine of the measurements, empty flat or normal world, 20 ticks per second, default settings. All targets are **provisional** until the measurements have their final figures and the first run of N2 exists. Targets on CPU time and memory are then binding; wall times need a quiet machine.
+Reference: the machine of the measurements, empty flat or normal world, 20 ticks per second, default settings. Targets on CPU time and memory are binding; wall times need a quiet machine.
+
+**What holds today** are medians of three runs of `scripts/bench.py` on 2026-12-23, with the lowest and highest in brackets: Soulshale 0.1.0-beta.37, Ryzen 9 5950X shared with other work, load 16 to 50. T2, T6 of T2 and T7b come from an earlier run at a load of 24 to 40, T9 from one at 60 to 98. T5 at the front was measured on its own, at a load of 45, with the rule of 2.6; the other values are from before that rule. T1 to T3, T6, T7, T7b and T9 depend on how Soulshale writes and are **provisional** until **[S3]**. Load matters: at 46 to 108 the same T1 took 4.0 to 12.1 s.
 
 | | Target now | Derivation | With S3 |
 |---|---|---|---|
-| T1 `//set stone`, 10 million blocks, loaded chunks | goal: 5 s. What holds today: 3.4 s, with changing light 5.0 to 7.3 s **[M]** | 10 M × 56 ns = 0.56 s, at 8 ms per tick 70 ticks = 3.5 s; with light 0.95 s, 6 s. The rest waits for the faster write in Soulshale **[S3]** | 1.5 s **[A]** |
-| T2 the same with 100 million | goal: 45 s. What holds today: 37 s, with changing light 71 s; at a load above 40 the budget shrinks and it took 61 to 119 s **[M]** | ten times T1; the rest as for T1 | 12 s **[A]** |
-| T3 tick time during T1 and T2 | goal: average at most 14 ms more, p95 below 40 ms, no tick above 50 ms because of us. What holds today: 14 to 17 ms more, p95 16 to 37 ms, up to 65 ms on the busiest machine; our part of a tick took at most 12 ms of CPU **[M]** | 8 ms plus the follow-up of the write, which takes about as much again today; the rest as for T1 | same |
-| **T4 brush up to 30,000 blocks, nothing else running** | visible after at most 2 ticks | section 2.5 | same |
-| **T5 the same brush while T2 runs** | p95 at most 2 ticks, p99 at most 3 | brushes first, reserved worker, no waiting where they meet (2.6). **Four players at the front of 20 million blocks, load 45 on 16 cores: median 48 ms, p95 90 ms, at most 115 ms; p95 2 ticks, p99 3. Before that a brush waited there for the huge edit: p95 1.8 s, at most 2.9 s [M]** | same |
-| T6 `//undo` of T1 | at most T1 | no compute | |
+| T1 `//set stone`, 10 million blocks, loaded chunks | goal: 5 s. What holds today: 3.8 s (3.2 to 4.0), with changing light 4.8 s (4.5 to 4.9), stone on grass 4.0 s (3.9 to 4.2) **[M]** | 10 M × 56 ns = 0.56 s, at 8 ms per tick 70 ticks = 3.5 s; with light 0.95 s, 6 s. The rest waits for the faster write in Soulshale **[S3]** | 1.5 s **[A]** |
+| T2 the same with 100 million | goal: 45 s. What holds today: 35 s (34 to 57); **missed with changing light: 66 s (50 to 69)** **[M]** | ten times T1; the rest as for T1 | 12 s **[A]** |
+| T3 tick time during T1 and T2 | goal: average at most 14 ms more, p95 below 40 ms, no tick above 50 ms because of us. What holds today: 12 to 14 ms more, p95 16 to 27 ms; the world's thread worked at most 31 ms in one tick. The longest tick took 39 ms in T1 and 263 ms in T2, where the thread waited for a processor **[M]** | 8 ms plus the follow-up of the write, which takes about as much again today; the rest as for T1 | same |
+| **T4 brush up to 30,000 blocks, nothing else running** | goal: visible after at most 2 ticks. **What holds today: p95 2 ticks, at most 3**; radius 15: median 80 ms, p95 108 ms, at most 151 ms **[M]** | section 2.5 | same |
+| **T5 the same brush while T2 runs** | goal: p95 at most 2 ticks, p99 at most 3. **What holds today next to the huge edit: p95 and p99 3 ticks**; median 80 ms, p95 113 ms, at most 191 ms **[M]**. **At its front, four players on 20 million blocks: p95 2 ticks, p99 3**; median 48 ms, p95 90 ms, at most 115 ms **[M]** | brushes first, reserved worker, no waiting where they meet (2.6). Before that a brush at the front waited for the huge edit: p95 1.8 s, at most 2.9 s **[M]** | same |
+| T6 `//undo` of T1 | goal: 5 s, as T1. What holds today: 3.3 s (3.2 to 3.6); of T2 36 s (31 to 58) **[M]** | no compute | |
 | T7 to T7c come second: they may not cost speed in T1 to T6 | | | |
-| **T7 peak memory of the server process** during T1, above the value before | goal: at most 64 MiB **[A]**. What holds today: 5 MiB as long as no light changes, 180 to 420 MiB with changing light **[M]** | the buffers and the chunks being worked on. The rest is one record in the server per block whose light changes; the goal needs smaller ones in Soulshale | |
-| **T7b the same during T2, and T2 in unloaded chunks** | goal: at most 128 MiB **[A]**, and not more for 200 million. What holds today in loaded chunks: 7 MiB as long as no light changes, up to 2.6 GiB with changing light **[M]** | our own part is bounded and does not grow with the edit; the rest as for T7. In 1,024 unloaded chunks: 5 to 10 MiB from disk, 60 MiB if they are new **[M]** | |
-| T7c memory of the plugin without work | at most 8 MiB, plus 16 KiB per player online **[A]** | 2.9 | |
+| **T7 peak memory of the server process** during T1, above the value before | goal: at most 64 MiB **[A]**. What holds today: 8 MiB (5 to 12) as long as no light changes; **missed with changing light: 129 MiB (126 to 139)**, up to 523 MiB on a busy machine **[M]** | the buffers and the chunks being worked on. The rest is one record in the server per block whose light changes; the goal needs smaller ones in Soulshale | |
+| **T7b the same during T2, and T2 in unloaded chunks** | goal: at most 128 MiB **[A]**, and not more for 200 million. What holds today in loaded chunks: 27 MiB (26 to 28) as long as no light changes; **missed with changing light: 1.5 GiB (0.2 to 2.3)** **[M]** | our own part is bounded and does not grow with the edit; the rest as for T7. In 1,024 unloaded chunks: 5 to 10 MiB from disk, 60 MiB if they are new **[M]** | |
+| T7c memory of the plugin without work | goal: at most 8 MiB, plus 16 KiB per player online **[A]**. What holds today: 3 MiB (-2 to 4); two servers alike differ by up to 10 MiB **[M]** | 2.9 | |
 | T7d allocations in the core per section, after warm-up | 0 for block operations | reused buffers | 0 |
-| T8 without work | no task per tick, no event handler that allocates | | |
-| T9 network, 10 million blocks | recorded, no target | 2.2 bytes per block and player compressed; 5 to 8 KiB per chunk, 0.1 bytes per block, when whole chunks change, since those are sent once (2.4) **[M]** | the same |
-| T10 WASM | half of the native speed, no callback above 25 ms | code at 60 to 80 % of native | |
+| T8 without work | goal: no task per tick, no event handler that allocates. What holds today: no call in 200 ticks with a player who stands still **[M]** | | |
+| T9 network, 10 million blocks | recorded, no target. What a player in the middle gets today: 0.02 bytes per block with changing light, 0.01 without, 0.08 for a mix of two blocks **[M]** | 2.2 bytes per block and player compressed; 5 to 8 KiB per chunk, 0.1 bytes per block, when whole chunks change, since those are sent once (2.4) **[M]** | the same |
+| T10 WASM | goal: half of the native speed, no callback above 25 ms. What holds today: T1 4.0 s (4.0 to 4.3), with changing light 5.0 s (5.0 to 6.4), T4 as native. In one of nine runs of T1 a callback took longer than 25 ms, at a load of 57 to 84 **[M]** | code at 60 to 80 % of native | |
 
 Core, per thread **[A]**: full section with one block below 1 µs; `//replace` with a state mask below 2 µs per section; random mix below 8 ns per block; neighbour mask below 2 ns; simple expression below 40 ns; history record below 15 µs per section.
 
@@ -749,8 +751,13 @@ Core, per thread **[A]**: full section with one block below 1 µs; `//replace` w
 
 - **Core, speed:** benchmarks with `criterion`; the numbers of the reference machine are kept in the repository. More than 15 % slower needs a reason in the change.
 - **Core, memory:** the benchmarks and one test run with an allocator that counts calls and peak bytes. The test fails if a block operation allocates per section or an edit in `sim` exceeds its pool; this makes the memory bound part of the normal checks.
-- **Server:** `scripts/bench-server.sh` starts a server, runs T1 to T9 and writes a table: tick times from `tick_times`, CPU time of the world's thread, peak memory (`VmHWM` of the process, reset before each run, next to the engine's own count), bytes sent to a bot. Every run starts from the same prepared world and repeats three times. The brush test clicks every 5 ticks for a minute while T2 runs, and measures the ticks until the block arrives at the bot.
-- **Base:** work package 4 lays only the small part: one `criterion` benchmark, the counting allocator, and a script that starts the server with the plugin, runs one command and prints tick time and peak memory. N2 adds the scenarios.
+- **Server:** `scripts/bench.py` starts servers, runs the scenarios of `scripts/scenarios.py` and prints every value with median, range and target. A run begins with a new world and repeats three times. `--wasm` runs the same with the other build. The load of the machine and the time its processes wait for a processor stand beside the results, and `target/bench/` keeps every single value, so that later runs can be compared.
+  - A second plugin, the probe, writes down each tick: its length, and how long the world's thread worked and how long it waited for a processor. So a slow tick can be told from a busy machine.
+  - Memory is `VmHWM` of the process, reset before each edit; the light computed after an edit counts with it.
+  - A player program clicks every 4 to 6 ticks, at any point of a tick, with nine brushes of nine colours. The colour tells which click a block belongs to. A tick counts when it begins between the click and the arrival of the last block at the player.
+  - `scripts/server.py test` checks with the same players that both builds do what they should.
+  - A new scenario is one function and one line in `scenarios.py`, which also lists those that wait for a feature.
+  - Bounds that are constants of the engine, such as the read-ahead, are compared by building a package with another value and passing it as `--package`.
 - Every change to `engine`, `section`, `mask`, `pattern` or `world` states before and after.
 
 ---
@@ -833,7 +840,7 @@ Brushes thus start directly after the first working edit, with nothing left to m
 
 | Folder | Owner in step 2 and 3 |
 |---|---|
-| `core/engine`, `plugin/world`, `plugin/runtime`, `plugin/common/exec` | 6a, 6b |
+| `core/engine`, `plugin/world`, `plugin/runtime` | 6a, 6b |
 | `core/history` | 7 |
 | `core/mask`, `core/pattern` | 9a |
 | `core/common/shape`, `commands/selection`, `plugin/outline` | 8a, 8b |

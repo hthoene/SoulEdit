@@ -1,126 +1,16 @@
-//! The settings of `config.toml`.
+//! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
+//! and the defaults come from that.
 
-use std::path::Path;
-use std::{fs, io};
+use soulkit::config::{Choice, Id, Switch, Whole};
+use soulkit::settings;
 
-use crate::common::config::{Problem, Reader};
-use crate::common::message::Message;
 use crate::limits::LimitGroups;
 
 /// The name of the file.
-const FILE: &str = "config.toml";
-/// The file as it is written when there is none.
-const DEFAULT_FILE: &str = include_str!("../../../package/config.toml");
-/// The newest `config-version` we know.
-const VERSION: u32 = 1;
+pub const FILE: &str = "config.toml";
 
-/// All settings. A new one is a field, its default, a line in `read` and an entry in
-/// `package/config.toml`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "independent switches of an admin"
-)]
-pub struct Settings {
-    /// `commands.familiar-names`: whether names known from elsewhere are registered.
-    pub familiar_names: bool,
-    /// `senders.command-blocks`: whether senders other than players and the console are served.
-    pub command_blocks: bool,
-    /// `session.keep-days`: days until the session of a player who does not come back is deleted.
-    pub keep_days: u32,
-    /// `side-effects.neighbors`: whether the blocks around an edit react to it.
-    pub neighbors: bool,
-    /// `chunks.generate-missing`: whether edits generate chunks that never were.
-    pub generate_missing: bool,
-    /// `fast.mode`: what `//fast` does.
-    pub fast_mode: FastMode,
-    /// `protection.region-restrictions`: whether edits leave out what a protection plugin does not
-    /// allow the player.
-    pub region_restrictions: bool,
-    /// `engine`: the time and memory of edits.
-    pub engine: Engine,
-    /// `clipboard.memory-mb`: the most memory of all clipboards together; 0 for the default of the
-    /// build. Changes take effect after a restart.
-    pub clipboard_mb: u32,
-    /// `wand` and `selection`: how areas are selected.
-    pub selection: Selecting,
-    /// `trace.max-range`: how far away a block may be that a player looks at.
-    pub trace_range: u32,
-    /// `brush.allow-blocks`: whether brushes can be bound to blocks.
-    pub brush_blocks: bool,
-    /// `limits`: what players may do.
-    pub limits: LimitGroups,
-}
-
-/// The time and memory of edits. Changes take effect after a restart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Engine {
-    /// `tick-budget-ms`: the most time per tick and world.
-    pub budget_ms: u32,
-    /// `target-tick-ms`: the time a whole tick may take before edits get less.
-    pub target_tick_ms: u32,
-    /// `min-budget-ms`: the least time per tick.
-    pub min_budget_ms: u32,
-    /// `memory-mb`: the most memory of all edits together; 0 for the default of the build.
-    pub memory_mb: u32,
-    /// `workers`: threads that compute; 0 for the default of the machine.
-    pub workers: u32,
-}
-
-impl Default for Engine {
-    fn default() -> Self {
-        Self {
-            budget_ms: 8,
-            target_tick_ms: 40,
-            min_budget_ms: 1,
-            memory_mb: 0,
-            workers: 0,
-        }
-    }
-}
-
-impl Engine {
-    fn read(&mut self, reader: &mut Reader<'_>) {
-        reader.whole("engine.tick-budget-ms", &mut self.budget_ms, 1..=40);
-        reader.whole("engine.target-tick-ms", &mut self.target_tick_ms, 10..=1000);
-        reader.whole("engine.min-budget-ms", &mut self.min_budget_ms, 1..=40);
-        reader.whole("engine.memory-mb", &mut self.memory_mb, 0..=65_536);
-        reader.whole("engine.workers", &mut self.workers, 0..=64);
-    }
-}
-
-/// How areas are selected.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Selecting {
-    /// `wand.item`: the item that selects.
-    pub wand: String,
-    /// `wand.navigation-item`: the item that moves its player.
-    pub navigation_wand: String,
-    /// `selection.chunk-full-height`: whether `//chunk` selects the whole height of the world.
-    pub chunk_full_height: bool,
-    /// `selection.draw-default`: whether the outline is shown until a player switches it off.
-    pub draw_default: bool,
-}
-
-impl Default for Selecting {
-    fn default() -> Self {
-        Self {
-            wand: "minecraft:wooden_axe".to_owned(),
-            navigation_wand: "minecraft:compass".to_owned(),
-            chunk_full_height: false,
-            draw_default: false,
-        }
-    }
-}
-
-impl Selecting {
-    fn read(&mut self, reader: &mut Reader<'_>) {
-        reader.id("wand.item", &mut self.wand);
-        reader.id("wand.navigation-item", &mut self.navigation_wand);
-        reader.switch("selection.chunk-full-height", &mut self.chunk_full_height);
-        reader.switch("selection.draw-default", &mut self.draw_default);
-    }
-}
+/// Megabytes that can be set for a part of the memory.
+const MB: Whole<u32> = Whole(0, 65_536);
 
 /// What `//fast` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,140 +21,176 @@ pub enum FastMode {
     SideEffects,
 }
 
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            familiar_names: true,
-            command_blocks: false,
-            keep_days: 14,
-            neighbors: false,
-            generate_missing: true,
-            fast_mode: FastMode::NoHistory,
-            region_restrictions: true,
-            engine: Engine::default(),
-            clipboard_mb: 0,
-            selection: Selecting::default(),
-            trace_range: 300,
-            brush_blocks: true,
-            limits: LimitGroups::default(),
-        }
+const FAST_MODES: Choice<FastMode> = Choice(&[
+    ("no-history", FastMode::NoHistory),
+    ("side-effects", FastMode::SideEffects),
+]);
+
+settings! {
+    /// SoulEdit's settings. `/souledit reload` reads them again. A wrong value is reported with its
+    /// line; nothing changes until the file is right.
+    pub struct Settings {
+        commands: Commands,
+        senders: Senders,
+        session: Session,
+        side_effects: SideEffects,
+        chunks: Chunks,
+        fast: Fast,
+        protection: Protection,
+        engine: Engine,
+        clipboard: Clipboard,
+        wand: Wand,
+        selection: Selecting,
+        trace: Trace,
+        brush: Brushes,
+        limits: LimitGroups,
     }
 }
 
-impl Settings {
-    /// Reads the settings from the text of a file. Wrong values keep their defaults.
-    pub fn parse(text: &str) -> (Self, Vec<Problem>) {
-        let mut reader = Reader::new(FILE, text);
-        let mut settings = Self::default();
-        settings.read(&mut reader);
-        (settings, reader.finish())
+settings! {
+    pub struct Commands {
+        /// Whether SoulEdit also answers to names builders know from elsewhere: /worldedit, /we, /fawe and
+        /// the tools without /tool, such as /tree. A name another plugin has already taken stays with it.
+        /// Takes effect after a restart.
+        familiar_names: bool = true => Switch,
     }
+}
 
-    fn read(&mut self, reader: &mut Reader<'_>) {
-        let mut version = VERSION;
-        reader.whole("config-version", &mut version, 1..=VERSION);
-        reader.switch("commands.familiar-names", &mut self.familiar_names);
-        reader.switch("senders.command-blocks", &mut self.command_blocks);
-        reader.whole("session.keep-days", &mut self.keep_days, 1..=36_500);
-        reader.switch("side-effects.neighbors", &mut self.neighbors);
-        reader.switch("chunks.generate-missing", &mut self.generate_missing);
-        let modes = [
-            ("no-history", FastMode::NoHistory),
-            ("side-effects", FastMode::SideEffects),
-        ];
-        reader.choice("fast.mode", &mut self.fast_mode, &modes);
-        reader.switch(
-            "protection.region-restrictions",
-            &mut self.region_restrictions,
-        );
-        self.engine.read(reader);
-        reader.whole("clipboard.memory-mb", &mut self.clipboard_mb, 0..=65_536);
-        self.selection.read(reader);
-        reader.whole("trace.max-range", &mut self.trace_range, 1..=1000);
-        reader.switch("brush.allow-blocks", &mut self.brush_blocks);
-        self.limits.read(reader);
+settings! {
+    pub struct Senders {
+        /// Whether command blocks, functions and /execute may run SoulEdit's commands. They do so without
+        /// any check of permissions.
+        command_blocks: bool = false => Switch,
     }
+}
 
-    /// Reads the file in a folder; writes it first when there is none. Without a readable file
-    /// the defaults hold.
-    pub fn load(folder: &Path) -> (Self, Vec<Problem>) {
-        let path = folder.join(FILE);
-        let failed = |error: &io::Error| {
-            let what = Message::new("common.config.unreadable").arg(error.to_string());
-            vec![Problem {
-                file: FILE.to_owned(),
-                line: None,
-                key: String::new(),
-                what,
-            }]
-        };
-        match fs::read_to_string(&path) {
-            Ok(text) => Self::parse(&text),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let written =
-                    fs::create_dir_all(folder).and_then(|()| fs::write(&path, DEFAULT_FILE));
-                let problems = written.err().map_or_else(Vec::new, |error| failed(&error));
-                (Self::default(), problems)
-            }
-            Err(error) => (Self::default(), failed(&error)),
-        }
+settings! {
+    pub struct Session {
+        /// Days until the selection, clipboard, history and settings of a player who does not come back
+        /// are deleted.
+        keep_days: u32 = 14 => Whole(1, 36_500),
+    }
+}
+
+settings! {
+    pub struct SideEffects {
+        /// Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes
+        /// edits much slower. Players switch it for themselves with //perf.
+        neighbors: bool = false => Switch,
+    }
+}
+
+settings! {
+    pub struct Chunks {
+        /// Whether edits generate chunks that nobody has ever been to. With false they leave them out and
+        /// tell their number. Commands that only read never generate any.
+        generate_missing: bool = true => Switch,
+    }
+}
+
+settings! {
+    pub struct Fast {
+        /// What //fast on does: "no-history" writes edits without a history, so that they cannot be undone;
+        /// "side-effects" keeps the history and leaves out all side effects of //perf.
+        mode: FastMode = FastMode::NoHistory => FAST_MODES,
+    }
+}
+
+settings! {
+    pub struct Protection {
+        /// Whether every edit, also //undo and //redo, leaves out blocks in protected areas that the player
+        /// may not edit. The permission souledit.bypass.regions has the same effect as false for a single
+        /// player.
+        region_restrictions: bool = true => Switch,
+    }
+}
+
+settings! {
+    pub struct Engine {
+        /// Milliseconds per tick and world that edits may take on the world's thread. The server needs about
+        /// as much again on other threads, to compute light and to send the blocks.
+        /// All settings of this section take effect after a restart.
+        tick_budget_ms: u32 = 8 => Whole(1, 40),
+        /// When a tick takes longer than this many milliseconds, edits get less time until it is shorter.
+        target_tick_ms: u32 = 40 => Whole(10, 1000),
+        /// Milliseconds per tick that edits always get, so that they end on an overloaded server too.
+        min_budget_ms: u32 = 1 => Whole(1, 40),
+        /// Megabytes of blocks that all running edits hold together at most, however large they are. 0 means
+        /// 256, in the WASM build 32.
+        memory_mb: u32 = 0 => MB,
+        /// Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build
+        /// always has one.
+        workers: u32 = 0 => Whole(0, 64),
+    }
+}
+
+settings! {
+    pub struct Clipboard {
+        /// Megabytes that the clipboards of all players and the blocks of running //move and //stack take
+        /// together at most. Players who have left keep theirs until half of it is used or the server
+        /// restarts. 0 means 64, in the WASM build 16. Takes effect after a restart.
+        memory_mb: u32 = 0 => MB,
+    }
+}
+
+settings! {
+    pub struct Wand {
+        /// The item that selects: left click sets the first point, right click the second.
+        item: String = "minecraft:wooden_axe".to_owned() => Id,
+        /// The item //wand -n gives, to move with.
+        navigation_item: String = "minecraft:compass".to_owned() => Id,
+    }
+}
+
+settings! {
+    pub struct Selecting {
+        /// Whether //chunk selects the whole height of the world instead of 256 blocks.
+        chunk_full_height: bool = false => Switch,
+        /// Whether players see the outline of their selection without typing //drawsel.
+        draw_default: bool = false => Switch,
+    }
+}
+
+settings! {
+    pub struct Trace {
+        /// How many blocks away a block may be that a player looks at, for commands such as //hpos1.
+        max_range: u32 = 300 => Whole(1, 1000),
+    }
+}
+
+settings! {
+    pub struct Brushes {
+        /// Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush.
+        allow_blocks: bool = true => Switch,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use soulkit::config::Section as _;
+    use soulkit::testing::check_settings;
+
     use super::*;
 
     #[test]
-    fn the_default_file_says_what_holds_without_it() {
-        assert_eq!(Settings::parse(DEFAULT_FILE), (Settings::default(), vec![]));
-    }
-
-    #[test]
-    fn the_default_file_names_every_setting_and_explains_it() {
-        // An unknown version of each value: whatever is read is a problem then.
-        let broken = DEFAULT_FILE
-            .lines()
-            .map(|line| match line.split_once(" = ") {
-                Some((key, _)) if !line.starts_with('#') => format!("{key} = []"),
-                _ => line.to_owned(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let (settings, problems) = Settings::parse(&broken);
-        assert_eq!(settings, Settings::default());
-        // Version, nineteen settings and fourteen limits.
-        assert_eq!(problems.len(), 34);
-        let unknown = Message::new("common.config.unknown-key");
-        assert!(problems.iter().all(|problem| problem.what != unknown));
-
-        let mut explained = false;
-        for line in DEFAULT_FILE.lines() {
-            if line.is_empty() || line.starts_with('[') {
-                explained = false;
-            } else if line.starts_with('#') {
-                explained = true;
-            } else {
-                assert!(explained, "{line}");
-            }
-        }
+    fn every_setting_is_explained_and_the_file_holds_the_defaults() {
+        check_settings::<Settings>();
+        let entries = |part: &soulkit::config::Part| part.entries.len();
+        let parts = Settings::default().parts("");
+        // Nineteen settings and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 33);
     }
 
     #[test]
     fn a_wrong_value_keeps_its_default_and_names_its_line() {
-        let (settings, problems) =
-            Settings::parse("[session]\nkeep-days = 0\n[side-effects]\nneighbors = true");
-        assert_eq!((settings.keep_days, settings.neighbors), (14, true));
+        let text = "[session]\nkeep-days = 0\n[side-effects]\nneighbors = true";
+        let (settings, problems) = Settings::parse(FILE, text);
+        assert_eq!(
+            (settings.session.keep_days, settings.side_effects.neighbors),
+            (14, true)
+        );
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].line, Some(2));
         assert_eq!(problems[0].key, "session.keep-days");
-    }
-
-    #[test]
-    fn a_missing_file_is_written() {
-        let folder = crate::common::testing::folder("settings");
-        assert_eq!(Settings::load(&folder), (Settings::default(), vec![]));
-        fs::write(folder.join(FILE), "session.keep-days = 3").unwrap();
-        assert_eq!(Settings::load(&folder).0.keep_days, 3);
     }
 }

@@ -1,24 +1,22 @@
 //! `//rotate`: turns the clipboard.
 
 use souledit_core::common::state::{Axis, Turn};
+use soulkit::arguments;
+use soulkit::command::{Caller, Fault, Kind, Offers, Or, Required};
+use soulkit::command::kind::Whole;
+use soulkit::message::Message;
 
 use super::held;
-use crate::common::args::{Or, Required, arguments};
-use crate::common::caller::Caller;
-use crate::common::fault::Fault;
-use crate::common::kind::{Kind, Whole};
-use crate::common::message::Message;
-use crate::common::suggest::Offers;
-use crate::{Command, Outcome, SenderKind};
+use crate::{Command, Outcome, SoulEdit};
 
 /// Degrees that are quarter turns; the value is their number.
 #[derive(Clone, Copy, Debug)]
 struct Quarters;
 
-impl Kind for Quarters {
+impl Kind<SoulEdit> for Quarters {
     type Value = i32;
 
-    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<i32, Fault> {
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<i32, Fault> {
         let degrees = Whole(i32::MIN, i32::MAX).parse(text, caller)?;
         if degrees % 90 == 0 {
             Ok(degrees / 90)
@@ -27,7 +25,7 @@ impl Kind for Quarters {
         }
     }
 
-    fn suggest(&self, _: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, _: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         for degrees in ["0", "90", "180", "270"] {
             offers.add(degrees);
         }
@@ -39,22 +37,14 @@ impl Kind for Quarters {
 }
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         y: i32 = Required(Quarters),
         x: i32 = Or(Quarters, "0"),
         z: i32 = Or(Quarters, "0"),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/rotate"],
-    familiar: &[],
-    permission: "souledit.clipboard.rotate",
-    sender: SenderKind::Any,
-    text: "clipboard.rotate",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/rotate"], "souledit.clipboard.rotate", |given, call| {
         let input = Input::read(given)?;
         let turn = Turn::around(Axis::Y, input.y)
             .then(Turn::around(Axis::X, input.x))
@@ -63,5 +53,6 @@ pub const COMMAND: Command = Command {
         call.session
             .change(|session| session.set_clipboard(Some(turned)));
         Ok(Outcome::reply(Message::new("clipboard.rotate.done")))
-    },
-};
+    })
+.text("clipboard.rotate")
+.takes(Input::PARAMS);

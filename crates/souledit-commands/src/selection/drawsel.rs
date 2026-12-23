@@ -1,25 +1,19 @@
 //! `//drawsel`: shows the outline of the selection.
 
-use crate::common::args::{Optional, arguments};
-use crate::common::kind::SWITCH;
-use crate::common::message::Message;
-use crate::{Command, Outcome, SenderKind};
+use soulkit::arguments;
+use soulkit::command::Optional;
+use soulkit::command::kind::SWITCH;
+use soulkit::message::Message;
+
+use crate::{Command, Outcome, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         on: Option<bool> = Optional(SWITCH),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/drawsel"],
-    familiar: &[],
-    permission: "souledit.selection.draw",
-    sender: SenderKind::Player,
-    text: "selection.drawsel",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/drawsel"], "souledit.selection.draw", |given, call| {
         let wanted = Input::read(given)?.on;
         let default = call.settings.selection.draw_default;
         let on = call.session.change(|session| {
@@ -33,5 +27,7 @@ pub const COMMAND: Command = Command {
         } else {
             "selection.drawsel.off"
         })))
-    },
-};
+    })
+.text("selection.drawsel")
+.takes(Input::PARAMS)
+.player();

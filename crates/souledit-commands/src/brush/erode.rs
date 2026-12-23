@@ -1,12 +1,15 @@
 //! `/brush erode`: wears the terrain around the target away.
 
+use soulkit::arguments;
+use soulkit::command::Or;
+use soulkit::command::kind::SIZE;
+
 use super::morph::{morph, pass};
 use super::{Brush, binds};
-use crate::common::args::{Or, arguments};
-use crate::common::kind::SIZE;
+use crate::SoulEdit;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         radius: f64 = Or(SIZE, "5"),
     }
 }

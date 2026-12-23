@@ -3,16 +3,17 @@
 use std::sync::Arc;
 
 use souledit_core::op::{Lift, Operation};
+use soulkit::arguments;
+use soulkit::command::{Or, Required};
+use soulkit::command::kind::SIZE;
 
 use super::shape::{BrushShape, SHAPE};
 use super::{Brush, Stroked, Target, binds};
 use crate::clipboard::air;
-use crate::common::args::{Or, Param, Reader, Required, arguments};
-use crate::common::kind::SIZE;
-use crate::{Call, Failure};
+use crate::{Call, Failure, Param, Reader, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         shape: BrushShape = Required(SHAPE),
         radius: f64 = Or(SIZE, "5"),
     }

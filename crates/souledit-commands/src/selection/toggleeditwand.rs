@@ -1,17 +1,10 @@
 //! `/toggleeditwand`: switches the wand off, so that its item works as usual.
 
-use crate::common::message::Message;
-use crate::{Command, Outcome, SenderKind};
+use soulkit::message::Message;
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["toggleeditwand"],
-    familiar: &[],
-    permission: "souledit.selection.wand.toggle",
-    sender: SenderKind::Player,
-    text: "selection.toggleeditwand",
-    params: &[],
-    run: |_, call| {
+use crate::{Command, Outcome, };
+
+pub const COMMAND: Command = Command::with(&["toggleeditwand"], "souledit.selection.wand.toggle", |_, call| {
         let off = call.session.change(|session| {
             let off = &mut session.selections.wand_off;
             *off = !*off;
@@ -22,5 +15,6 @@ pub const COMMAND: Command = Command {
         } else {
             "selection.toggleeditwand.on"
         })))
-    },
-};
+    })
+.text("selection.toggleeditwand")
+.player();

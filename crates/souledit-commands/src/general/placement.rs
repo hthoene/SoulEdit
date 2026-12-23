@@ -1,10 +1,12 @@
 //! `/placement`: where commands build that build "where you are".
 
-use crate::common::args::{Optional, Or, Required, arguments};
-use crate::common::kind::{Choice, Offset, Whole};
-use crate::common::message::Message;
+use soulkit::arguments;
+use soulkit::command::{Optional, Or, Required};
+use soulkit::command::kind::{Choice, Offset, Whole};
+use soulkit::message::Message;
+
 use crate::session::{Anchor, Placement};
-use crate::{Command, Outcome, SenderKind};
+use crate::{Command, Outcome, SoulEdit};
 
 /// The anchors by name. `here` gets its place when it is typed.
 const ANCHORS: Choice<Anchor> = Choice(&[
@@ -18,22 +20,14 @@ const ANCHORS: Choice<Anchor> = Choice(&[
 ]);
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         anchor: Anchor = Required(ANCHORS),
         count: i32 = Or(Whole(i32::MIN, i32::MAX), "1"),
         offset: Option<[i32; 3]> = Optional(Offset),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["placement"],
-    familiar: &[],
-    permission: "souledit.placement",
-    sender: SenderKind::Any,
-    text: "general.placement",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["placement"], "souledit.placement", |given, call| {
         let input = Input::read(given)?;
         let position = call.host.position();
         let anchor = match (input.anchor, position) {
@@ -50,8 +44,9 @@ pub const COMMAND: Command = Command {
         };
         call.session.change(|session| session.placement = placement);
         Ok(Outcome::reply(describe(placement)))
-    },
-};
+    })
+.text("general.placement")
+.takes(Input::PARAMS);
 
 /// Says where a placement is.
 pub fn describe(placement: Placement) -> Message {

@@ -3,8 +3,8 @@
 use souledit_core::common::pos::SectionPos;
 use souledit_core::common::section::BlockSet;
 use souledit_core::engine::Allowed;
-use soulshale_plugin::services::{self, Action, Contract};
-use soulshale_plugin::{BlockPos, Uuid, World};
+use soulkit_server::sdk::services::{self, Action, Contract};
+use soulkit_server::sdk::{BlockPos, Uuid, World};
 
 /// The blocks a player may break and place.
 #[derive(Clone, Copy, Debug)]
