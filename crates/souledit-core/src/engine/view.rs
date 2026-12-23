@@ -2,17 +2,21 @@
 
 use std::sync::Arc;
 
+use super::Failure;
 use super::memory::Permit;
 use super::plan::ChunkArea;
-use crate::common::pos::{ChunkPos, SectionPos};
+use super::waiting::{Packed, Unpacked};
+use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
+use crate::common::state::StateId;
 use crate::world::OldWorld;
 
 /// The old sections of a chunk.
 #[derive(Debug)]
 pub(super) struct OldColumn {
-    /// From the lowest height read upwards, without gaps.
+    /// From the lowest height read upwards, without gaps; empty if they are packed.
     pub sections: Vec<SectionContent>,
+    pub packed: Option<Packed>,
     /// Gives the memory back with the sections.
     pub _permit: Permit,
 }
@@ -31,7 +35,18 @@ pub(super) struct View {
     pub near: Grid,
     /// What the edit reads as a whole. Chunks in here are missing in `near`.
     pub area: Option<Arc<Grid>>,
+    pub unpacked: ViewCache,
 }
+
+/// What was unpacked of both grids.
+#[derive(Debug, Default)]
+pub(super) struct ViewCache {
+    near: Unpacked,
+    area: Unpacked,
+}
+
+/// Unpacked sections that a job keeps between two sections it computes: 4 MiB.
+const MOST_UNPACKED: usize = 512;
 
 impl OldColumn {
     pub fn section(&self, y: i32) -> Option<&SectionContent> {
@@ -58,8 +73,52 @@ impl View {
     }
 }
 
+impl View {
+    /// A section that is packed, `None` if there is none.
+    #[cold]
+    fn unpack(&self, at: SectionPos) -> Option<&SectionContent> {
+        let chunk = at.chunk();
+        let (cache, grid) = match &self.area {
+            Some(area) if area.area.contains(chunk) => (&self.unpacked.area, &**area),
+            _ => (&self.unpacked.near, &self.near),
+        };
+        let number = usize::try_from(grid.area.number(chunk)).ok()?;
+        let column = grid.columns.get(number)?.as_ref()?;
+        cache.section(grid.columns.len(), number, column, at.y)
+    }
+
+    /// Bounds what is unpacked, while nobody reads.
+    pub fn trim(&mut self) {
+        self.unpacked.near.trim(MOST_UNPACKED);
+        self.unpacked.area.trim(MOST_UNPACKED);
+    }
+
+    /// Why packed sections could not be read. What was computed from them is wrong.
+    pub fn failure(&self) -> Option<Failure> {
+        let ViewCache { near, area } = &self.unpacked;
+        near.failure().or_else(|| area.failure())
+    }
+}
+
 impl OldWorld for View {
     fn section(&self, at: SectionPos) -> Option<&SectionContent> {
-        self.column(at.chunk())?.section(at.y)
+        let column = self.column(at.chunk())?;
+        match column.section(at.y) {
+            None if column.packed.is_some() => self.unpack(at),
+            section => section,
+        }
+    }
+
+    fn state(&self, at: BlockPos) -> Option<StateId> {
+        let section = at.section();
+        let column = self.column(section.chunk())?;
+        if let Some(content) = column.section(section.y) {
+            return Some(content.blocks.get(at.index()));
+        }
+        let packed = column.packed.as_ref()?;
+        packed.state(section.y, at.index()).or_else(|| {
+            let content = self.unpack(section)?;
+            Some(content.blocks.get(at.index()))
+        })
     }
 }

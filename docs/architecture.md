@@ -210,7 +210,7 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 
 A reach can combine these, and says whether biomes are read and whether the sections have to be computed in a fixed order (`in_order`, for formulas with memory shared by the whole edit); so the reach of operation, mask and pattern together loses nothing. Up to 128 blocks, the farthest that masks and patterns may look, the engine keeps the chunks around each chunk; what looks farther is a box around the bounds of the operation.
 
-**Keeping old sections.** Each old section carries the number of open columns that still read it. At zero it is freed. The world itself may be written as soon as its own section was read, because readers use the kept copy. With an area the kept copies can exceed the memory. Then the section is dropped from memory (2.9) and read back from the history file, which already contains it. With `//fast on` there is no history; the engine then writes such sections to a temporary file that is deleted with the edit.
+**Keeping old sections.** Each old section carries the number of open columns that still read it. At zero it is freed. The world itself may be written as soon as its own section was read, because readers use the kept copy. With an area, or many rows of chunks at once, the kept copies can exceed the memory. Then they are packed and, if that is not enough, written to a temporary file (2.9).
 
 - *Alternative: read from the world again.* Wrong, it may already be changed.
 - *Alternative: copy the whole region first.* Simple, but the memory grows with the edit.
@@ -329,8 +329,9 @@ flowchart LR
 
 - **Back pressure:** no permits, no further read. All queues between the stages lie inside the pool, so neither a slow disk nor a slow world can let one of them grow.
 - **Reading only as far ahead as needed:** the engine reads at most what it can write in the next 10 ticks. At 140,000 blocks per tick that is some 20 full columns, typically below 8 MiB.
-- **Cost of a column:** reserved with the worst case, 8 KiB per section for the old and as much for the new content. Not built yet, follows with 6b together with reading back from disk: sections that have to wait are packed, always in the background and never on the world's thread, and the difference is returned at once. Usual terrain needs 4 bits per block, 2 KiB per section; a section of one state needs 32 bytes. What is computed right away is not packed at all.
-- **Reading back from disk** happens only when the pool is full, that is for `//deform` and overlapping `//move` over tens of millions of blocks.
+- **Cost of a column:** reserved with the worst case, 8 KiB per section for the old and as much for the new content. An edit whose waiting old sections take more than a quarter of the pool, that is 64 MiB or 8,192 sections, packs them, always in the background and never on the world's thread, and the difference is returned at once. Usual terrain needs 4 bits per block, 2 KiB per section; a section of one state needs 32 bytes. All smaller edits, and what is computed right away, are not packed at all and cost nothing extra.
+- **To disk** go packed sections as soon as those in memory take three quarters of the pool, that is for `//deform` and overlapping `//move` over some hundred million blocks. The last quarter always remains for work in progress, so such an edit cannot block itself or others. Each edit has its own file in `plugins/souledit/temp/`, deleted with the edit; what a crash leaves goes with the next start. Jobs read single sections back when they need them, mostly from the system's cache of the disk.
+- *Alternative: the history file.* It holds a section only once its change is computed, while an area is read as a whole before that, and nothing with `//fast on`.
 - **How the bounds are chosen:** N2 runs T1, T2, T5 and a large `//move` with 32 to 512 MiB, read-ahead of 5 to 40 ticks and 64 to 1,024 held chunks. The default is the smallest value that is at most 2 % slower than the best one. The numbers here are starting values **[A]**.
 - **No blockade:** every running edit is guaranteed the few columns its reach needs at once. If that is not possible for one more edit, it waits instead of starting.
 - **Reused buffers:** each worker has one set of buffers, each world one read and one write buffer of the SDK (576 KiB for 24 sections). After warm-up a block operation allocates nothing per section.
@@ -339,7 +340,7 @@ flowchart LR
 |---|---|---|
 | Selection | corners or points; `fuzzy` one bit per block of touched sections, full sections only as a mark | 24 bytes to 2 KiB; `fuzzy` at `max-volume` 6.3 MiB, counts in the pool |
 | Shape, mask, pattern | compiled tree and `StateSet`s, once per edit; intermediate sets in the worker's buffer | usually below 100 KiB per edit |
-| World before the edit | old sections until the last reader; beyond that the history file | pool |
+| World before the edit | old sections until the last reader, packed if they are many; beyond that a temporary file | pool |
 | Flood | one bit per block of visited sections | 6.3 MiB at 50 million blocks, pool |
 | Smoothing | heights of the open chunks, 1 KiB per chunk | pool |
 | Placement | block lists of the open chunks, 12 bytes per block | the open chunks |

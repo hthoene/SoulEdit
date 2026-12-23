@@ -167,7 +167,13 @@ impl<E: Executor> Engine<E> {
 
     fn start_new(&mut self, world: &impl WorldAccess) {
         for (id, edit) in std::mem::take(&mut self.new) {
-            self.start(Running::new(id, edit, world, self.tools.executor.now_ns()));
+            self.start(Running::new(
+                id,
+                edit,
+                world,
+                &self.tools.memory,
+                self.tools.executor.now_ns(),
+            ));
         }
     }
 
@@ -242,6 +248,7 @@ impl<E: Executor> Engine<E> {
                     edit.searched(&mut self.tools, *search, step);
                 }
                 Content::Computed(computed) => edit.computed(&mut self.tools, *computed),
+                Content::Packed(packing) => edit.packed(&mut self.tools, *packing),
                 Content::Recorded(record, result) => {
                     edit.recorded(&mut self.tools, *record, result);
                 }

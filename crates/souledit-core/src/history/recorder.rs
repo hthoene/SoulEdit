@@ -3,10 +3,10 @@
 use super::content::Writer;
 use super::file::{Ending, Journal, section_key};
 use super::frame::{Head, Kind};
-use super::storage::Storage;
 use super::{EditInfo, History, KeepLimits, Tables};
 use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
+use crate::common::storage::Storage;
 use crate::engine::{Change, End, Failure, RecordError, Recorder, Summary};
 use crate::world::Entity;
 

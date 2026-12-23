@@ -77,6 +77,7 @@ impl ConcurrentPlugin for SoulEdit {
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
         let server = server::version()?;
         let tables = tables::read()?;
+        let folder = data_dir()?.join("temp");
         let with_data = tables.states.with_fact(Fact::BlockEntity).clone();
         self.shared.running.get_or_init(|| Running {
             server: format!(
@@ -84,7 +85,11 @@ impl ConcurrentPlugin for SoulEdit {
                 server.software, server.software_version, server.game
             ),
             tables,
-            edits: Edits::new(config(&self.shared.state.settings().engine), with_data),
+            edits: Edits::new(
+                config(&self.shared.state.settings().engine),
+                with_data,
+                folder,
+            ),
         });
         let mut roots = self.shared.state.roots();
         input::keep_ours(&mut roots)?;

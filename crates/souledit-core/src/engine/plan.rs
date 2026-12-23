@@ -144,6 +144,18 @@ impl Plan {
         }
     }
 
+    /// The sections of the old world that lie there at the same time, at most.
+    pub fn waiting_sections(&self) -> u64 {
+        let area = self.area.map_or(0, |area| area.len());
+        // A chunk stays until all rows that look at it are done.
+        let [x, z] = self.chunks.grown(self.near).size();
+        let near = match self.near {
+            0 => 0,
+            near => x.min(z) * (2 * u64::from(near.unsigned_abs()) + 1).min(x.max(z)),
+        };
+        (area + near) * self.read_heights.clone().count() as u64
+    }
+
     /// The number of chunks to go through.
     pub fn len(&self) -> u64 {
         if self.heights.is_empty() {

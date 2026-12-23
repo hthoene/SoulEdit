@@ -24,6 +24,7 @@ use crate::world::{OldWorld, WorldError};
 mod loading;
 mod placement;
 mod search;
+mod waiting;
 
 const HEIGHTS: RangeInclusive<i32> = 0..=3;
 
@@ -57,9 +58,13 @@ impl Sim {
     }
 
     fn with_memory(workers: usize, seed: u64, bytes: usize) -> Self {
+        Self::with(workers, seed, Memory::new(bytes))
+    }
+
+    fn with(workers: usize, seed: u64, memory: Memory) -> Self {
         let clock = SimClock::default();
         let executor = Rc::new(SimExecutor::new(workers, clock.clone(), seed));
-        let memory = Arc::new(Memory::new(bytes));
+        let memory = Arc::new(memory);
         let mut world = SimWorld::new(HEIGHTS, id("stone"), clock.clone());
         (world.read_ns, world.write_ns) = (8_000, 60);
         Self {
@@ -104,6 +109,7 @@ impl Sim {
             self.tick(16);
             finished.extend(self.engine.take_finished());
             if self.engine.is_idle() {
+                self.executor.run_all();
                 assert_eq!(self.memory.used(), 0);
                 return finished;
             }

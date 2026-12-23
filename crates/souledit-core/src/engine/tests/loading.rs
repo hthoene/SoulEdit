@@ -11,6 +11,7 @@ fn finish_while_unloading(sim: &mut Sim, around: BlockBox, seed: u64) -> Summary
     for _ in 0..10_000 {
         sim.tick(4);
         if sim.engine.is_idle() {
+            sim.executor.run_all();
             assert_eq!((sim.memory.used(), sim.world.kept().0), (0, 0));
             return sim.engine.take_finished().remove(0).summary;
         }

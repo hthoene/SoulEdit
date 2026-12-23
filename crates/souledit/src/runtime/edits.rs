@@ -1,11 +1,13 @@
 //! All edits of the server.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use souledit_core::common::state::StateSet;
+use souledit_core::common::storage::Folder;
 use souledit_core::engine::{End, Failure, Memory, SessionId, Sessions, Settings, Summary};
 use souledit_core::world::WorldError;
 use soulshale_plugin::{Ctx, Owner, WorldHandle, error, scheduler};
@@ -48,11 +50,18 @@ struct Shared {
 }
 
 impl Edits {
-    /// Without orders it costs nothing.
-    pub fn new(config: Config, with_data: StateSet) -> Self {
+    /// Without orders it costs nothing. `folder` is for blocks that do not fit into memory; it
+    /// belongs to the edits alone.
+    pub fn new(config: Config, with_data: StateSet, folder: PathBuf) -> Self {
+        let background = Background::new(config.workers);
+        let memory = Arc::new(Memory::with_files(config.memory_bytes, Folder::new(folder)));
+        // Only a crash leaves something there.
+        if let Err(e) = memory.clear_files() {
+            error!("the folder for blocks that wait cannot be emptied: {e}");
+        }
         Self(Arc::new(Shared {
-            background: Background::new(config.workers),
-            memory: Arc::new(Memory::new(config.memory_bytes)),
+            background,
+            memory,
             settings: config.settings,
             with_data,
             sessions: Mutex::default(),

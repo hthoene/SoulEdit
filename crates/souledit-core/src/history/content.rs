@@ -6,8 +6,8 @@
 
 use std::borrow::Cow;
 
-use super::bytes::{Bytes, put_block};
 use crate::common::biome::BiomeId;
+use crate::common::bytes::{Bytes, put_block};
 use crate::common::nbt::{EncodedCompound, Limits};
 use crate::common::pos::{BlockIndex, SECTION_BLOCKS};
 use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};

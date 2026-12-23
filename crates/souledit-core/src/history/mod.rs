@@ -11,21 +11,19 @@
 //!
 //! Functions that touch files say so; they belong into the background.
 
-mod bytes;
 mod content;
 mod file;
 mod frame;
 mod list;
 mod recorder;
 mod replay;
-mod storage;
 #[cfg(test)]
 mod tests;
 
+pub use crate::common::storage::{Folder, Storage, StoredFile};
 pub use list::{Entry, History, WeakHistory};
 pub use recorder::EditRecorder;
 pub use replay::{Entities, LeftOut, Replay};
-pub use storage::{Folder, Storage, StoredFile};
 
 use std::fmt;
 use std::io;

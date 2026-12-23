@@ -7,12 +7,12 @@
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use super::bytes::Bytes;
 use super::file::{Contents, Ending, Journal};
 use super::recorder::EditRecorder;
 use super::replay::Replay;
-use super::storage::{Storage, StoredFile};
 use super::{Direction, EditInfo, HistoryError, KeepLimits, Tables};
+use crate::common::bytes::Bytes;
+use crate::common::storage::{Storage, StoredFile};
 use crate::engine::RecordError;
 use crate::mask::Mask;
 

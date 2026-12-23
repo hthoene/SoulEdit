@@ -2,6 +2,7 @@
 
 pub mod biome;
 pub mod buffers;
+pub(crate) mod bytes;
 pub mod context;
 pub mod memory;
 pub mod nbt;
@@ -12,5 +13,6 @@ pub mod section;
 pub mod shape;
 pub mod shared;
 pub mod state;
+pub mod storage;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

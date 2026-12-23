@@ -20,6 +20,7 @@ mod slice;
 #[cfg(test)]
 mod tests;
 mod view;
+mod waiting;
 
 pub use budget::Settings;
 pub use edit::{Edit, EditId, End, Failure, Finished, Progress, SessionId, Summary};
