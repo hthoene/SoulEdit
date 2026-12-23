@@ -11,15 +11,17 @@ use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::{DataVersion, Fact, StateId, StateTable, StateTableBuilder};
 use crate::common::testing::{Rng, block_states};
 use crate::engine::{
-    Allowed, Edit, End, Engine, Executor, Failure, Memory, Piece, RecordError, Recorder, SessionId,
-    Settings, Summary, Urgency,
+    Allowed, Edit, End, Engine, EntityChange, Executor, Failure, Memory, Piece, RecordError,
+    Recorder, SessionId, Settings, Summary, Urgency,
 };
 use crate::history::{
     Direction, EditInfo, Folder, History, HistoryError, KeepLimits, Storage, Tables,
 };
-use crate::op::{BlockOperation, Operation, Reach};
+use crate::op::{BlockOperation, EntityOperation, Operation, Reach};
 use crate::sim::{SimClock, SimDisk, SimExecutor, SimWorld, states};
 use crate::world::{Entity, OldWorld};
+
+mod entities;
 
 use Direction::{Redo, Undo};
 
@@ -29,9 +31,10 @@ const ALL: KeepLimits = KeepLimits {
     bytes: u64::MAX,
 };
 
-const DONE: Summary = Summary {
+const ONE_ENTITY: Summary = Summary {
     end: End::Done,
     changed: 0,
+    entities: 1,
     left_out: 0,
     not_loaded: 0,
     took_ns: 0,
@@ -238,12 +241,13 @@ impl Sim {
     }
 
     fn submit(&mut self, operation: Operation, recorder: Box<dyn Recorder>) {
-        self.submit_allowed(operation, recorder, None);
+        self.submit_with(operation, None, recorder, None);
     }
 
-    fn submit_allowed(
+    fn submit_with(
         &mut self,
         operation: Operation,
+        entities: Option<Box<dyn EntityOperation>>,
         recorder: Box<dyn Recorder>,
         allowed: Option<Box<dyn Allowed>>,
     ) {
@@ -251,6 +255,7 @@ impl Sim {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation,
+            entities,
             limit: None,
             generate: true,
             allowed,
@@ -305,7 +310,7 @@ impl Sim {
         let replay = self.history.replay(direction, &self.tables)?;
         Ok(replay.map(|replay| {
             assert_eq!(replay.info.world, "minecraft:overworld");
-            self.submit_allowed(replay.operation, replay.recorder, allowed);
+            self.submit_with(replay.operation, replay.entities, replay.recorder, allowed);
             self.finish()
         }))
     }
@@ -842,44 +847,23 @@ fn files_hold_names_so_other_numbers_after_an_update_do_not_matter() {
 }
 
 #[test]
-fn entities_come_back_with_their_data() {
-    let sim = Sim::new(10);
-    let entity = |uuid| Entity {
-        uuid,
-        pos: [1.5, 64.0, -7.25],
-        data: data(5),
-    };
-    let bounds = area([0, 0, 0], [0, 0, 0]);
-    let mut recorder = sim
-        .history
-        .recorder(info(1, bounds), sim.tables.clone(), ALL);
-    recorder
-        .record_entities(&[entity(1)], &[entity(2), entity(3)])
-        .unwrap();
-    recorder.finish(&DONE, &[]).unwrap();
-    let [added, removed] = [vec![entity(1)], vec![entity(2), entity(3)]];
-    let mut undo = sim.history.replay(Undo, &sim.tables).unwrap().unwrap();
-    assert_eq!(undo.entities.parts(), 1);
-    assert_eq!(
-        undo.entities.read(0).unwrap(),
-        [added.clone(), removed.clone()]
-    );
-    undo.recorder.finish(&DONE, &[]).unwrap();
-    let redo = sim.history.replay(Redo, &sim.tables).unwrap().unwrap();
-    assert_eq!(redo.entities.read(0).unwrap(), [removed, added]);
-}
-
-#[test]
 fn a_real_folder_keeps_the_history() {
     let path = std::env::temp_dir().join(format!("history-{}", std::process::id()));
     let sim = Sim::new(11);
     let history = History::open(Folder::new(&path)).unwrap();
     assert!(!path.exists());
     let bounds = area([0, 0, 0], [0, 0, 0]);
+    let one = Entity {
+        uuid: 1,
+        pos: [1.5, 64.0, -7.25],
+        data: data(5),
+    };
     for number in 0..2 {
         let mut recorder = history.recorder(info(number, bounds), sim.tables.clone(), ALL);
-        recorder.record_entities(&[], &[]).unwrap();
-        recorder.finish(&DONE, &[]).unwrap();
+        recorder
+            .record_entities(EntityChange::Added, std::slice::from_ref(&one))
+            .unwrap();
+        recorder.finish(&ONE_ENTITY, &[]).unwrap();
     }
     let again = History::open(Folder::new(&path)).unwrap();
     assert_eq!(again.entries(), history.entries());

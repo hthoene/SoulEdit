@@ -158,7 +158,7 @@ sequenceDiagram
         B->>W: ready sections
         W->>W: compare with the world, then write, within the budget
     end
-    W->>W: entities, updates (only if asked for)
+    W->>W: add entities, updates (only if asked for)
     B->>D: closing record
     W-->>P: 1,204,331 blocks changed in 2.1 s
 ```
@@ -172,7 +172,7 @@ sequenceDiagram
 | 5. Sequence | background | Results are put back into plan order. The change limit is counted here, so it always stops at the same block. |
 | 6. Record | background | Append to the history file. |
 | 7. Apply | world thread | Compare, write, count. |
-| 8. Follow-up | world thread | Entities; neighbour updates if switched on. |
+| 8. Follow-up | world thread | Add entities (2.10); neighbour updates if switched on. |
 | 9. Finish | background | Closing record, message, next edit of the session. |
 
 **Decision: read on the world's thread with `chunks::read`, not with captures.** Captures are the usual advice for large reads. The measurements decide otherwise:
@@ -361,6 +361,24 @@ flowchart LR
 | Captures | none, the engine does not use them |
 | Changed positions for sending | one tick's worth, about 140,000 |
 
+### 2.10 Entities
+
+An edit can carry an `EntityOperation` beside its blocks, or with `Operation::nothing` instead of them. It says where to look, gets what stands there, and names the entities to remove and those to add.
+
+```mermaid
+flowchart LR
+    look["Look, chunk by chunk"] --> plan["Plan and record"] --> remove["Remove"] --> blocks["Blocks"] --> plan2["Plan and record"] --> add["Add"]
+    remove -. "what differs" .-> history["History"]
+    add -. "what differs" .-> history
+```
+
+- **Before and after the blocks:** what is removed goes first, so no painting falls off its wall and drops itself. What is added comes when all blocks are there.
+- **Nothing is lost or doubled:** the entities are recorded before the world changes. An entity lives on until its turn, so the server's answer at the moment of removal counts: if it had changed, or was gone, the record is corrected. An edit that ends early names those it did not come to. An entity whose id is in the world already is never added a second time.
+- **Contents do not drop:** the server drops what a chest minecart holds when it is removed. The adapter reads it, then empties its slots (`inventories.set_slots`) and only then removes it.
+- **Riders** belong to the entity they ride, with all their data. Players are never touched.
+- **Unloaded chunks** are loaded as for blocks, or passed over for commands that mean loaded chunks only (`Within::Loaded`). The server adds the entities of a chunk up to two ticks after its blocks; the engine waits for `EntitiesLoad`.
+- **Protection and time:** the allowed area (6.7) counts for the block an entity stands in. 16 entities make a step within the tick's budget.
+
 ---
 
 ## 3. History
@@ -386,7 +404,7 @@ The index saves looking through all files at the start. Appending costs the same
 | Names | new block states and biomes as text; later records refer to them by number, in the order of the names |
 | Sections | chunk position; per section the changed positions, old and new content as palette and indices; block entities old and new; biomes old and new |
 | True old, true new | what a section really held where the first record says otherwise (3.2, 3.3) |
-| Entities | added and removed ones with their full data |
+| Entities | added and removed ones with their full data. The last record of an id counts; one without data was not added or not there to be removed |
 | End | number of changes, complete or not, sections recorded but never written |
 
 The file starts with a magic number and the format version. The head of each record names its chunk and heights without compression, so a chunk is found without unpacking the others.
@@ -433,7 +451,7 @@ The history must be on disk before the world changes, yet the old content must b
 - **Ended early:** a further `//undo` finishes an undo that was cancelled or hit by a crash. A redo that ended early counts as an edit that ended early: `//undo` takes back what it did. Both remember that some positions are in their final state already and leave the record of those alone. The same mark serves positions that were left out.
 - **A damaged file** is found before the first block changes, because the whole file is checked first. The edit is refused as a whole, and the next `//undo` goes on with the one before it.
 - **After a crash** a file without closing record is recognised at the start. A torn record at the end is cut off. The records may name sections that were never written; undoing them writes what is there already. After a cancelled edit the closing record names them, and undo leaves them alone.
-- **Entities** are removed first on undo and put back after the blocks.
+- **Entities** go the same way (2.10): undo removes those that were added and adds those that were removed, redo the other way round. They are found by their ids. What one was when it was removed is what the opposite brings back; one that was gone by then does not come back.
 - **Limits:** after each edit the oldest ones are deleted beyond `max-history-days` and `max-history-mb`. If the running edit alone exceeds the limit, it stops as incomplete.
 - **Another game version:** states are looked up by name. If the data version is older and a name is unknown, the undo is refused with a clear message. With **[S8]** the data could be upgraded.
 - **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. The engine does that for all edits (6.7).
@@ -646,6 +664,8 @@ No workarounds on our side: a command that waits is not registered.
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
 | **S4** | WASM layer and guest built against beta.37 | block entities in the WASM build | not reported | Native first |
 | **S5** | Entities in bulk | speed of `//copy -e`, `/butcher` | found in the measurements | single calls, 12 µs per spawn **[M]** |
+| **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
+| **S16** | `NOT_LOADED` instead of `NOT_FOUND` for a chunk that is not loaded | edits in chunks that have to be loaded | fixed on Soulshale's `dev`, not in beta.37 | on beta.37 such an edit stops with "the world was unloaded" |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |

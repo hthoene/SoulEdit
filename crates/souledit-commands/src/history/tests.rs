@@ -26,6 +26,7 @@ const OVERWORLD: &str = "minecraft:overworld";
 const NOTHING: Summary = Summary {
     end: End::Done,
     changed: 0,
+    entities: 0,
     left_out: 0,
     not_loaded: 0,
     took_ns: 0,
@@ -90,6 +91,7 @@ impl Running {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation,
+            entities: None,
             limit: None,
             generate: true,
             allowed: None,

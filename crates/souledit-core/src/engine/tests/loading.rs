@@ -97,6 +97,7 @@ fn chunks_that_never_were_are_generated_only_if_wanted() {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation: fill(bounds, None, "dirt"),
+            entities: None,
             limit: None,
             generate,
             allowed: None,

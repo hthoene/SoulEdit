@@ -129,6 +129,12 @@ impl Permit {
         is_free
     }
 
+    /// Takes more bytes even above the bound.
+    pub(super) fn add(&mut self, bytes: usize) {
+        self.memory.used.fetch_add(bytes, Relaxed);
+        self.bytes += bytes;
+    }
+
     pub(crate) const fn bytes(&self) -> usize {
         self.bytes
     }

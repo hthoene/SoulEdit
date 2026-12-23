@@ -4,14 +4,15 @@ use std::io;
 
 use super::content::{Meaning, Writer};
 use super::frame::{Head, Kind, PREFACE, Packer, Place, Records};
-use super::recorder::height;
+use super::recorder::{RECORD_BYTES, height};
 use super::{EditInfo, HistoryError, Tables};
 use crate::common::bytes::{Bytes, put_block};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::DataVersion;
 use crate::common::storage::StoredFile;
-use crate::engine::RecordError;
+use crate::engine::{EntityChange, RecordError};
+use crate::world::Entity;
 
 /// The file of an edit while something is added to it.
 #[derive(Debug)]
@@ -149,6 +150,31 @@ impl<F: StoredFile> Journal<F> {
             ..Head::new(kind)
         };
         self.add(head, tables)
+    }
+
+    /// Makes records of entities. They count in place of those with the same ids before them.
+    pub fn add_entities(
+        &mut self,
+        change: EntityChange,
+        entities: &[Entity],
+        tables: &Tables,
+    ) -> io::Result<()> {
+        for part in entities.chunk_by({
+            // Of bounded size, as reading takes a whole record.
+            let mut bytes = 0;
+            move |entity, _| {
+                bytes += entity.bytes();
+                let has_room = bytes < RECORD_BYTES;
+                if !has_room {
+                    bytes = 0;
+                }
+                has_room
+            }
+        }) {
+            Writer::put_entities(change, part, &mut self.raw);
+            self.add(Head::new(Kind::Entities), tables)?;
+        }
+        Ok(())
     }
 
     /// Writes the records made since the last time, if the file does not grow beyond `limit`.

@@ -3,7 +3,7 @@
 use std::fmt::Debug;
 
 use super::{Operation, Reach};
-use crate::common::pos::{BlockBox, ChunkPos};
+use crate::common::pos::{BlockBox, BlockPos, ChunkPos};
 use crate::common::shared::Failure;
 use crate::world::OldWorld;
 
@@ -51,4 +51,27 @@ pub enum SearchStep {
     Go(Operation),
     /// Nothing; the edit is over.
     Done,
+}
+
+/// Ends at once.
+#[derive(Debug)]
+pub(super) struct Nothing;
+
+impl SearchOperation for Nothing {
+    fn bounds(&self) -> BlockBox {
+        let origin = BlockPos::new(0, 0, 0);
+        BlockBox::new(origin, origin)
+    }
+
+    fn reach(&self) -> Reach {
+        Reach::NONE
+    }
+
+    fn holds_others(&self) -> bool {
+        false
+    }
+
+    fn step(&mut self, _: &[ChunkPos], _: &dyn OldWorld) -> SearchStep {
+        SearchStep::Done
+    }
 }

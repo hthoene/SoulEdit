@@ -4,7 +4,7 @@ use std::fmt;
 
 use super::{Allowed, RecordError, Recorder, Urgency};
 use crate::common::shared;
-use crate::op::Operation;
+use crate::op::{EntityOperation, Operation};
 use crate::world::WorldError;
 
 /// Who gives edits: a player, the console or another source. [`Sessions`](super::Sessions) lets
@@ -25,6 +25,8 @@ pub struct Edit {
     pub urgency: Urgency,
     /// What it does.
     pub operation: Operation,
+    /// What it does to entities.
+    pub entities: Option<Box<dyn EntityOperation>>,
     /// The most blocks it may change; it ends at exactly this number.
     pub limit: Option<u64>,
     /// Whether chunks that never were are generated. Without that they are left out.
@@ -42,7 +44,9 @@ pub struct Summary {
     pub end: End,
     /// Blocks it changed.
     pub changed: u64,
-    /// Positions it left out because they may not be changed.
+    /// Entities it removed or added.
+    pub entities: u64,
+    /// Positions and entities it left out because they may not be changed.
     pub left_out: u64,
     /// Chunks it left out because they never were generated or could not be loaded.
     pub not_loaded: u64,

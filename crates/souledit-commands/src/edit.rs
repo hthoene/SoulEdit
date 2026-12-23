@@ -200,6 +200,7 @@ impl Call<'_> {
     pub fn new_edit(&self, region: Region, operation: Operation) -> NewEdit {
         NewEdit {
             operation,
+            entities: None,
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),
             generate: self.settings.generate_missing,
             outside: region.outside,
@@ -350,6 +351,7 @@ mod tests {
         let mut summary = Summary {
             end: End::Done,
             changed: 1_204_331,
+            entities: 0,
             left_out: 0,
             not_loaded: 0,
             took_ns: 2_080_000_000,

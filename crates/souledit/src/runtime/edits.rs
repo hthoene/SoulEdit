@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::common::storage::Folder;
 use souledit_core::engine::{End, Failure, Memory, SessionId, Sessions, Settings, Summary};
@@ -125,6 +126,14 @@ impl Edits {
         world.tell(Message::End(lost_world()));
         // Its owner may never run again.
         self.schedule(&world, 0);
+    }
+
+    /// The server has added the entities of a chunk.
+    pub fn entities_came(&self, world: WorldHandle, chunk: ChunkPos) {
+        let edits = lock(&self.0.worlds).get(&key(world)).cloned();
+        if let Some(edits) = edits {
+            edits.entities_came(chunk);
+        }
     }
 
     /// Ends all edits and waits a moment until their last results are kept.
@@ -266,6 +275,7 @@ const fn nothing(end: End) -> Summary {
     Summary {
         end,
         changed: 0,
+        entities: 0,
         left_out: 0,
         not_loaded: 0,
         took_ns: 0,

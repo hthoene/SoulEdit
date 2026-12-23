@@ -12,14 +12,14 @@ use crate::common::section::{BlockEntity, BlockSet, SectionContent};
 use crate::common::state::{StateId, StateSet, StateTable};
 use crate::common::testing::Rng;
 use crate::engine::{
-    Allowed, Change, Edit, End, Engine, Executor, Failure, Finished, Memory, Piece, RecordError,
-    Recorder, SessionId, Settings, Summary, Urgency,
+    Allowed, Change, Edit, End, Engine, EntityChange, EntityTruth, Executor, Failure, Finished,
+    Memory, Piece, RecordError, Recorder, SessionId, Settings, Summary, Urgency,
 };
 use crate::mask::{Mask, States};
 use crate::op::{BlockOperation, ColumnOperation, Fill, Operation, Reach};
 use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
-use crate::world::{OldWorld, WorldError};
+use crate::world::{Entity, OldWorld, WorldError};
 
 mod loading;
 mod placement;
@@ -86,6 +86,7 @@ impl Sim {
             session: SessionId(session),
             urgency,
             operation,
+            entities: None,
             limit: None,
             generate: true,
             allowed: None,
@@ -443,6 +444,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation,
+            entities: None,
             limit: Some(123_456),
             generate: true,
             allowed: None,
@@ -532,6 +534,7 @@ fn what_is_not_allowed_stays_and_is_counted() {
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation: fill(bounds, None, "dirt"),
+        entities: None,
         limit: None,
         generate: true,
         allowed: Some(Box::new(Inside(allowed))),
@@ -652,6 +655,14 @@ impl Recorder for TestRecorder {
         Ok(())
     }
 
+    fn record_entities(&mut self, _: EntityChange, _: &[Entity]) -> Result<(), RecordError> {
+        unreachable!("the history's own tests are about entities")
+    }
+
+    fn correct_entities(&mut self, _: EntityChange, _: &[EntityTruth]) -> Result<(), RecordError> {
+        unreachable!("the history's own tests are about entities")
+    }
+
     fn flush(&mut self) -> Result<(), RecordError> {
         self.log.lock().unwrap().flushed += 1;
         Ok(())
@@ -671,6 +682,7 @@ fn recorded(sim: &mut Sim, operation: Operation, fail_after: usize) -> Arc<Mutex
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation,
+        entities: None,
         limit: None,
         generate: true,
         allowed: None,
@@ -781,6 +793,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation: formula(area([0, 0, 0], [399, 63, 15]), "=x<64?3:megabuf(-1)"),
+        entities: None,
         limit: Some(1000),
         generate: true,
         allowed: None,
@@ -837,6 +850,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation: formula(bounds, text),
+        entities: None,
         limit: None,
         generate: true,
         allowed: None,

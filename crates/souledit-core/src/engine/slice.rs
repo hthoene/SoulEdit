@@ -81,6 +81,7 @@ impl<E: Executor> Engine<E> {
                 summary: Summary {
                     end: end.clone(),
                     changed: 0,
+                    entities: 0,
                     left_out: 0,
                     not_loaded: 0,
                     took_ns: 0,
@@ -231,6 +232,7 @@ impl<E: Executor> Engine<E> {
         let result = match step {
             Step::Read => edit.read(&mut self.tools, world),
             Step::Write => edit.write(&mut self.tools, world, left_ns),
+            Step::Entities => edit.change_entities(&mut self.tools, world),
         };
         if let Err(error) = result {
             edit.end_early(&mut self.tools, End::Failed(Failure::World(error)));
@@ -253,8 +255,14 @@ impl<E: Executor> Engine<E> {
                 Content::Recorded(record, result) => {
                     edit.recorded(&mut self.tools, *record, result);
                 }
+                Content::Entities(job, result) => {
+                    edit.changed_entities(&mut self.tools, *job, result);
+                }
                 Content::Closed(summary) => self.finish(at, summary),
             }
+        }
+        for edit in &mut self.running {
+            edit.go_on_with_entities(&self.tools);
         }
     }
 

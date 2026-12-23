@@ -72,6 +72,7 @@ fn old_sections_that_wait_are_packed_and_go_to_disk_when_memory_is_short() {
                 session: SessionId(1),
                 urgency: Urgency::Bulk,
                 operation,
+                entities: None,
                 limit: None,
                 generate: true,
                 allowed: None,

@@ -9,6 +9,7 @@ mod allowed;
 mod budget;
 mod compute;
 mod edit;
+mod entities;
 mod executor;
 mod loading;
 mod memory;
@@ -29,6 +30,6 @@ pub use edit::{Edit, EditId, End, Failure, Finished, Progress, SessionId, Summar
 pub use executor::{Executor, Piece, Urgency};
 pub use memory::Memory;
 pub(crate) use memory::Permit;
-pub use recorder::{Change, RecordError, Recorder};
+pub use recorder::{Change, EntityChange, EntityTruth, RecordError, Recorder};
 pub use sessions::Sessions;
 pub use slice::Engine;

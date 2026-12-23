@@ -111,6 +111,7 @@ fn threads_plan_things_once_too() {
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation: Operation::placement(operation),
+        entities: None,
         limit: None,
         generate: true,
         allowed: None,
