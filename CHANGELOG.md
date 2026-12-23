@@ -21,6 +21,7 @@
 - `//setbiome` and `//replacebiome` change biomes block by block, `/biomeinfo` shows those of the selection, `/biomelist` all of the server. Changed biomes count for `max-changes` and in the messages.
 - `/butcher` removes hostile mobs, others too with its flags, and `/remove` things such as items, arrows and boats; `/undo` brings them back with their data. NPCs of plugins stay, and so do mobs a protection plugin guards, also with the brush `butcher`. `butcher.default-radius` sets the radius when none is typed.
 - `/chunkinfo` tells about the chunk you are in, `/listchunks` lists those of the selection.
+- `/ascend` and `/descend` go up and down by floors, `/ceil` goes to the ceiling and `/up` straight up. Glass below your feet or flight keeps you there; `navigation.hold` in `config.toml` says which, `-g` and `-f` choose for once. `/unstuck` gets you out of a block.
 - `/undo` also takes back biomes set with the pattern `$<biome>`.
 - `//walls` and `//faces` set the sides of the selection, `//overlay` covers its surface. `//move` moves the selected blocks and `//stack` repeats them, with the contents of chests and the texts of signs.
 - `//smooth` evens out the terrain in the selection, `//snowsmooth` also shows its heights with layers of snow, and `//naturalize` turns the ground into grass, dirt and stone; `naturalize.ground` in `config.toml` says what counts as ground.

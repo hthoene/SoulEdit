@@ -41,7 +41,7 @@ mod utility;
 
 pub use click::{Click, Taker, click, taker};
 pub use host::{
-    Answer, ChunkFacts, ChunkState, Failure, Host, Job, Look, NewEdit, NewReplay, Outcome,
+    Answer, ChunkFacts, ChunkState, Failure, Host, Job, Look, Move, NewEdit, NewReplay, Outcome,
     Recording, Registry, Tables, Tell,
 };
 pub use run::{Call, run};
