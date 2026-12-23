@@ -24,6 +24,7 @@ use crate::sim::{SimClock, SimDisk, SimExecutor, SimWorld, states};
 use crate::world::{Entity, OldWorld};
 
 mod entities;
+mod overlap;
 
 use Direction::{Redo, Undo};
 

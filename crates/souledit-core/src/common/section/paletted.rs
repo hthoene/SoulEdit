@@ -407,6 +407,18 @@ impl Section {
     /// Turns every block that has the state of `old` into [`StateId::KEEP`] and answers the
     /// others that are not "keep": those that a write would change.
     pub fn keep_unchanged(&mut self, old: &Self) -> BlockSet {
+        let (changed, same) = self.compare(old);
+        self.fill_set(&same, StateId::KEEP);
+        changed
+    }
+
+    /// The blocks that change when it is written over `old`.
+    pub fn changing(&self, old: &Self) -> BlockSet {
+        self.compare(old).0
+    }
+
+    /// The blocks that change `old` and those that it has already.
+    fn compare(&self, old: &Self) -> (BlockSet, BlockSet) {
         let mut changed = self.blocks_where(|state| state != StateId::KEEP);
         let same = if self.palette.len() <= 8 {
             // Two comparisons per entry are vector code and faster than looking up each block.
@@ -424,8 +436,7 @@ impl Section {
             changed.iter().filter(equal).collect()
         };
         changed.subtract(&same);
-        self.fill_set(&same, StateId::KEEP);
-        changed
+        (changed, same)
     }
 }
 

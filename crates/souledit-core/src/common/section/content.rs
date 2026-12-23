@@ -79,6 +79,23 @@ impl SectionContent {
         set
     }
 
+    /// Turns it into what the world holds after `new` was written over it, apart from fresh data
+    /// of blocks that change without any. Answers how many blocks change.
+    pub fn lay_over(&mut self, new: &Self) -> u32 {
+        let changed = new.blocks.changing(&self.blocks);
+        self.blocks
+            .fill_from(&changed, &new.blocks, |block| block, Some);
+        let replaced = |block| new.block_entities.iter().any(|e| e.block == block);
+        self.block_entities
+            .retain(|e| !changed.contains(e.block) && !replaced(e.block));
+        self.block_entities.extend_from_slice(&new.block_entities);
+        if let (Some(old), Some(new)) = (&mut self.biomes, &new.biomes) {
+            let set = new.blocks_where(|biome| biome != BiomeId::KEEP);
+            old.fill_from(&set, new, |block| block, Some);
+        }
+        changed.count()
+    }
+
     /// Turns it into [`keep`](Self::keep) without giving memory back.
     pub fn reset(&mut self, y: i32) {
         self.y = y;

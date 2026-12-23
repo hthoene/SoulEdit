@@ -114,7 +114,7 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 
 - An edit is computed off the tick and applied in slices within a time budget per tick. The command returns at once; the result message comes when the edit is done.
 - Edits of one session run one after another in the order given. `//undo` directly after a large `//set` waits its turn and then takes that edit back.
-- Edits of different sessions run at the same time, unless their areas overlap; then the later one waits, but only for the chunk columns the earlier one is working on.
+- Edits of different sessions run at the same time, unless their areas overlap; then the later one waits, but only for the chunk columns the earlier one is working on. A brush does not wait for a larger edit: in each chunk column it counts as made before or after it, depending on how far that edit is there.
 - From two seconds on, the player sees the progress in the action bar (percentage, blocks per second, waiting edits).
 - `//cancel` stops the running edit and drops the waiting ones. What was already written stays and is one normal history entry, so `//undo` cleans it up.
 - Log out: running edits finish. Server stop: the edit stops at a slice boundary, its history entry is completed first. Crash: the history on disk is written before the world changes, so the part already applied can be undone after the start.

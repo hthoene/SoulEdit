@@ -138,6 +138,7 @@ fn execute(
     carry_out(&server, outcome)?;
     let slot = state.sessions.get(server.sender);
     outline::follow(&plugin.shared, &slot)?;
+    players::expect_clicks(&plugin.shared, &slot)?;
     players::save_later(&plugin.shared, slot)?;
     Ok(1)
 }
