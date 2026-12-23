@@ -1,0 +1,16 @@
+//! Commands that select an area, and the clicks of the wand.
+
+mod change;
+#[cfg(test)]
+mod tests;
+
+use crate::common::spec::area;
+
+area! {
+    chunk, contract, drawsel, expand, hpos1, hpos2, inset, outset, pos, pos1, pos2, sel, shift,
+    size, toggleeditwand, wand,
+}
+
+pub use change::click;
+/// The command whose permission lets the wand work.
+pub static WAND: crate::Command = wand::COMMAND;

@@ -1,0 +1,254 @@
+//! All edits of the server.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use souledit_core::common::state::StateSet;
+use souledit_core::engine::{End, Failure, Memory, SessionId, Sessions, Settings, Summary};
+use souledit_core::world::WorldError;
+use soulshale_plugin::{Ctx, Owner, WorldHandle, error, scheduler};
+
+use super::world::{Message, Over, WorldEdits};
+use super::{Listener, Order, Start, Work};
+use crate::common::exec::Background;
+
+/// The longest that a stop waits for running jobs.
+const STOP_WAIT: Duration = Duration::from_secs(2);
+
+/// How the edits of the server share its time and memory.
+#[derive(Clone, Copy, Debug)]
+pub struct Config {
+    /// Background workers.
+    pub workers: usize,
+    /// The most memory that all edits hold together.
+    pub memory_bytes: usize,
+    /// The time per tick.
+    pub settings: Settings,
+}
+
+/// Takes orders and runs them. Clones share the same edits.
+#[derive(Clone, Debug)]
+pub struct Edits(Arc<Shared>);
+
+#[derive(Debug)]
+struct Shared {
+    background: Background,
+    memory: Arc<Memory>,
+    settings: Settings,
+    /// The states that have a block entity.
+    with_data: StateSet,
+    sessions: Mutex<Sessions<Order>>,
+    /// Sessions whose edit is being prepared. Cancelling takes them out.
+    preparing: Mutex<HashSet<SessionId>>,
+    /// Only worlds that had an edit since they were loaded.
+    worlds: Mutex<HashMap<(u32, u32), Arc<WorldEdits>>>,
+    stopping: AtomicBool,
+}
+
+impl Edits {
+    /// Without orders it costs nothing.
+    pub fn new(config: Config, with_data: StateSet) -> Self {
+        Self(Arc::new(Shared {
+            background: Background::new(config.workers),
+            memory: Arc::new(Memory::new(config.memory_bytes)),
+            settings: config.settings,
+            with_data,
+            sessions: Mutex::default(),
+            preparing: Mutex::default(),
+            worlds: Mutex::default(),
+            stopping: AtomicBool::new(false),
+        }))
+    }
+
+    /// Takes an order from any thread. It starts after the earlier ones of its session.
+    pub fn submit(&self, order: Order) {
+        if self.0.stopping.load(Relaxed) {
+            let mut listener = order.listener;
+            return listener.finished(&nothing(End::Stopped));
+        }
+        let start = lock(&self.0.sessions).enter(order.session, order);
+        if let Some(order) = start {
+            self.begin(order);
+        }
+    }
+
+    /// How many edits of a session wait behind the running one.
+    pub fn waiting(&self, session: SessionId) -> usize {
+        lock(&self.0.sessions).waiting(session)
+    }
+
+    /// Ends the running edit of a session and drops its waiting ones. Answers how many it
+    /// dropped, `None` if nothing was running.
+    pub fn cancel(&self, session: SessionId) -> Option<usize> {
+        if !lock(&self.0.sessions).is_running(session) {
+            return None;
+        }
+        let dropped = self.drop_waiting(session, &End::Cancelled);
+        lock(&self.0.preparing).remove(&session);
+        for world in self.worlds() {
+            self.tell(&world, Message::Cancel(session));
+        }
+        Some(dropped)
+    }
+
+    /// Ends the edits of a world that is about to be unloaded.
+    pub fn leave_world(&self, world: WorldHandle) {
+        let Some(world) = lock(&self.0.worlds).remove(&key(world)) else {
+            return;
+        };
+        world.leave();
+        world.tell(Message::End(lost_world()));
+        // Its owner may never run again.
+        self.schedule(&world, 0);
+    }
+
+    /// Ends all edits and waits a moment until their last results are kept.
+    pub fn stop(&self) {
+        self.0.stopping.store(true, Relaxed);
+        let sessions = lock(&self.0.sessions).all();
+        for session in sessions {
+            self.drop_waiting(session, &End::Stopped);
+        }
+        let mut worlds = self.worlds();
+        for world in &worlds {
+            world.tell(Message::End(End::Stopped));
+        }
+        let start = Instant::now();
+        loop {
+            worlds.retain(|world| self.work(world, None));
+            if worlds.is_empty() {
+                return;
+            }
+            if start.elapsed() > STOP_WAIT {
+                error!("some edits did not end in time; their history may lack its last entry");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn drop_waiting(&self, session: SessionId, end: &End) -> usize {
+        let dropped: Vec<_> = lock(&self.0.sessions).drop_waiting(session).collect();
+        let count = dropped.len();
+        for mut order in dropped {
+            order.listener.finished(&nothing(end.clone()));
+        }
+        count
+    }
+
+    fn begin(&self, order: Order) {
+        let Order {
+            session,
+            work,
+            mut listener,
+        } = order;
+        let prepare = match work {
+            Work::Ready(start) => return self.start(session, start, listener),
+            Work::Prepare(prepare) => prepare,
+        };
+        lock(&self.0.preparing).insert(session);
+        let this = self.clone();
+        self.0.background.run(true, move || {
+            let prepared = prepare();
+            let wanted = lock(&this.0.preparing).remove(&session);
+            let end = match prepared {
+                Ok(Some(start)) if wanted => return this.start(session, start, listener),
+                Ok(None) if wanted => End::Done,
+                Ok(_) => End::Cancelled,
+                Err(error) => End::Failed(Failure::Record(error)),
+            };
+            listener.finished(&nothing(end));
+            this.start_next(session);
+        });
+    }
+
+    fn start(&self, session: SessionId, start: Start, listener: Box<dyn Listener>) {
+        let world = start.world;
+        let world = Arc::clone(lock(&self.0.worlds).entry(key(world)).or_insert_with(|| {
+            Arc::new(WorldEdits::new(
+                world,
+                self.0.background.clone(),
+                Arc::clone(&self.0.memory),
+                self.0.settings,
+            ))
+        }));
+        self.tell(&world, Message::Start(session, start, listener));
+    }
+
+    fn tell(&self, world: &Arc<WorldEdits>, message: Message) {
+        if world.tell(message) {
+            self.schedule(world, 0);
+        }
+    }
+
+    /// Has the world's owner work on its edits after so many ticks.
+    fn schedule(&self, world: &Arc<WorldEdits>, delay_ticks: u64) {
+        let gone = world.is_gone();
+        let owner = if gone {
+            Owner::Global
+        } else {
+            Owner::World(world.world)
+        };
+        let (this, at) = (self.clone(), Arc::clone(world));
+        let task = scheduler::run_on(owner, delay_ticks, move |ctx| {
+            if at.is_gone() == gone && this.work(&at, (!gone).then_some(ctx)) {
+                this.schedule(&at, 1);
+            }
+            Ok(())
+        });
+        if let Err(e) = task {
+            error!("the edits of a world end, it takes no task: {e}");
+            world.tell(Message::End(lost_world()));
+            self.work(world, None);
+        }
+    }
+
+    /// A slice of a world's edits. Answers whether another one has to follow.
+    fn work(&self, world: &WorldEdits, ctx: Option<&Ctx<'_>>) -> bool {
+        let slice = world.slice(ctx, &self.0.with_data, |session| self.waiting(session));
+        for over in slice.over {
+            self.close(over);
+        }
+        slice.again
+    }
+
+    fn close(&self, (session, mut listener, summary): Over) {
+        listener.finished(&summary);
+        self.start_next(session);
+    }
+
+    fn start_next(&self, session: SessionId) {
+        let next = lock(&self.0.sessions).next(session);
+        if let Some(order) = next {
+            self.begin(order);
+        }
+    }
+
+    fn worlds(&self) -> Vec<Arc<WorldEdits>> {
+        lock(&self.0.worlds).values().cloned().collect()
+    }
+}
+
+/// The result of an edit that never started.
+const fn nothing(end: End) -> Summary {
+    Summary {
+        end,
+        changed: 0,
+        not_loaded: 0,
+        took_ns: 0,
+    }
+}
+
+const fn lost_world() -> End {
+    End::Failed(Failure::World(WorldError::Unloaded))
+}
+
+const fn key(world: WorldHandle) -> (u32, u32) {
+    (world.index, world.generation)
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

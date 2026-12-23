@@ -2,15 +2,17 @@
 
 use std::sync::Arc;
 
+use souledit_core::common::pos::BlockPos;
+
 use crate::common::args::Reader;
 use crate::common::fault::Fault;
 use crate::common::message::{Click, Message, Tone};
 use crate::common::spec::SenderKind;
 use crate::common::suggest::{self, Suggestions};
 use crate::limits::{Limit, Limits};
-use crate::session::{Sender, Slot, Waiting};
+use crate::session::{Sender, Slot, Waiting, Which};
 use crate::settings::Settings;
-use crate::{Command, Failure, Group, Host, Outcome, Root, State, general};
+use crate::{Command, Failure, Group, Host, Outcome, Root, State, general, selection};
 
 /// How long a command waits for `//confirm`.
 const CONFIRM_MS: u64 = 30_000;
@@ -56,6 +58,14 @@ impl Call<'_> {
         own.map_or(groups, |own| own.min(groups))
     }
 
+    /// The id of the world the command works in: that of `//world` or the one the sender is in.
+    pub fn world(&self) -> Result<String, Message> {
+        let chosen = self.session.with(|session| session.world.clone());
+        chosen
+            .or_else(|| self.host.world())
+            .ok_or_else(|| Message::new("common.needs-world"))
+    }
+
     /// Lets a command go on only after `//confirm`. `why` says what is about to happen.
     pub fn confirm(&self, why: impl FnOnce() -> Message) -> Result<(), Failure> {
         if self.confirmed {
@@ -86,14 +96,34 @@ pub fn run(
     }
 }
 
-fn attempt(
-    command: &'static Command,
-    line: &str,
+/// Whether the item of the wand works as one for a player now.
+pub fn is_wand_on(sender: Sender, state: &State, host: &dyn Host) -> bool {
+    let session = state.sessions.get(sender);
+    session.is_ready()
+        && !session.with(|session| session.selections.wand_off)
+        && host.may(selection::WAND.permission)
+}
+
+/// A click on a block with the wand.
+pub fn click(
+    which: Which,
+    at: BlockPos,
     sender: Sender,
     state: &Arc<State>,
     host: &dyn Host,
-    confirmed: bool,
-) -> Result<Outcome, Failure> {
+) -> Outcome {
+    prepare(&selection::WAND, sender, state, host)
+        .and_then(|call| selection::click(&call, which, at))
+        .unwrap_or_else(|failure| explain(&selection::WAND, "", failure))
+}
+
+/// Checks whether the sender may run a command and collects what it works with.
+fn prepare<'a>(
+    command: &'static Command,
+    sender: Sender,
+    state: &'a Arc<State>,
+    host: &'a dyn Host,
+) -> Result<Call<'a>, Failure> {
     let settings = state.settings();
     match sender {
         Sender::Console | Sender::Player(_) if !host.may(command.permission) => {
@@ -111,15 +141,27 @@ fn attempt(
     if !session.is_ready() {
         return Err(Message::new("common.session-loading").into());
     }
-    let call = Call {
+    Ok(Call {
         host,
         sender,
         state,
         settings,
         session,
         command,
-        confirmed,
-    };
+        confirmed: false,
+    })
+}
+
+fn attempt(
+    command: &'static Command,
+    line: &str,
+    sender: Sender,
+    state: &Arc<State>,
+    host: &dyn Host,
+    confirmed: bool,
+) -> Result<Outcome, Failure> {
+    let mut call = prepare(command, sender, state, host)?;
+    call.confirmed = confirmed;
     let mut reader = Reader::new(command.params, line, host)?;
     let answer = (command.run)(&mut reader, &call);
     if let Err(Failure::Confirm(_)) = &answer {

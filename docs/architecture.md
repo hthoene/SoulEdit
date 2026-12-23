@@ -536,7 +536,11 @@ The answer is one more mask, for undo and redo too (3.3). `souledit.bypass.regio
 
 ### 6.8 Selection outline
 
-Our own display with client-only entities (`client::fake_spawn`, displays), at most a few hundred per player, updated at most once per tick. The channel of the client mod can be added next to it later as a second output of the same line list.
+Our own display with client-only entities (`client::fake_spawn`, block displays): thin bars along the edges and marked points.
+
+- `souledit-commands/src/outline.rs` turns a selection into at most 400 marks (`MAX_MARKS`), cut around the 32-block cell the player is in, so walking changes them only now and then.
+- `souledit/src/outline.rs` runs one background task per player who has it switched on and looks every two ticks. Unless the selection, the world, the cell or the view distance changed, it does nothing more. Otherwise it only sends the marks that differ. Without such a player no task exists.
+- The channel of the client mod can be added next to it later as a second output of the same marks.
 
 ---
 

@@ -75,6 +75,11 @@ impl Slot {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whose session it is.
+    pub const fn sender(&self) -> Sender {
+        self.sender
+    }
+
     /// Whether the session can be used: its file has been read.
     pub fn is_ready(&self) -> bool {
         self.state().file != FileState::Unread

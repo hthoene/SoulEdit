@@ -1,0 +1,4 @@
+{
+  "souledit.region.replace.help": "Replaces the blocks of the selection that match a mask, without one all but air.",
+  "souledit.region.set.help": "Sets every block of the selection."
+}

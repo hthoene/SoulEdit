@@ -3,7 +3,7 @@
 use crate::common::spec::{Group, area};
 
 area! {
-    confirm, fast, help, limit, perf, placement, reload, searchitem, souledit_help, status,
+    cancel, confirm, fast, help, limit, perf, placement, reload, searchitem, souledit_help, status,
     toggleplace, version, world,
 }
 

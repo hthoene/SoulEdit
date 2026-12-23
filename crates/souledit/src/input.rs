@@ -4,17 +4,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use souledit_commands::session::Sender;
+use souledit_commands::session::{Sender, Which};
 use souledit_commands::{
-    Command, Group, Handler, Outcome, Root, commands, run, run_group, suggest,
+    Command, Group, Handler, Outcome, Root, click, commands, is_wand_on, run, run_group, suggest,
 };
+use souledit_core::common::pos::BlockPos;
+use soulshale_plugin::abi::{events::interact, hand};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Command as Node, Concurrent, Invocation, event, raw, scheduler};
 
 use crate::common::exec;
-use crate::players;
 use crate::plugin::SoulEdit;
-use crate::server::{Server, block};
+use crate::server::{Anywhere, Place, Server, block};
+use crate::{outline, players};
 
 type CommandNode = Node<SoulEdit, Concurrent>;
 
@@ -36,6 +38,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, roots: &Roots) -> Result<
             Root::Group(group, commands) => group_node(name, group, commands),
         })?;
     }
+    load.on::<event::PlayerInteract>().handle(interact)?;
     if exec::SUGGEST_BY_EVENT {
         load.on::<event::TabComplete>().handle(|plugin, _, event| {
             complete(plugin, event);
@@ -80,11 +83,12 @@ fn group_node(name: &str, group: &'static Group, commands: &[&'static Command]) 
 
 fn node(name: &str, command: &'static Command) -> CommandNode {
     let line = CommandNode::argument(LINE, ArgType::GreedyString)
-        .executes(move |plugin, _, invocation| {
+        .executes(move |plugin, ctx, invocation| {
             execute(
                 plugin,
                 command,
                 invocation.string(LINE).unwrap_or_default(),
+                ctx,
                 invocation,
             )
         })
@@ -102,7 +106,7 @@ fn node(name: &str, command: &'static Command) -> CommandNode {
         });
     CommandNode::literal(name)
         .requires(command.permission)
-        .executes(move |plugin, _, invocation| execute(plugin, command, "", invocation))
+        .executes(move |plugin, ctx, invocation| execute(plugin, command, "", ctx, invocation))
         .then(line)
 }
 
@@ -124,21 +128,63 @@ fn execute(
     plugin: &SoulEdit,
     command: &'static Command,
     line: &str,
+    ctx: &Ctx<'_>,
     invocation: &Invocation<'_>,
 ) -> Result<i32> {
-    let server = plugin.server(sender(invocation.sender()));
+    let server = plugin.server_at(sender(invocation.sender()), ctx);
     let state = &plugin.shared.state;
     let outcome = run(command, line, server.sender, state, &server);
     carry_out(&server, outcome)?;
-    players::save_later(&plugin.shared, state.sessions.get(server.sender))?;
+    let slot = state.sessions.get(server.sender);
+    outline::follow(&plugin.shared, &slot)?;
+    players::save_later(&plugin.shared, slot)?;
     Ok(1)
 }
 
-fn carry_out(server: &Server, outcome: Outcome) -> Result<()> {
+/// A click with the wand sets a point and does nothing else.
+fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'_>) -> Result<()> {
+    let which = match event.action() {
+        interact::LEFT_CLICK_BLOCK => Which::First,
+        interact::USE_ON_BLOCK => Which::Second,
+        _ => return Ok(()),
+    };
+    let state = &plugin.shared.state;
+    let wand = Key::of(&state.settings().selection.wand)?;
+    // The client may use the other hand after the one with the wand; that is the same click.
+    let is_other_hand = event.hand() != hand::MAIN;
+    let held = if is_other_hand {
+        ctx.player(event.player()).slot("weapon.mainhand")?.kind()
+    } else {
+        event.item().kind()
+    };
+    // An empty hand has no kind.
+    if held.ok() != Some(wand) {
+        return Ok(());
+    }
+    let server = plugin.server_at(Sender::Player(event.player().to_u128()), ctx);
+    if !is_wand_on(server.sender, state, &server) {
+        return Ok(());
+    }
+    event.cancel();
+    if is_other_hand {
+        return Ok(());
+    }
+    let at = event.pos();
+    let at = BlockPos::new(at.x, at.y, at.z);
+    carry_out(&server, click(which, at, server.sender, state, &server))?;
+    players::save_later(&plugin.shared, state.sessions.get(server.sender))
+}
+
+fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
     match outcome {
         Outcome::Reply(lines) => server.send(lines),
+        Outcome::Edit(edit) => server.start(edit),
+        Outcome::Give { item, done, full } => {
+            let given = server.give(&item)?;
+            server.send(vec![if given { done } else { full }]);
+        }
         Outcome::Later(job) => {
-            let server = server.clone();
+            let server = server.anywhere();
             scheduler::run_async(move || {
                 let lines = job(&server);
                 server.send(lines);
@@ -172,9 +218,10 @@ fn complete(plugin: &SoulEdit, event: &mut event::TabCompleteEvent<'_>) {
 
 impl SoulEdit {
     fn server(&self, sender: Sender) -> Server {
-        Server {
-            shared: Arc::clone(&self.shared),
-            sender,
-        }
+        Server::new(Arc::clone(&self.shared), sender, Anywhere)
+    }
+
+    fn server_at<'c>(&self, sender: Sender, ctx: &'c Ctx<'c>) -> Server<&'c Ctx<'c>> {
+        Server::new(Arc::clone(&self.shared), sender, ctx)
     }
 }

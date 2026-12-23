@@ -1,6 +1,7 @@
 //! Parts that other plugins could share: they import only each other and outside crates.
 
 pub mod biome;
+pub mod context;
 pub mod nbt;
 pub mod pos;
 pub mod random;

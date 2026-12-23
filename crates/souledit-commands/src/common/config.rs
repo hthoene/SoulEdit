@@ -141,6 +141,24 @@ impl<'a> Reader<'a> {
         });
     }
 
+    /// The id of something in the game; `minecraft:` may be missing.
+    pub fn id(&mut self, key: &str, into: &mut String) {
+        self.value(key, into, |value| {
+            let text = value.as_str().unwrap_or_default();
+            let (space, name) = text.split_once(':').unwrap_or(("minecraft", text));
+            let valid = |text: &str, more: &[u8]| {
+                let known =
+                    |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || more.contains(&b);
+                !text.is_empty() && text.bytes().all(known)
+            };
+            if valid(space, b"_-.") && valid(name, b"_-./") {
+                Ok(format!("{space}:{name}"))
+            } else {
+                Err(Message::new("common.config.not-id"))
+            }
+        });
+    }
+
     /// The names of the tables below a table that hold a value nobody has asked for yet.
     pub fn tables(&self, table: &str) -> Vec<String> {
         let mut names: Vec<String> = self

@@ -1,4 +1,10 @@
 {
+  "souledit.general.cancel.done": "The edit is cancelled.",
+  "souledit.general.cancel.help": "Stops your running edit and drops the waiting ones.",
+  "souledit.general.cancel.no-player": "This player is not online.",
+  "souledit.general.cancel.not-others": "You may only cancel your own edits.",
+  "souledit.general.cancel.nothing": "No edit is running.",
+  "souledit.general.cancel.waiting": "Dropped %s waiting edits.",
   "souledit.general.confirm.help": "Runs the command that waits for confirmation.",
   "souledit.general.confirm.nothing": "Nothing waits for confirmation.",
   "souledit.general.fast.help": "Switches fast mode for your edits.",

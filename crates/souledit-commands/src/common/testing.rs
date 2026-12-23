@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use souledit_core::common::context::Context;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::testing::Rng;
 
@@ -33,6 +34,10 @@ impl Caller for Somebody {
             folder: folder.to_owned(),
         })
         .to_vec()
+    }
+
+    fn context(&self) -> Option<&Context> {
+        None
     }
 }
 

@@ -1,0 +1,240 @@
+//! The edits of one world.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use souledit_core::common::state::StateSet;
+use souledit_core::engine::{
+    Edit, EditId, End, Engine, Executor, Failure, Memory, Piece, Progress, SessionId, Settings,
+    Summary, Urgency,
+};
+use souledit_core::world::WorldError;
+use soulshale_plugin::{Ctx, Result, WorldHandle, error, raw, server};
+
+use super::{Listener, Start};
+use crate::common::exec::Background;
+use crate::world::{Buffers, LiveWorld};
+
+/// Ticks between two reports of progress.
+const PROGRESS_TICKS: u32 = 20;
+/// Edits shorter than this report none.
+const PROGRESS_FROM_NS: u64 = 2_000_000_000;
+
+/// The engine of a world with everything around it.
+#[derive(Debug)]
+pub struct WorldEdits {
+    pub world: WorldHandle,
+    state: Mutex<State>,
+}
+
+#[derive(Debug)]
+struct State {
+    inbox: Vec<Message>,
+    /// Away while a slice works with it, so that no lock is held during calls into the server.
+    home: Option<Box<Home>>,
+    /// Whether a task runs every tick.
+    awake: bool,
+    /// The world is no longer loaded; its owner runs nothing any more.
+    gone: bool,
+}
+
+#[derive(Debug)]
+struct Home {
+    engine: Engine<Worker>,
+    buffers: Buffers,
+    listeners: HashMap<EditId, Box<dyn Listener>>,
+    slices: u32,
+}
+
+#[derive(Debug)]
+pub enum Message {
+    Start(SessionId, Start, Box<dyn Listener>),
+    Cancel(SessionId),
+    End(End),
+}
+
+/// An edit that is over, with its listener.
+pub type Over = (SessionId, Box<dyn Listener>, Summary);
+
+/// What a slice left behind.
+#[derive(Debug)]
+pub struct Slice {
+    /// Whether another one has to follow.
+    pub again: bool,
+    pub over: Vec<Over>,
+}
+
+/// The background workers as the engine calls them.
+#[derive(Debug)]
+struct Worker(Background);
+
+impl Executor for Worker {
+    const PIECE: Piece = Piece::Column;
+
+    fn workers(&self) -> usize {
+        self.0.workers()
+    }
+
+    fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static) {
+        self.0.run(urgency == Urgency::Interactive, job);
+    }
+
+    fn now_ns(&self) -> u64 {
+        self.0.now_ns()
+    }
+}
+
+impl WorldEdits {
+    pub fn new(
+        world: WorldHandle,
+        background: Background,
+        memory: Arc<Memory>,
+        settings: Settings,
+    ) -> Self {
+        Self {
+            world,
+            state: Mutex::new(State {
+                inbox: Vec::new(),
+                home: Some(Box::new(Home {
+                    engine: Engine::new(Worker(background), memory, settings),
+                    buffers: Buffers::default(),
+                    listeners: HashMap::new(),
+                    slices: 0,
+                })),
+                awake: false,
+                gone: false,
+            }),
+        }
+    }
+
+    /// Leaves a message for the next slice. Answers whether the caller has to start the task.
+    pub fn tell(&self, message: Message) -> bool {
+        let mut state = self.state();
+        state.inbox.push(message);
+        !std::mem::replace(&mut state.awake, true)
+    }
+
+    /// The world is unloaded: what follows runs without it.
+    pub fn leave(&self) {
+        self.state().gone = true;
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.state().gone
+    }
+
+    /// The work of a tick. Without a context only results are taken and ended edits closed.
+    pub fn slice(
+        &self,
+        ctx: Option<&Ctx<'_>>,
+        with_data: &StateSet,
+        waiting: impl Fn(SessionId) -> usize,
+    ) -> Slice {
+        let mut state = self.state();
+        let Some(mut home) = state.home.take() else {
+            // Another thread works with it.
+            let again = true;
+            let over = Vec::new();
+            return Slice { again, over };
+        };
+        let inbox = std::mem::take(&mut state.inbox);
+        drop(state);
+
+        for message in inbox {
+            home.take(message);
+        }
+        match ctx.map(|ctx| home.work(ctx, self.world, with_data)) {
+            Some(Ok(())) => {}
+            Some(Err(e)) => {
+                error!("the edits of a world end: {e}");
+                let failure = Failure::World(WorldError::Unloaded);
+                home.engine.end_all(&End::Failed(failure));
+            }
+            None => home.engine.settle(),
+        }
+        home.report_progress(waiting);
+        let over = home.take_over();
+        let idle = home.engine.is_idle();
+        if idle {
+            home.buffers = Buffers::default();
+        }
+
+        let mut state = self.state();
+        state.home = Some(home);
+        state.awake = !idle || !state.inbox.is_empty();
+        Slice {
+            again: state.awake,
+            over,
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Home {
+    fn take(&mut self, message: Message) {
+        match message {
+            Message::Start(session, start, listener) => {
+                let id = self.engine.submit(Edit {
+                    session,
+                    urgency: start.urgency,
+                    operation: start.operation,
+                    limit: start.limit,
+                    recorder: start.recorder,
+                });
+                self.listeners.insert(id, listener);
+            }
+            Message::Cancel(session) => self.engine.cancel(session),
+            Message::End(end) => self.engine.end_all(&end),
+        }
+    }
+
+    fn work(&mut self, ctx: &Ctx<'_>, world: WorldHandle, with_data: &StateSet) -> Result<()> {
+        let last_tick_ns = last_tick_ns()?;
+        let mut world = LiveWorld::new(ctx, world, with_data, &mut self.buffers)?;
+        self.engine.slice(&mut world, last_tick_ns);
+        Ok(())
+    }
+
+    fn report_progress(&mut self, waiting: impl Fn(SessionId) -> usize) {
+        self.slices = self.slices.wrapping_add(1);
+        if !self.slices.is_multiple_of(PROGRESS_TICKS) {
+            return;
+        }
+        let long: Vec<Progress> = self
+            .engine
+            .progress()
+            .filter(|progress| progress.running_ns >= PROGRESS_FROM_NS)
+            .collect();
+        for progress in long {
+            if let Some(listener) = self.listeners.get_mut(&progress.id) {
+                listener.progress(&progress, waiting(progress.session));
+            }
+        }
+    }
+
+    fn take_over(&mut self) -> Vec<Over> {
+        let finished = self.engine.take_finished().into_iter();
+        finished
+            .filter_map(|edit| {
+                let listener = self.listeners.remove(&edit.id)?;
+                Some((edit.session, listener, edit.summary))
+            })
+            .collect()
+    }
+}
+
+/// How long the last complete tick took.
+fn last_tick_ns() -> Result<u64> {
+    let last = (server::stats()?.tick + 99) % 100;
+    let (mut place, mut ns) = (0, 0);
+    raw::server::tick_times(&mut |&tick| {
+        if place == last {
+            ns = tick;
+        }
+        place += 1;
+    })?;
+    Ok(u64::try_from(ns).unwrap_or(0))
+}

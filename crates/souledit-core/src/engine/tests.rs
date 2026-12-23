@@ -142,7 +142,7 @@ fn fill(area: BlockBox, from: Option<&str>, to: &str) -> Operation {
         Box::new(States::new([id(from)].into_iter().collect(), &STATES))
     });
     Operation::Block(Box::new(Fill {
-        shape: Box::new(area),
+        shape: Arc::new(area),
         mask,
         pattern: Box::new(Single(id(to))),
     }))
@@ -680,7 +680,7 @@ fn peak(length: i32, bytes: usize) -> usize {
     let mask: StateSet = [id("stone")].into_iter().collect();
     let bounds = area([0, 0, 0], [79, 63, length]);
     let operation = Fill {
-        shape: Box::new(bounds),
+        shape: Arc::new(bounds),
         mask: Some(Box::new(Wide(States::new(mask, &STATES)))),
         pattern: Box::new(Single(id("dirt"))),
     };
