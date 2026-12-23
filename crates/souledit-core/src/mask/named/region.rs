@@ -16,14 +16,14 @@ pub const NAMED: Named<MaskPlan> = Named {
     example: "#region",
     text: "pattern-mask.mask.region",
     parse: |reader| match &reader.context().captured.selection {
-        Some(shape) => Ok(MaskPlan::other(Inside(shape.clone()))),
+        Some(shape) => Ok(MaskPlan::inside(shape.clone())),
         None => Err(reader.error_here(ParseErrorKind::NoSelection)),
     },
 };
 
 /// Blocks inside a shape.
 #[derive(Debug)]
-pub(super) struct Inside(pub Arc<dyn Shape>);
+pub(in crate::mask) struct Inside(pub Arc<dyn Shape>);
 
 impl Mask for Inside {
     fn reach(&self) -> Reach {

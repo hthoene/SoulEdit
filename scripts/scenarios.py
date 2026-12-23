@@ -299,6 +299,45 @@ def heights(server, tester):
     assert "1b" in server.ask(f"data get entity {player.name} abilities.flying", "entity data")
     stays(server, (0, -46, 0), "air")
     server.ask("fill 0 -53 0 0 -49 0 air", "filled")
+
+
+def utility(server, tester):
+    """Each command around the player with its undo, in a pit below HOME: 3 x 3 x 2 blocks."""
+    player = builder(server, tester, name="Digger")
+    low, high = "-1 -62 -1", "1 -61 1"
+    middle, floor, corner = (0, -61, 0), (0, -62, 0), (1, -62, 1)
+
+    def tries(line, before, after, **around):
+        """`before` fills the pit; `after` are places with what the command makes of them."""
+        # Strict: without updates, so that fluids do not flow away.
+        server.say(f"fill {low} {high} {before} strict")
+        for command in around.get("setup", ()):
+            server.say(command)
+        player.go(0.5, around.get("y", -61), 0.5)
+        expect(server, floor, around.get("floor", before))
+        old = {at: around.get("old", before) for at, _ in after}
+        player.slowly(line)
+        for at, block in after:
+            expect(server, at, block)
+        player.slowly("//undo")
+        for at, block in old.items():
+            expect(server, at, block)
+
+    tries("//fill gold_block 5 2", "air", [(middle, "gold_block"), (corner, "gold_block")])
+    tries("//fillr gold_block 5", "air", [(middle, "gold_block"), (corner, "gold_block")])
+    tries("//drain 5", "water", [(middle, "air"), (corner, "air")])
+    tries("/fixwater 5", "water[level=3]", [(middle, "water[level=0]"), (corner, "water[level=0]")])
+    tries("/fixlava 5", "lava[level=2]", [(middle, "lava[level=0]"), (corner, "lava[level=0]")], y=-60)
+    tries("/removeabove 2 1", "stone", [(middle, "air")])
+    tries("/removebelow 2 1", "stone", [(corner, "air")])
+    tries("/removenear stone 3", "stone", [(middle, "air"), (corner, "air")])
+    tries("/replacenear 3 stone gold_block", "stone", [(middle, "gold_block"), (corner, "gold_block")])
+    tries("/snow 5", "stone", [((0, -60, 0), "snow[layers=1]")], y=-60, old="air")
+    tries("/thaw 5", "ice", [(middle, "water")], y=-60)
+    tries("/green 5", "dirt", [(middle, "grass_block")], y=-60)
+    tries("/extinguish 5", "air", [(floor, "air")], setup=("setblock 0 -62 0 fire strict",), floor="fire", old="fire")
+    server.say(f"fill {low} {high} dirt")
+    server.say("fill -1 -61 -1 1 -61 1 grass_block")
     player.leave()
 
 
@@ -307,6 +346,7 @@ CHECKS = [
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
     ("copy, turn, paste, cut and undo of a full chest", chests),
     ("the clipboard brush", clipboard_brush),
+    ("the utility commands and their undo", utility),
     ("clicks of the other hand", off_hand),
     ("a player without rights", without_rights),
     ("tools", tools),

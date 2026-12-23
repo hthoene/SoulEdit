@@ -96,6 +96,24 @@ pub fn states() -> StateTable {
             &[("axis", &["y", "x", "z"])],
         ),
         ("minecraft:fire", &[], &[]),
+        (
+            "minecraft:snow",
+            &[],
+            &[("layers", &["1", "2", "3", "4", "5", "6", "7", "8"])],
+        ),
+        ("minecraft:snow_block", &[Solid, FullCube], &[]),
+        ("minecraft:short_grass", &[], &[]),
+        ("minecraft:soul_fire", &[], &[]),
+        (
+            "minecraft:lava",
+            &[Liquid],
+            &[("level", &["0", "1", "2", "3"])],
+        ),
+        ("minecraft:kelp", &[], &[]),
+        ("minecraft:bubble_column", &[], &[]),
+        ("minecraft:ice", &[Solid, FullCube], &[]),
+        ("minecraft:coarse_dirt", &[Solid, FullCube], &[]),
+        ("minecraft:mud", &[Solid], &[]),
     ];
     let mut builder = StateTableBuilder::new(DataVersion(1));
     let mut first = 0;
@@ -107,12 +125,14 @@ pub fn states() -> StateTable {
             .add_block(name, id, id, states)
             .expect("regular blocks");
     }
-    let tags: [(&str, &[&str]); 5] = [
+    let tags: [(&str, &[&str]); 7] = [
         ("minecraft:wool", &["white_wool", "red_wool"]),
         ("minecraft:stairs", &["oak_stairs", "spruce_stairs"]),
         ("minecraft:logs", &["oak_log", "spruce_log"]),
         ("minecraft:nothing", &[]),
         ("minecraft:supports_vegetation", &["dirt", "grass_block"]),
+        ("minecraft:support_override_snow_layer", &["mud"]),
+        ("minecraft:cannot_support_snow_layer", &["ice"]),
     ];
     for (tag, blocks) in tags {
         let blocks = blocks.iter().copied();

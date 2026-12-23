@@ -2,6 +2,8 @@
 
 use super::MaskPlan;
 
+pub(super) use region::Inside;
+
 crate::parse::named! {
     MaskPlan:
     existing,

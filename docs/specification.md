@@ -842,23 +842,23 @@ Chooses what breaks: the block; all blocks of the same kind within the range; on
 
 ## 13. Utility
 
-These work around the placement position and need no selection. The common edge cases apply; radii obey `max-radius`.
+These work around the placement position and need no selection. The common edge cases apply; radii obey `max-radius`. For commands that follow connected blocks (`//fill`, `//fillr`, `//drain`, `/fixwater`, `/fixlava`), `max-volume` counts the blocks they reach; at the limit they stop, and the message says so.
 
 > **`//fill <pattern> <radius> [depth=1] [direction=down]`** · `souledit.utility.fill` · common · world · undo
 
-Fills a hole: starting at the placement position, spreads through air in its layer within the radius, and from each block reached goes straight in the direction until something other than air or `depth` layers. The start itself must be air.
+Fills a hole: starting at the placement position, spreads through air in its layer within the radius, and from each block reached goes straight in the direction until something other than air or `depth` layers. The start itself must be air, otherwise message. The first layer lies across the direction: level for `up` and `down`, upright for the others.
 
 > **`//fillr <pattern> <radius> [depth]`** · `souledit.utility.fillr` · common · world · undo
 
-As `//fill`, but also spreads sideways in deeper layers, so overhangs are filled too. Never above the start. Without `depth` as deep as the radius.
+As `//fill`, but also spreads sideways in deeper layers, so overhangs are filled too. Never above the start. The radius counts sideways, in every layer the same. Without `depth` as many layers as the radius.
 
 > **`//drain <radius> [-w]`** · `souledit.utility.drain` · core · world · undo
 
-Removes water and lava connected to the placement position (fluid at the position or up to one block around it). Bubble columns count as water. Plants that only live in water (kelp, seagrass) stay and stop the spread; `/removenear` takes them away first. `-w` also takes the water out of waterlogged blocks and spreads through them. No fluid there: message.
+Removes water and lava connected to the placement position (fluid at the position or up to one block around it), within a ball. Bubble columns count as water. Plants that only live in water (kelp, seagrass) stay and stop the spread; `/removenear` takes them away first. `-w` also takes the water out of waterlogged blocks and spreads through them. No fluid there: message.
 
 > **`/fixwater <radius>`**, **`/fixlava <radius>`** · `souledit.utility.fixwater`, `souledit.utility.fixlava` · common · world · undo
 
-Turns every flowing block of the connected fluid into a source, at the height of the placement position and below.
+Turns every flowing block of the connected fluid into a source, at the height of the placement position and below, within a ball. It starts as `//drain`; no such fluid there: message.
 
 > **`/removeabove [size=1] [height]`**, **`/removebelow [size=1] [height]`** · `souledit.utility.removeabove`, `souledit.utility.removebelow` · common · world · undo
 
@@ -874,19 +874,19 @@ Sets matching blocks in the cube around the position to air. The cube has `radiu
 
 > **`/snow [radius=10] [height=radius] [-s]`** · `souledit.utility.snow` · common · world · undo
 
-In a cylinder, on the uppermost block of each column that can carry snow: one layer; still water with open sky becomes ice. `-s` adds a layer where snow already lies, up to eight, then a snow block. Grass blocks below become snowy.
+In a cylinder that reaches `height` blocks up and down, on the uppermost block of each column, if it can carry snow: one layer. Still water there becomes ice. Uppermost means that only air lies above it in the cylinder and right above that; a roof higher up does not count. Snow stays on blocks with a full upper face, not on ice. `-s` adds a layer where snow already lies, up to eight, then a snow block. Grass blocks below become snowy.
 
 > **`/thaw [radius=10] [height=radius]`** · `souledit.utility.thaw` · common · world · undo
 
-The reverse: removes snow layers on the surface, ice becomes water.
+The reverse, in the same cylinder: removes snow layers on the surface, ice becomes water. Grass blocks below lose their snow.
 
 > **`/green [radius=10] [height=radius] [-f]`** · `souledit.utility.green` · common · world · undo
 
-Dirt with air or a non-solid block above it, seen from the top, becomes `grass_block`; `-f` also coarse dirt.
+In the same cylinder: dirt with air, a layer of snow or another non-solid block above it, seen from the top, becomes `grass_block`; `-f` also coarse dirt. Not below water or lava, where grass would die.
 
 > **`/extinguish [radius=40]`** (`/ex`, `/ext`) · `souledit.utility.extinguish` · common · world · undo
 
-Removes fire and soul fire in the cube.
+Removes fire and soul fire in the cube of `/removenear`.
 
 > **`/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
 
@@ -1135,6 +1135,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/brush clipboard -m`: pastes what matches, as `//paste`, not the opposite.
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
+- `//fill` with a horizontal direction: the first layer stands upright, across the direction, so that it fills a tunnel. `//fillr` with a `depth` beyond the radius goes that deep.
+- `/snow`, `/thaw` and `/green`: `height` counts up and down from the position, and only the cylinder decides what is the surface, so they also work below a high roof. `/green` leaves out dirt below water.
 - `//size` of very large round, polygonal and convex shapes: estimated, because counting would hold up the tick.
 - `convex` with points in one line or plane: one block thick, because hardly any block centre lies exactly on it.
 - `/unstuck`: the nearest free place above, not the highest of the column.

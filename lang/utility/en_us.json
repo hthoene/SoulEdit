@@ -1,4 +1,25 @@
 {
   "souledit.utility.calc.help": "Calculates a formula.",
-  "souledit.utility.calc.result": "%s = %s"
+  "souledit.utility.calc.result": "%s = %s",
+  "souledit.utility.cut": "It stopped at your limit of %s blocks.",
+  "souledit.utility.drain.flag-w": "Also takes the water out of waterlogged blocks.",
+  "souledit.utility.drain.help": "Removes the water and lava connected to where you are.",
+  "souledit.utility.drain.nothing": "There is no water or lava here.",
+  "souledit.utility.extinguish.help": "Puts out the fire around you.",
+  "souledit.utility.fill.help": "Fills the hole you stand in, layer by layer from where you are.",
+  "souledit.utility.fill.nothing": "There is no air here to fill.",
+  "souledit.utility.fillr.help": "Fills the hole you stand in with everything that branches off below.",
+  "souledit.utility.fixlava.help": "Makes sources of the flowing lava connected to where you are.",
+  "souledit.utility.fixlava.nothing": "There is no lava here.",
+  "souledit.utility.fixwater.help": "Makes sources of the flowing water connected to where you are.",
+  "souledit.utility.fixwater.nothing": "There is no water here.",
+  "souledit.utility.green.flag-f": "Also on coarse dirt.",
+  "souledit.utility.green.help": "Lets grass grow on the dirt around you.",
+  "souledit.utility.removeabove.help": "Removes the blocks above you.",
+  "souledit.utility.removebelow.help": "Removes the blocks below you.",
+  "souledit.utility.removenear.help": "Removes the blocks around you that match a mask.",
+  "souledit.utility.replacenear.help": "Replaces the blocks around you that match a mask, without one all but air.",
+  "souledit.utility.snow.flag-s": "Adds a layer where snow already lies.",
+  "souledit.utility.snow.help": "Covers the ground around you with snow and freezes water.",
+  "souledit.utility.thaw.help": "Melts the snow and ice around you."
 }
