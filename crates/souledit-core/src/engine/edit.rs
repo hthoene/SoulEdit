@@ -1,0 +1,110 @@
+//! An edit from its order to its result.
+
+use std::fmt;
+
+use super::{RecordError, Recorder, Urgency};
+use crate::op::Operation;
+use crate::world::WorldError;
+
+/// Who gives edits: a player, the console or another source. [`Sessions`](super::Sessions) lets
+/// one edit of each run at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SessionId(pub u128);
+
+/// An edit of one engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EditId(pub(super) u64);
+
+/// An order to change the world.
+#[derive(Debug)]
+pub struct Edit {
+    /// Who gave it.
+    pub session: SessionId,
+    /// Whether somebody waits for it.
+    pub urgency: Urgency,
+    /// What it does.
+    pub operation: Operation,
+    /// The most blocks it may change; it ends at exactly this number.
+    pub limit: Option<u64>,
+    /// Who keeps the old content. Without one the edit cannot be taken back.
+    pub recorder: Option<Box<dyn Recorder>>,
+}
+
+/// What became of an edit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    /// How it ended.
+    pub end: End,
+    /// Blocks it changed.
+    pub changed: u64,
+    /// Chunks it left out because they were not loaded.
+    pub not_loaded: u64,
+    /// The time from its start.
+    pub took_ns: u64,
+}
+
+/// How an edit ended. What was written before stays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    /// Complete.
+    Done,
+    /// Somebody cancelled it.
+    Cancelled,
+    /// It changed as many blocks as it may.
+    LimitReached,
+    /// The server or the plugin stops.
+    Stopped,
+    /// Something went wrong.
+    Failed(Failure),
+}
+
+/// Why an edit could not go on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The world could not be read or written.
+    World(WorldError),
+    /// The old content could not be kept, so the world was not changed any further.
+    Record(RecordError),
+    /// The operation panicked, which is a bug in it.
+    Panicked,
+}
+
+/// An edit that is over.
+#[derive(Debug)]
+pub struct Finished {
+    /// The edit.
+    pub id: EditId,
+    /// Who gave it.
+    pub session: SessionId,
+    /// What became of it.
+    pub summary: Summary,
+}
+
+/// How far a running edit is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// The edit.
+    pub id: EditId,
+    /// Who gave it.
+    pub session: SessionId,
+    /// Blocks changed so far.
+    pub changed: u64,
+    /// Chunks done.
+    pub done: u64,
+    /// Chunks it covers.
+    pub chunks: u64,
+    /// The time since its start.
+    pub running_ns: u64,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::World(error) => write!(f, "the world could not be changed: {error}"),
+            Self::Record(error) => write!(f, "the old blocks could not be kept: {error}"),
+            Self::Panicked => f.write_str("the operation panicked"),
+        }
+    }
+}
+
+impl std::error::Error for Failure {}

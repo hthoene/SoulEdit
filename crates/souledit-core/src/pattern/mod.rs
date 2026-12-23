@@ -1,5 +1,9 @@
 //! Patterns: what an edit puts where.
 
+mod single;
+
+pub use single::Single;
+
 use std::fmt::Debug;
 
 use crate::common::pos::SectionPos;
