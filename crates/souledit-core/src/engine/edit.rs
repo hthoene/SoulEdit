@@ -27,6 +27,8 @@ pub struct Edit {
     pub operation: Operation,
     /// The most blocks it may change; it ends at exactly this number.
     pub limit: Option<u64>,
+    /// Whether chunks that never were are generated. Without that they are left out.
+    pub generate: bool,
     /// Who keeps the old content. Without one the edit cannot be taken back.
     pub recorder: Option<Box<dyn Recorder>>,
 }
@@ -38,7 +40,7 @@ pub struct Summary {
     pub end: End,
     /// Blocks it changed.
     pub changed: u64,
-    /// Chunks it left out because they were not loaded.
+    /// Chunks it left out because they never were generated or could not be loaded.
     pub not_loaded: u64,
     /// The time from its start.
     pub took_ns: u64,

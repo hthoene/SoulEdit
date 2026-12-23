@@ -5,6 +5,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use super::budget::{Budget, Cost};
 use super::compute::{Content, Report};
+use super::loading::{AHEAD, Loading};
 use super::running::{Running, Step, Tools};
 use super::{
     Edit, EditId, End, Executor, Failure, Finished, Memory, Progress, SessionId, Settings, Summary,
@@ -42,6 +43,7 @@ impl<E: Executor> Engine<E> {
                 pool: SectionPool::new(POOL_SECTIONS),
                 memory,
                 cost: Cost::new(),
+                loading: Loading::new::<E>(),
             },
             reports,
             budget: Budget::new(settings),
@@ -113,6 +115,10 @@ impl<E: Executor> Engine<E> {
         let start = self.tools.executor.now_ns();
         let budget = self.budget.after_tick(last_tick_ns);
         self.start_new(world);
+        let missing = self.tools.loading.collect(world);
+        for edit in &mut self.running {
+            edit.try_again(&missing);
+        }
         // However many brushes there are, the others keep a quarter.
         let bulk = self
             .running
@@ -121,7 +127,20 @@ impl<E: Executor> Engine<E> {
         let urgent = if bulk { budget / 4 * 3 } else { budget };
         self.work(world, Urgency::Interactive, start + urgent);
         self.work(world, Urgency::Bulk, start + budget);
+        self.request(world);
         self.settle();
+        if self.is_idle() {
+            self.tools.loading.release_all(world);
+        }
+    }
+
+    /// Asks for the chunks that the edits need next and that are not loaded.
+    fn request(&mut self, world: &mut impl WorldAccess) {
+        let loading = self.running.iter().filter(|edit| edit.loads);
+        let share = (AHEAD / loading.clone().count().max(1)).max(1);
+        for edit in loading {
+            edit.request(&mut self.tools.loading, world, share);
+        }
     }
 
     /// Starts interactive edits at once and reads what they need, so that they are computed when

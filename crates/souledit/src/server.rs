@@ -195,6 +195,7 @@ impl Replaying {
             urgency: Urgency::Bulk,
             operation: replay.operation,
             limit: None,
+            generate: self.shared.state.settings().generate_missing,
             recorder: Some(replay.recorder),
         })
     }
@@ -266,6 +267,7 @@ impl<P: Place> Server<P> {
             urgency: Urgency::Bulk,
             operation: edit.operation,
             limit: edit.limit,
+            generate: edit.generate,
             recorder: None,
         };
         let work = match edit.recording {

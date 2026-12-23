@@ -40,6 +40,8 @@ pub struct Start {
     pub operation: Operation,
     /// The most blocks it may change.
     pub limit: Option<u64>,
+    /// Whether chunks that never were are generated.
+    pub generate: bool,
     /// Who keeps the old content.
     pub recorder: Option<Box<dyn Recorder>>,
 }

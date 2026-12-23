@@ -90,6 +90,7 @@ impl Running {
             urgency: Urgency::Bulk,
             operation,
             limit: None,
+            generate: true,
             recorder: Some(recorder),
         });
         for _ in 0..1_000 {

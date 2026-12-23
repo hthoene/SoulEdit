@@ -21,6 +21,7 @@ use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
 use crate::world::{OldWorld, WorldError};
 
+mod loading;
 mod placement;
 mod search;
 
@@ -81,6 +82,7 @@ impl Sim {
             urgency,
             operation,
             limit: None,
+            generate: true,
             recorder: None,
         });
     }
@@ -435,6 +437,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             urgency: Urgency::Bulk,
             operation,
             limit: Some(123_456),
+            generate: true,
             recorder: None,
         });
         let summary = sim.finish().remove(0).summary;
@@ -470,14 +473,14 @@ fn a_stop_ends_everything_once_the_jobs_are_back() {
 }
 
 #[test]
-fn chunks_that_are_not_loaded_are_left_out_and_counted() {
+fn chunks_that_cannot_be_loaded_are_left_out_and_counted() {
     let mut sim = Sim::new(4, 1);
     let bounds = area([0, 0, 0], [79, 15, 79]);
-    sim.world.set_loaded(ChunkPos::new(2, 3), false);
+    sim.world.set_broken(ChunkPos::new(2, 3));
     sim.submit(1, Urgency::Bulk, fill(bounds, None, "dirt"));
     // Another one goes while its content waits.
     sim.tick(100);
-    sim.world.set_loaded(ChunkPos::new(4, 4), false);
+    sim.world.set_broken(ChunkPos::new(4, 4));
     let summary = sim.finish().remove(0).summary;
     assert_eq!((summary.end, summary.not_loaded), (End::Done, 2));
     assert_eq!(summary.changed, bounds.volume() - 2 * 4096);
@@ -615,6 +618,7 @@ fn recorded(sim: &mut Sim, operation: Operation, fail_after: usize) -> Arc<Mutex
         urgency: Urgency::Bulk,
         operation,
         limit: None,
+        generate: true,
         recorder: Some(Box::new(TestRecorder {
             log: Arc::clone(&log),
             fail_after,
@@ -723,6 +727,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         urgency: Urgency::Bulk,
         operation: formula(area([0, 0, 0], [399, 63, 15]), "=x<64?3:megabuf(-1)"),
         limit: Some(1000),
+        generate: true,
         recorder: None,
     });
     // The first tick computes chunks before and behind the failure; the first one has enough.
@@ -777,6 +782,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         urgency: Urgency::Bulk,
         operation: formula(bounds, text),
         limit: None,
+        generate: true,
         recorder: None,
     });
     while !engine.is_idle() {

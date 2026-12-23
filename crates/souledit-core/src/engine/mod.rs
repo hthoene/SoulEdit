@@ -9,6 +9,7 @@ mod budget;
 mod compute;
 mod edit;
 mod executor;
+mod loading;
 mod memory;
 mod plan;
 mod recorder;

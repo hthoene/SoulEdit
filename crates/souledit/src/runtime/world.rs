@@ -13,7 +13,7 @@ use soulshale_plugin::{Ctx, Result, WorldHandle, error, raw, server};
 
 use super::{Listener, Start};
 use crate::common::exec::Background;
-use crate::world::{Buffers, LiveWorld};
+use crate::world::{Arrivals, Buffers, LiveWorld};
 
 /// Ticks between two reports of progress.
 const PROGRESS_TICKS: u32 = 20;
@@ -42,6 +42,7 @@ struct State {
 struct Home {
     engine: Engine<Worker>,
     buffers: Buffers,
+    arrivals: Arc<Arrivals>,
     listeners: HashMap<EditId, Box<dyn Listener>>,
     slices: u32,
 }
@@ -98,6 +99,7 @@ impl WorldEdits {
                 home: Some(Box::new(Home {
                     engine: Engine::new(Worker(background), memory, settings),
                     buffers: Buffers::default(),
+                    arrivals: Arc::default(),
                     listeners: HashMap::new(),
                     slices: 0,
                 })),
@@ -182,6 +184,7 @@ impl Home {
                     urgency: start.urgency,
                     operation: start.operation,
                     limit: start.limit,
+                    generate: start.generate,
                     recorder: start.recorder,
                 });
                 self.listeners.insert(id, listener);
@@ -193,7 +196,7 @@ impl Home {
 
     fn work(&mut self, ctx: &Ctx<'_>, world: WorldHandle, with_data: &StateSet) -> Result<()> {
         let last_tick_ns = last_tick_ns()?;
-        let mut world = LiveWorld::new(ctx, world, with_data, &mut self.buffers)?;
+        let mut world = LiveWorld::new(ctx, world, with_data, &mut self.buffers, &self.arrivals)?;
         self.engine.slice(&mut world, last_tick_ns);
         Ok(())
     }

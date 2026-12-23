@@ -107,6 +107,8 @@ pub struct NewEdit {
     pub operation: Operation,
     /// The most blocks it may change.
     pub limit: Option<u64>,
+    /// Whether chunks that never were are generated.
+    pub generate: bool,
     /// Whether a part of what was meant lies above or below the world.
     pub outside: bool,
     /// What the history notes; `None` for an edit that cannot be taken back.

@@ -30,6 +30,8 @@ pub struct Settings {
     pub keep_days: u32,
     /// `side-effects.neighbors`: whether the blocks around an edit react to it.
     pub neighbors: bool,
+    /// `chunks.generate-missing`: whether edits generate chunks that never were.
+    pub generate_missing: bool,
     /// `fast.mode`: what `//fast` does.
     pub fast_mode: FastMode,
     /// `history.respect-regions`: whether undo and redo leave out what the player may not edit.
@@ -130,6 +132,7 @@ impl Default for Settings {
             command_blocks: false,
             keep_days: 14,
             neighbors: false,
+            generate_missing: true,
             fast_mode: FastMode::NoHistory,
             respect_regions: true,
             engine: Engine::default(),
@@ -156,6 +159,7 @@ impl Settings {
         reader.switch("senders.command-blocks", &mut self.command_blocks);
         reader.whole("session.keep-days", &mut self.keep_days, 1..=36_500);
         reader.switch("side-effects.neighbors", &mut self.neighbors);
+        reader.switch("chunks.generate-missing", &mut self.generate_missing);
         let modes = [
             ("no-history", FastMode::NoHistory),
             ("side-effects", FastMode::SideEffects),
@@ -216,8 +220,8 @@ mod tests {
             .join("\n");
         let (settings, problems) = Settings::parse(&broken);
         assert_eq!(settings, Settings::default());
-        // Version, sixteen settings and fourteen limits.
-        assert_eq!(problems.len(), 31);
+        // Version, seventeen settings and fourteen limits.
+        assert_eq!(problems.len(), 32);
         let unknown = Message::new("common.config.unknown-key");
         assert!(problems.iter().all(|problem| problem.what != unknown));
 

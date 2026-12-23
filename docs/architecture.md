@@ -305,7 +305,12 @@ Each world has a table of columns in use. An edit registers its columns, grown b
 
 ### 2.8 Loading chunks
 
-At most 64 requests in flight (WASM 16) through `World::request_chunk`. The callback runs on the owner while the chunk is loaded; it sets our ticket there and releases it when the column is done. Generating new chunks is the server's speed, 138 per second in the measurement **[M]**, on a flat world. Reading commands do not generate.
+An edit simply tries to read. Only when a chunk is not there does it ask for it and for the next ones, 64 chunks ahead; so loaded chunks cost nothing extra. At most 64 requests per world are in flight (WASM 16) through `World::request_chunk`; edits that load at the same time share them. Meanwhile the edit writes what it has, and other edits go on.
+
+- **No tickets.** The server keeps a chunk for its unload delay after the request, 100 ticks by default, and an edit gets to it much sooner. If a chunk is gone before its turn, also between reading and writing, it is asked for again and the edit waits for it. So nothing has to be taken back when an edit ends, and no chunk starts to tick for us: a plugin ticket makes a chunk tick its entities and pulls its neighbours in.
+- **Letting go.** A written chunk that was loaded for an edit is saved and unloaded at once instead of after the delay. At most 512 such chunks stay for other reasons, for example because they were only read.
+- **Chunks that do not come.** Without `chunks.generate-missing`, and always for reading commands, a chunk that never was is left out after one request; one that cannot be loaded after three. The message gives their number.
+- **New chunks** come at the server's speed, 138 per second in the measurement **[M]**, on a flat world.
 
 ### 2.9 Memory model
 

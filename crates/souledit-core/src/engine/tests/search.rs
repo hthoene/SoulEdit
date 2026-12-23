@@ -130,7 +130,7 @@ fn a_flood_of_the_first_kind_ends_at_chunks_that_are_missing() {
         };
         sim.world.set_state(at, id(state));
     }
-    sim.world.set_loaded(ChunkPos::new(3, 0), false);
+    sim.world.set_broken(ChunkPos::new(3, 0));
     let everywhere = area([-30_000, 0, -30_000], [30_000, 63, 30_000]);
     let mut flood = flood(
         BlockPos::new(5, 12, 5),

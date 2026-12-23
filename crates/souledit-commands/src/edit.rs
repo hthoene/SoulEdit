@@ -139,6 +139,7 @@ impl Call<'_> {
             world: region.world,
             operation,
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),
+            generate: self.settings.generate_missing,
             outside: region.outside,
             recording: self.recording(region.shape.bounds()),
             tell: None,

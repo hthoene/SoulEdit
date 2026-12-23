@@ -112,6 +112,7 @@ fn threads_plan_things_once_too() {
         urgency: Urgency::Bulk,
         operation: Operation::placement(operation),
         limit: None,
+        generate: true,
         recorder: None,
     });
     while !engine.is_idle() {
