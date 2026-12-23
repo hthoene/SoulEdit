@@ -12,6 +12,7 @@
 - `//copy`, `//cut` and `//paste` copy, move and repeat builds, with the contents of chests and the texts of signs. `//rotate` and `//flip` turn and mirror them in between, `/clearclipboard` empties the clipboard, `//size -c` describes it, and the pattern `#clipboard` repeats it. The clipboard outlasts a relog, but not yet a restart. `clipboard.memory-mb` limits the memory for all of them.
 - `/brush clipboard` pastes the clipboard at every click, with `-r` turned at random.
 - `//drawsel` shows the outline of your selection. Only you see it, and no client mod is needed.
+- Other plugins can read a player's selection with the placeholders `souledit_selection` and `souledit_world` and set it with the event `souledit:select`, also in the WASM build.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
 - `/brush sphere`, `/brush cylinder` and `/brush smooth` bind a brush to the item in your hand; a right click works wherever you look, also while a huge edit runs. `/mask`, `/material`, `/size`, `/range` and `/tracemask` change the brush, `/brush none` removes it. Brushes are kept over a restart.
 - More brushes: `set` fills a shape, `surface`, `splatter` and `scatter` paint the ground, `raise`, `lower`, `gravity`, `erode`, `dilate`, `morph` and `blendball` shape terrain, `line` and `spline` draw from click to click, `forest` lets trees grow, `biome` sets the biome, `extinguish` puts out fires and `butcher` removes hostile mobs, others too with its flags.

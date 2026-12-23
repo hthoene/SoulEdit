@@ -483,6 +483,22 @@ Shows the outline of the selection to this player only, for every shape and size
 
 Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; not generated chunks count as empty and are named in the message.
 
+### 6.3 For other plugins
+
+Another plugin on the same server can read and set the selection of a player, without waiting. A selection is one line of text, its parts separated by one space:
+
+| Text | Means |
+|---|---|
+| `cuboid <world> x,y,z x,y,z` | a box between two corners: those of `cuboid` in the order of the clicks, of `extend` the lowest and the highest |
+| `poly2d <world> min-y max-y x,z x,z x,z ...` | a polygon with 3 to 4096 corners |
+| `other <kind>` | a selection of another shape, by the name `//sel` has for it; it can only be read |
+| nothing | nothing is selected, or something is still missing |
+
+Worlds are named by their ids. Spaces, control characters and `%` in a name stand as in URLs (`%20`).
+
+- **Reading:** the placeholder `souledit_selection` for the player answers with the selection in the world their commands work in, `souledit_world` with the id of the world chosen with `//world`, or with nothing. Both always answer while SoulEdit runs.
+- **Setting:** the plugin event `souledit:select`. Its data is the UUID of the player, a space and the text of the selection; without a text the selection is cleared. SoulEdit sets it at once and marks the event as cancelled, which here means "done". It stays unmarked, and nothing changes, if the player is not in the game, the world is not loaded or the text is not one of those above. `max-points` does not count here. The player gets no message from SoulEdit; the outline follows.
+
 **The engine provides:** exact, fast "is this block inside" and "rows inside this chunk section" for each shape; reading any number of chunks off the tick; a client-only outline.
 
 ## 7. Region commands
