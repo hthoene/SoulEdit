@@ -214,6 +214,35 @@ impl BlockSet {
             .map(move |first| (first.get(), at.block(first)))
     }
 
+    /// The smallest box around the blocks, for the section `at`; `None` without any.
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "numbers of bits and rows in a section"
+    )]
+    pub fn extent(&self, at: SectionPos) -> Option<BlockBox> {
+        let (mut columns, mut rows, mut layers) = (0_u64, 0_u16, 0_u16);
+        for (y, layer) in self.words.as_chunks::<4>().0.iter().enumerate() {
+            for (z, word) in layer.iter().enumerate() {
+                columns |= word;
+                for row in 0..4 {
+                    rows |= u16::from(word >> (row * 16) & 0xffff != 0) << (z * 4 + row);
+                }
+            }
+            layers |= u16::from(layer.iter().any(|&word| word != 0)) << y;
+        }
+        let columns = columns | columns >> 32;
+        let columns = columns | columns >> 16;
+        #[allow(clippy::cast_possible_truncation, reason = "all rows are joined there")]
+        let columns = columns as u16;
+        if columns == 0 {
+            return None;
+        }
+        let first = at.bounds().min();
+        let low = [columns, layers, rows].map(|bits| bits.trailing_zeros() as i32);
+        let high = [columns, layers, rows].map(|bits| 15 - bits.leading_zeros() as i32);
+        Some(BlockBox::new(first.offset(low), first.offset(high)))
+    }
+
     /// The set as words of 64 blocks in index order.
     pub const fn words(&self) -> &[u64; 64] {
         &self.words

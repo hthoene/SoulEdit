@@ -149,6 +149,7 @@ fn a_brush_keeps_the_blocks_that_were_held_when_it_was_set() {
     });
     server.items = vec![("weapon.offhand", "dirt"), ("hotbar.1", "stone")];
     let server = server.again();
+    server.read.take();
     server.click(STICK);
     assert_eq!(changed(&server, "dirt"), 18);
     assert_eq!(server.read.take(), ["weapon.offhand", "hotbar.1"]);

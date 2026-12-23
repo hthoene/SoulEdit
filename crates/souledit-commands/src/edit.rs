@@ -349,6 +349,9 @@ fn why(failure: &Broken) -> Message {
 /// What is shown while an edit runs. So many edits wait behind it.
 pub fn progress(progress: &Progress, waiting: usize) -> Message {
     let percent = progress.done * 100 / progress.chunks.max(1);
+    if progress.is_reading {
+        return Message::new("common.edit.reading").arg(percent);
+    }
     let tenths = (progress.running_ns / 100_000_000).max(1);
     let speed = grouped(progress.changed * 10 / tenths);
     let shown = if waiting == 0 {

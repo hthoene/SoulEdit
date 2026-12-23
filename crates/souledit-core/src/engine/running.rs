@@ -807,6 +807,7 @@ impl Running {
         match step {
             Ok(SearchStep::Read(chunks)) => {
                 if let Some(search) = &mut self.search {
+                    search.seen += done.asked.len() as u64;
                     search.permit = Some(tools.memory.take(done.operation.bytes()));
                     search.operation = Some(done.operation);
                     search.ask(chunks);
@@ -1302,12 +1303,17 @@ impl Running {
     }
 
     pub fn progress(&self, now_ns: u64) -> Progress {
+        let (done, chunks) = match &self.search {
+            Some(search) => (search.seen, self.plan.len()),
+            None => (self.written_chunks(), self.chunks),
+        };
         Progress {
             id: self.id,
             session: self.session,
+            is_reading: self.search.is_some(),
             changed: self.changed,
-            done: self.written_chunks(),
-            chunks: self.chunks,
+            done: done.min(chunks),
+            chunks,
             running_ns: now_ns - self.started_ns,
         }
     }
