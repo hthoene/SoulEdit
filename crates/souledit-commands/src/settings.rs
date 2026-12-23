@@ -233,8 +233,8 @@ mod tests {
             .join("\n");
         let (settings, problems) = Settings::parse(&broken);
         assert_eq!(settings, Settings::default());
-        // Version, eighteen settings and fourteen limits.
-        assert_eq!(problems.len(), 33);
+        // Version, nineteen settings and fourteen limits.
+        assert_eq!(problems.len(), 34);
         let unknown = Message::new("common.config.unknown-key");
         assert!(problems.iter().all(|problem| problem.what != unknown));
 
