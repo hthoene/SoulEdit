@@ -11,7 +11,6 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 | **[M]** | Measured. The figures are preliminary: Soulshale beta.37, Ryzen 9 5950X, machine under heavy load. CPU times are reliable, wall times rough. |
 | **[A]** | Assumption, not measured. Section 11 lists all of them with the ticket that confirms them. |
 | **[S1]** … | Needs something from Soulshale, section 8. |
-| **[Q]** | Changes with the open question of section 12. |
 
 ## Contents
 
@@ -26,8 +25,7 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 9. Tests, benchmarks, performance targets
 10. Order of the work
 11. Open assumptions
-12. Open question
-13. Risks
+12. Risks
 
 ---
 
@@ -405,12 +403,12 @@ The history must be on disk before the world changes, yet the old content must b
 
 ### 3.3 Undo, redo, crash, limits
 
-- **Undo** and **redo** are edits through the same stages 6 to 9, without compute, without masks and limits. They write whole contents, not differences, so repeating one is harmless. This also makes them safe against a crash halfway: running `//undo` again finishes the job.
+- **Undo** and **redo** are edits through the same stages 6 to 9, without compute, without masks and limits, but with the allowed area (6.7). They write whole contents, not differences, so repeating one is harmless. This also makes them safe against a crash halfway: running `//undo` again finishes the job.
 - **After a crash** a file without closing record is recognised at the start. A torn record at the end is cut off. The records may name sections that were never written; undoing them writes what is there already.
 - **Entities** are removed first on undo and put back after the blocks.
 - **Limits:** after each edit the oldest ones are deleted beyond `max-history-days` and `max-history-mb`. If the running edit alone exceeds the limit, it stops as incomplete.
 - **Another game version:** states are looked up by name. If the data version is older and a name is unknown, the undo is refused with a clear message. With **[S8]** the data could be upgraded.
-- **Protection:** see the open question **[Q]** in section 12.
+- **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. `history.respect-regions = false` or `souledit.bypass.regions` skips the question.
 
 ---
 
@@ -519,7 +517,7 @@ SoulEdit asks Soulshale's standard contract for protection, not SoulGuard direct
 | Today | `may` per changed position, in the background, first "break", then "place" | grows with the edit, never on the tick |
 | With `may_area` **[S2]** | once for the whole selection, then per column only where the answer is mixed, as a `BlockSet` | next to nothing |
 
-The answer is one more mask. `souledit.bypass.regions` skips the question.
+The answer is one more mask, for undo and redo too (3.3). `souledit.bypass.regions` skips the question.
 
 **Telling others:** Soulshale is to report every bulk write as an event, with player, edit id and command **[S2]**. Each edit therefore has a UUID that is also stored in the history, and all writes go through one function in `world`, which attaches this information.
 
@@ -551,7 +549,7 @@ The line is a small macro that declares the module and adds it to the list, for 
 
 ### 7.2 What comes for free
 
-- **From the description:** help with usage, suggestions for every argument type, error messages with position, the permission node, the entry in the generated reference, `//patterns` and `//masks`.
+- **From the description:** help with usage, suggestions for every argument type, error messages with position, the permission node, the entry in the generated reference, `/patterns` and `/masks`.
 - **From the engine:** background work, budget, history, undo, cancel, progress, limits, protection.
 - **From the registry tests**, which run over all lists: names and aliases are unique, the permission follows the scheme, texts exist in English and German, the example in the description parses, every argument has suggestions.
 - **From the general checks** for masks, patterns and shapes: a section evaluated as a whole gives the same as in two arbitrary halves; the result does not depend on the order of sections; it never reads beyond the declared reach. For shapes `Full` and `Empty` are checked against single blocks.
@@ -585,7 +583,7 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | `/brush command`, `scmd` | `Outcome` | One more case "run a command as this player" | none |
 | Preview of a brush (`/visualize`) | `outline`, stages 1 to 4 | Compute without recording and writing, show it to one player | computing knows nothing of writing |
 | `//timeout`, time zone | configuration | One setting each | none |
-| Tools under bare names, `/toggleeditwand`, `//registry`, `//nbtinfo`, `//tips` | command list | One file or alias each, switched on in the configuration | none |
+| `//registry`, `//nbtinfo`, `//tips` | command list | One file or alias each, switched on in the configuration | none |
 | `//wea`, `//wer` | protection | Commands of SoulGuard and a session setting | 6.7 |
 | Numbers for blocks | table of old numbers | Already part of 12b, then one case in the pattern parser | none |
 
@@ -794,13 +792,7 @@ The figures marked **[M]** are preliminary.
 
 ---
 
-## 12. Open question
-
-**Should undo and redo respect protected areas?** The specification says no. We recommend **yes**, except with `souledit.bypass.regions`: a player edits an area, later somebody else protects it, and without the check the first player's `//undo` still overwrites the foreign area. It would change one check at the start of undo and one line in the message. It only matters once a protection plugin runs, so nothing waits for the answer.
-
----
-
-## 13. Risks
+## 12. Risks
 
 | Risk | Effect | What we do |
 |---|---|---|
