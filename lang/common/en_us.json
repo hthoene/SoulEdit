@@ -13,6 +13,7 @@
   "souledit.common.edit.outside": "What lies above or below the world was left out.",
   "souledit.common.edit.progress": "%s %% – %s blocks per second",
   "souledit.common.edit.progress-waiting": "%s %% – %s blocks per second – waiting: %s",
+  "souledit.common.edit.radius-too-large": "The radius %s is too large; at most %s is allowed for you.",
   "souledit.common.edit.stopped": "The server stops. The edit is incomplete; %s blocks are changed already.",
   "souledit.common.edit.too-far": "The world ends 30,000,000 blocks from its centre.",
   "souledit.common.edit.too-large": "That covers %s blocks; at most %s are allowed for you.",

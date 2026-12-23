@@ -24,6 +24,8 @@
 - `//lay` replaces the surface of the selection, `//center` sets its middle, `//hollow` leaves a shell of what is in it, `//line` and `//curve` draw through its points.
 - `//deform` moves blocks by a formula, from the world or with `-l` from the clipboard. `//fall` lets blocks fall, `//revolve` repeats the selection around you.
 - `//forest` and `//flora` let trees and plants grow on the ground of the selection.
+- `//fill` and `//fillr` fill holes, `//drain` removes water and lava, `/fixwater` and `/fixlava` make still sources of flowing ones.
+- `/removeabove`, `/removebelow` and `/removenear` remove blocks around you, `/replacenear` replaces them. `/snow`, `/thaw` and `/green` change the ground, `/extinguish` puts out fires.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.
 - `/undo`, `/redo`, `/clearhistory` and `//cancel` suggest the players in the game and mark a name that is not among them.
 - Settings are in `plugins/souledit/config.toml`. Texts can be changed and translated in `plugins/souledit/lang/`.

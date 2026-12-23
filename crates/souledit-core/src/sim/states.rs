@@ -105,6 +105,17 @@ pub fn states() -> StateTable {
         ("minecraft:poppy", &[], &[]),
         ("minecraft:cactus", &[Solid], &[]),
         ("minecraft:dead_bush", &[], &[]),
+        ("minecraft:soul_fire", &[], &[]),
+        (
+            "minecraft:lava",
+            &[Liquid],
+            &[("level", &["0", "1", "2", "3"])],
+        ),
+        ("minecraft:kelp", &[], &[]),
+        ("minecraft:bubble_column", &[], &[]),
+        ("minecraft:ice", &[Solid, FullCube], &[]),
+        ("minecraft:coarse_dirt", &[Solid, FullCube], &[]),
+        ("minecraft:mud", &[Solid], &[]),
     ];
     let mut builder = StateTableBuilder::new(DataVersion(1));
     let mut first = 0;
@@ -116,7 +127,7 @@ pub fn states() -> StateTable {
             .add_block(name, id, id, states)
             .expect("regular blocks");
     }
-    let tags: [(&str, &[&str]); 10] = [
+    let tags: [(&str, &[&str]); 12] = [
         ("minecraft:wool", &["white_wool", "red_wool"]),
         ("minecraft:stairs", &["oak_stairs", "spruce_stairs"]),
         ("minecraft:logs", &["oak_log", "spruce_log"]),
@@ -127,6 +138,8 @@ pub fn states() -> StateTable {
         ("minecraft:base_stone_overworld", &["stone"]),
         ("minecraft:sand", &["sand"]),
         ("minecraft:small_flowers", &["poppy"]),
+        ("minecraft:support_override_snow_layer", &["mud"]),
+        ("minecraft:cannot_support_snow_layer", &["ice"]),
     ];
     for (tag, blocks) in tags {
         let blocks = blocks.iter().copied();

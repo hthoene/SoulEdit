@@ -26,6 +26,7 @@ mod scatter;
 mod search;
 mod smooth;
 mod surface;
+mod weather;
 mod whole;
 
 pub use blend::Blend;
@@ -51,6 +52,7 @@ pub use removal::{EntityFilter, Removal};
 pub use scatter::Scatter;
 pub use search::{CHUNKS_AT_ONCE, SearchOperation, SearchStep};
 pub use smooth::{Smooth, natural_ground, snowy_ground};
+pub use weather::Weather;
 pub use whole::{BoxOperation, NewSections};
 
 use std::fmt::Debug;

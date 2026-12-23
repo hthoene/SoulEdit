@@ -47,9 +47,11 @@ pub struct Region {
 
 /// The part of a shape in a box.
 #[derive(Debug)]
-struct Cut {
-    shape: Arc<dyn Shape>,
-    bounds: BlockBox,
+pub struct Cut {
+    /// The whole shape.
+    pub shape: Arc<dyn Shape>,
+    /// The part of its own box that counts.
+    pub bounds: BlockBox,
 }
 
 impl Shape for Cut {
@@ -99,6 +101,17 @@ impl Call<'_> {
         if volume > most {
             let what = Message::new("common.edit.too-large");
             return Err(what.arg(grouped(volume)).arg(grouped(most)).into());
+        }
+        Ok(())
+    }
+
+    /// Fails if a command may not have so large a radius.
+    pub fn check_radius(&self, radius: f64) -> Result<(), Failure> {
+        let most = self.limits().get(Limit::Radius);
+        #[allow(clippy::cast_precision_loss, reason = "no radius is as large as 2^52")]
+        if radius > most as f64 {
+            let what = Message::new("common.edit.radius-too-large");
+            return Err(what.arg(radius.to_string()).arg(most).into());
         }
         Ok(())
     }
