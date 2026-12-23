@@ -6,8 +6,9 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 
+use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
-use crate::common::section::{BlockSet, SectionContent};
+use crate::common::section::{BlockEntity, BlockSet, SectionContent};
 use crate::common::state::{StateId, StateSet, StateTable};
 use crate::common::testing::Rng;
 use crate::engine::{
@@ -508,6 +509,36 @@ fn a_panic_ends_only_its_own_edit() {
     finished.sort_by_key(|f| f.session.0);
     assert_eq!(finished[0].summary.end, End::Failed(Failure::Panicked));
     assert_eq!(finished[1].summary.changed, bounds.volume());
+}
+
+/// Gives the block at 0, 0, 0 other data.
+#[derive(Debug)]
+struct NewData;
+
+impl BlockOperation for NewData {
+    fn bounds(&self) -> BlockBox {
+        area([0, 0, 0], [0, 0, 0])
+    }
+    fn reach(&self) -> Reach {
+        Reach::NONE
+    }
+    fn compute(&self, _: SectionPos, _: &dyn OldWorld, new: &mut SectionContent) {
+        let mut data = Compound::new();
+        data.insert("lit".to_owned(), Tag::Byte(1));
+        new.block_entities.push(BlockEntity {
+            block: BlockPos::new(0, 0, 0).index(),
+            data: EncodedCompound::new(&data).unwrap(),
+        });
+    }
+}
+
+#[test]
+fn a_block_of_which_only_the_data_changes_counts() {
+    let mut sim = Sim::new(1, 1);
+    for changed in [1, 0] {
+        sim.submit(1, Urgency::Bulk, Operation::Block(Box::new(NewData)));
+        assert_eq!(sim.finish()[0].summary.changed, changed);
+    }
 }
 
 #[derive(Debug, Default)]
