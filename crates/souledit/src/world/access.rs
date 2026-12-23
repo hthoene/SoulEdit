@@ -11,9 +11,10 @@ use soulshale_plugin::{Ctx, Error, ErrorCode, WorldHandle, raw};
 use super::block_entities;
 use super::chunks::{self, Buffers};
 
-/// From so many changed blocks on, players get the whole chunk again instead of each block. A
-/// changed block takes about 4 bytes, a chunk about 50 KiB.
-const REFRESH_FROM: u32 = 12_288;
+/// From so many changed blocks on, players get the whole chunk again instead of each block.
+/// Compressed, a changed block takes 2.2 bytes and a chunk of the ground some 8 to 20 KiB; the
+/// server's work is the same.
+const REFRESH_FROM: u32 = 6_144;
 
 /// A world during a call on its owner.
 #[derive(Debug)]

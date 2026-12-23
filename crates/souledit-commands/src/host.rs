@@ -31,9 +31,6 @@ pub trait Host: Caller {
     /// The ids in a registry of the game.
     fn ids(&self, registry: Registry) -> Vec<String>;
 
-    /// The id of the world the sender is in; `None` for the console.
-    fn world(&self) -> Option<String>;
-
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
 
