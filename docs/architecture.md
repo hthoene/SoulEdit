@@ -256,7 +256,7 @@ They hold from the next start on, as `engine.workers` and `engine.memory-mb` do.
 - **How much fits:** the engine knows the number of changes and block entities of every ready section. It keeps a running average of the cost and takes as many sections of one chunk into a call as fit into the rest of the budget, at least one and at most 16. It can overshoot by one section, about 0.3 ms.
 - **Sending:** a call that changes 6,144 blocks or more is followed by `chunks::refresh`, so players get the chunk once instead of every block. Compressed, a changed block takes 2.2 bytes and a chunk of mixed ground 8 KiB; the server's work is the same **[M]**. Chunks of normal terrain are larger, hence not 4,096.
 - **Control:** if the last tick was above the target, the budget falls by 30 %; otherwise it rises by 0.25 ms per tick up to the maximum. The follow-up work shows up in the tick time and is thus covered.
-- **Order in a slice:** interactive edits first, then history reads, then bulk edits in turn between sessions, by cost and not by count. Bulk edits always get at least a quarter, so a crowd of brushes cannot stop them.
+- **Order in a slice:** interactive edits first, then history reads, then bulk edits in turn between sessions, by cost and not by count. Bulk edits always get at least a quarter, so a crowd of brushes cannot stop them. Interactive edits always get at least half of the configured maximum, also when slow ticks have shrunk the budget: they are small, and stepping back helps nobody there. What a brush has computed while bulk edits write is written in the same slice.
 - **Worlds** tick in parallel, so each has its own budget. Background workers are shared.
 
 A chunk whose sections do not fit into one tick is finished in the next. Players may see a horizontal edge for one tick.
@@ -281,21 +281,34 @@ flowchart LR
 - With two or more workers one is reserved for interactive jobs, so a brush never waits behind a huge edit.
 - The write takes at most 1.8 ms for 32,768 blocks **[M]**.
 - For interactive edits the history record is written before the world changes, but flushed to the medium right after instead of before (3.2).
-- **While a huge edit covers the same area:** the lock works per chunk column and shrinks. A brush works at once wherever the huge edit is finished or has not been planned to read yet, and waits only for columns in progress (2.6).
+- **While a huge edit covers the same area** a brush does not wait for it, wherever it is at that moment (2.6).
 
 ### 2.6 Overlapping edits
 
 Each world has a table of columns in use. An edit registers its columns, grown by its reach, when it starts. It gives a column back as soon as the column is written and no longer read.
 
 - An edit whose columns are free starts at once. Otherwise it waits only for the columns it shares, in order of arrival. A later edit never overtakes an earlier one on the same column, so there are no deadlocks: waiting always points to an earlier edit.
-- One exception: a brush may go first in columns that a running bulk edit has registered but of which it has read nothing yet. The bulk edit then reads the result, as if the brush had come before it. The brush takes all its columns at once or none, so this cannot block either. The price: a brush at the front of a huge edit waits until that has passed all columns of the brush, up to 1.7 s where rows are 10 chunks long **[M]**. Next to the huge edit it does not wait.
+- One exception: an interactive edit does not wait for a bulk edit. In each chunk column it goes wholly before or wholly after it, depending on how far the bulk edit is there when the click comes. After that nothing depends on timing any more.
+
+| The bulk edit has | The brush | How |
+|---|---|---|
+| read nothing of the column | comes before it | The bulk edit reads the column only when the brush has written it. |
+| read its whole area, but computed nothing yet | comes before it | The bulk edit reads these columns once more. |
+| read the column for others, but not computed it (wide reach) | comes after it | The column is computed out of turn, urgently. |
+| computed the column, but not written it | comes after it | The brush reads the world with the new content laid over it. What the bulk edit has for a section is written right before the brush writes there, and nothing more. |
+| written the column | comes after it | Nothing to do. |
+
+So the history of both is right without a correction, and each of them can be taken back first. If the bulk edit is cancelled, or its formula fails, it still writes the few columns a brush has built upon. A change limit counts a column computed out of turn at once, so there the edit may end at other blocks, but never above the limit.
+
+A brush waits as before, and tries again each tick, for: searches (they have seen what nobody knows), formulas that have to be computed in order, brushes that carry entities, a bulk edit that itself still waits for an earlier one there, and other brushes on the same columns.
+
 - Edits of one session run one after another, as the specification says, also when they are in different worlds. Interactive edits of a session wait for its own bulk edit.
 
 ### 2.7 Cancel, limits, errors, stop
 
 | Case | What happens |
 |---|---|
-| `//cancel` | A flag per edit, read before each job and each write. Ready but unwritten sections are dropped. The closing record names the last written one. |
+| `//cancel` | A flag per edit, read before each job and each write. Ready but unwritten sections are dropped, except where a brush has built upon them (2.6). The closing record names the last written one. |
 | Change limit reached | Counted in plan order; the last section is cut at the exact block. The message says "incomplete". |
 | World unloaded | The write answers an error, the edit ends, the history stays. |
 | Chunk cannot be loaded | Three tries, then the column is skipped and named in the message. |
@@ -719,7 +732,7 @@ Reference: the machine of the measurements, empty flat or normal world, 20 ticks
 | T2 the same with 100 million | goal: 45 s. What holds today: 37 s, with changing light 71 s; at a load above 40 the budget shrinks and it took 61 to 119 s **[M]** | ten times T1; the rest as for T1 | 12 s **[A]** |
 | T3 tick time during T1 and T2 | goal: average at most 14 ms more, p95 below 40 ms, no tick above 50 ms because of us. What holds today: 14 to 17 ms more, p95 16 to 37 ms, up to 65 ms on the busiest machine; our part of a tick took at most 12 ms of CPU **[M]** | 8 ms plus the follow-up of the write, which takes about as much again today; the rest as for T1 | same |
 | **T4 brush up to 30,000 blocks, nothing else running** | visible after at most 2 ticks | section 2.5 | same |
-| **T5 the same brush while T2 runs** | p95 at most 2 ticks, p99 at most 3 | brushes first, reserved worker. **Reached next to the huge edit: median 44 ms, p95 95 ms, at most 131 ms [M]**; at its front see 2.6 | same |
+| **T5 the same brush while T2 runs** | p95 at most 2 ticks, p99 at most 3 | brushes first, reserved worker, no waiting where they meet (2.6). **Four players at the front of 20 million blocks, load 45 on 16 cores: median 48 ms, p95 90 ms, at most 115 ms; p95 2 ticks, p99 3. Before that a brush waited there for the huge edit: p95 1.8 s, at most 2.9 s [M]** | same |
 | T6 `//undo` of T1 | at most T1 | no compute | |
 | T7 to T7c come second: they may not cost speed in T1 to T6 | | | |
 | **T7 peak memory of the server process** during T1, above the value before | goal: at most 64 MiB **[A]**. What holds today: 5 MiB as long as no light changes, 180 to 420 MiB with changing light **[M]** | the buffers and the chunks being worked on. The rest is one record in the server per block whose light changes; the goal needs smaller ones in Soulshale | |

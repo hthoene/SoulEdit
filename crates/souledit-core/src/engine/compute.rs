@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::allowed::leave_out;
+use super::budget::units;
 use super::entities::EntityJob;
 use super::memory::{Memory, Permit};
 use super::searching::Search;
@@ -98,7 +99,8 @@ pub(super) struct Computed {
 pub(super) struct Column {
     pub number: u64,
     pub chunk: ChunkPos,
-    /// Only sections in which something changes, the lowest one first.
+    /// Only sections in which something changes, the lowest one first until some are
+    /// [brought forward](Self::bring_forward).
     pub sections: Vec<SectionContent>,
     /// For each of them the blocks that change.
     pub changed: Vec<u32>,
@@ -299,10 +301,43 @@ impl Column {
         self.written == self.sections.len()
     }
 
+    /// The [`units`] of what is not written yet.
+    pub fn units_left(&self) -> u64 {
+        let rest = self.changed.iter().skip(self.written);
+        rest.map(|&changed| units(changed)).sum()
+    }
+
     /// The sections that are not written yet.
     pub fn unwritten(&self) -> impl Iterator<Item = SectionPos> + '_ {
         let rest = self.sections.iter().skip(self.written);
         rest.map(|section| self.chunk.section(section.y))
+    }
+
+    /// Whether one of these heights is still to be written.
+    pub fn has_unwritten(&self, heights: &[i32]) -> bool {
+        self.unwritten().any(|at| heights.contains(&at.y))
+    }
+
+    /// Puts the unwritten sections at these heights before the others and answers their number.
+    pub fn bring_forward(&mut self, heights: &[i32]) -> usize {
+        let mut place = self.written;
+        for at in self.written..self.sections.len() {
+            if heights.contains(&self.sections[at].y) {
+                self.sections[place..=at].rotate_right(1);
+                self.changed[place..=at].rotate_right(1);
+                place += 1;
+            }
+        }
+        place - self.written
+    }
+
+    /// Turns old content of the chunk into what it is once this is written.
+    pub fn lay_over(&self, old: &mut [SectionContent]) {
+        for new in self.sections.iter().skip(self.written) {
+            if let Some(old) = old.iter_mut().find(|old| old.y == new.y) {
+                old.lay_over(new);
+            }
+        }
     }
 
     /// The content that the recorder knows as the old one.

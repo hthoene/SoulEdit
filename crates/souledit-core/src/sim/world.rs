@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use super::SimClock;
 use crate::common::biome::BiomeId;
-use crate::common::pos::{BlockIndex, BlockPos, ChunkPos, SectionPos};
+use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::world::{Entity, OldWorld, WorldAccess, WorldError};
@@ -156,24 +156,7 @@ impl WorldAccess for SimWorld {
         self.check(chunk, sections)?;
         let mut changed = 0;
         for new in sections {
-            let content = self.content_mut(chunk.section(new.y));
-            for block in BlockIndex::all() {
-                let state = new.blocks.get(block);
-                if state != StateId::KEEP && state != content.blocks.get(block) {
-                    content.blocks.set(block, state);
-                    content.block_entities.retain(|e| e.block != block);
-                    changed += 1;
-                }
-                if let (Some(to), Some(from)) = (&mut content.biomes, &new.biomes)
-                    && from.get(block) != BiomeId::KEEP
-                {
-                    to.set(block, from.get(block));
-                }
-            }
-            for entity in &new.block_entities {
-                content.block_entities.retain(|e| e.block != entity.block);
-                content.block_entities.push(entity.clone());
-            }
+            changed += self.content_mut(chunk.section(new.y)).lay_over(new);
         }
         self.clock.advance_ns(self.write_ns * u64::from(changed));
         Ok(changed)
@@ -256,6 +239,7 @@ impl OldWorld for SimWorld {
 mod tests {
     use super::*;
     use crate::common::nbt::{Compound, EncodedCompound};
+    use crate::common::pos::BlockIndex;
     use crate::sim::states;
 
     #[test]
