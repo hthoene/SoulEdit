@@ -12,7 +12,8 @@ ID=$(python3 scripts/project.py id)
 TARGET=${CARGO_TARGET_DIR:-target}
 mkdir -p "$TARGET"
 
-# A target directory of its own lets the WASM build run beside the native one.
+# Target directories of their own let clippy and the WASM build run beside the native one.
+lint() { CARGO_TARGET_DIR=$TARGET/clippy cargo clippy --locked "$@" -- -D warnings; }
 wasm() { CARGO_TARGET_DIR=$TARGET/wasm cargo "$1" --locked --target wasm32-wasip2 -p "$ID" "${@:2}"; }
 
 # Runs a command and prints its name and time; its output only when it fails.

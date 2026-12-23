@@ -55,6 +55,11 @@ similar_names = "allow"
 [profile.dev]
 debug = "line-tables-only"
 
+# The tests spend their time in the core: optimized, they take a fifth of it. Overflow checks and
+# debug assertions stay on.
+[profile.dev.package.souledit-core]
+opt-level = 1
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
