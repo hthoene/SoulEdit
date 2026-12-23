@@ -1,0 +1,115 @@
+//! The history of edits on disk: what `//undo` and `//redo` bring back.
+//!
+//! Each edit is a file that only grows: the old and new content of every changed position, written
+//! before the world changes. The engine hands it to an [`EditRecorder`]. To take an edit back or
+//! repeat it, [`History::replay`] makes an operation and a recorder from its file, which run as an
+//! edit like any other. Neither way holds more than a few chunks in memory.
+//!
+//! **Nothing is lost or doubled:** whatever an undo or redo replaces is what the opposite brings
+//! back. Where something else changed the world after the edit, the present content is added to the
+//! file first, in place of what the edit had left there.
+//!
+//! Functions that touch files say so; they belong into the background.
+
+mod bytes;
+mod content;
+mod file;
+mod frame;
+mod list;
+mod recorder;
+mod replay;
+mod storage;
+#[cfg(test)]
+mod tests;
+
+pub use list::{Entry, History};
+pub use recorder::EditRecorder;
+pub use replay::{Entities, LeftOut, Replay};
+pub use storage::{Folder, Storage, StoredFile};
+
+use std::fmt;
+use std::io;
+use std::sync::Arc;
+
+use crate::common::biome::BiomeTable;
+use crate::common::pos::BlockBox;
+use crate::common::state::StateTable;
+
+/// The names of this run of the server. Files hold names, never the server's numbers.
+#[derive(Clone, Debug)]
+pub struct Tables {
+    /// All block states.
+    pub states: Arc<StateTable>,
+    /// All biomes.
+    pub biomes: Arc<BiomeTable>,
+}
+
+/// What the history keeps about an edit besides its blocks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditInfo {
+    /// Its unique id.
+    pub id: u128,
+    /// Who made it.
+    pub player: u128,
+    /// When, in milliseconds since 1970.
+    pub time_ms: u64,
+    /// The seed of its random choices.
+    pub seed: u64,
+    /// The blocks it was about.
+    pub bounds: BlockBox,
+    /// The id of the world.
+    pub world: String,
+    /// The command as typed.
+    pub command: String,
+}
+
+/// How much history is kept. `u64::MAX` stands for no limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeepLimits {
+    /// Older edits are deleted.
+    pub age_ms: u64,
+    /// The oldest edits are deleted until all files together are not larger. An edit that is
+    /// larger on its own ends there.
+    pub bytes: u64,
+}
+
+/// The two ways through the history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// Takes an edit back.
+    Undo,
+    /// Repeats an edit that was taken back.
+    Redo,
+}
+
+/// Why history could not be read.
+#[derive(Debug)]
+pub enum HistoryError {
+    /// The disk failed.
+    Io(io::Error),
+    /// The file is not as it was written. Nothing of it is used.
+    Damaged,
+    /// Another version of the plugin has written it.
+    OtherFormat,
+    /// The server does not know this block state or biome, for example after an update.
+    UnknownName(String),
+}
+
+impl From<io::Error> for HistoryError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl fmt::Display for HistoryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(f, "the history could not be read: {error}"),
+            Self::Damaged => f.write_str("the history of this edit is damaged"),
+            Self::OtherFormat => f.write_str("another version of the plugin wrote this history"),
+            Self::UnknownName(name) => write!(f, "the server does not know {name}"),
+        }
+    }
+}
+
+impl std::error::Error for HistoryError {}

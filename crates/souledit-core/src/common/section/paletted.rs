@@ -200,7 +200,7 @@ impl<T: Copy + Eq> Section<T> {
 
     /// The blocks whose value `matches`; asked once per palette entry, or per block if there are
     /// very many.
-    fn blocks_where(&self, matches: impl Fn(T) -> bool) -> BlockSet {
+    pub fn blocks_where(&self, matches: impl Fn(T) -> bool) -> BlockSet {
         let mut hits = self.palette.iter().map(|&value| matches(value));
         let count = hits.clone().filter(|&hit| hit).count();
         if count == 0 {

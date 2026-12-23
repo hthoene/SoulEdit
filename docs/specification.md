@@ -969,7 +969,7 @@ Takes back the last edits, newest first. Each position gets its content from bef
 
 > **`/redo [times=1] [player]`** · `souledit.history.redo`, `souledit.history.redo.others` · core · any · no undo
 
-Repeats edits taken back, with exactly the same content and the same rule for protected areas. The next edit of the player ends the possibility.
+Repeats edits taken back, with exactly the same content and the same rule for protected areas. Where something else had changed the edit's blocks before they were taken back, it brings back what the undo replaced, so that a chest filled in the meantime keeps its items. The next edit of the player ends the possibility.
 
 > **`/clearhistory [player]`** · `souledit.history.clear`, `souledit.history.clear.others` · common · any · not undoable
 
@@ -1096,6 +1096,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 | Difference | Reason |
 |---|---|
+| **`//redo` brings back what the undo replaced** (17), also where others had changed the blocks after the edit. | Loss of data: items put into a chest after the edit would be lost, or items taken out would come back a second time. |
 | **No neighbour updates by default** (2.6). As in FAWE, unlike WorldEdit. `side-effects.neighbors = true` or `//perf neighbors on` gives WorldEdit's behaviour. | Speed: an update per block would undo the gain of writing whole sections. |
 | **`//fast` works without history** (18). As in FAWE; in WorldEdit it switches side effects. `fast.mode = "side-effects"` gives WorldEdit's meaning. It ends with a relog. | Speed; the end with a relog prevents edits that cannot be undone by mistake. |
 | **History, clipboard and settings outlive logout and restart** for 14 days (2.5), and undo also covers entities, biomes, trees and `/butcher` (17). WorldEdit keeps a session for 10 minutes and cannot take back everything. | Loss of data. |

@@ -5,6 +5,7 @@
 
 pub mod common;
 pub mod engine;
+pub mod history;
 pub mod mask;
 pub mod op;
 pub mod pattern;
