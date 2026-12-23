@@ -1,6 +1,7 @@
 //! What all parts of one edit share while it is computed.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub use soulkit::message::Text;
@@ -12,6 +13,7 @@ use super::memory::Memory;
 pub struct Shared {
     memory: Mutex<Memory>,
     failure: OnceLock<Failure>,
+    has_formulas: AtomicBool,
 }
 
 /// Why computing an edit could not go on.
@@ -39,6 +41,15 @@ impl Shared {
     /// runs the edit looks here before writing and ends it.
     pub fn failure(&self) -> Option<&Failure> {
         self.failure.get()
+    }
+
+    /// Whether something of the edit is a formula, so that one block may take long.
+    pub(crate) fn has_formulas(&self) -> bool {
+        self.has_formulas.load(Relaxed)
+    }
+
+    pub(crate) fn has_a_formula(&self) {
+        self.has_formulas.store(true, Relaxed);
     }
 
     /// Notes a failure. The first one is the one that is shown.

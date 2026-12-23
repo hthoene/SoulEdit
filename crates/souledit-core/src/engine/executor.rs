@@ -12,6 +12,18 @@ pub trait Executor {
     /// Runs a job in the background, urgent ones first, others in the order they came.
     fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static);
 
+    /// Runs a job that comes in pieces: `job` does the next one and answers whether there are more.
+    /// It gets the nanoseconds that the last piece took, or 0 if nobody counts.
+    fn run_pieces(&self, urgency: Urgency, mut job: impl FnMut(u64) -> bool + Send + 'static) {
+        self.run(urgency, move || while job(0) {});
+    }
+
+    /// With [`Piece::Section`], where no job runs while the engine works: does a part of a job that
+    /// waits, urgent ones first, on this thread, and answers whether there was one.
+    fn help(&self) -> bool {
+        false
+    }
+
     /// The time in nanoseconds since some fixed moment.
     fn now_ns(&self) -> u64;
 }
@@ -21,7 +33,7 @@ pub trait Executor {
 pub enum Piece {
     /// A chunk column, where jobs may take their time.
     Column,
-    /// A section, where every job holds up others.
+    /// A section or less, where every job holds up the worlds.
     Section,
 }
 

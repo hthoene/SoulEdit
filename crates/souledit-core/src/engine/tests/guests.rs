@@ -41,8 +41,13 @@ fn dirt(seed: u64) -> Vec<(ChunkPos, Vec<SectionContent>)> {
 }
 
 /// An engine that reads little ahead, so that a small edit is a huge one for it.
-fn sim(seed: u64, dirt: &[(ChunkPos, Vec<SectionContent>)], bytes: usize) -> Sim {
-    let mut sim = Sim::with_memory(4, seed, bytes);
+fn sim<const SMALL: bool>(
+    seed: u64,
+    dirt: &[(ChunkPos, Vec<SectionContent>)],
+    bytes: usize,
+) -> Simulation<SMALL> {
+    let workers = if SMALL { 1 } else { 4 };
+    let mut sim = Simulation::with_memory(workers, seed, bytes);
     let settings = Settings {
         read_ahead_ticks: 1,
         ..Settings::default()
@@ -60,13 +65,13 @@ fn sim(seed: u64, dirt: &[(ChunkPos, Vec<SectionContent>)], bytes: usize) -> Sim
 }
 
 /// Starts a brush as a click does and answers after how many slices it is over.
-fn click(sim: &mut Sim, brush: Operation) -> usize {
+fn click<const SMALL: bool>(sim: &mut Simulation<SMALL>, brush: Operation) -> usize {
     sim.submit(2, Urgency::Interactive, brush);
     sim.engine.read_interactive(&mut sim.world);
     for slices in 0..1000 {
         // The workers have the rest of the tick for what is urgent, and each urgent job passes on
-        // its result.
-        while sim.executor.run_one() {
+        // its result. With small pieces a worker may not come to it at all: the engine has to help.
+        while !SMALL && sim.executor.run_one() {
             sim.engine.settle();
         }
         let is_over = |f: &Finished| f.session == SessionId(2) && f.summary.end == End::Done;
@@ -93,15 +98,20 @@ fn compute(world: &mut SimWorld, old: &SimWorld, huge: &Spread, part: BlockBox) 
 
 /// Clicks at every stage of a huge edit and compares with doing one after the other.
 fn click_everywhere(reach: Reach, offset: [i32; 3]) {
+    click_with::<false>(reach, offset);
+    click_with::<true>(reach, offset);
+}
+
+fn click_with<const SMALL: bool>(reach: Reach, offset: [i32; 3]) {
     let (sand, log) = (id("sand"), id("oak_log"));
     let edit = huge(reach, offset);
     let dirt = dirt(1);
-    let before = sim(0, &dirt, 64 << 20).world;
+    let before = sim::<SMALL>(0, &dirt, 64 << 20).world;
     let mut huge_only = before.clone();
     compute(&mut huge_only, &before, &edit, everything());
     let (mut firsts, mut lasts) = (0, 0);
     for start in 0..8 {
-        let mut sim = sim(start, &dirt, 64 << 20);
+        let mut sim = sim::<SMALL>(start, &dirt, 64 << 20);
         let mut rng = Rng::new(start);
         let operation = Operation::Block(Box::new(huge(reach, offset)));
         let huge_log = recorded(&mut sim, operation, usize::MAX);
@@ -190,6 +200,11 @@ fn a_brush_does_not_wait_for_an_edit_that_reads_everything_first() {
 
 #[test]
 fn brushes_crowd_around_the_front_of_edits_and_all_come_to_an_end() {
+    crowd::<false>();
+    crowd::<true>();
+}
+
+fn crowd<const SMALL: bool>() {
     let table = [
         Reach::NONE,
         Reach::blocks(20),
@@ -200,7 +215,7 @@ fn brushes_crowd_around_the_front_of_edits_and_all_come_to_an_end() {
     for seed in 0..8 {
         let mut rng = Rng::new(seed);
         let bytes = [300 << 10, 3 << 20, 64 << 20][rng.below(3) as usize];
-        let mut sim = sim(seed, &dirt, bytes);
+        let mut sim = sim::<SMALL>(seed, &dirt, bytes);
         let mut logs = Vec::new();
         for session in 0..60 {
             let mut place = || i32::try_from(rng.below(59)).unwrap();
@@ -247,7 +262,7 @@ fn brushes_crowd_around_the_front_of_edits_and_all_come_to_an_end() {
 fn a_limit_holds_where_a_brush_had_chunks_computed_out_of_turn() {
     let dirt = dirt(3);
     for start in 1..8 {
-        let mut sim = sim(start, &dirt, 64 << 20);
+        let mut sim = sim::<false>(start, &dirt, 64 << 20);
         let reach = Reach::area(everything());
         sim.engine.submit(Edit {
             session: SessionId(1),

@@ -3,8 +3,8 @@
 use std::fmt::{self, Debug};
 use std::sync::Arc;
 
-use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep};
-use crate::common::pos::{BlockBox, ChunkPos};
+use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep, Walk};
+use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::shape::Shape;
 use crate::common::state::{Direction, StateSet};
 use crate::world::OldWorld;
@@ -18,6 +18,7 @@ pub struct Detached {
     held: Option<Box<dyn FnOnce() + Send + Sync>>,
     /// Chunks still to look at; `None` before the first step.
     left: Option<Vec<ChunkPos>>,
+    walk: Walk,
 }
 
 impl Detached {
@@ -35,29 +36,27 @@ impl Detached {
             then: Some(then),
             held: Some(Box::new(held)),
             left: None,
+            walk: Walk::default(),
         }))
     }
 
-    /// Whether something in or beside a chunk holds one of its blocks.
-    fn is_held(&self, chunk: ChunkPos, old: &dyn OldWorld) -> bool {
-        self.blocks.bounds().section_heights().any(|y| {
-            let at = chunk.section(y);
-            let blocks = self.blocks.blocks_in(at);
-            !blocks.is_empty()
-                && Direction::ALL.into_iter().any(|side| {
-                    let beside = [
-                        (at, blocks.stepped(side)),
-                        (at.offset(side.offset()), blocks.leaving(side)),
-                    ];
-                    beside.into_iter().any(|(at, mut beside)| {
-                        if let Some(content) = old.section(at) {
-                            content.blocks.retain_matching(&mut beside, &self.holds);
-                            return !beside.is_empty();
-                        }
-                        false
-                    })
+    /// Whether something in or beside a section holds one of its blocks.
+    fn is_held(&self, at: SectionPos, old: &dyn OldWorld) -> bool {
+        let blocks = self.blocks.blocks_in(at);
+        !blocks.is_empty()
+            && Direction::ALL.into_iter().any(|side| {
+                let beside = [
+                    (at, blocks.stepped(side)),
+                    (at.offset(side.offset()), blocks.leaving(side)),
+                ];
+                beside.into_iter().any(|(at, mut beside)| {
+                    if let Some(content) = old.section(at) {
+                        content.blocks.retain_matching(&mut beside, &self.holds);
+                        return !beside.is_empty();
+                    }
+                    false
                 })
-        })
+            })
     }
 }
 
@@ -75,7 +74,11 @@ impl SearchOperation for Detached {
     }
 
     fn step(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> SearchStep {
-        if chunks.iter().any(|&chunk| self.is_held(chunk, old)) {
+        let heights = self.blocks.bounds().section_heights();
+        if let Some(at) = self.walk.next(chunks, &heights) {
+            if !self.is_held(at, old) {
+                return SearchStep::Again;
+            }
             if let Some(held) = self.held.take() {
                 held();
             }

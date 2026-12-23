@@ -1766,7 +1766,7 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `tick-budget-ms` | `8` | Milliseconds per tick and world that edits may take on the world's thread. The server needs about as much again on other threads, to compute light and to send the blocks. All settings of this section take effect after a restart. |
 | `target-tick-ms` | `40` | When a tick takes longer than this many milliseconds, edits get less time until it is shorter. |
 | `min-budget-ms` | `1` | Milliseconds per tick that edits always get, so that they end on an overloaded server too. |
-| `memory-mb` | `0` | Megabytes of blocks that all running edits hold together at most, however large they are. 0 means 256, in the WASM build 32. |
+| `memory-mb` | `0` | Megabytes of blocks that all running edits hold together at most, however large they are. 0 means 256, in the WASM build 32. There it has to fit, together with the clipboards, into the memory of the plugin, 128 MiB unless plugins/wasm/permissions.toml allows more. |
 | `workers` | `0` | Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build always has one. |
 
 ### `[clipboard]`

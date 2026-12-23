@@ -4,3 +4,5 @@ name = "SoulEdit"
 version = "@version@"
 description = "World editing for builders."
 website = "https://github.com/hthoene/SoulEdit"
+# MiB. The defaults take 32 for edits and 16 for clipboards; the rest is for tables, sessions and history.
+memory = 128

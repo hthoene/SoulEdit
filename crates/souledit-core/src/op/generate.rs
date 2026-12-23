@@ -115,7 +115,40 @@ impl BlockOperation for Generate {
     }
 
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
-        let asked = self.shape.blocks_in(at);
+        self.generate(at, old, &BlockSet::FULL, new);
+    }
+
+    fn has_parts(&self) -> bool {
+        !self.reach().in_order
+    }
+
+    fn compute_part(
+        &self,
+        at: SectionPos,
+        old: &dyn OldWorld,
+        part: &BlockSet,
+        new: &mut SectionContent,
+    ) {
+        self.generate(at, old, part, new);
+    }
+}
+
+impl Generate {
+    /// Computes the blocks of `part`. A hollow shape also asks the formula for those beside them.
+    fn generate(
+        &self,
+        at: SectionPos,
+        old: &dyn OldWorld,
+        part: &BlockSet,
+        new: &mut SectionContent,
+    ) {
+        let mut asked = part.clone();
+        if self.is_hollow && !part.is_full() {
+            for side in Direction::ALL {
+                asked.unite(&part.stepped(side));
+            }
+        }
+        asked.intersect(&self.shape.blocks_in(at));
         if asked.is_empty() {
             return;
         }
@@ -130,6 +163,9 @@ impl BlockOperation for Generate {
                 .each(at, old, &asked, |block, value, variables| {
                     if value > 0.0 {
                         found.insert(block);
+                        if !part.contains(block) {
+                            return;
+                        }
                         let wanted = [variables[3], variables[4]];
                         let bits = wanted.map(f64::to_bits);
                         if bits != last.0 {
@@ -145,7 +181,8 @@ impl BlockOperation for Generate {
             self.formula.retain(at, old, &mut found);
         }
         if self.is_hollow && !found.is_empty() {
-            let edge = self.edge(at, old, &asked, &found);
+            let mut edge = self.edge(at, old, &asked, &found);
+            edge.intersect(part);
             let mut inside = numbered.clone();
             inside.subtract(&edge);
             new.blocks.fill_set(&inside, StateId::KEEP);

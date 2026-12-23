@@ -30,6 +30,8 @@ fn starts(old: &dyn OldWorld, within: BlockBox) -> Vec<BlockPos> {
 }
 
 impl PlacementOperation for Crosses {
+    type Things = std::vec::IntoIter<BlockPos>;
+
     fn bounds(&self) -> BlockBox {
         self.bounds
     }
@@ -39,17 +41,58 @@ impl PlacementOperation for Crosses {
     fn reach(&self) -> Reach {
         Reach::NONE
     }
-    fn place(&self, at: ChunkPos, old: &dyn OldWorld, out: &mut Placed) {
+    fn find(&self, at: ChunkPos, old: &dyn OldWorld) -> Self::Things {
         self.asked.fetch_add(1, Relaxed);
         let column = BlockBox::new(
             at.section(HEIGHTS.min().unwrap()).bounds().min(),
             at.section(HEIGHTS.max().unwrap()).bounds().max(),
         );
-        for start in starts(old, column.intersection(&self.bounds).unwrap()) {
-            for (block, state) in cross(start) {
-                out.put(block, state);
+        starts(old, column.intersection(&self.bounds).unwrap()).into_iter()
+    }
+    fn place(&self, things: &mut Self::Things, _: &dyn OldWorld, out: &mut Placed) -> bool {
+        let Some(start) = things.next() else {
+            return false;
+        };
+        for (block, state) in cross(start) {
+            out.put(block, state);
+        }
+        true
+    }
+}
+
+/// Compares with a world in which the things are put chunk by chunk.
+fn check<const SMALL: bool>(workers: usize, seed: u64, bounds: BlockBox) {
+    let mut sim = Simulation::<SMALL>::new(workers, seed);
+    let mut rng = Rng::new(7);
+    for _ in 0..90 {
+        let [x, y, z] = bounds.size().map(|size| rng.below(size).cast_signed());
+        let at = bounds.min().offset([x, y, z]);
+        sim.world.set_state(at, id("grass_block"));
+    }
+    let mut expected = sim.world.clone();
+    // Chunk by chunk, the southern and then the eastern one last.
+    for chunk in bounds.chunks() {
+        let column = BlockBox::new(
+            chunk.section(0).bounds().min(),
+            chunk.section(3).bounds().max(),
+        );
+        let within = column.intersection(&bounds).unwrap();
+        for start in starts(&sim.world, within) {
+            for (at, state) in cross(start).filter(|(at, _)| (0..64).contains(&at.y)) {
+                expected.set_state(at, state);
             }
         }
+    }
+    let asked = Arc::new(AtomicUsize::new(0));
+    let operation = Crosses {
+        bounds,
+        asked: Arc::clone(&asked),
+    };
+    sim.submit(1, Urgency::Bulk, Operation::placement(operation));
+    assert_eq!(sim.finish()[0].summary.end, End::Done);
+    assert_eq!(asked.load(Relaxed), bounds.chunks().count());
+    for at in blocks(area([-70, 0, -50], [80, 63, 100])) {
+        assert_eq!(sim.world.state(at), expected.state(at), "{at:?}");
     }
 }
 
@@ -59,39 +102,10 @@ fn things_reach_into_other_chunks_and_are_planned_once() {
     // So small that everything around it is read at once.
     let small = area([-9, 20, 3], [20, 41, 30]);
     for (workers, seed, bounds) in [(1, 1, large), (8, 2, large), (8, 3, large), (8, 4, small)] {
-        let mut sim = Sim::new(workers, seed);
-        let mut rng = Rng::new(7);
-        for _ in 0..90 {
-            let [x, y, z] = bounds.size().map(|size| rng.below(size).cast_signed());
-            let at = bounds.min().offset([x, y, z]);
-            sim.world.set_state(at, id("grass_block"));
-        }
-        let mut expected = sim.world.clone();
-        // Chunk by chunk, the southern and then the eastern one last.
-        for chunk in bounds.chunks() {
-            let column = BlockBox::new(
-                chunk.section(0).bounds().min(),
-                chunk.section(3).bounds().max(),
-            );
-            let within = column.intersection(&bounds).unwrap();
-            for start in starts(&sim.world, within) {
-                for (at, state) in cross(start).filter(|(at, _)| (0..64).contains(&at.y)) {
-                    expected.set_state(at, state);
-                }
-            }
-        }
-        let asked = Arc::new(AtomicUsize::new(0));
-        let operation = Crosses {
-            bounds,
-            asked: Arc::clone(&asked),
-        };
-        sim.submit(1, Urgency::Bulk, Operation::placement(operation));
-        assert_eq!(sim.finish()[0].summary.end, End::Done);
-        assert_eq!(asked.load(Relaxed), bounds.chunks().count());
-        for at in blocks(area([-70, 0, -50], [80, 63, 100])) {
-            assert_eq!(sim.world.state(at), expected.state(at), "{at:?}");
-        }
+        check::<false>(workers, seed, bounds);
     }
+    check::<true>(1, 5, small);
+    check::<true>(8, 6, large);
 }
 
 #[test]

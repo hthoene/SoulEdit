@@ -68,7 +68,16 @@ pub struct Forest {
     pub grown: Arc<AtomicU64>,
 }
 
+/// The trees of a chunk that are not planned yet.
+#[derive(Debug)]
+pub struct Trees {
+    around: Surroundings,
+    /// The ground they stand on.
+    tops: std::vec::IntoIter<BlockPos>,
+}
+
 /// The states of a chunk and those around it, with the trees that are planned so far.
+#[derive(Debug)]
 struct Surroundings {
     /// The lowest corner.
     min: BlockPos,
@@ -143,7 +152,17 @@ impl Surroundings {
     }
 }
 
+impl Forest {
+    /// Decides whether a column gets a tree and which kind.
+    fn number(&self, top: BlockPos) -> u64 {
+        self.random.at(BlockPos { y: 0, ..top })
+    }
+}
+
 impl PlacementOperation for Forest {
+    /// `None` if there are none.
+    type Things = Option<Trees>;
+
     fn bounds(&self) -> BlockBox {
         let area = self.shape.bounds();
         BlockBox::new(area.min(), area.max().offset([0, CROWN, 0]))
@@ -157,62 +176,66 @@ impl PlacementOperation for Forest {
         Reach::blocks(16)
     }
 
-    fn place(&self, at: ChunkPos, old: &dyn OldWorld, out: &mut Placed) {
+    fn find(&self, at: ChunkPos, old: &dyn OldWorld) -> Self::Things {
         if self.kinds.is_empty() {
-            return;
+            return None;
         }
         let tops = highest(&*self.shape, at, old, |content, found| {
             content.blocks.retain_matching(found, &self.ground);
         });
         let chance = chance(self.density);
-        let number = |top: BlockPos| self.random.at(BlockPos { y: 0, ..top });
-        let mut starts = tops
-            .into_iter()
-            .flatten()
-            .filter(|&top| number(top) >> 32 < chance)
-            .peekable();
-        if starts.peek().is_none() {
-            return;
+        let is_chosen = |top: &BlockPos| self.number(*top) >> 32 < chance;
+        let tops: Vec<_> = tops.into_iter().flatten().filter(is_chosen).collect();
+        if tops.is_empty() {
+            return None;
         }
         let bounds = PlacementOperation::bounds(self);
         let heights = (bounds.min().y >> 4) - 1..=(bounds.max().y >> 4) + 1;
-        let Some(mut around) = Surroundings::read(at, heights, old) else {
-            return;
+        Some(Trees {
+            around: Surroundings::read(at, heights, old)?,
+            tops: tops.into_iter(),
+        })
+    }
+
+    fn place(&self, things: &mut Self::Things, _: &dyn OldWorld, out: &mut Placed) -> bool {
+        let Some(Trees { around, tops }) = things else {
+            return false;
         };
-        let shapes = self.random.branch(1);
-        for top in starts {
-            let start = top.offset([0, 1, 0]);
-            let above = around.state(start);
-            if above.is_none_or(|state| self.blocked.contains(state)) {
-                continue;
+        let Some(top) = tops.next() else {
+            return false;
+        };
+        let start = top.offset([0, 1, 0]);
+        let above = around.state(start);
+        if above.is_none_or(|state| self.blocked.contains(state)) {
+            return true;
+        }
+        let choice = self.number(top) % self.kinds.len().max(1) as u64;
+        let Some(kind) = usize::try_from(choice).ok().and_then(|i| self.kinds.get(i)) else {
+            return false;
+        };
+        let (min, states) = around.around(start);
+        let blocks = self.planner.plan(&TreeSite {
+            kind,
+            at: start,
+            seed: self.random.branch(1).at(start),
+            min,
+            states,
+        });
+        if blocks.as_ref().is_some_and(|blocks| !blocks.is_empty()) {
+            self.grown.fetch_add(1, Ordering::Relaxed);
+        }
+        // The next tree of the chunk makes room for this one.
+        for (block, state) in blocks.into_iter().flatten() {
+            if let Some(place) = around.place(block) {
+                around.states[place] = state.get().into();
             }
-            let choice = number(top) % self.kinds.len().max(1) as u64;
-            let Some(kind) = usize::try_from(choice).ok().and_then(|i| self.kinds.get(i)) else {
-                return;
-            };
-            let (min, states) = around.around(start);
-            let blocks = self.planner.plan(&TreeSite {
-                kind,
-                at: start,
-                seed: shapes.at(start),
-                min,
-                states,
-            });
-            if blocks.as_ref().is_some_and(|blocks| !blocks.is_empty()) {
-                self.grown.fetch_add(1, Ordering::Relaxed);
-            }
-            // The next tree of the chunk makes room for this one.
-            for (block, state) in blocks.into_iter().flatten() {
-                if let Some(place) = around.place(block) {
-                    around.states[place] = state.get().into();
-                }
-                if self.loose.contains(state) {
-                    out.put_loosely(block, state);
-                } else {
-                    out.put(block, state);
-                }
+            if self.loose.contains(state) {
+                out.put_loosely(block, state);
+            } else {
+                out.put(block, state);
             }
         }
+        true
     }
 }
 

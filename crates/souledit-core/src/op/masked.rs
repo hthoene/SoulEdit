@@ -35,8 +35,14 @@ impl Operation {
     }
 }
 
-/// Leaves only the new content of blocks that match.
-fn limit(mask: &dyn Mask, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
+/// Leaves only the new content of blocks that match, among those of `part`.
+fn limit(
+    mask: &dyn Mask,
+    at: SectionPos,
+    old: &dyn OldWorld,
+    part: &BlockSet,
+    new: &mut SectionContent,
+) {
     let mut set = new.blocks.blocks_where(|state| state != StateId::KEEP);
     for entity in &new.block_entities {
         set.insert(entity.block);
@@ -44,6 +50,7 @@ fn limit(mask: &dyn Mask, at: SectionPos, old: &dyn OldWorld, new: &mut SectionC
     if let Some(biomes) = &new.biomes {
         set.unite(&biomes.blocks_where(|biome| biome != BiomeId::KEEP));
     }
+    set.intersect(part);
     if set.is_empty() {
         return;
     }
@@ -80,7 +87,22 @@ impl BlockOperation for Masked<dyn BlockOperation> {
 
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
         self.operation.compute(at, old, new);
-        limit(&*self.mask, at, old, new);
+        limit(&*self.mask, at, old, &BlockSet::FULL, new);
+    }
+
+    fn has_parts(&self) -> bool {
+        self.operation.has_parts()
+    }
+
+    fn compute_part(
+        &self,
+        at: SectionPos,
+        old: &dyn OldWorld,
+        part: &BlockSet,
+        new: &mut SectionContent,
+    ) {
+        self.operation.compute_part(at, old, part, new);
+        limit(&*self.mask, at, old, part, new);
     }
 }
 
@@ -101,10 +123,20 @@ impl ColumnOperation for Masked<dyn ColumnOperation> {
         self.operation.failure()
     }
 
+    fn prepare(&self, at: ChunkPos, old: &dyn OldWorld) -> bool {
+        self.operation.prepare(at, old)
+    }
+
     fn compute(&self, at: ChunkPos, old: &dyn OldWorld, new: &mut [SectionContent]) {
         self.operation.compute(at, old, new);
         for section in new {
-            limit(&*self.mask, at.section(section.y), old, section);
+            limit(
+                &*self.mask,
+                at.section(section.y),
+                old,
+                &BlockSet::FULL,
+                section,
+            );
         }
     }
 }

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Limits per group: the limits of `[limits.<name>]` now replace those of `[limits.default]` for players with `souledit.limit.<name>`, so a group can also be stricter; with several groups the most generous value counts. `//limits` shows a player what holds, `//limits <player>` an operator that of others.
+- The WASM build works in pieces of 2 ms: a brush appears within one or two ticks, also in the middle of a huge edit, and forests, formulas and floods no longer hold up the server for long. It asks for 128 MiB of memory.
 - `docs/reference.md` lists all commands, permissions, patterns, masks and settings.
 - New settings reach an existing `config.toml`: SoulEdit adds them at the start with explanation and default. Your values, comments and order stay.
 - Many more settings: blocks nobody may use (`blocks.disallowed`, `souledit.anyblock` allows them), permissions nobody has (`permissions.off`), commands in the log (`log.commands`), results of clicks in the chat (`messages.clicks`), the look of the outline, the layers of `//naturalize`, when progress is shown, how long `//confirm` waits and from how many blocks on an edit asks for it, and the limits of `/tool deltree`, `/tool info`, `/thru`, `/forestgen`, `/pumpkins`, `//flora` and of waiting clicks.

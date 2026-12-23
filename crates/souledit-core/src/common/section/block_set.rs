@@ -1,5 +1,7 @@
 //! Sets of the blocks in a section.
 
+use std::ops::Range;
+
 use crate::common::pos::{
     BlockBox, BlockIndex, BlockPos, SECTION_BLOCKS, SECTION_EDGE, SectionPos,
 };
@@ -62,6 +64,15 @@ impl BlockSet {
             for z in min.z..=max.z {
                 set.set_row(BlockIndex::at(0, y, z), row);
             }
+        }
+        set
+    }
+
+    /// The blocks with these numbers, in whole rows: both ends are multiples of 16.
+    pub fn from_rows(numbers: Range<usize>) -> Self {
+        let mut set = Self::EMPTY;
+        for first in numbers.step_by(SECTION_EDGE).filter_map(BlockIndex::new) {
+            set.set_row(first, u16::MAX);
         }
         set
     }

@@ -50,6 +50,24 @@ impl BlockOperation for Fill {
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
         self.fill(at, old, self.shape.blocks_in(at), new);
     }
+
+    fn has_parts(&self) -> bool {
+        // Formulas that share a memory have to run in the same order as without parts, first
+        // those of the mask for the whole section.
+        self.shared.has_formulas() && !self.reach().in_order
+    }
+
+    fn compute_part(
+        &self,
+        at: SectionPos,
+        old: &dyn OldWorld,
+        part: &BlockSet,
+        new: &mut SectionContent,
+    ) {
+        let mut set = self.shape.blocks_in(at);
+        set.intersect(part);
+        self.fill(at, old, set, new);
+    }
 }
 
 impl Fill {

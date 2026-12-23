@@ -1,6 +1,7 @@
 //! The jobs that run in the background, and what they report.
 
 use std::collections::VecDeque;
+use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -12,13 +13,23 @@ use super::memory::{Memory, Permit};
 use super::searching::Search;
 use super::view::{OldColumn, View, ViewCache};
 use super::waiting::{Packed, Shelf};
-use super::{Allowed, Change, EditId, End, Failure, Recorder, Summary};
+use super::{Allowed, Change, EditId, End, Failure, Piece, Recorder, Summary};
 use crate::common::biome::BiomeId;
-use crate::common::pos::{BlockIndex, ChunkPos, SectionPos};
-use crate::common::section::SectionContent;
+use crate::common::pos::{BlockIndex, ChunkPos, SECTION_BLOCKS, SectionPos};
+use crate::common::section::{BlockSet, SectionContent};
 use crate::common::state::StateId;
-use crate::op::{Operation, SearchStep};
+use crate::op::Operation;
 use crate::world::OldWorld;
+
+/// A job in pieces, so that others get their turn between them where a job holds them up.
+pub(super) trait Job: Send + 'static {
+    /// Does the next piece. `last_ns` is the time the one before took, 0 if nobody counts. Answers
+    /// whether there are more.
+    fn go_on(&mut self, piece: Piece, last_ns: u64) -> bool;
+
+    /// What came of it, once there are no more.
+    fn done(self) -> Content;
+}
 
 /// What a job tells the engine.
 #[derive(Debug)]
@@ -29,10 +40,10 @@ pub(super) struct Report {
 
 #[derive(Debug)]
 pub(super) enum Content {
-    Searched(Box<Search>, Result<SearchStep, Failure>),
+    Searched(Box<Search>),
     Computed(Box<Computed>),
     Packed(Box<Packing>),
-    Recorded(Box<Record>, Result<(), Failure>),
+    Recorded(Box<Record>),
     Entities(Box<EntityJob>, Result<(), Failure>),
     Closed(Summary),
 }
@@ -57,7 +68,12 @@ pub(super) enum Waits {
     Window(ChunkPos),
 }
 
-/// Computes the new sections of a chunk.
+/// The blocks of a section of which each may take long are computed in rows at first, then as many
+/// at once as are done in this time.
+const PART_NS: RangeInclusive<u64> = 250_000..=2_000_000;
+const ROW: usize = 16;
+
+/// Computes the new sections of a chunk, one after another.
 #[derive(Debug)]
 pub(super) struct Compute {
     pub number: u64,
@@ -69,6 +85,20 @@ pub(super) struct Compute {
     /// One "keep" section for each height the edit may change.
     pub new: Vec<SectionContent>,
     pub permit: Permit,
+    pub at: Place,
+    /// The result, once there is one.
+    pub computed: Option<Result<Column, Failure>>,
+    /// The buffers that hold nothing any more.
+    pub spare: Vec<SectionContent>,
+}
+
+/// How far the computing of a chunk is.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Place {
+    section: usize,
+    /// The blocks of the section that are done, and how many come next.
+    blocks: usize,
+    next: usize,
 }
 
 /// The chunks of an edit that have to be computed one after another. Each of them has its job, but
@@ -126,6 +156,9 @@ pub(super) struct Record {
     pub corrections: Vec<Correction>,
     pub columns: Vec<Column>,
     pub flush: bool,
+    /// How many of the corrections and then of the columns are recorded.
+    pub recorded: usize,
+    pub result: Result<(), Failure>,
 }
 
 /// The true old content of recorded sections.
@@ -152,23 +185,24 @@ impl Queue {
         self.turns().waiting.push_back(compute);
     }
 
-    /// The job of one chunk.
-    pub fn run(&self, report: impl Fn(Computed)) {
+    /// Whether the job of one chunk, which begins now, has to go on with [`next`](Self::next).
+    /// Otherwise another one does its share.
+    pub fn begin(&self) -> bool {
         let mut turns = self.turns();
         turns.due += 1;
-        if turns.busy {
-            return;
-        }
-        while turns.due > 0
-            && let Some(compute) = turns.waiting.pop_front()
-        {
+        !std::mem::replace(&mut turns.busy, true)
+    }
+
+    /// The next chunk for the job at work, `None` if it is over.
+    pub fn next(&self) -> Option<Compute> {
+        let mut turns = self.turns();
+        let next = (turns.due > 0).then(|| turns.waiting.pop_front()).flatten();
+        if next.is_some() {
             turns.due -= 1;
-            turns.busy = true;
-            drop(turns);
-            report(compute.run());
-            turns = self.turns();
+        } else {
+            turns.busy = false;
         }
-        turns.busy = false;
+        next
     }
 }
 
@@ -189,70 +223,132 @@ impl Packing {
     }
 }
 
+impl Place {
+    /// The first piece is a single row.
+    pub const START: Self = Self {
+        section: 0,
+        blocks: 0,
+        next: 0,
+    };
+}
+
 impl Compute {
-    pub fn run(self) -> Computed {
+    /// Computes the next section or a part of it. Answers whether that was the last one.
+    fn compute(&mut self, piece: Piece, last_ns: u64) -> bool {
         let Self {
-            number,
             chunk,
             operation,
-            allowed,
-            cancelled,
-            mut view,
-            mut new,
-            permit,
-        } = self;
-        let mut column = Column::empty(number, chunk);
-        column.permit = Some(permit);
-        let mut spare = Vec::new();
-        let computed = if cancelled.load(Relaxed) {
-            Ok(())
-        } else {
-            guarded(|| match &*operation {
-                Operation::Block(operation) => {
-                    for section in &mut new {
-                        operation.compute(chunk.section(section.y), &view, section);
-                        view.trim();
-                    }
-                }
-                Operation::Column(operation) => operation.compute(chunk, &view, &mut new),
-                // The engine runs a search before there is a chunk to compute.
-                Operation::Search(_) => {}
-            })
-            // Without a failure by now, none has touched this chunk.
-            .and_then(|()| match operation.failure() {
-                Some(failure) => Err(failure.into()),
-                None => Ok(()),
-            })
-        };
-        let is_packed = view.column(chunk).is_some_and(|old| old.packed.is_some());
-        let computed = computed.and_then(|()| {
-            guarded(|| {
-                column.sections.reserve_exact(new.len());
-                column.changed.reserve_exact(new.len());
-                for mut section in new {
-                    let (changed, left_out) =
-                        drop_unchanged(&view, chunk, allowed.as_deref(), &mut section);
-                    column.left_out += left_out;
-                    if changed > 0 {
-                        if is_packed && let Some(old) = view.section(chunk.section(section.y)) {
-                            column.corrected.push(old.clone());
-                        }
-                        column.sections.push(section);
-                        column.changed.push(changed);
-                    } else {
-                        spare.push(section);
-                    }
-                }
-            })
-        });
-        let computed = computed.and_then(|()| view.failure().map_or(Ok(()), Err));
-        view.unpacked = ViewCache::default();
-        Computed {
-            number,
-            column: computed.map(|()| column),
-            spare,
             view,
+            new,
+            at,
+            ..
+        } = self;
+        match &**operation {
+            Operation::Block(operation) => {
+                let Some(section) = new.get_mut(at.section) else {
+                    return true;
+                };
+                let place = chunk.section(section.y);
+                if piece == Piece::Section && operation.has_parts() {
+                    if last_ns < *PART_NS.start() {
+                        at.next = (at.next * 4).min(SECTION_BLOCKS);
+                    } else if last_ns > *PART_NS.end() {
+                        at.next /= 4;
+                    }
+                    at.next = at.next.max(ROW);
+                    let end = (at.blocks + at.next).min(SECTION_BLOCKS);
+                    let part = BlockSet::from_rows(at.blocks..end);
+                    operation.compute_part(place, view, &part, section);
+                    if end < SECTION_BLOCKS {
+                        at.blocks = end;
+                        return false;
+                    }
+                    at.blocks = 0;
+                } else {
+                    operation.compute(place, view, section);
+                }
+                view.trim();
+                at.section += 1;
+                at.section == new.len()
+            }
+            Operation::Column(operation) => {
+                if piece == Piece::Section && operation.prepare(*chunk, view) {
+                    return false;
+                }
+                operation.compute(*chunk, view, new);
+                true
+            }
+            // The engine runs a search before there is a chunk to compute.
+            Operation::Search(_) => true,
         }
+    }
+
+    /// Takes over what differs from the old content.
+    fn finish(&mut self) -> Column {
+        let mut column = Column::empty(self.number, self.chunk);
+        let old = self.view.column(self.chunk);
+        let is_packed = old.is_some_and(|old| old.packed.is_some());
+        column.sections.reserve_exact(self.new.len());
+        column.changed.reserve_exact(self.new.len());
+        for mut section in std::mem::take(&mut self.new) {
+            let allowed = self.allowed.as_deref();
+            let (changed, left_out) = drop_unchanged(&self.view, self.chunk, allowed, &mut section);
+            column.left_out += left_out;
+            if changed > 0 {
+                let at = self.chunk.section(section.y);
+                if is_packed && let Some(old) = self.view.section(at) {
+                    column.corrected.push(old.clone());
+                }
+                column.sections.push(section);
+                column.changed.push(changed);
+            } else {
+                self.spare.push(section);
+            }
+        }
+        column
+    }
+
+    /// Does the next piece, and gives the result once there is one.
+    fn try_on(&mut self, piece: Piece, last_ns: u64) -> Result<Option<Column>, Failure> {
+        if self.cancelled.load(Relaxed) {
+            self.spare.append(&mut self.new);
+            return Ok(Some(Column::empty(self.number, self.chunk)));
+        }
+        if !guarded(|| self.compute(piece, last_ns))? {
+            return Ok(None);
+        }
+        // Without a failure by now, none has touched this chunk.
+        if let Some(failure) = self.operation.failure() {
+            return Err(failure.into());
+        }
+        let column = guarded(|| self.finish())?;
+        self.view.failure().map_or(Ok(Some(column)), Err)
+    }
+
+    pub fn into_computed(mut self) -> Computed {
+        self.view.unpacked = ViewCache::default();
+        let empty = Column::empty(self.number, self.chunk);
+        let mut column = self.computed.unwrap_or(Ok(empty));
+        if let Ok(column) = &mut column {
+            column.permit = Some(self.permit);
+        }
+        Computed {
+            number: self.number,
+            column,
+            spare: self.spare,
+            view: self.view,
+        }
+    }
+}
+
+impl Job for Compute {
+    fn go_on(&mut self, piece: Piece, last_ns: u64) -> bool {
+        self.computed = self.try_on(piece, last_ns).transpose();
+        self.computed.is_none()
+    }
+
+    fn done(self) -> Content {
+        Content::Computed(Box::new(self.into_computed()))
     }
 }
 
@@ -383,16 +479,15 @@ impl Column {
 }
 
 impl Record {
-    pub fn run(mut self) -> (Self, Result<(), Failure>) {
-        let result = guarded(|| self.record()).and_then(|result| result.map_err(Failure::Record));
-        (self, result)
-    }
-
-    fn record(&mut self) -> Result<(), super::RecordError> {
-        for Correction { chunk, old, .. } in &self.corrections {
+    /// Records the next correction or chunk. Answers whether there are more.
+    fn record(&mut self) -> Result<bool, super::RecordError> {
+        let number = self.recorded;
+        self.recorded += 1;
+        if let Some(Correction { chunk, old, .. }) = self.corrections.get(number) {
             self.recorder.correct(*chunk, old)?;
+            return Ok(true);
         }
-        for column in &self.columns {
+        if let Some(column) = self.columns.get(number - self.corrections.len()) {
             let changes: Vec<_> = column
                 .sections
                 .iter()
@@ -404,12 +499,29 @@ impl Record {
             if !changes.is_empty() {
                 self.recorder.record(column.chunk, &changes)?;
             }
+            return Ok(true);
         }
         if self.flush {
-            self.recorder.flush()
-        } else {
-            Ok(())
+            self.recorder.flush()?;
         }
+        Ok(false)
+    }
+}
+
+impl Job for Record {
+    fn go_on(&mut self, _: Piece, _: u64) -> bool {
+        let result = guarded(|| self.record()).and_then(|result| result.map_err(Failure::Record));
+        match result {
+            Ok(has_more) => has_more,
+            Err(failure) => {
+                self.result = Err(failure);
+                false
+            }
+        }
+    }
+
+    fn done(self) -> Content {
+        Content::Recorded(Box::new(self))
     }
 }
 

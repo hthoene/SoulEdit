@@ -166,7 +166,7 @@ fn search(server: &Server, world: &SimWorld) -> Vec<String> {
         panic!("no search");
     };
     let mut chunks = Vec::new();
-    while let SearchStep::Read(next) = search.step(&chunks, world) {
+    while let SearchStep::Read(next) = search.whole_step(&chunks, world) {
         chunks = next;
     }
     let summary = Summary {

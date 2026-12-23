@@ -20,9 +20,13 @@ pub struct SimExecutor<const SMALL_PIECES: bool = false> {
     state: RefCell<State>,
 }
 
+/// Does a piece and answers whether there are more.
+type Job = Box<dyn FnMut() -> bool + Send>;
+
 struct State {
     rng: Rng,
-    jobs: Vec<(Urgency, Box<dyn FnOnce() + Send>)>,
+    jobs: Vec<(Urgency, Job)>,
+    pieces: u64,
 }
 
 impl SimClock {
@@ -46,6 +50,7 @@ impl<const SMALL_PIECES: bool> SimExecutor<SMALL_PIECES> {
             state: RefCell::new(State {
                 rng: Rng::new(seed),
                 jobs: Vec::new(),
+                pieces: 0,
             }),
         }
     }
@@ -59,11 +64,32 @@ impl<const SMALL_PIECES: bool> SimExecutor<SMALL_PIECES> {
             return false;
         }
         let at = state.rng.below(started) as usize;
-        let (_, job) = state.jobs.remove(at);
+        let job = state.jobs.remove(at);
         // The job may add jobs.
         drop(state);
-        job();
+        self.work(at, job);
         true
+    }
+
+    /// Does a job, or only a piece of it if they are small.
+    fn work(&self, at: usize, (urgency, mut job): (Urgency, Job)) {
+        loop {
+            let has_more = job();
+            let mut state = self.state.borrow_mut();
+            state.pieces += 1;
+            if !has_more {
+                return;
+            }
+            if SMALL_PIECES {
+                let at = at.min(state.jobs.len());
+                return state.jobs.insert(at, (urgency, job));
+            }
+        }
+    }
+
+    /// The number of pieces done so far.
+    pub fn pieces(&self) -> u64 {
+        self.state.borrow().pieces
     }
 
     /// Runs jobs until there are none, also those they add.
@@ -84,7 +110,33 @@ impl<const SMALL_PIECES: bool> Executor for SimExecutor<SMALL_PIECES> {
     }
 
     fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static) {
-        self.state.borrow_mut().jobs.push((urgency, Box::new(job)));
+        let mut job = Some(job);
+        self.run_pieces(urgency, move |_| {
+            if let Some(job) = job.take() {
+                job();
+            }
+            false
+        });
+    }
+
+    fn run_pieces(&self, urgency: Urgency, mut job: impl FnMut(u64) -> bool + Send + 'static) {
+        // In small pieces, a section with a formula comes in rows of blocks, as if it were slow.
+        let took_ns = if SMALL_PIECES { u64::MAX } else { 0 };
+        let job = Box::new(move || job(took_ns));
+        self.state.borrow_mut().jobs.push((urgency, job));
+    }
+
+    fn help(&self) -> bool {
+        let mut state = self.state.borrow_mut();
+        let urgent = |(urgency, _): &(Urgency, Job)| *urgency == Urgency::Interactive;
+        if !SMALL_PIECES || state.jobs.is_empty() {
+            return false;
+        }
+        let at = state.jobs.iter().position(urgent).unwrap_or(0);
+        let job = state.jobs.remove(at);
+        drop(state);
+        self.work(at, job);
+        true
     }
 
     fn now_ns(&self) -> u64 {

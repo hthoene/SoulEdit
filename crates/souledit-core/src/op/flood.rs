@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::{self, Debug};
 use std::sync::Arc;
 
-use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep};
+use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep, Walk};
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::BlockSet;
 use crate::common::shape::{FoundBlocks, Shape};
@@ -16,6 +16,9 @@ use crate::world::OldWorld;
 
 /// A flood in at most so many chunks reads them all at once instead of one ring after another.
 const SMALL: usize = 16;
+
+/// So many sections are entered in a step.
+const SECTIONS_AT_ONCE: usize = 32;
 
 /// What spreads where. [`then`](Self::then) makes an operation of it.
 #[derive(Debug)]
@@ -69,6 +72,11 @@ type Then = Box<dyn FnOnce(Reached) -> Option<Operation> + Send + Sync>;
 struct Spreading {
     flood: Flood,
     then: Option<Then>,
+    /// The sections in which it starts, until it has entered them.
+    starts: Option<Box<dyn Iterator<Item = SectionPos> + Send + Sync>>,
+    walk: Walk,
+    /// Whether the chunks of this step are known, and it spreads in them.
+    is_in_step: bool,
     /// Known once the kind of the first block is.
     kind: Option<States>,
     sections: HashMap<SectionPos, Open>,
@@ -95,7 +103,15 @@ impl Flood {
         self,
         then: impl FnOnce(Reached) -> Option<Operation> + Send + Sync + 'static,
     ) -> Operation {
+        let area = self.start.bounds().intersection(&self.within.bounds());
+        let starts = area.into_iter().flat_map(|area| {
+            let chunks = area.chunks();
+            chunks.flat_map(move |chunk| area.section_heights().map(move |y| chunk.section(y)))
+        });
         Operation::Search(Box::new(Spreading {
+            starts: Some(Box::new(starts)),
+            walk: Walk::default(),
+            is_in_step: false,
             flood: self,
             then: Some(Box::new(then)),
             kind: None,
@@ -169,8 +185,8 @@ impl Steps {
 }
 
 impl Spreading {
-    /// Finds out which blocks of the chunks can be entered.
-    fn learn(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) {
+    /// Finds out which blocks of a section can be entered.
+    fn learn(&mut self, at: SectionPos, old: &dyn OldWorld) {
         if let Through::SameKind(table) = &self.flood.through
             && self.kind.is_none()
         {
@@ -181,28 +197,23 @@ impl Spreading {
                 .flat_map(|block| block.states().filter_map(|n| table.state(n)));
             self.kind = Some(States::new(states.collect(), table));
         }
-        for &chunk in chunks {
-            self.known.insert(chunk);
-            for y in self.flood.within.bounds().section_heights() {
-                let at = chunk.section(y);
-                // Neither loaded nor inside the world.
-                if old.section(at).is_none() {
-                    continue;
-                }
-                let mut free = self.flood.within.blocks_in(at);
-                if free.is_empty() {
-                    continue;
-                }
-                match (&self.flood.through, &self.kind) {
-                    (Through::Matching(mask), _) => mask.retain(at, old, &mut free),
-                    (Through::SameKind(_), Some(kind)) => kind.retain(at, old, &mut free),
-                    (Through::SameKind(_), None) => return,
-                }
-                if !free.is_empty() {
-                    let reached = BlockSet::EMPTY;
-                    self.sections.insert(at, Open { free, reached });
-                }
-            }
+        self.known.insert(at.chunk());
+        // Neither loaded nor inside the world.
+        if old.section(at).is_none() {
+            return;
+        }
+        let mut free = self.flood.within.blocks_in(at);
+        if free.is_empty() {
+            return;
+        }
+        match (&self.flood.through, &self.kind) {
+            (Through::Matching(mask), _) => mask.retain(at, old, &mut free),
+            (Through::SameKind(_), Some(kind)) => kind.retain(at, old, &mut free),
+            (Through::SameKind(_), None) => return,
+        }
+        if !free.is_empty() {
+            let reached = BlockSet::EMPTY;
+            self.sections.insert(at, Open { free, reached });
         }
     }
 
@@ -228,9 +239,12 @@ impl Spreading {
         }
     }
 
-    /// Spreads as far as the known chunks go. Answers whether the limit is reached.
+    /// Spreads through the next sections of the known chunks. Answers whether the limit is reached.
     fn spread(&mut self) -> bool {
-        while let Some(at) = self.next.pop_front() {
+        for _ in 0..SECTIONS_AT_ONCE {
+            let Some(at) = self.next.pop_front() else {
+                return false;
+            };
             let (Some(mut blocks), Some(open)) =
                 (self.entered.remove(&at), self.sections.get_mut(&at))
             else {
@@ -277,19 +291,20 @@ impl Spreading {
         chunks
     }
 
-    fn begin(&mut self) -> Vec<ChunkPos> {
-        let (start, within) = (&self.flood.start, &self.flood.within);
-        let mut first = Vec::new();
-        if let Some(area) = start.bounds().intersection(&within.bounds()) {
-            for chunk in area.chunks() {
-                for at in area.section_heights().map(|y| chunk.section(y)) {
-                    first.push((at, start.blocks_in(at)));
-                }
-            }
+    /// Enters the next sections in which it starts. Answers whether that were all.
+    fn begin(&mut self) -> bool {
+        let next: Vec<_> = match &mut self.starts {
+            Some(starts) => starts.take(SECTIONS_AT_ONCE).collect(),
+            None => return true,
+        };
+        for &at in &next {
+            self.enter(at, self.flood.start.blocks_in(at));
         }
-        for (at, blocks) in first {
-            self.enter(at, blocks);
-        }
+        next.len() < SECTIONS_AT_ONCE
+    }
+
+    /// The chunks to read first.
+    fn first(&self) -> Vec<ChunkPos> {
         let chunks = self.flood.within.bounds().chunks().take(SMALL + 1);
         let all: Vec<_> = chunks.collect();
         if self.beyond.is_empty() || all.len() > SMALL {
@@ -327,17 +342,32 @@ impl SearchOperation for Spreading {
 
     fn step(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> SearchStep {
         let missing = if chunks.is_empty() {
-            self.begin()
+            if !self.begin() {
+                return SearchStep::Again;
+            }
+            self.starts = None;
+            self.first()
         } else {
-            self.learn(chunks, old);
-            let known = &self.known;
-            let (next, beyond) = std::mem::take(&mut self.beyond)
-                .into_iter()
-                .partition(|at| known.contains(&at.chunk()));
-            (self.next, self.beyond) = (next, beyond);
+            if !self.is_in_step {
+                let heights = self.flood.within.bounds().section_heights();
+                if let Some(at) = self.walk.next(chunks, &heights) {
+                    self.learn(at, old);
+                    return SearchStep::Again;
+                }
+                self.is_in_step = true;
+                let known = &self.known;
+                let (next, beyond) = std::mem::take(&mut self.beyond)
+                    .into_iter()
+                    .partition(|at| known.contains(&at.chunk()));
+                (self.next, self.beyond) = (next, beyond);
+            }
             if self.spread() {
                 return self.finish(true);
             }
+            if !self.next.is_empty() {
+                return SearchStep::Again;
+            }
+            self.is_in_step = false;
             self.missing()
         };
         if missing.is_empty() {

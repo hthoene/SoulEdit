@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::moving::{copy_block, empty_replaced};
-use super::{BlockOperation, Operation, Reach, SearchOperation, SearchStep};
+use super::{BlockOperation, Operation, Reach, SearchOperation, SearchStep, Walk};
 use crate::clipboard::{Clipboard, Filter, HeldClipboard};
 use crate::common::context::Tile;
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
@@ -19,6 +19,8 @@ use crate::world::OldWorld;
 
 /// As many sections as a step of the search computes at most: some ten milliseconds.
 const SECTIONS_AT_ONCE: usize = 256;
+/// The formula is asked for so many blocks at once.
+const LAYER_BLOCKS: usize = 256;
 /// Up to so many chunks are read at once before anything is computed.
 const SMALL: u64 = 256;
 /// The blocks may come from an area of at most so many chunks.
@@ -67,6 +69,9 @@ struct Measuring {
     chunks_at_once: usize,
     /// Those of the next step.
     next: Vec<ChunkPos>,
+    walk: Walk,
+    /// The section it is at, and how many layers of it are computed.
+    layers: Option<(SectionPos, u8)>,
     /// The longest way along an axis.
     farthest: u32,
     /// A box around the places.
@@ -107,6 +112,8 @@ impl Deform {
             chunks: in_order(bounds),
             chunks_at_once: (SECTIONS_AT_ONCE / heights).max(1),
             next: Vec::new(),
+            walk: Walk::default(),
+            layers: None,
             farthest: 0,
             places: None,
             deform: Some(self),
@@ -134,16 +141,29 @@ impl Deform {
 }
 
 impl Measuring {
-    fn measure(&mut self, chunk: ChunkPos, old: &dyn OldWorld) {
+    /// Asks the formula for the next layer. Answers whether there was one.
+    fn measure(&mut self, old: &dyn OldWorld) -> bool {
         let Some(deform) = &self.deform else {
-            return;
+            return false;
         };
-        for y in deform.shape.bounds().section_heights() {
-            let at = chunk.section(y);
-            let set = deform.shape.blocks_in(at);
-            if set.is_empty() {
-                continue;
-            }
+        let (at, layer) = if let Some(layers) = self.layers {
+            layers
+        } else {
+            let heights = deform.shape.bounds().section_heights();
+            let Some(at) = self.walk.next(&self.next, &heights) else {
+                return false;
+            };
+            (at, 0)
+        };
+        self.layers = (layer < 15).then_some((at, layer + 1));
+        let mut set = deform.shape.blocks_in(at);
+        if set.is_empty() {
+            self.layers = None;
+            return true;
+        }
+        let first = usize::from(layer) * LAYER_BLOCKS;
+        set.intersect(&BlockSet::from_rows(first..first + LAYER_BLOCKS));
+        if !set.is_empty() {
             // Numbers instead of boxes: this runs for each block.
             let (mut low, mut high) = ([i32::MAX; 3], [i32::MIN; 3]);
             let mut farthest = 0;
@@ -168,6 +188,7 @@ impl Measuring {
                 self.farthest = self.farthest.max(farthest);
             }
         }
+        true
     }
 
     /// The second half: `None` if there is nothing to do.
@@ -217,8 +238,8 @@ impl SearchOperation for Measuring {
     }
 
     fn step(&mut self, _: &[ChunkPos], old: &dyn OldWorld) -> SearchStep {
-        for chunk in std::mem::take(&mut self.next) {
-            self.measure(chunk, old);
+        if self.measure(old) {
+            return SearchStep::Again;
         }
         self.next = self.chunks.by_ref().take(self.chunks_at_once).collect();
         let Some(deform) = self.deform.as_ref().filter(|_| !self.next.is_empty()) else {
@@ -281,13 +302,42 @@ impl BlockOperation for Fetching {
     }
 
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
+        self.fetch(at, old, &self.deform.shape.blocks_in(at), new);
+        if let Some(old) = old.section(at) {
+            empty_replaced(old, new);
+        }
+    }
+
+    fn has_parts(&self) -> bool {
+        true
+    }
+
+    fn compute_part(
+        &self,
+        at: SectionPos,
+        old: &dyn OldWorld,
+        part: &BlockSet,
+        new: &mut SectionContent,
+    ) {
+        let mut set = self.deform.shape.blocks_in(at);
+        set.intersect(part);
+        self.fetch(at, old, &set, new);
+        // What it adds to blocks of other parts it adds only once.
+        if let Some(old) = old.section(at) {
+            empty_replaced(old, new);
+        }
+    }
+}
+
+impl Fetching {
+    /// Fetches the blocks of `set`.
+    fn fetch(&self, at: SectionPos, old: &dyn OldWorld, set: &BlockSet, new: &mut SectionContent) {
         let Deform {
-            shape,
             formula,
             world,
             air,
+            ..
         } = &self.deform;
-        let set = shape.blocks_in(at);
         if set.is_empty() {
             return;
         }
@@ -295,7 +345,7 @@ impl BlockOperation for Fetching {
             Source::World(_) => {
                 // Neighbours mostly come from the same section.
                 let mut last = None;
-                formula.each(at, old, &set, |block, _, variables| {
+                formula.each(at, old, set, |block, _, variables| {
                     let Some(from) = place(formula.space(), variables) else {
                         return;
                     };
@@ -328,7 +378,7 @@ impl BlockOperation for Fetching {
                     return;
                 }
                 let mut sections: HashMap<SectionPos, SectionContent> = HashMap::new();
-                formula.each(at, old, &set, |block, _, variables| {
+                formula.each(at, old, set, |block, _, variables| {
                     let Some(from) = place(space, variables) else {
                         return;
                     };
@@ -347,9 +397,6 @@ impl BlockOperation for Fetching {
                     }
                 });
             }
-        }
-        if let Some(old) = old.section(at) {
-            empty_replaced(old, new);
         }
     }
 }
@@ -379,7 +426,7 @@ mod tests {
         };
         let mut chunks = Vec::new();
         let operation = loop {
-            match search.step(&chunks, &world) {
+            match search.whole_step(&chunks, &world) {
                 SearchStep::Read(next) => chunks = next,
                 SearchStep::Go(Operation::Block(operation)) => break operation,
                 _ => return (world.clone(), world, None),
@@ -468,7 +515,7 @@ mod tests {
         let Operation::Search(mut search) = deform.into_operation() else {
             unreachable!()
         };
-        while !matches!(search.step(&[], &old), SearchStep::Done) {}
+        while !matches!(search.whole_step(&[], &old), SearchStep::Done) {}
         assert!(context.shared.failure().is_some());
     }
 }

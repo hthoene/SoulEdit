@@ -96,10 +96,10 @@ fn run(copy: Copy, world: &SimWorld) -> Option<Operation> {
     };
     let mut chunks = Vec::new();
     loop {
-        match search.step(&chunks, world) {
+        match search.whole_step(&chunks, world) {
             SearchStep::Read(next) => chunks = next,
             SearchStep::Go(operation) => return Some(operation),
-            SearchStep::Done => return None,
+            SearchStep::Done | SearchStep::Again => return None,
         }
     }
 }
@@ -407,13 +407,16 @@ fn chunks_that_are_not_loaded_stay_out_of_the_clipboard() {
     let Operation::Search(mut search) = copy.into_operation().0 else {
         unreachable!()
     };
-    let SearchStep::Read(chunks) = search.step(&[], &world) else {
+    let SearchStep::Read(chunks) = search.whole_step(&[], &world) else {
         panic!("a copy reads first");
     };
     assert_eq!(chunks.len(), 2);
     // The engine leaves out what is not loaded.
     let loaded = Loaded(&world, chunks[0]);
-    assert!(matches!(search.step(&chunks, &loaded), SearchStep::Done));
+    assert!(matches!(
+        search.whole_step(&chunks, &loaded),
+        SearchStep::Done
+    ));
     assert_eq!(clipboard.content().unwrap().blocks(), 16);
 }
 
@@ -588,11 +591,11 @@ fn nothing_is_taken_away_that_was_not_copied() {
         unreachable!()
     };
     assert_eq!(search.bounds(), from.union(&to));
-    let SearchStep::Read(chunks) = search.step(&[], &world) else {
+    let SearchStep::Read(chunks) = search.whole_step(&[], &world) else {
         panic!("a copy reads first");
     };
     let loaded = Loaded(&world, chunks[0]);
-    let SearchStep::Go(operation) = search.step(&chunks, &loaded) else {
+    let SearchStep::Go(operation) = search.whole_step(&chunks, &loaded) else {
         panic!("copies follow");
     };
     // The second chunk is loaded now.
@@ -715,7 +718,7 @@ fn on_disk_and_after_a_restart_a_clipboard_is_what_it_was_in_memory() {
         };
         carry.found(entities.clone());
         let mut chunks = Vec::new();
-        while let SearchStep::Read(next) = search.step(&chunks, &world) {
+        while let SearchStep::Read(next) = search.whole_step(&chunks, &world) {
             chunks = next;
         }
         HeldClipboard::new(clipboard)
