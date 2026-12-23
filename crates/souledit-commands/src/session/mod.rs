@@ -12,6 +12,7 @@ use souledit_core::clipboard::{Clipboard, Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::parse::Context;
 
+use crate::selection::Distribution;
 use crate::{Command, Tables};
 
 pub use binding::{Binding, Points};
@@ -47,6 +48,9 @@ pub struct Session {
     /// The command that waits for `//confirm`.
     #[serde(skip)]
     pub waiting: Option<Waiting>,
+    /// What `//distr` has found last.
+    #[serde(skip)]
+    pub distribution: Option<Arc<Distribution>>,
     /// What was copied last and how it is turned.
     #[serde(skip)]
     clipboard: Option<HeldClipboard>,

@@ -9,6 +9,7 @@ mod copies;
 mod copy;
 mod held;
 mod paste;
+mod survey;
 #[cfg(test)]
 mod tests;
 
@@ -18,3 +19,4 @@ pub use copies::Copies;
 pub use copy::Copy;
 pub use held::{Filter, HeldClipboard};
 pub use paste::Paste;
+pub use survey::ClipboardSurvey;

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::common::shape::Region;
-use crate::op::{Flood, Steps, Through};
+use crate::op::{Flood, StateCounts, Steps, Survey, Through};
 
 /// Ticks until everything is over, while chunks that nobody looks at may go at any time.
 fn finish_while_unloading(sim: &mut Sim, around: BlockBox, seed: u64) -> Summary {
@@ -188,4 +188,45 @@ fn an_edit_that_waits_for_chunks_can_be_cancelled_and_holds_up_no_other() {
     sim.submit(1, Urgency::Bulk, fill(far, None, "sand"));
     assert_eq!(sim.finish()[0].summary.changed, far.volume());
     assert_eq!(sim.world.kept().0, 0);
+}
+
+#[test]
+fn a_survey_loads_chunks_and_takes_those_that_never_were_for_air() {
+    let mut sim = Sim::new(4, 1);
+    let bounds = area([0, 0, 0], [319, 31, 319]);
+    for chunk in bounds.chunks() {
+        sim.world.set_loaded(chunk, false);
+    }
+    sim.world.loads_per_slice = 40;
+    sim.world.set_never_generated(ChunkPos::new(3, 4));
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let slot = Arc::clone(&found);
+    let survey = Survey {
+        shape: Arc::new(bounds),
+        mask: None,
+        air: id("air"),
+        look: StateCounts::default(),
+        shared: Arc::default(),
+    };
+    let operation = survey.then(move |counts, _| slot.lock().unwrap().extend(counts.iter()));
+    sim.engine.submit(Edit {
+        session: SessionId(1),
+        urgency: Urgency::Bulk,
+        operation,
+        entities: None,
+        limit: None,
+        generate: false,
+        allowed: None,
+        breaker: None,
+        recorder: None,
+    });
+    let summary = sim.finish().remove(0).summary;
+    assert_eq!((summary.changed, summary.not_loaded), (0, 1));
+    let missing = 16 * 32 * 16;
+    let mut expected = [
+        (id("air"), missing),
+        (id("stone"), bounds.volume() - missing),
+    ];
+    expected.sort();
+    assert_eq!(*found.lock().unwrap(), expected);
 }

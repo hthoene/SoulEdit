@@ -9,6 +9,7 @@ use souledit_core::sim::{SimClock, SimWorld, states};
 use crate::Click;
 use crate::limits::UNRESTRICTED;
 use crate::session::Sender;
+use crate::testing::world::{carry_out, empty, put, run, select};
 use crate::testing::{Server, english};
 
 const WORLD: &str = "minecraft:overworld";
@@ -246,4 +247,77 @@ fn the_outline_is_off_until_it_is_switched_on() {
     assert!(server.type_line("//drawsel")[0].contains("shown"));
     assert!(server.type_line("//drawsel")[0].contains("hidden"));
     assert!(server.type_line("//drawsel off")[0].contains("hidden"));
+}
+
+#[test]
+fn blocks_are_counted_and_listed_by_kind_or_state() {
+    let server = Server::new("count");
+    let mut world = empty();
+    select(&server, [0, 0, 0], [9, 9, 9]);
+    for x in 0..5 {
+        put(&mut world, [x, 1, 1], "stone");
+        put(
+            &mut world,
+            [x, 2, 1],
+            if x < 2 { "oak_log[axis=x]" } else { "oak_log" },
+        );
+    }
+    let mut run = |line: &str| run(&server, &mut world, line);
+    assert_eq!(
+        run("//count stone"),
+        ["Matching blocks: 5 of 1,000 (0.500 %)."]
+    );
+    assert!(run("//distr -p 1")[0].contains("//distr without -p"));
+    let kinds = [
+        "Blocks: 1,000",
+        "99.000 % minecraft:air (990)",
+        "0.500 % minecraft:oak_log (5)",
+        "0.500 % minecraft:stone (5)",
+    ];
+    assert_eq!(run("//distr"), kinds);
+    assert_eq!(run("//distr -p 1"), kinds);
+    assert_eq!(run("//distr -p 2")[0], "The last page is 1.");
+    let states = [
+        "Blocks: 5",
+        "60.000 % minecraft:oak_log[axis=y] (3)",
+        "40.000 % minecraft:oak_log[axis=x] (2)",
+    ];
+    assert_eq!(run("//distr -d -m oak_log"), states);
+
+    assert!(run("//distr -c")[0].contains("clipboard is empty"));
+    run("//copy");
+    run("//rotate 90");
+    select(&server, [0, 0, 0], [0, 0, 0]);
+    assert_eq!(run("//distr -c"), kinds);
+    assert_eq!(run("//distr -cd -m oak_log"), states);
+}
+
+#[test]
+fn a_box_is_trimmed_to_what_is_built_in_it() {
+    let server = Server::new("trim");
+    let mut world = empty();
+    put(&mut world, [3, 20, -40], "stone");
+    put(&mut world, [70, 5, 9], "dirt");
+    let whole = boxed([-90, -64, -90], [90, 319, 90]);
+    let again = |server: &Server| select(server, [-90, -64, -90], [90, 319, 90]);
+    again(&server);
+    assert_eq!(
+        run(&server, &mut world, "//trim"),
+        ["The selection fits its blocks now. Selected blocks: 54,400."]
+    );
+    assert_eq!(area(&server), Some(boxed([3, 5, -40], [70, 20, 9])));
+    run(&server, &mut world, "//trim stone");
+    assert_eq!(area(&server), Some(boxed([3, 20, -40], [3, 20, -40])));
+
+    again(&server);
+    assert!(run(&server, &mut world, "//trim oak_log")[0].contains("No block"));
+    assert_eq!(area(&server), Some(whole));
+    server.type_line("//trim");
+    let edit = server.edits.borrow_mut().pop().unwrap();
+    server.type_line("//pos1 1,1,1");
+    let now = area(&server);
+    assert!(carry_out(edit, &mut world)[0].contains("in the meantime"));
+    assert_eq!(area(&server), now);
+    server.type_line("//sel sphere");
+    assert!(server.type_line("//trim")[0].contains("Only boxes"));
 }
