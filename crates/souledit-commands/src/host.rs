@@ -183,6 +183,19 @@ pub enum Outcome {
     },
     /// Take the player elsewhere.
     Move(Move),
+    /// Run commands as the sender, who needs the permission for each.
+    Commands(Vec<CommandsAt>),
+}
+
+/// Commands to run at a place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandsAt {
+    /// The id of the world.
+    pub world: String,
+    /// What is selected before.
+    pub area: BlockBox,
+    /// The commands one after the other, without a slash in front unless they have two.
+    pub lines: Vec<String>,
 }
 
 /// Puts a player into the middle of a block, with the feet at its bottom. They look where they
@@ -329,6 +342,7 @@ impl std::fmt::Debug for Outcome {
             Self::Work { .. } => f.write_str("Work"),
             Self::Give { item, .. } => f.debug_tuple("Give").field(item).finish(),
             Self::Move(there) => there.fmt(f),
+            Self::Commands(all) => f.debug_tuple("Commands").field(all).finish(),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
             Self::Replay(replay) => f.debug_tuple("Replay").field(replay).finish(),
             Self::ClearHistory(whose) => f.debug_tuple("ClearHistory").field(whose).finish(),

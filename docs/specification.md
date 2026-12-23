@@ -786,9 +786,9 @@ All need a held item with a brush, otherwise error. `player`, `no undo`. Each al
 | `/tracemask [mask]` (`/targetmask`) | `#existing` | `souledit.brush.options.tracemask` | What the view stops at; `#solid` looks through water and grass. | common |
 | `/smask [mask]` | none | `souledit.brush.options.mask` | Source mask: which blocks the brush may place. | rare |
 | `/target [0-3]` | 0 | `souledit.brush.options.target` | 0: the target block. 1: a point straight ahead whose distance follows the pitch of the view, up to `range`. 2: the same, the distance follows the player's height above the ground. 3: the free place at the hit side. Without argument: the next one. | rare |
-| `/primary <brush …>`, `/secondary <brush …>` | | as the brush | Brush for right click, for left click. | rare |
+| `/primary [brush …]`, `/secondary [brush …]` | | `souledit.brush.options.primary`, `souledit.brush.options.secondary` and that of the brush | Brush for right click, for left click, each with settings of its own. `/size`, `/mask` and the like are about the one bound or chosen last; without a brush these commands only choose. | rare |
 | `/scroll <size\|range\|target\|pattern …\|mask …\|none>` | `none` | `souledit.brush.options.scroll` | Turning the mouse wheel by one slot changes the value instead of the slot, or goes to the next of the named patterns or masks. | rare |
-| `/savebrush <name>`, `/loadbrush <name>`, `//listbrush` | | `souledit.brush.preset` | Stores a brush with its settings, binds it again, lists them. `savebrush` never overwrites without `-f`. | rare |
+| `/savebrush <name> [-f]`, `/loadbrush <name>`, `/deletebrush <name>`, `//listbrush [part] [-p <page>]` | | `souledit.brush.preset` | Stores the brushes of both buttons with their settings, binds them again, forgets them, lists them. `savebrush` never overwrites without `-f`. A player has at most `brush.max-saved` (50) of them, kept as long as the bindings. | rare |
 
 `/brush none` (`/brush unbind`) · `souledit.brush.none` removes the brush of the held item; without one, a message.
 
@@ -820,30 +820,37 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `snow` | `<shape> [radius=5] [-s]` | `/snow` in the shape, `-s` stacks layers. | rare |
 | `splatter` (`splat`) | `<pattern> [radius=5] [decay=1]` | Blots on surface blocks around the target, thinner towards the edge; a higher `decay` (0 to 10) thins faster. | common |
 | `scatter` | `<pattern> [radius=5] [points=5] [distance=1] [-o]` | Sets single surface blocks at random, at least `distance` apart; `-o` puts them on top. | common |
-| `paint`, `apply` | `<shape> [radius=5] [density=100] <set <pattern>\|forest <type>\|item <item>>` | `paint` applies the action to exposed blocks only, `apply` to every block. `item` acts as if the player used the item there (bone meal). | rare |
-| `heightmap` | `<image\|#clipboard> [radius=5] [intensity=5] [-e] [-f] [-r]` | Raises terrain by the brightness of a grey image, scaled to the brush. `-e` lowers, `-f` only fills up to that height, `-r` varies the height a little at random. Images: PNG files in `plugins/souledit/heightmaps/`. | rare |
-| `flatten`, `cliff` | `[radius=5] [-r]` | Pulls the surface to the target's height, with soft (`flatten`) or steep (`cliff`) edges. | rare |
-| `stencil` | `<pattern> [radius=5] <image\|#clipboard> [-r] [-w]` | Paints the surface where the image is bright; brightness is the chance, `-w` only full white. | rare |
+| `paint`, `apply` | `<shape> [radius=5] [density=100] <set <pattern>\|forest <type>>`, `density` only with `paint` | `paint` applies the action to exposed blocks only, `apply` to every block. | rare |
+| `heightmap` | `<image\|#clipboard> [radius=5] [intensity=5] [-e] [-f] [-r]` | Raises terrain by the brightness of a grey image, scaled to the brush. `-e` lowers, `-f` counts from the clicked block, so that only what is lower is raised, `-r` varies the height a little at random. | rare |
+| `height` | `[radius=5] [yscale=1] [image\|#clipboard] [rotation=0] [-l] [-r] [-s]` | Raises a hill, without an image a round one; a negative `yscale` lowers. `-l` shows fractions of the height with layers of snow, `-r` turns the image at random per click, `-s` leaves out the smoothing that follows. | rare |
+| `flatten`, `cliff` | `[radius=5] [image\|#clipboard] [rotation=0] [yscale=1] [-r] [-l] [-s]` | Pulls the surface to the target's height, with soft (`flatten`) or steep (`cliff`) edges. An image says how strongly at each place; the flags are those of `height`. | rare |
+| `stencil` | `<pattern> [radius=5] [image\|#clipboard] [rotation=360] [yscale=1] [-w] [-r]` | Paints the surface where the image is bright; brightness times `yscale` is the chance, `-w` only full white, `-r` turns it at random per click. Without an image a round spot that fades out. | rare |
 | `surface` | `<pattern> [radius=5]` | Replaces the exposed blocks in the sphere. | common |
 | `layer` | `<radius> <pattern,pattern,…>` | Replaces the surface by layers: first choice on top, then downwards. | rare |
 | `blendball` | `[radius=5] [difference=1] [-a] [-m <mask>]` | Each block becomes the most frequent among its 26 neighbours, if that leads by `difference`; `-a` only compares air with non-air. | common |
-| `recursive` | `<pattern> [radius=5]` | Replaces blocks connected to the target and of its kind, within the radius. | rare |
+| `recursive` | `<pattern> [radius=5]` | Replaces blocks connected to the target within the radius: those of its kind, or those the brush's mask names. | rare |
 | `line` | `<pattern> [radius=0] [-h] [-s] [-f]` | First click sets the start, second draws `//line`. `-s` goes on from there, `-f` keeps the height of the start. | common |
 | `spline` | `<pattern> [radius=0] [-h]` | Each click adds a point; clicking the last again draws the curve of `//curve`. A click while sneaking forgets the points, here and with `line`. | common |
-| `surfacespline` (`sspl`) | `<pattern> [radius=0]` | As `spline`, each point of the curve moved to the ground below or above it. | rare |
+| `surfacespline` (`sspl`) | `<pattern> [radius=0] [tension=0] [bias=0] [continuity=0] [quality=10]` | As `spline`, each point of the curve moved to the ground below or above it. The three numbers shape the curve, `quality` says how finely it is drawn. | rare |
 | `catenary` | `<pattern> [slack=1.2] [radius=0] [-h] [-s]` | Hanging rope between two clicks, `slack` times as long as the distance. At least 1. | rare |
 | `sweep` | `[copies=-1]` | Points as `spline`; pastes the clipboard along the curve, turned to its direction in quarter turns; -1 without gaps, otherwise evenly spaced copies. | rare |
-| `copypaste` | `[depth=5] [-r]` | Left click copies the connected object at the target (up to `depth` steps through other blocks), right click pastes it. `-r` random quarter turn. | rare |
-| `populateschematic` | `<schematic\|folder> [mask] [radius=30] [points=5] [-r]` | Pastes random schematics of the folder at random surface points. | rare |
+| `copypaste` | `[depth=5] [-r] [-a]` | Left click copies the connected object at the target (up to `depth` steps through other blocks), right click pastes it. `-r` random quarter turn, `-a` turns it with the player. Looks at most `brush.copy-reach` (32) blocks from the click. | rare |
+| `populateschematic` (`populateschem`, `popschem`) | `<mask> <schematic\|folder> [radius=30] [points=5] [-r]` | Pastes random schematics of the folder at random points of the surface that match the mask. At most `brush.max-schematics` (100) of a folder are read. | rare |
 | `circle` | `<pattern> [radius=5]` | Disc at right angles to the view. | rare |
 | `rock` | `<pattern> [radius=10] [roundness=100] [frequency=30] [amplitude=50] [-h]` | Sphere dented by noise, `-h` hollow. | rare |
 | `shatter` | `<pattern> [radius=10] [count=10]` | Cracks along the borders between `count` random points on the surface. | rare |
 | `pull` | `[radius=5]` | Moves the surface towards the player, strongest in the middle. | rare |
+| `command` (`cmd`) | `<radius> <command;command…>` | Runs the commands as the player at the target. `{x}`, `{y}` and `{z}` are its place, `{world}` its world, `{size}` the radius. Before that the selection becomes the cube of that radius around the target, and stays so. | rare |
+| `scattercommand` (`scattercmd`, `scmd`) | `<radius> <points> [command radius=1] <command;command…>` | The same at random points of the surface within the radius, at least the command radius apart. | rare |
 | `feature` | `<shape> [radius=5] [density=5] <feature>` | `//feature` at random places of the shape. Same dependency. | rare |
+
+**Images** are PNG files in `plugins/souledit/heightmaps/`; the settings `brush.image-folder` and `brush.max-image-size` (4096 pixels a side) change that. `#clipboard` takes the heights of what the player has copied. Images and schematics are read when the brush is bound, away from the tick; a click before that is refused with a message.
+
+**Commands of a brush** run with the player's own rights, so everything the player may not type fails here too. One click runs at most `brush.max-commands` (100). Commands of SoulEdit are edits of their own, each with its history entry; what other commands do has no undo. In the WASM build other commands need the capability `commands.run`, which only an operator grants: `/wasm grant souledit commands.run`. Without it a click says so. There a command of SoulEdit inside one of the server, such as `execute run /set stone`, does nothing.
 
 Sneaking and clicking resets a brush that remembers something: the points of `line`, `spline`, `surfacespline`, `catenary` and `sweep`, the object of `copypaste`.
 
-**The engine provides:** small edits (up to about 30,000 blocks) that are computed and shown within one or two ticks, past the queue of large edits of others; view tracing over 300 blocks through loaded chunks only (an unloaded chunk ends the view); clicks on blocks and in the air, cancellable; `item` needs the use of an item at a position.
+**The engine provides:** small edits (up to about 30,000 blocks) that are computed and shown within one or two ticks, past the queue of large edits of others; view tracing over 300 blocks through loaded chunks only (an unloaded chunk ends the view); clicks on blocks and in the air, cancellable.
 
 ## 12. Tools and super pickaxe
 
@@ -1189,6 +1196,9 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. `messages.clicks = "chat"` puts those of clicks there too. | Many clicks would push everything else out of the chat. |
 | **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
+| **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
+| **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
+| **Images of brushes are PNG files on the server** (11.4), no web addresses. | Players could make the server fetch any address. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 
 **Where the public documentation contradicts itself or says nothing,** we chose:
@@ -1217,6 +1227,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `//forest`: the ground has to be inside the selection, not the trunk, so that a selection up to the surface gets trees, as with `//overlay`.
 - `//deform`: results that are no numbers leave the block as it is.
 - The pattern `=`: that its result is a number is documented, but not which one. We take the old block number, as `query` and `//generate` do.
+- `/brush scattercommand`: the points lie within the first radius and at least the command radius apart; FAWE's text calls the first one the distance between them, which leaves no room for a second point.
+- `/brush rock`, `shatter` and the hills of `height`: only what they are for is documented, their exact form is our own.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
 
 ## 21. Later, with reasons
@@ -1237,7 +1249,7 @@ Not in the first version. Everything here can come later, except for switches of
 | `/schem loadall`, `unload`, `show`, `clear` | Several clipboards at once: complicated for little use. `populateschematic` picks from a folder, `/clearclipboard` clears. |
 | `//caves` | The result hardly fits the surrounding terrain; caves belong to the generator. |
 | `//inspect`, `//frb` (rollback by player, place and time) | The job of a logging plugin, which also sees changes made by hand. SoulEdit reports its edits to such plugins (19.4). |
-| `/brush command`, `scmd` | Run any command per click, with the rights of the player at best; hard to undo. |
+| `item` as the action of `paint` and `apply` (bone meal and the like) | Needs a function of Soulshale that uses an item at a position and tells which blocks would change; otherwise neither limits, protection nor undo cover them. |
 | `/visualize` | The outline of the brush can come later as an option of `//drawsel`. |
 | Paying blocks from the inventory (survival mode) | Turns every edit into a trade with the inventory and rules out bulk writes. |
 | `//registry`, `//nbtinfo`, `//tips`, `/transforms`, `/targetoffset` | Covered by suggestions, `/tool info`, `//help` and `/target`, or part of something named above. |
@@ -1245,7 +1257,7 @@ Not in the first version. Everything here can come later, except for switches of
 | `//wea`, `//wer` (allowed region, bypass) | Come with SoulGuard; the seam is planned (19.4). |
 | Angles other than multiples of 90 for `//rotate`, `//revolve` with other counts than 1 and 3 | Blocks have no such directions, so the result has gaps; WorldEdit itself advises against it. |
 | Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | `#fullcopy` picks from several clipboards, which there are not (see `/schem loadall`). `#anglecolor` and `#angledata` shade by the slope: `#mask` with `/[min][max]` and `#darken` does that. `#angledata` sets data values the game no longer has. For the masks `#light` and `/[min][max]` cover the common cases. |
-| FAWE's further brush arguments: `/brush height`; image, rotation, height scale, `-l` and `-s` of `flatten` and `cliff`; rotation and height scale of `stencil`; tension, bias, continuity and quality of `surfacespline`; `-a` of `copypaste`; joining whole objects with `spline` | Fine-tuning of rare brushes. `heightmap` does the work of `height`. |
+| Joining whole objects with `spline`; images for brushes from web addresses | Rare; `sweep` puts a clipboard along a curve. Players could make the server fetch any address. |
 | `/scroll clipboard`, `/scroll visual`, `/savebrush -g`, `-h` of the brush settings for the off hand | Need several clipboards, the preview, or shared presets first. |
 | Explanations when pointing at something clickable ("click to copy", what a side effect does) | Only colours and clicks are there so far; every text to show needs a key of its own. |
 | `/schem delete *` | Deletes every file at once, without a way back. |

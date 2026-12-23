@@ -56,6 +56,11 @@ impl Dense {
         (y * self.size[2] + z) * self.size[0] + x
     }
 
+    /// The state of a block of the box.
+    pub fn at(&self, at: BlockPos) -> StateId {
+        self.states[self.place(at)]
+    }
+
     /// How far the places of two blocks are apart that differ by `offset`.
     pub fn step(&self, offset: [isize; 3]) -> isize {
         let [width, _, depth] = self.size.map(usize::cast_signed);

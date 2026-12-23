@@ -1,9 +1,20 @@
 //! Brushes: edits where a player looks, with a click of an item. A new brush is one file here and
 //! its name in the first list below.
 
+mod action;
+mod heights;
 pub mod held;
+mod image;
+mod loading;
 mod points;
+mod preset;
+#[cfg(test)]
+mod rare_tests;
+pub mod scrolling;
+#[cfg(test)]
+mod setting_tests;
 mod shape;
+mod side;
 #[cfg(test)]
 mod terrain_tests;
 #[cfg(test)]
@@ -13,21 +24,31 @@ pub use shape::whole;
 
 use std::sync::Arc;
 
+use image::ImageFrom;
+use loading::Wanted;
+
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::state::{Axis, Direction, Fact, StateSet, Turn};
 use souledit_core::engine::Urgency;
+use souledit_core::mask::{Mask, MaskPlan};
 use souledit_core::op::{EntityOperation, Operation, Within};
+use souledit_core::relief::Relief;
+use souledit_core::trace::Sight;
 use soulkit::command::Kind;
-use soulkit::command::caller::WithOwn;
+use soulkit::command::caller::{View, WithOwn};
 use soulkit::message::Message;
 
 use crate::blocks::{BlockMask, before_click};
 use crate::edit::Region;
 use crate::limits::{Limit, UNLIMITED};
 use crate::run::context_of;
-use crate::session::{Binding, Points};
-use crate::{Answer, Call, Command, Failure, Group, NewEdit, Outcome, Param, Reader};
+use crate::session::{Aim, Binding, Grip, Loaded, Points};
+use crate::{
+    Answer, Call, Command, CommandsAt, Failure, Group, NewEdit, Outcome, Param, Reader, SoulEdit,
+    Tell,
+};
 
 /// `/brush …`
 static GROUP: Group = Group::new(&["brush", "br"]);
@@ -43,14 +64,22 @@ pub struct Brush {
     uses_clipboard: bool,
     /// Whether it remembers where was clicked, until a click while sneaking.
     uses_points: bool,
+    /// What it needs from files before a click can do something.
+    loads: Option<Loads>,
     /// What a click with it does.
     stroke: Stroke,
+    /// What a left click does, for a brush that needs both.
+    left: Option<Stroke>,
 }
+
+/// Reads the arguments a brush was bound with and answers what has to be read for them.
+type Loads = fn(&mut Reader<'_>, &Call<'_>) -> Result<Option<Wanted>, Failure>;
 
 /// Reads the arguments a brush was bound with and answers what a click does and where.
 type Stroke = fn(&mut Reader<'_>, &Call<'_>, &Target<'_>) -> Result<Stroked, Failure>;
 
 /// What a click does.
+#[derive(Default)]
 struct Stroked {
     /// The edit, if there is one.
     edit: Option<(Region, Operation)>,
@@ -60,15 +89,17 @@ struct Stroked {
     points: Vec<BlockPos>,
     /// What the player is told at once.
     told: Option<Message>,
+    /// Takes what the edit has found, if it only reads.
+    reads: Option<Tell>,
+    /// Commands to run in place of an edit.
+    commands: Vec<CommandsAt>,
 }
 
 impl From<(Region, Operation)> for Stroked {
     fn from(edit: (Region, Operation)) -> Self {
         Self {
             edit: Some(edit),
-            entities: None,
-            points: Vec::new(),
-            told: None,
+            ..Self::default()
         }
     }
 }
@@ -80,8 +111,27 @@ impl Brush {
             command,
             uses_clipboard: false,
             uses_points: false,
+            loads: None,
             stroke,
+            left: None,
         }
+    }
+
+    /// The same, but it needs something from files.
+    const fn with_files(mut self, loads: Loads) -> Self {
+        self.loads = Some(loads);
+        self
+    }
+
+    /// The same, but a left click does something of its own.
+    const fn with_left(mut self, left: Stroke) -> Self {
+        self.left = Some(left);
+        self
+    }
+
+    /// Whether a left click does something of its own.
+    pub const fn has_left(&self) -> bool {
+        self.left.is_some()
     }
 
     /// The same, but it pastes the clipboard.
@@ -109,6 +159,44 @@ struct Target<'a> {
     clipboard: Option<HeldClipboard>,
     /// Where was clicked before, for a brush that remembers it.
     points: &'a [BlockPos],
+    /// What it has read.
+    loaded: Option<&'a Loaded>,
+    /// The side that was hit.
+    side: Direction,
+    /// Which brush it is; `None` when it is only tried out.
+    grip: Option<&'a Grip>,
+    /// Which blocks it may change, if it was told. Holds for its edit in any case.
+    mask: Option<Arc<dyn Mask>>,
+}
+
+impl Target<'_> {
+    /// Where the player looks, as a vector of length 1.
+    fn view(call: &Call<'_>) -> [f64; 3] {
+        let view = call.host.view();
+        view.map_or([0.0, -1.0, 0.0], View::vector)
+    }
+
+    /// A number from 0 to 1 that is another one at each click. `what` tells several of a click apart.
+    fn chance(&self, what: u64) -> f64 {
+        let number = self.context.random().branch(what).at(self.at) >> 32;
+        #[allow(clippy::cast_precision_loss, reason = "32 bits")]
+        let number = number as f64;
+        number / f64::from(u32::MAX)
+    }
+
+    /// The horizontal direction the player looks in.
+    fn facing(call: &Call<'_>) -> Direction {
+        let [x, _, z] = Target::view(call);
+        heading([x, z])
+    }
+
+    /// The image that was read, white everywhere without one.
+    fn relief(&self) -> Arc<Relief> {
+        match self.loaded {
+            Some(Loaded::Relief(relief)) => Arc::clone(relief),
+            _ => Arc::new(Relief::flat()),
+        }
+    }
 }
 
 /// Declares the modules of this area and lists its commands: brushes, settings of the held brush,
@@ -132,10 +220,11 @@ macro_rules! brushes {
 }
 
 brushes! {
-    biome, blendball, butcher, clipboard, cylinder, dilate, erode, extinguish, forest, gravity, line, lower,
-    morph, raise, scatter, set, smooth, sphere, spline, splatter, surface;
-    mask, material, range, size, tracemask;
-    none
+    apply, biome, blendball, butcher, catenary, circle, cliff, clipboard, command, copypaste, cylinder, deform, dilate, erode, extinguish,
+    flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
+    smooth, snow, snowsmooth, sphere, spline, splatter, stencil, surface, surfacespline, sweep;
+    mask, material, primary, range, scroll, secondary, size, smask, target, tracemask;
+    deletebrush, listbrush, loadbrush, none, savebrush
 }
 
 /// The command that binds a brush.
@@ -159,19 +248,83 @@ pub fn named(name: &str) -> Option<&'static Brush> {
 }
 
 fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
-    let brush = call.command.names.first().copied().unwrap_or_default();
+    bind_to(call, None)
+}
+
+/// Binds the brush of a command to the item in the hand: to both buttons, or to the right (`false`)
+/// or left one (`true`), which leaves the brush of the other one.
+fn bind_to(call: &Call<'_>, side: Option<bool>) -> Answer {
+    let name = call.command.names.first().copied().unwrap_or_default();
+    let brush = named(name).ok_or_else(|| Message::new("brush.gone").arg(name))?;
     let item = held::free(call)?;
-    let pastes = named(brush).is_some_and(|brush| brush.uses_clipboard);
     let clipboard = || call.session.with(|session| session.clipboard().cloned());
-    let binding = Binding {
-        clipboard: pastes.then(clipboard).flatten(),
-        ..binding(call, brush)?
+    let mut new = Binding {
+        clipboard: brush.uses_clipboard.then(clipboard).flatten(),
+        ..binding(call, name)?
     };
-    try_out(call, &binding)?;
-    let done = Message::new("brush.bound").arg(brush).arg(item.clone());
+    let wanted = wanted(call, brush, &new)?;
+    let mark = Arc::new(());
+    new.loaded = wanted.as_ref().map(|_| Loaded::Pending(Arc::clone(&mark)));
+    try_out(call, &new)?;
+    let before = call
+        .session
+        .with(|session| session.bindings.get(&item).cloned());
+    let (binding, text) = match side {
+        None => (new, "brush.bound"),
+        Some(is_secondary) => {
+            let known = before
+                .clone()
+                .filter(|before| before.brush.is_empty() || named(&before.brush).is_some());
+            let mut both = known.unwrap_or_default();
+            let other = both.side(!is_secondary);
+            let is_shared = both.secondary.is_some() || is_secondary;
+            if brush.has_left() || is_shared && named(&other.brush).is_some_and(Brush::has_left) {
+                return Err(Message::new("brush.side.both").into());
+            }
+            if is_secondary {
+                both.secondary = Some(Box::new(new));
+            } else {
+                new.secondary = both.secondary.take();
+                both = new;
+            }
+            both.is_secondary_set = is_secondary;
+            let text = if is_secondary {
+                "brush.secondary.bound"
+            } else {
+                "brush.primary.bound"
+            };
+            (both, text)
+        }
+    };
+    let done = Message::new(text).arg(name).arg(item.clone());
+    let Some(wanted) = wanted else {
+        call.session
+            .change(|session| session.bindings.insert(item, binding));
+        return Ok(Outcome::reply(done));
+    };
+    let grip = Grip {
+        item: item.clone(),
+        is_secondary: side == Some(true),
+    };
+    let task = loading::Loading::new(call, wanted, (grip, mark), (before, Some(done)))?;
     call.session
         .change(|session| session.bindings.insert(item, binding));
-    Ok(Outcome::reply(done))
+    Ok(Outcome::now(task))
+}
+
+/// What a brush has to read from files or from the clipboard, for its arguments.
+fn wanted(call: &Call<'_>, brush: &Brush, binding: &Binding) -> Result<Option<Wanted>, Failure> {
+    let Some(loads) = brush.loads else {
+        return Ok(None);
+    };
+    let mut context = before_click(call.context()?);
+    context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
+    let caller = WithOwn {
+        caller: call.host,
+        own: context.into(),
+    };
+    let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
+    loads(&mut given, call)
 }
 
 /// What was typed, bound to the brush or tool `name`, with what it refers to.
@@ -220,48 +373,70 @@ fn try_out(call: &Call<'_>, binding: &Binding) -> Result<(), Failure> {
     if let Some(heights) = call.host.heights(&world) {
         at.y = at.y.clamp(*heights.start(), *heights.end());
     }
-    paint(call, brush, binding, (at, world), context).map(|_| ())
+    let sight = Sight {
+        at,
+        before: at.offset([0, 1, 0]),
+        state: None,
+        is_hit: true,
+    };
+    paint(
+        call,
+        (brush, brush.stroke),
+        (binding, None),
+        (sight, world),
+        context,
+    )
+    .map(|_| ())
 }
 
-/// What a click with the brush on `item` does.
+/// What a click with a brush does. `is_left`: with the other button than usual.
 pub fn stroke(
     call: &Call<'_>,
-    brush: &Brush,
+    (brush, is_left): (&Brush, bool),
     binding: &Binding,
-    item: &str,
+    grip: &Grip,
 ) -> Result<Outcome, Failure> {
-    if brush.uses_points && call.host.is_sneaking() {
-        points::remember(call, item, Points::default());
-        return Ok(Outcome::Hint(Message::new("brush.points.forgotten")));
+    if call.host.is_sneaking() {
+        if matches!(binding.loaded, Some(Loaded::Object(..))) {
+            call.session.change(|session| {
+                if let Some(binding) = session.brush_mut(grip) {
+                    binding.loaded = None;
+                }
+            });
+            return Ok(Outcome::Hint(Message::new("brush.copypaste.forgotten")));
+        }
+        if brush.uses_points {
+            points::remember(call, grip, Points::default());
+            return Ok(Outcome::Hint(Message::new("brush.points.forgotten")));
+        }
     }
     if is_busy(call) {
         return Ok(Outcome::nothing());
     }
+    match binding.loaded {
+        Some(Loaded::Pending(_)) => return Ok(Outcome::Hint(Message::new("brush.loading"))),
+        Some(_) => {}
+        // After a restart.
+        None => {
+            if let Some(wanted) = wanted(call, brush, binding)? {
+                return loading::again(call, wanted, grip);
+            }
+        }
+    }
     let world = call.host.world();
     let world = world.ok_or_else(|| Message::new("common.players-only"))?;
-    let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
-    let mut context = before_click(call.context()?);
-    context.captured = call.captured(binding.trace_captured.as_ref(), stops)?;
-    let farthest = call.settings.trace.max_range;
-    let range = binding.range.map_or(farthest, |range| range.min(farthest));
-    let caller = WithOwn {
-        caller: call.host,
-        own: context.into(),
-    };
-    let stops = Kind::parse(&BlockMask, stops, &caller)?;
-    let sight = call
-        .host
-        .sight(range, &*stops.into_mask(&context_of(&caller)?.states))
-        .filter(|sight| sight.is_hit || binding.range.is_some())
-        .ok_or_else(|| Message::new("common.no-target").arg(range))?;
-    let Some(mut context) = caller.own.context else {
-        return Ok(Outcome::nothing());
-    };
+    let (sight, mut context) = aim(call, binding)?;
     context.clicked = sight.state.or(context.clicked);
-    let stroked = paint(call, brush, binding, (sight.at, world.clone()), context)?;
+    let stroke = if is_left { brush.left } else { None };
+    let stroke = stroke.unwrap_or(brush.stroke);
+    let place = (sight, world.clone());
+    let stroked = paint(call, (brush, stroke), (binding, Some(grip)), place, context)?;
     if brush.uses_points {
         let at = stroked.points;
-        points::remember(call, item, Points { world, at });
+        points::remember(call, grip, Points { world, at });
+    }
+    if !stroked.commands.is_empty() {
+        return Ok(Outcome::Commands(stroked.commands));
     }
     match (stroked.edit, stroked.told) {
         (Some((region, operation)), _) => {
@@ -273,9 +448,13 @@ pub fn stroke(
             } else {
                 edit.urgency
             };
+            let reads = stroked.reads.is_some();
             Ok(Outcome::Edit(NewEdit {
                 entities: stroked.entities,
                 urgency,
+                generate: edit.generate && !reads,
+                recording: edit.recording.filter(|_| !reads),
+                tell: stroked.reads,
                 ..edit
             }))
         }
@@ -284,23 +463,84 @@ pub fn stroke(
     }
 }
 
+/// Where the player looks, as the brush is set, and what patterns and masks refer to there.
+fn aim(call: &Call<'_>, binding: &Binding) -> Result<(Sight, Context), Failure> {
+    let mut context = before_click(call.context()?);
+    let farthest = call.settings.trace.max_range;
+    let range = binding.range.map_or(farthest, |range| range.min(farthest));
+    let missing = |range: u32| Message::new("common.no-target").arg(range);
+    let ahead = match binding.target {
+        Aim::Block | Aim::Side => None,
+        Aim::Pitch => {
+            // Straight down it is right here, straight up as far as it goes.
+            let pitch = call.host.view().map_or(0.0, |view| view.pitch);
+            let share = ((90.0 - f64::from(pitch)) / 180.0).clamp(0.0, 1.0);
+            Some(whole(f64::from(range) * share).max(1))
+        }
+        Aim::Height => Some(height_above_ground(call)?.clamp(1, range)),
+    };
+    if let Some(far) = ahead {
+        let nothing = MaskPlan::states(StateSet::new()).into_mask(&context.states);
+        let sight = call.host.sight(far, &*nothing);
+        let sight = sight.ok_or_else(|| missing(far))?;
+        return Ok((sight, context));
+    }
+    let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
+    context.captured = call.captured(binding.trace_captured.as_ref(), stops)?;
+    let caller = WithOwn {
+        caller: call.host,
+        own: context.into(),
+    };
+    let stops = Kind::parse(&BlockMask, stops, &caller)?;
+    let sight = call
+        .host
+        .sight(range, &*stops.into_mask(&context_of(&caller)?.states))
+        .filter(|sight| sight.is_hit || binding.range.is_some());
+    let mut sight = sight.ok_or_else(|| missing(range))?;
+    if binding.target == Aim::Side && sight.is_hit {
+        sight.at = sight.before;
+    }
+    let context = caller.own.context;
+    Ok((sight, context.ok_or_else(|| missing(range))?))
+}
+
+/// How many free blocks are below the player.
+fn height_above_ground(call: &Call<'_>) -> Result<u32, Message> {
+    let feet = call.host.position();
+    let feet = feet.ok_or_else(|| Message::new("common.players-only"))?;
+    let states = &call.context()?.states;
+    let is_free = |down: i32| {
+        let state = call.host.state(feet.offset([0, -down, 0]));
+        state.is_some_and(|state| states.with_fact(Fact::Air).contains(state))
+    };
+    let free = (1..=512).take_while(|&down| is_free(down)).count();
+    Ok(u32::try_from(free).unwrap_or(u32::MAX))
+}
+
 /// What a brush does at a block of a world.
 fn paint(
     call: &Call<'_>,
-    brush: &Brush,
-    binding: &Binding,
-    (at, world): (BlockPos, String),
+    (brush, stroke): (&Brush, Stroke),
+    (binding, grip): (&Binding, Option<&Grip>),
+    (sight, world): (Sight, String),
     mut context: Context,
 ) -> Result<Stroked, Failure> {
+    let at = sight.at;
     context.area = BlockBox::new(at, at);
     context.origin = Some(at);
     binding.marks.enter(&world);
     context.marks = Some(Arc::clone(&binding.marks));
-    context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
     let mut caller = WithOwn {
         caller: call.host,
         own: context.into(),
     };
+    // The same context, so that its random choices are others than those of the arguments.
+    let mask = limit(call, &mut caller, (&binding.mask, &binding.mask_captured))?;
+    let source = (&binding.source_mask, &binding.source_captured);
+    let source = limit(call, &mut caller, source)?;
+    if let Some(context) = &mut caller.own.context {
+        context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
+    }
     let context = context_of(&caller)?;
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
     let clipboard = brush.uses_clipboard.then(|| {
@@ -314,19 +554,68 @@ fn paint(
         context,
         clipboard: clipboard.flatten(),
         points,
+        loaded: binding.loaded.as_ref(),
+        side: side_of(sight),
+        grip,
+        mask,
     };
-    let mut stroked = (brush.stroke)(&mut given, call, &target)?;
-    if let Some(mask) = &binding.mask {
-        // The same context, so that its random choices are others than those of the arguments.
-        if let Some(context) = &mut caller.own.context {
-            context.captured = call.captured(binding.mask_captured.as_ref(), mask)?;
+    let mut stroked = stroke(&mut given, call, &target)?;
+    if stroked.reads.is_none()
+        && let Some((region, mut operation)) = stroked.edit
+    {
+        if let Some(mask) = target.mask {
+            operation = operation.masked(mask);
         }
-        let mask = Kind::parse(&BlockMask, mask, &caller).map_err(|fault| fault.what)?;
-        let mask = mask.into_mask(&context_of(&caller)?.states);
-        let limited = |(region, operation): (Region, Operation)| (region, operation.masked(mask));
-        stroked.edit = stroked.edit.map(limited);
+        if let Some(source) = source {
+            operation = operation.placing(source);
+        }
+        stroked.edit = Some((region, operation));
     }
     Ok(stroked)
+}
+
+/// The horizontal direction that is closest to a way along x and z.
+fn heading([x, z]: [f64; 2]) -> Direction {
+    match (x.abs() > z.abs(), x > 0.0, z > 0.0) {
+        (true, true, _) => Direction::East,
+        (true, false, _) => Direction::West,
+        (false, _, true) => Direction::South,
+        (false, _, false) => Direction::North,
+    }
+}
+
+/// The turn around the upright axis that takes one horizontal direction to another.
+fn turn_between(from: Direction, to: Direction) -> Turn {
+    let turns = (0..4).map(|quarters| Turn::around(Axis::Y, quarters));
+    let mut fitting = turns.filter(|turn| turn.direction(from) == to);
+    fitting.next().unwrap_or(Turn::IDENTITY)
+}
+
+/// The side of the block through which a view came.
+fn side_of(sight: Sight) -> Direction {
+    let (at, before) = (sight.at, sight.before);
+    let from = [before.x - at.x, before.y - at.y, before.z - at.z];
+    let mut sides = Direction::ALL.into_iter();
+    sides
+        .find(|side| side.offset() == from)
+        .unwrap_or(Direction::Up)
+}
+
+/// Reads a mask of a brush, if it has one, with what it referred to when it was set.
+fn limit(
+    call: &Call<'_>,
+    caller: &mut WithOwn<'_, SoulEdit>,
+    (mask, captured): (&Option<String>, &Option<Captured>),
+) -> Result<Option<Arc<dyn Mask>>, Failure> {
+    let Some(mask) = mask else {
+        return Ok(None);
+    };
+    if let Some(context) = &mut caller.own.context {
+        context.captured = call.captured(captured.as_ref(), mask)?;
+    }
+    let mask = Kind::parse(&BlockMask, mask, caller).map_err(|fault| fault.what)?;
+    let mask = mask.into_mask(&context_of(caller)?.states);
+    Ok(Some(mask.into()))
 }
 
 /// The radius if the player may have a brush of that size. That of the brush itself is always

@@ -594,6 +594,8 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
             Own {
                 context: self.shared.running.get().map(context),
                 shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
+                images: Some(self.shared.state.images()),
+                presets: session.with(Session::preset_names),
             }
         })
     }

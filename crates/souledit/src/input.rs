@@ -2,14 +2,18 @@
 
 use std::sync::Arc;
 
+use souledit_commands::edit::hurry;
 use souledit_commands::session::{Sender, Session};
 use souledit_commands::{
-    COMMANDS, Click, Command, Group, Handler, Outcome, Taker, click, run, taker,
+    COMMANDS, Click, Command, CommandsAt, Group, Handler, Outcome, Taker, click, run, scroll, taker,
 };
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::Direction;
 use soulkit::command::run::suggest;
+use soulkit::command::spec::Root;
 use soulkit::command::{help, suggest::Suggestions};
+use soulkit::message::{Message, Tone};
+use soulkit::selection::Area;
 use soulkit_server::register::{Runs, Source};
 use soulkit_server::sdk::abi::{events::interact, face, hand};
 use soulkit_server::sdk::prelude::*;
@@ -60,6 +64,43 @@ impl Runs<souledit_commands::SoulEdit, Handler> for Commands {
 /// Follows clicks.
 pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
     load.on::<event::PlayerInteract>().handle(interact)?;
+    load.on::<event::PlayerItemHeld>().handle(turn_wheel)?;
+    Ok(())
+}
+
+/// The slots of the hotbar.
+const SLOTS: u32 = 9;
+
+/// Another slot, one beside the last: perhaps the mouse wheel, which can be the setting of a brush.
+fn turn_wheel(
+    plugin: &SoulEdit,
+    ctx: &Ctx<'_>,
+    event: &mut event::ItemHeldEvent<'_>,
+) -> Result<()> {
+    let state = &plugin.shared.state;
+    let sender = Sender::Player(event.player().to_u128());
+    let slot = state.sessions.get(sender);
+    if !slot.with(Session::expects_scrolling) {
+        // Nearly all end here.
+        return Ok(());
+    }
+    let forward = match (event.slot() + SLOTS - event.previous()) % SLOTS {
+        1 => true,
+        8 => false,
+        _ => return Ok(()),
+    };
+    let held = ctx.player(event.player());
+    let held = held.slot(&format!("hotbar.{}", event.previous()))?;
+    if held.is_empty() {
+        return Ok(());
+    }
+    let item = held.kind()?.name()?;
+    let server = Server::new(Arc::clone(&plugin.shared), sender, ctx);
+    if let Some(outcome) = scroll(&item, forward, sender, state, &server) {
+        event.cancel();
+        carry_out(&server, outcome)?;
+        players::save_later(&plugin.shared, &slot);
+    }
     Ok(())
 }
 
@@ -133,6 +174,75 @@ fn side(number: u32) -> Direction {
     }
 }
 
+/// Runs commands as the player, as soon as their world has time for it: a click may not change
+/// anything itself.
+fn run_soon(server: &Server<impl Place>, all: Vec<CommandsAt>) -> Result<()> {
+    let Sender::Player(player) = server.sender else {
+        return Ok(());
+    };
+    let shared = Arc::clone(&server.shared);
+    let player = Uuid::from_u128(player);
+    let owner = scheduler::owner_of_entity(player)?;
+    scheduler::run_on(owner, 0, move |ctx| run_all(&shared, player, ctx, all))?;
+    Ok(())
+}
+
+/// Runs commands as the player, each at its place. Our own go the short way: a WASM guest cannot be
+/// called while it calls the server.
+fn run_all(shared: &Arc<Shared>, player: Uuid, ctx: &Ctx<'_>, all: Vec<CommandsAt>) -> Result<()> {
+    let sender = Sender::Player(player.to_u128());
+    let slot = shared.state.sessions.get(sender);
+    let roots = shared.state.roots();
+    let world = Player::new(player).position()?.world;
+    for CommandsAt {
+        world: id,
+        area,
+        lines,
+    } in all
+    {
+        slot.change(|session| {
+            let area = Area::Cuboid([area.min(), area.max()]);
+            souledit_commands::exchange::select(&mut session.selections, &id, area);
+        });
+        for line in lines {
+            let (first, rest) = line.split_once(' ').unwrap_or((&line, ""));
+            // Each has random choices of its own and sees the selection as it is then.
+            let server = Server::new(Arc::clone(shared), sender, ctx);
+            let Some(root) = roots.get(first) else {
+                let as_player = soulkit_server::sdk::Sender::Player(player);
+                if let Err(error) = ctx.world(world).run_command(as_player, &line) {
+                    let what = Message::new("brush.command.refused").arg(error.to_string());
+                    server.send(vec![what.tone(Tone::Error)]);
+                    return Ok(());
+                }
+                continue;
+            };
+            let named = root.command(rest);
+            let named = named.or_else(|| root.command(&format!("{rest} ")));
+            match (root, named) {
+                (_, Some((command, start))) => {
+                    let line = rest.get(start..).unwrap_or_default();
+                    let state = &shared.state;
+                    if state.settings().log.commands {
+                        info!("{}: {} {line}", server.sender_name(), command.typed());
+                    }
+                    let mut outcome = run(command, line, sender, state, &server);
+                    if let Outcome::Edit(edit) = &mut outcome {
+                        hurry(edit);
+                    }
+                    carry_out(&server, outcome)?;
+                }
+                (Root::Group(group, _), None) => server.send(help::group(group, COMMANDS, &server)),
+                (Root::Command(_), None) => {}
+            }
+        }
+    }
+    outline::follow(shared, &slot)?;
+    players::expect_clicks(shared, &slot)?;
+    players::save_later(shared, &slot);
+    Ok(())
+}
+
 fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
     match outcome {
         Outcome::Reply(lines) => server.send(lines),
@@ -146,6 +256,7 @@ fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
         }
         Outcome::Work { task, after_edits } => server.work(task, after_edits),
         Outcome::Move(there) => server.go(there)?,
+        Outcome::Commands(all) => run_soon(server, all)?,
         Outcome::Later(job) => {
             let server = server.anywhere();
             scheduler::run_async(move || {

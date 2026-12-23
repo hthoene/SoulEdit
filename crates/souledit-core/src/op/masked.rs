@@ -15,6 +15,8 @@ use crate::world::OldWorld;
 #[derive(Debug)]
 struct Masked<O: ?Sized> {
     mask: Arc<dyn Mask>,
+    /// Whether the mask looks at the blocks that are placed.
+    of_new: bool,
     operation: Box<O>,
 }
 
@@ -22,22 +24,58 @@ impl Operation {
     /// The same operation, changing only blocks that match `mask`. The mask looks at the world
     /// before the edit.
     #[must_use]
-    pub fn masked(self, mask: Box<dyn Mask>) -> Self {
-        self.limited(mask.into())
+    pub fn masked(self, mask: Arc<dyn Mask>) -> Self {
+        self.limited(mask, false)
     }
 
-    fn limited(self, mask: Arc<dyn Mask>) -> Self {
+    /// The same operation, placing only blocks that match `mask`. The mask sees the section with
+    /// its new blocks, and everything around it as it was.
+    #[must_use]
+    pub fn placing(self, mask: Arc<dyn Mask>) -> Self {
+        self.limited(mask, true)
+    }
+
+    fn limited(self, mask: Arc<dyn Mask>, of_new: bool) -> Self {
         match self {
-            Self::Block(operation) => Self::Block(Box::new(Masked { mask, operation })),
-            Self::Column(operation) => Self::Column(Box::new(Masked { mask, operation })),
-            Self::Search(operation) => Self::Search(Box::new(Masked { mask, operation })),
+            Self::Block(operation) => Self::Block(Box::new(Masked {
+                mask,
+                of_new,
+                operation,
+            })),
+            Self::Column(operation) => Self::Column(Box::new(Masked {
+                mask,
+                of_new,
+                operation,
+            })),
+            Self::Search(operation) => Self::Search(Box::new(Masked {
+                mask,
+                of_new,
+                operation,
+            })),
+        }
+    }
+}
+
+/// A section as it will be, and everything else as it was.
+struct Changed<'a> {
+    at: SectionPos,
+    content: SectionContent,
+    old: &'a dyn OldWorld,
+}
+
+impl OldWorld for Changed<'_> {
+    fn section(&self, at: SectionPos) -> Option<&SectionContent> {
+        if at == self.at {
+            Some(&self.content)
+        } else {
+            self.old.section(at)
         }
     }
 }
 
 /// Leaves only the new content of blocks that match, among those of `part`.
 fn limit(
-    mask: &dyn Mask,
+    (mask, of_new): (&dyn Mask, bool),
     at: SectionPos,
     old: &dyn OldWorld,
     part: &BlockSet,
@@ -55,7 +93,13 @@ fn limit(
         return;
     }
     let mut left_out = set.clone();
-    mask.retain(at, old, &mut set);
+    let before = old.section(at).filter(|_| of_new);
+    if let Some(mut content) = before.cloned() {
+        content.lay_over(new);
+        mask.retain(at, &Changed { at, content, old }, &mut set);
+    } else {
+        mask.retain(at, old, &mut set);
+    }
     left_out.subtract(&set);
     if left_out == BlockSet::EMPTY {
         return;
@@ -87,7 +131,7 @@ impl BlockOperation for Masked<dyn BlockOperation> {
 
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
         self.operation.compute(at, old, new);
-        limit(&*self.mask, at, old, &BlockSet::FULL, new);
+        limit((&*self.mask, self.of_new), at, old, &BlockSet::FULL, new);
     }
 
     fn has_parts(&self) -> bool {
@@ -102,7 +146,7 @@ impl BlockOperation for Masked<dyn BlockOperation> {
         new: &mut SectionContent,
     ) {
         self.operation.compute_part(at, old, part, new);
-        limit(&*self.mask, at, old, part, new);
+        limit((&*self.mask, self.of_new), at, old, part, new);
     }
 }
 
@@ -131,7 +175,7 @@ impl ColumnOperation for Masked<dyn ColumnOperation> {
         self.operation.compute(at, old, new);
         for section in new {
             limit(
-                &*self.mask,
+                (&*self.mask, self.of_new),
                 at.section(section.y),
                 old,
                 &BlockSet::FULL,
@@ -169,7 +213,9 @@ impl SearchOperation for Masked<dyn SearchOperation> {
 
     fn step(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> SearchStep {
         match self.operation.step(chunks, old) {
-            SearchStep::Go(next) => SearchStep::Go(next.limited(Arc::clone(&self.mask))),
+            SearchStep::Go(next) => {
+                SearchStep::Go(next.limited(Arc::clone(&self.mask), self.of_new))
+            }
             step => step,
         }
     }
@@ -199,7 +245,7 @@ mod tests {
                 shared: Arc::clone(&context.shared),
             };
             let direct = fill(Some(mask()));
-            let wrapped = Operation::Block(Box::new(fill(None))).masked(mask());
+            let wrapped = Operation::Block(Box::new(fill(None))).masked(mask().into());
             assert_eq!(wrapped.reach(), direct.reach());
             let Operation::Block(wrapped) = wrapped else {
                 unreachable!()

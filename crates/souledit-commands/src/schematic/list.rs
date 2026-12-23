@@ -254,7 +254,7 @@ impl List {
 }
 
 /// A text as one argument.
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     let is_plain = |c: char| c.is_alphanumeric() || "/._-".contains(c);
     if text.chars().all(is_plain) && !text.starts_with('-') {
         text.to_owned()
