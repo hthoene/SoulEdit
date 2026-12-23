@@ -140,22 +140,25 @@ impl Slot {
     fn name(&self) -> String {
         let [block, entity] = OTHERS;
         match self.sender {
-            Sender::Player(uuid) => {
-                let hex = format!("{uuid:032x}");
-                format!(
-                    "{}-{}-{}-{}-{}",
-                    &hex[..8],
-                    &hex[8..12],
-                    &hex[12..16],
-                    &hex[16..20],
-                    &hex[20..]
-                )
-            }
+            Sender::Player(id) => uuid(id),
             Sender::Console => "console".to_owned(),
             Sender::Block(world, [x, y, z]) => format!("{block}{world:x}-{x}-{y}-{z}"),
             Sender::Entity(uuid) => format!("{entity}{uuid:032x}"),
         }
     }
+}
+
+/// A UUID with its hyphens.
+pub fn uuid(id: u128) -> String {
+    let hex = format!("{id:032x}");
+    let parts = [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ];
+    parts.join("-")
 }
 
 impl Sessions {

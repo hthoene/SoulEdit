@@ -3,6 +3,7 @@
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
+use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockBox, BlockPos, SECTION_BLOCKS, SectionPos};
 use crate::common::section::{BlockEntity, PackedSection, Section};
 use crate::common::state::StateId;
@@ -38,20 +39,23 @@ pub struct Content {
     sections: Vec<Option<PackedContent>>,
     blocks: u64,
     block_entities: u64,
+    has_biomes: bool,
     permit: Permit,
 }
 
 /// A section of a clipboard.
 #[derive(Debug)]
-pub(super) struct PackedContent {
+pub(crate) struct PackedContent {
     /// The states, [`StateId::KEEP`] for what is not part of the clipboard.
     pub blocks: PackedSection,
     pub entities: Box<[BlockEntity]>,
+    /// Only a file brings them so far.
+    pub biomes: Option<PackedSection<BiomeId>>,
 }
 
 /// A box of sections, numbered first along x, then z, then y.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Grid {
+pub(crate) struct Grid {
     pub low: SectionPos,
     pub high: SectionPos,
 }
@@ -121,23 +125,36 @@ impl Content {
         self.block_entities
     }
 
+    /// Whether it knows biomes.
+    pub const fn has_biomes(&self) -> bool {
+        self.has_biomes
+    }
+
     /// The memory it takes.
     pub const fn bytes(&self) -> usize {
         self.permit.bytes()
     }
 
     /// Where its sections lie.
-    pub(super) const fn grid(&self) -> Grid {
+    pub(crate) const fn grid(&self) -> Grid {
         self.grid
     }
 
     /// The section at its original place, `None` if it has no block.
-    pub(super) fn section(&self, at: SectionPos) -> Option<&PackedContent> {
+    pub(crate) fn section(&self, at: SectionPos) -> Option<&PackedContent> {
         self.sections.get(self.grid.number(at)?)?.as_ref()
     }
 }
 
 impl Grid {
+    /// All sections of a box.
+    pub const fn of(bounds: &BlockBox) -> Self {
+        Self {
+            low: bounds.min().section(),
+            high: bounds.max().section(),
+        }
+    }
+
     /// Sections along x, y and z.
     fn size(&self) -> [usize; 3] {
         let (low, high) = (self.low, self.high);
@@ -149,6 +166,19 @@ impl Grid {
     pub fn count(&self) -> Option<usize> {
         let mut size = self.size().into_iter();
         size.try_fold(1, usize::checked_mul)
+    }
+
+    /// The section with a number.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "numbers of the grid lie between its corners"
+    )]
+    pub fn section(&self, number: usize) -> SectionPos {
+        let [width, _, length] = self.size();
+        let (x, rest) = (number % width, number / width);
+        self.low
+            .offset([x as i32, (rest / length) as i32, (rest % length) as i32])
     }
 
     /// The number of a section, `None` outside.
@@ -168,10 +198,7 @@ impl Grid {
 impl ContentBuilder {
     /// Begins the content of a box. `spare` bytes may be used beyond the bound of the memory.
     pub fn new(bounds: &BlockBox, memory: &Arc<Memory>, spare: usize) -> Result<Self, Missing> {
-        let grid = Grid {
-            low: bounds.min().section(),
-            high: bounds.max().section(),
-        };
+        let grid = Grid::of(bounds);
         let count = grid.count().ok_or(Missing::MemoryFull)?;
         let mut permit = memory.take(0);
         let bytes = count.saturating_mul(size_of::<Option<PackedContent>>());
@@ -186,6 +213,7 @@ impl ContentBuilder {
                 sections,
                 blocks: 0,
                 block_entities: 0,
+                has_biomes: false,
                 permit,
             },
             spare,
@@ -200,6 +228,7 @@ impl ContentBuilder {
         at: SectionPos,
         blocks: &mut Section,
         entities: Vec<BlockEntity>,
+        biomes: Option<&mut Section<BiomeId>>,
     ) -> Result<(), Missing> {
         let Some(number) = self.content.grid.number(at) else {
             return Ok(());
@@ -211,14 +240,17 @@ impl ContentBuilder {
         let packed = PackedContent {
             blocks: PackedSection::pack(blocks),
             entities: entities.into(),
+            biomes: biomes.map(PackedSection::pack),
         };
         let data = packed.entities.iter().map(|e| e.data.as_bytes().len());
         let bytes = packed.blocks.bytes() + size_of_val(&*packed.entities) + data.sum::<usize>();
+        let bytes = bytes + packed.biomes.as_ref().map_or(0, PackedSection::bytes);
         if !self.content.permit.grow(bytes, self.spare) {
             return Err(Missing::MemoryFull);
         }
         self.content.blocks += (SECTION_BLOCKS - nothing) as u64;
         self.content.block_entities += packed.entities.len() as u64;
+        self.content.has_biomes |= packed.biomes.is_some();
         self.content.sections[number] = Some(packed);
         Ok(())
     }

@@ -79,6 +79,52 @@ impl<T: Copy + Eq> Section<T> {
         }
     }
 
+    /// Replaces the content by the values that `index` finds in a palette of 1 to 4096 entries.
+    /// A place behind the palette counts as its first.
+    pub(crate) fn replace(&mut self, palette: &[T], index: impl Fn(usize) -> u8) {
+        let Some(&first) = palette.first() else {
+            return;
+        };
+        if palette.len() == 1 {
+            return self.fill(first);
+        }
+        let count = palette.len();
+        for (at, place) in self.replace_content(palette).iter_mut().enumerate() {
+            let index = u16::from(index(at));
+            *place = if usize::from(index) < count { index } else { 0 };
+        }
+    }
+
+    /// Takes over the values of another section as `value` changes them; asked once for each that
+    /// occurs. Afterwards the palette holds each value once.
+    pub(crate) fn map_from<U: Copy + Eq>(
+        &mut self,
+        source: &mut Section<U>,
+        mut value: impl FnMut(U) -> T,
+    ) {
+        source.compact();
+        let mut palette = Vec::with_capacity(source.palette.len());
+        let mut place = |&old: &U| {
+            let value = value(old);
+            let known = palette.iter().position(|&known| known == value);
+            index_of(known.unwrap_or_else(|| {
+                palette.push(value);
+                palette.len() - 1
+            }))
+        };
+        let places: Vec<u16> = source.palette.iter().map(&mut place).collect();
+        if let ([only], _) | ([only, ..], None) = (&palette[..], source.indices()) {
+            return self.fill(*only);
+        }
+        let Some(indices) = source.indices() else {
+            return;
+        };
+        let new = self.replace_content(&palette);
+        for (new, &old) in new.iter_mut().zip(indices) {
+            *new = places[usize::from(old)];
+        }
+    }
+
     /// The value everywhere, if the palette has only one. `None` does not prove that values differ.
     pub fn as_uniform(&self) -> Option<T> {
         match self.palette[..] {

@@ -34,7 +34,7 @@ pub enum NbtError {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct EncodedCompound(Arc<[u8]>);
 
-mod kind {
+pub(super) mod kind {
     pub const END: u8 = 0;
     pub const BYTE: u8 = 1;
     pub const SHORT: u8 = 2;
@@ -119,30 +119,39 @@ fn decode(mut bytes: &[u8], limits: Limits) -> Result<Compound, NbtError> {
     .compound()
 }
 
-struct Reader<R> {
-    source: R,
-    budget: Budget,
+/// So many bytes can be reserved before they have arrived.
+const SHORT: usize = 256;
+
+pub(super) struct Reader<R> {
+    pub source: R,
+    pub budget: Budget,
 }
 
 impl<R: Read> Reader<R> {
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], NbtError> {
+    pub fn array<const N: usize>(&mut self) -> Result<[u8; N], NbtError> {
         let mut bytes = [0; N];
         self.source.read_exact(&mut bytes)?;
         Ok(bytes)
     }
 
-    fn byte(&mut self) -> Result<u8, NbtError> {
+    pub fn byte(&mut self) -> Result<u8, NbtError> {
         Ok(self.array::<1>()?[0])
     }
 
-    fn length(&mut self) -> Result<usize, NbtError> {
+    pub fn length(&mut self) -> Result<usize, NbtError> {
         let length = i32::from_be_bytes(self.array()?);
         usize::try_from(length).map_err(|_| NbtError::InvalidLength(length))
     }
 
     /// Reads `length` bytes and reserves only for what really arrives.
     fn bytes(&mut self, length: usize) -> Result<Vec<u8>, NbtError> {
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(length.min(SHORT));
+        if length <= SHORT {
+            // Most texts, and quicker than what follows.
+            bytes.resize(length, 0);
+            self.source.read_exact(&mut bytes)?;
+            return Ok(bytes);
+        }
         let mut part = self.source.by_ref().take(length as u64);
         if part.read_to_end(&mut bytes)? < length {
             return Err(NbtError::Truncated);
@@ -163,7 +172,7 @@ impl<R: Read> Reader<R> {
             .collect())
     }
 
-    fn text(&mut self) -> Result<String, NbtError> {
+    pub fn text(&mut self) -> Result<String, NbtError> {
         let length = usize::from(u16::from_be_bytes(self.array()?));
         self.budget.take(length, 1).ok_or(NbtError::TooLarge)?;
         let bytes = self.bytes(length)?;
@@ -172,7 +181,7 @@ impl<R: Read> Reader<R> {
         String::from_utf8(bytes).or_else(|e| from_modified_utf8(e.as_bytes()))
     }
 
-    fn compound(&mut self) -> Result<Compound, NbtError> {
+    pub fn compound(&mut self) -> Result<Compound, NbtError> {
         self.budget.enter().ok_or(NbtError::TooDeep)?;
         let mut entries = Vec::new();
         loop {
@@ -212,7 +221,7 @@ impl<R: Read> Reader<R> {
         Ok(values)
     }
 
-    fn value(&mut self, kind: u8) -> Result<Tag, NbtError> {
+    pub fn value(&mut self, kind: u8) -> Result<Tag, NbtError> {
         Ok(match kind {
             kind::BYTE => Tag::Byte(i8::from_be_bytes(self.array()?)),
             kind::SHORT => Tag::Short(i16::from_be_bytes(self.array()?)),
@@ -246,7 +255,7 @@ fn is_wrapper(compound: &Compound) -> bool {
     compound.iter().len() == 1 && compound.get("").is_some()
 }
 
-const fn kind_of(tag: &Tag) -> u8 {
+pub(super) const fn kind_of(tag: &Tag) -> u8 {
     match tag {
         Tag::Byte(_) => kind::BYTE,
         Tag::Short(_) => kind::SHORT,
@@ -263,13 +272,13 @@ const fn kind_of(tag: &Tag) -> u8 {
     }
 }
 
-fn write_length(length: usize, into: &mut Vec<u8>) -> Result<(), NbtError> {
+pub(super) fn write_length(length: usize, into: &mut Vec<u8>) -> Result<(), NbtError> {
     let length = i32::try_from(length).map_err(|_| NbtError::TooLong)?;
     into.extend(length.to_be_bytes());
     Ok(())
 }
 
-fn write_text(text: &str, into: &mut Vec<u8>) -> Result<(), NbtError> {
+pub(super) fn write_text(text: &str, into: &mut Vec<u8>) -> Result<(), NbtError> {
     let start = into.len();
     into.extend([0; 2]);
     for c in text.chars() {
@@ -325,7 +334,7 @@ fn write_list(values: &[Tag], into: &mut Vec<u8>) -> Result<(), NbtError> {
     Ok(())
 }
 
-fn write_value(value: &Tag, into: &mut Vec<u8>) -> Result<(), NbtError> {
+pub(super) fn write_value(value: &Tag, into: &mut Vec<u8>) -> Result<(), NbtError> {
     match value {
         Tag::Byte(v) => into.extend(v.to_be_bytes()),
         Tag::Short(v) => into.extend(v.to_be_bytes()),
