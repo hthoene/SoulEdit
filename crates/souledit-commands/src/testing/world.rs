@@ -97,6 +97,7 @@ pub fn tell(tell: Option<crate::Tell>, end: End, changed: u64) -> Vec<String> {
     let summary = Summary {
         end,
         changed,
+        entities: 0,
         left_out: 0,
         not_loaded: 0,
         took_ns: 1,

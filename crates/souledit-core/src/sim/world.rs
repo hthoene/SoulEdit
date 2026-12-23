@@ -8,7 +8,7 @@ use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockIndex, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, Section, SectionContent};
 use crate::common::state::StateId;
-use crate::world::{OldWorld, WorldAccess, WorldError};
+use crate::world::{Entity, OldWorld, WorldAccess, WorldError};
 
 /// A world in memory whose sections are uniform until something is written. It serves as the live
 /// world, and a clone of it as the world before an edit.
@@ -28,6 +28,7 @@ pub struct SimWorld {
     unloaded: HashSet<ChunkPos>,
     never_generated: HashSet<ChunkPos>,
     broken: HashSet<ChunkPos>,
+    entities: Vec<Entity>,
     requests: VecDeque<(ChunkPos, bool)>,
     /// Loaded by a request and not released.
     kept: HashSet<ChunkPos>,
@@ -52,6 +53,7 @@ impl SimWorld {
             unloaded: HashSet::new(),
             never_generated: HashSet::new(),
             broken: HashSet::new(),
+            entities: Vec::new(),
             requests: VecDeque::new(),
             kept: HashSet::new(),
             most_kept: 0,
@@ -102,6 +104,11 @@ impl SimWorld {
         let entities = &mut self.content_mut(at.section()).block_entities;
         entities.retain(|e| e.block != data.block);
         entities.push(data);
+    }
+
+    /// The entities, in the order in which they came.
+    pub const fn all_entities(&mut self) -> &mut Vec<Entity> {
+        &mut self.entities
     }
 
     fn content(&self, at: SectionPos) -> &SectionContent {
@@ -174,6 +181,42 @@ impl WorldAccess for SimWorld {
 
     fn is_loaded(&self, chunk: ChunkPos) -> bool {
         !self.unloaded.contains(&chunk)
+    }
+
+    /// Only those in which something was written.
+    fn loaded_chunks(&self) -> Vec<ChunkPos> {
+        let entities = self.entities.iter().map(Entity::chunk);
+        let known: HashSet<_> = self
+            .sections
+            .keys()
+            .map(|at| at.chunk())
+            .chain(entities)
+            .filter(|&chunk| self.is_loaded(chunk))
+            .collect();
+        known.into_iter().collect()
+    }
+
+    fn entities(&mut self, chunk: ChunkPos) -> Result<Vec<Entity>, WorldError> {
+        self.check(chunk, &[])?;
+        let here = self.entities.iter().filter(|e| e.chunk() == chunk);
+        Ok(here.cloned().collect())
+    }
+
+    fn remove_entity(&mut self, entity: &Entity) -> Result<Option<Entity>, WorldError> {
+        let place = self.entities.iter().position(|e| e.uuid == entity.uuid);
+        match place.filter(|&place| self.is_loaded(self.entities[place].chunk())) {
+            Some(place) => Ok(Some(self.entities.remove(place))),
+            None => self.check(entity.chunk(), &[]).map(|()| None),
+        }
+    }
+
+    fn add_entity(&mut self, entity: &Entity) -> Result<bool, WorldError> {
+        self.check(entity.chunk(), &[])?;
+        let is_new = self.entities.iter().all(|e| e.uuid != entity.uuid);
+        if is_new {
+            self.entities.push(entity.clone());
+        }
+        Ok(is_new)
     }
 
     fn request(&mut self, chunk: ChunkPos, generate: bool) {

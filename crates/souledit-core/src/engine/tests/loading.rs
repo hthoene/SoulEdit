@@ -67,6 +67,25 @@ fn unloaded_chunks_make_no_difference() {
 }
 
 #[test]
+fn chunks_that_go_before_they_are_written_come_back_together() {
+    let mut sim = Sim::new(4, 1);
+    let bounds = area([0, 0, 0], [159, 15, 159]);
+    sim.submit(1, Urgency::Bulk, fill(bounds, None, "dirt"));
+    // The world keeps no chunk longer than a tick.
+    for _ in 0..40 {
+        for chunk in bounds.chunks() {
+            sim.world.set_loaded(chunk, false);
+        }
+        sim.tick(100);
+    }
+    assert!(sim.engine.is_idle());
+    assert_eq!(
+        sim.engine.take_finished()[0].summary.changed,
+        bounds.volume()
+    );
+}
+
+#[test]
 fn only_a_few_chunks_are_kept_for_an_edit() {
     let mut sim = Sim::new(4, 1);
     let bounds = area([0, 0, 0], [799, 15, 799]);
@@ -97,6 +116,7 @@ fn chunks_that_never_were_are_generated_only_if_wanted() {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation: fill(bounds, None, "dirt"),
+            entities: None,
             limit: None,
             generate,
             allowed: None,

@@ -78,6 +78,16 @@ impl EncodedCompound {
         Ok(Self(bytes.into()))
     }
 
+    /// The binary form of a compound without entries.
+    pub fn empty() -> Self {
+        Self([kind::END].into())
+    }
+
+    /// Whether there are no entries.
+    pub fn is_empty(&self) -> bool {
+        *self.0 == [kind::END]
+    }
+
     /// Takes over stored bytes after checking them.
     pub fn from_bytes(bytes: &[u8], limits: Limits) -> Result<Self, NbtError> {
         // Writing it again also sorts the entries, on which equality relies.

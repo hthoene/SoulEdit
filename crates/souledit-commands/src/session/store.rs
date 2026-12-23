@@ -418,9 +418,11 @@ fn read(path: &Path) -> io::Result<Option<Session>> {
 
 #[cfg(test)]
 mod tests {
+    use souledit_core::common::nbt::EncodedCompound;
     use souledit_core::common::pos::{BlockBox, BlockPos};
-    use souledit_core::engine::{End, Recorder as _, Summary};
+    use souledit_core::engine::{End, EntityChange, Recorder as _, Summary};
     use souledit_core::history::{EditInfo, KeepLimits};
+    use souledit_core::world::Entity;
 
     use super::super::{Anchor, Placement};
     use super::*;
@@ -530,13 +532,21 @@ mod tests {
         };
         let history = sessions.history(slot).unwrap();
         let mut recorder = history.recorder(info, tables, keep);
-        recorder.record_entities(&[], &[]).unwrap();
+        let entity = Entity {
+            uuid: 1,
+            pos: [0.0; 3],
+            data: EncodedCompound::empty(),
+        };
+        recorder
+            .record_entities(EntityChange::Added, &[entity])
+            .unwrap();
         recorder.finish(&DONE, &[]).unwrap();
     }
 
     const DONE: Summary = Summary {
         end: End::Done,
         changed: 0,
+        entities: 1,
         left_out: 0,
         not_loaded: 0,
         took_ns: 1,

@@ -34,6 +34,23 @@ pub trait WorldAccess {
     /// The requests that have ended since the last call, and whether the chunk was there then.
     fn arrived(&mut self) -> Vec<(ChunkPos, bool)>;
 
+    /// The chunks that are loaded now.
+    fn loaded_chunks(&self) -> Vec<ChunkPos>;
+
+    /// The entities that stand in a loaded chunk, except players and those that ride others:
+    /// these are part of the data of what they ride. [`WorldError::NotLoaded`] also as long as
+    /// the chunk is there without its entities.
+    fn entities(&mut self, chunk: ChunkPos) -> Result<Vec<Entity>, WorldError>;
+
+    /// Removes an entity, wherever it is now, with all that ride it except players, and answers
+    /// what it was at that moment. Nothing drops. `None` if it is gone;
+    /// [`WorldError::NotLoaded`] if it may be in the chunk in which it stood.
+    fn remove_entity(&mut self, entity: &Entity) -> Result<Option<Entity>, WorldError>;
+
+    /// Adds an entity with its id and all that ride it. `false` if there is one with this id or
+    /// the server does not take it.
+    fn add_entity(&mut self, entity: &Entity) -> Result<bool, WorldError>;
+
     /// A requested chunk is no longer needed: the world saves and unloads it soon, unless
     /// something else keeps it.
     fn release(&mut self, chunk: ChunkPos);
@@ -74,6 +91,28 @@ pub struct Entity {
     pub pos: [f64; 3],
     /// Its data with the type (`id`) but without position and unique id.
     pub data: EncodedCompound,
+}
+
+impl Entity {
+    /// The block in which it stands.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "worlds end long before; what lies beyond counts as the last block"
+    )]
+    pub fn block(&self) -> BlockPos {
+        let [x, y, z] = self.pos.map(|coordinate| coordinate.floor() as i32);
+        BlockPos::new(x, y, z)
+    }
+
+    /// The chunk in which it stands.
+    pub fn chunk(&self) -> ChunkPos {
+        self.block().section().chunk()
+    }
+
+    /// What it takes in memory.
+    pub(crate) fn bytes(&self) -> usize {
+        size_of::<Self>() + self.data.as_bytes().len()
+    }
 }
 
 impl fmt::Display for WorldError {

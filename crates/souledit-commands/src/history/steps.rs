@@ -44,6 +44,7 @@ impl Steps {
                 sum: Summary {
                     end: End::Done,
                     changed: 0,
+                    entities: 0,
                     left_out: 0,
                     not_loaded: 0,
                     took_ns: 0,
@@ -65,7 +66,7 @@ impl Steps {
         history: Result<History<S>, HistoryError>,
         tables: &Tables,
         is_loaded: impl FnOnce(&str) -> bool,
-    ) -> Option<Replay<S>> {
+    ) -> Option<Replay> {
         {
             let state = self.state();
             if state.is_exhausted || state.problem.is_some() || state.sum.end != End::Done {
@@ -92,7 +93,7 @@ impl Steps {
         history: &History<S>,
         tables: &Tables,
         is_loaded: impl FnOnce(&str) -> bool,
-    ) -> Result<Option<Replay<S>>, Message> {
+    ) -> Result<Option<Replay>, Message> {
         let Some(entry) = history.next(self.direction) else {
             return Ok(None);
         };
@@ -208,6 +209,7 @@ mod tests {
             answers.push(steps.finished(&Summary {
                 end: end.clone(),
                 changed: 0,
+                entities: 0,
                 left_out: 0,
                 not_loaded: 0,
                 took_ns: *took_ns,

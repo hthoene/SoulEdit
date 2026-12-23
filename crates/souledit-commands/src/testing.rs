@@ -25,6 +25,7 @@ use crate::common::caller::{Caller, Tables, View, WorldName};
 use crate::common::config::Problem;
 use crate::common::message::{Content, Message};
 use crate::common::testing::{Somebody, folder, pick};
+use crate::mobs::{MobKind, MobKinds};
 use crate::session::Sender;
 use crate::{
     AREAS, About, Command, Host, NewEdit, NewReplay, Outcome, Registry, Root, State, commands, run,
@@ -50,6 +51,22 @@ impl TreePlanner for Poles {
         ["minecraft:oak", "mod:elm"]
             .contains(&site.kind)
             .then(|| vec![(site.at, log)])
+    }
+}
+
+/// Cows, bats, squids and zombies.
+#[derive(Debug)]
+struct Farm;
+
+impl MobKinds for Farm {
+    fn of(&self, id: &str) -> MobKind {
+        match id {
+            "minecraft:zombie" | "minecraft:vex" => MobKind::Monster,
+            "minecraft:cow" | "minecraft:wolf" => MobKind::Animal,
+            "minecraft:bat" => MobKind::Ambient,
+            "minecraft:squid" => MobKind::Water,
+            _ => MobKind::Other,
+        }
     }
 }
 
@@ -249,6 +266,10 @@ impl Host for Server {
 
     fn trees(&self) -> Option<Arc<dyn TreePlanner>> {
         Some(Arc::new(Poles))
+    }
+
+    fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {
+        Some(Arc::new(Farm))
     }
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {

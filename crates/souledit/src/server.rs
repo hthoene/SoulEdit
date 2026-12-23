@@ -11,6 +11,7 @@ use souledit_commands::common::config::Problem;
 use souledit_commands::common::message::Message;
 use souledit_commands::common::overrides;
 use souledit_commands::history::{self, Steps};
+use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, Tell, edit};
 use souledit_core::common::pos::BlockPos;
@@ -29,7 +30,7 @@ use crate::common::exec;
 use crate::common::texts::Texts;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
-use crate::world::{Buffers, LiveWorld, Protection, Trees};
+use crate::world::{Buffers, LiveWorld, Mobs, Protection, Trees};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -201,6 +202,7 @@ impl Replaying {
             world: world.0,
             urgency: Urgency::Bulk,
             operation: replay.operation,
+            entities: replay.entities,
             limit: None,
             generate: self.shared.state.settings().generate_missing,
             // Of the one who has typed it, not of the one whose edits they are.
@@ -282,6 +284,7 @@ impl<P: Place> Server<P> {
             world: world.0,
             urgency: edit.urgency,
             operation: edit.operation,
+            entities: edit.entities,
             limit: edit.limit,
             generate: edit.generate,
             allowed: self.allowed(world),
@@ -616,6 +619,10 @@ impl<P: Place> Host for Server<P> {
 
     fn trees(&self) -> Option<Arc<dyn TreePlanner>> {
         Some(Arc::new(Trees))
+    }
+
+    fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {
+        Some(Arc::new(Mobs))
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {

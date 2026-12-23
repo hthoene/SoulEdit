@@ -5,6 +5,7 @@ use std::fmt::{self, Debug};
 use super::Summary;
 use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
+use crate::world::Entity;
 
 /// Keeps the content an edit replaces, before the world changes. Called in the background, one
 /// call at a time and in the order in which the edit is written.
@@ -18,6 +19,20 @@ pub trait Recorder: Debug + Send {
 
     /// Replaces the old content of sections recorded before.
     fn correct(&mut self, chunk: ChunkPos, old: &[SectionContent]) -> Result<(), RecordError>;
+
+    /// Takes the entities that the edit is about to remove or add.
+    fn record_entities(
+        &mut self,
+        change: EntityChange,
+        entities: &[Entity],
+    ) -> Result<(), RecordError>;
+
+    /// Says what really became of some of the entities recorded before.
+    fn correct_entities(
+        &mut self,
+        change: EntityChange,
+        truths: &[EntityTruth],
+    ) -> Result<(), RecordError>;
 
     /// Makes sure that everything so far survives a power failure. Bulk edits write to the world
     /// only after this; interactive ones do not wait for it.
@@ -35,6 +50,26 @@ pub struct Change<'a> {
     pub old: &'a SectionContent,
     /// What will be written; "keep" where nothing changes.
     pub new: &'a SectionContent,
+}
+
+/// What an edit does to an entity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntityChange {
+    /// It takes it out of the world.
+    Removed,
+    /// It puts it into the world.
+    Added,
+}
+
+/// What became of an entity that was to be removed or added.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EntityTruth {
+    /// It was removed and had changed before: this is what it was.
+    Was(Entity),
+    /// It was not to be found any more.
+    Gone(u128),
+    /// The edit did not come to it, or the server did not take it.
+    Untouched(u128),
 }
 
 /// Why content could not be kept.

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::engine::{
     Edit, EditId, End, Engine, Executor, Failure, Memory, Piece, Progress, SessionId, Settings,
@@ -24,6 +25,7 @@ const PROGRESS_FROM_NS: u64 = 2_000_000_000;
 #[derive(Debug)]
 pub struct WorldEdits {
     pub world: WorldHandle,
+    arrivals: Arc<Arrivals>,
     state: Mutex<State>,
 }
 
@@ -42,7 +44,6 @@ struct State {
 struct Home {
     engine: Engine<Worker>,
     buffers: Buffers,
-    arrivals: Arc<Arrivals>,
     listeners: HashMap<EditId, Box<dyn Listener>>,
     slices: u32,
 }
@@ -106,6 +107,7 @@ impl WorldEdits {
     ) -> Arc<Self> {
         Arc::new_cyclic(|edits| Self {
             world,
+            arrivals: Arc::default(),
             state: Mutex::new(State {
                 inbox: Vec::new(),
                 home: Some(Box::new(Home {
@@ -118,7 +120,6 @@ impl WorldEdits {
                         settings,
                     ),
                     buffers: Buffers::default(),
-                    arrivals: Arc::default(),
                     listeners: HashMap::new(),
                     slices: 0,
                 })),
@@ -138,6 +139,11 @@ impl WorldEdits {
     /// The world is unloaded: what follows runs without it.
     pub fn leave(&self) {
         self.state().gone = true;
+    }
+
+    /// The server has added the entities of a chunk.
+    pub fn entities_came(&self, chunk: ChunkPos) {
+        self.arrivals.entities_came(chunk);
     }
 
     pub fn is_gone(&self) -> bool {
@@ -164,7 +170,7 @@ impl WorldEdits {
         for message in inbox {
             home.take(message);
         }
-        match ctx.map(|ctx| home.work(ctx, self.world, with_data)) {
+        match ctx.map(|ctx| home.work(ctx, self, with_data)) {
             Some(Ok(())) => {}
             Some(Err(e)) => {
                 error!("the edits of a world end: {e}");
@@ -210,7 +216,7 @@ impl WorldEdits {
             self.world,
             with_data,
             &mut home.buffers,
-            &home.arrivals,
+            &self.arrivals,
         ) {
             home.engine.read_interactive(&mut world);
         }
@@ -242,6 +248,7 @@ impl Home {
                     session,
                     urgency: start.urgency,
                     operation: start.operation,
+                    entities: start.entities,
                     limit: start.limit,
                     generate: start.generate,
                     allowed: start.allowed,
@@ -254,9 +261,15 @@ impl Home {
         }
     }
 
-    fn work(&mut self, ctx: &Ctx<'_>, world: WorldHandle, with_data: &StateSet) -> Result<()> {
+    fn work(&mut self, ctx: &Ctx<'_>, edits: &WorldEdits, with_data: &StateSet) -> Result<()> {
         let last_tick_ns = last_tick_ns()?;
-        let mut world = LiveWorld::new(ctx, world, with_data, &mut self.buffers, &self.arrivals)?;
+        let mut world = LiveWorld::new(
+            ctx,
+            edits.world,
+            with_data,
+            &mut self.buffers,
+            &edits.arrivals,
+        )?;
         self.engine.slice(&mut world, last_tick_ns);
         Ok(())
     }

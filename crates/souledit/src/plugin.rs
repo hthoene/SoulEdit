@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use souledit_commands::State;
 use souledit_commands::settings::Engine;
+use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
 use soulshale_plugin::prelude::*;
@@ -65,6 +66,15 @@ impl ConcurrentPlugin for SoulEdit {
             .handle(|plugin, _, event| {
                 if let Some(running) = plugin.shared.running.get() {
                     running.edits.leave_world(event.world());
+                }
+                Ok(())
+            })?;
+        load.on::<event::EntitiesLoad>()
+            .priority(Priority::MONITOR)
+            .handle(|plugin, _, event| {
+                if let Some(running) = plugin.shared.running.get() {
+                    let chunk = ChunkPos::new(event.x(), event.z());
+                    running.edits.entities_came(event.world(), chunk);
                 }
                 Ok(())
             })?;

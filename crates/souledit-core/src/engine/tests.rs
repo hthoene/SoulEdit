@@ -12,14 +12,14 @@ use crate::common::section::{BlockEntity, BlockSet, SectionContent};
 use crate::common::state::{StateId, StateSet, StateTable};
 use crate::common::testing::Rng;
 use crate::engine::{
-    Allowed, Change, Edit, End, Engine, Executor, Failure, Finished, Memory, Piece, RecordError,
-    Recorder, SessionId, Settings, Summary, Urgency,
+    Allowed, Change, Edit, End, Engine, EntityChange, EntityTruth, Executor, Failure, Finished,
+    Memory, Piece, RecordError, Recorder, SessionId, Settings, Summary, Urgency,
 };
 use crate::mask::{Mask, States};
 use crate::op::{BlockOperation, ColumnOperation, Fill, Operation, Reach};
 use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
-use crate::world::{OldWorld, WorldError};
+use crate::world::{Entity, OldWorld, WorldError};
 
 mod loading;
 mod placement;
@@ -86,6 +86,7 @@ impl Sim {
             session: SessionId(session),
             urgency,
             operation,
+            entities: None,
             limit: None,
             generate: true,
             allowed: None,
@@ -443,6 +444,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation,
+            entities: None,
             limit: Some(123_456),
             generate: true,
             allowed: None,
@@ -532,6 +534,7 @@ fn what_is_not_allowed_stays_and_is_counted() {
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation: fill(bounds, None, "dirt"),
+        entities: None,
         limit: None,
         generate: true,
         allowed: Some(Box::new(Inside(allowed))),
@@ -652,6 +655,14 @@ impl Recorder for TestRecorder {
         Ok(())
     }
 
+    fn record_entities(&mut self, _: EntityChange, _: &[Entity]) -> Result<(), RecordError> {
+        unreachable!("the history's own tests are about entities")
+    }
+
+    fn correct_entities(&mut self, _: EntityChange, _: &[EntityTruth]) -> Result<(), RecordError> {
+        unreachable!("the history's own tests are about entities")
+    }
+
     fn flush(&mut self) -> Result<(), RecordError> {
         self.log.lock().unwrap().flushed += 1;
         Ok(())
@@ -671,6 +682,7 @@ fn recorded(sim: &mut Sim, operation: Operation, fail_after: usize) -> Arc<Mutex
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation,
+        entities: None,
         limit: None,
         generate: true,
         allowed: None,
@@ -728,6 +740,29 @@ fn the_recorder_knows_the_true_old_content_before_the_world_changes() {
     assert!(corrected > 0);
 }
 
+#[test]
+fn a_chunk_that_waits_for_its_correction_holds_up_only_edits_that_need_it() {
+    let mut sim = Sim::new(4, 1);
+    let bounds = area([0, 0, 0], [15, 15, 63]);
+    let log = recorded(&mut sim, fill(bounds, Some("stone"), "sand"), usize::MAX);
+    let first = area([0, 0, 0], [15, 15, 15]);
+    sim.submit(2, Urgency::Bulk, fill(first, Some("sand"), "oak_log"));
+    sim.tick(0);
+    let (built, behind) = (BlockPos::new(3, 3, 3), BlockPos::new(3, 3, 60));
+    sim.world.set_state(built, id("dirt"));
+    // One slice sends all to the recorder, the next one writes.
+    for _ in 0..2 {
+        sim.executor.run_all();
+        sim.tick(0);
+    }
+    assert_eq!(sim.world.state(built), Some(id("dirt")));
+    assert_eq!(sim.world.state(behind), Some(id("sand")));
+    sim.finish();
+    assert_eq!(log.lock().unwrap().corrected, 1);
+    assert_eq!(log.lock().unwrap().old[&built], id("dirt"));
+    assert_eq!(sim.world.state(built), Some(id("oak_log")));
+}
+
 /// Puts the blocks that a formula gives.
 fn formula(area: BlockBox, text: &str) -> Operation {
     let context = landscape(1).1;
@@ -781,6 +816,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation: formula(area([0, 0, 0], [399, 63, 15]), "=x<64?3:megabuf(-1)"),
+        entities: None,
         limit: Some(1000),
         generate: true,
         allowed: None,
@@ -837,6 +873,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation: formula(bounds, text),
+        entities: None,
         limit: None,
         generate: true,
         allowed: None,

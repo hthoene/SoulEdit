@@ -2,7 +2,8 @@
 //!
 //! An edit tries to read first and asks only for what is not there, so loaded chunks cost
 //! nothing. Nobody keeps a chunk that was loaded: the world does so for a while after a request,
-//! and one that is gone again before its turn is asked for once more.
+//! if only for a few ticks, and those that are gone again before their turn are asked for once
+//! more, all together.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -10,8 +11,7 @@ use super::{Executor, Piece};
 use crate::common::pos::ChunkPos;
 use crate::world::WorldAccess;
 
-/// Chunks that an edit asks for ahead of its place, those that came and wait among them. The
-/// world keeps them long enough for that.
+/// Chunks that an edit asks for ahead of its place, those that came and wait among them.
 pub(super) const AHEAD: usize = 64;
 /// So often a chunk is asked for that cannot be loaded.
 const TRIES: u8 = 3;

@@ -33,6 +33,7 @@ pub fn remember(call: &Call<'_>, item: &str, points: Points) {
 pub const fn point(points: Vec<BlockPos>, told: Message) -> Stroked {
     Stroked {
         edit: None,
+        entities: None,
         points,
         told: Some(told),
     }

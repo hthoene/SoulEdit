@@ -1,11 +1,13 @@
 //! What a click with each brush leaves in the world.
 
 use souledit_core::common::biome::BiomeId;
+use souledit_core::common::nbt::{EncodedCompound, Limits, Tag, parse};
 use souledit_core::common::pos::{BlockBox, BlockIndex, BlockPos};
+use souledit_core::engine::Urgency;
 use souledit_core::op::Operation;
 use souledit_core::sim::{SimWorld, states};
 use souledit_core::trace::Sight;
-use souledit_core::world::OldWorld;
+use souledit_core::world::{Entity, OldWorld};
 
 use crate::testing::Server;
 use crate::testing::world::{at, block, carry_out, empty, put};
@@ -319,5 +321,61 @@ fn biomes_are_set_and_noted_for_the_history() {
         assert_eq!(biomes(area.min()), desert);
         assert_eq!(biomes(area.max()), desert);
         assert_ne!(biomes(BlockPos::new(2, 64, 0)), desert);
+    }
+}
+
+#[test]
+fn the_flags_say_which_mobs_go() {
+    const LIMITS: Limits = Limits::of_bytes(1 << 20);
+    let mut server = server("brush-butcher");
+    let mobs = [
+        "{id:\"minecraft:zombie\"}",
+        "{id:\"minecraft:cow\"}",
+        "{id:\"minecraft:wolf\",Owner:[I;1,2,3,4]}",
+        "{id:\"minecraft:villager\"}",
+        "{id:\"minecraft:iron_golem\"}",
+        "{id:\"minecraft:bat\"}",
+        "{id:\"minecraft:squid\"}",
+        "{id:\"minecraft:zombie\",CustomName:\"Bob\"}",
+        "{id:\"minecraft:armor_stand\"}",
+        "{id:\"minecraft:item\"}",
+    ];
+    for (flags, expected) in [
+        ("", &[0][..]),
+        ("-a -l", &[0, 1]),
+        ("-p", &[0, 2]),
+        ("-n", &[0, 3]),
+        ("-gb", &[0, 4, 5]),
+        ("-w", &[0, 6]),
+        ("-t", &[0, 7]),
+        ("-r", &[0, 8]),
+        ("-f", &[0, 1, 2, 3, 4, 5, 7]),
+    ] {
+        let line = format!("/brush butcher 3 {flags}");
+        assert!(server.type_line(line.trim_end())[0].contains("is now"));
+        server.sight = Some(Sight {
+            at: BlockPos::new(0, 64, 0),
+            state: Some(states().parse("stone").unwrap()),
+            is_hit: true,
+        });
+        assert_eq!(server.click(STICK), [""; 0]);
+        let edit = server.edits.borrow_mut().pop().unwrap();
+        assert_eq!(edit.urgency, Urgency::Interactive);
+        assert_eq!(edit.recording.unwrap().bounds.volume(), 7 * 7 * 384);
+        let mut operation = edit.entities.unwrap();
+        let all = mobs.iter().zip(0..).map(|(data, uuid)| {
+            let Ok(Tag::Compound(data)) = parse(data, LIMITS) else {
+                panic!("no compound: {data}");
+            };
+            Entity {
+                uuid,
+                pos: [1.5, 200.0, -1.5],
+                data: EncodedCompound::new(&data).unwrap(),
+            }
+        });
+        operation.found(all.collect());
+        let gone = operation.removed().unwrap();
+        let gone: Vec<_> = gone.iter().map(|entity| entity.uuid).collect();
+        assert_eq!(gone, expected, "{flags}");
     }
 }

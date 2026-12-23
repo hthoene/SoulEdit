@@ -12,7 +12,8 @@ mod tests;
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::op::Operation;
+use souledit_core::engine::Urgency;
+use souledit_core::op::{EntityOperation, Operation};
 
 use crate::blocks::{BlockMask, before_click};
 use crate::common::args::{Param, Reader};
@@ -22,7 +23,7 @@ use crate::common::message::Message;
 use crate::edit::Region;
 use crate::limits::{Limit, UNLIMITED};
 use crate::session::{Binding, Points};
-use crate::{Answer, Call, Command, Failure, Group, Outcome};
+use crate::{Answer, Call, Command, Failure, Group, NewEdit, Outcome};
 
 /// `/brush …`
 static GROUP: Group = Group {
@@ -54,6 +55,8 @@ type Stroke = fn(&mut Reader<'_>, &Call<'_>, &Target<'_>) -> Result<Stroked, Fai
 struct Stroked {
     /// The edit, if there is one.
     edit: Option<(Region, Operation)>,
+    /// What it does to entities.
+    entities: Option<Box<dyn EntityOperation>>,
     /// What the brush remembers from then on.
     points: Vec<BlockPos>,
     /// What the player is told at once.
@@ -64,6 +67,7 @@ impl From<(Region, Operation)> for Stroked {
     fn from(edit: (Region, Operation)) -> Self {
         Self {
             edit: Some(edit),
+            entities: None,
             points: Vec::new(),
             told: None,
         }
@@ -129,7 +133,7 @@ macro_rules! brushes {
 }
 
 brushes! {
-    biome, blendball, clipboard, cylinder, dilate, erode, extinguish, forest, gravity, line, lower,
+    biome, blendball, butcher, clipboard, cylinder, dilate, erode, extinguish, forest, gravity, line, lower,
     morph, raise, scatter, set, smooth, sphere, spline, splatter, surface;
     mask, material, range, size, tracemask;
     none
@@ -250,7 +254,19 @@ pub fn stroke(
         points::remember(call, item, Points { world, at });
     }
     match (stroked.edit, stroked.told) {
-        (Some((region, operation)), _) => Ok(Outcome::Edit(call.click_edit(region, operation))),
+        (Some((region, operation)), _) => {
+            let edit = call.click_edit(region, operation);
+            let urgency = match stroked.entities {
+                // Those of a few chunks, however high.
+                Some(_) => Urgency::Interactive,
+                None => edit.urgency,
+            };
+            Ok(Outcome::Edit(NewEdit {
+                entities: stroked.entities,
+                urgency,
+                ..edit
+            }))
+        }
         (None, Some(told)) => Ok(Outcome::Hint(told)),
         (None, None) => nothing(),
     }

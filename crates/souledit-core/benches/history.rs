@@ -107,6 +107,7 @@ fn record(case: &Case, history: &History<Folder>, tables: &Tables) {
     let summary = Summary {
         end: End::Done,
         changed: case.changed,
+        entities: 0,
         left_out: 0,
         not_loaded: 0,
         took_ns: 0,

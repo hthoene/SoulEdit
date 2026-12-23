@@ -7,7 +7,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
-use souledit_core::op::{Operation, TreePlanner};
+use souledit_core::op::{EntityOperation, Operation, TreePlanner};
 use souledit_core::trace::Sight;
 
 use crate::Command;
@@ -15,6 +15,7 @@ use crate::common::caller::Caller;
 use crate::common::config::Problem;
 use crate::common::fault::Fault;
 use crate::common::message::Message;
+use crate::mobs::MobKinds;
 use crate::session::Sender;
 
 /// The server as the sender of a command sees it. No answer may wait for a file or a world.
@@ -53,6 +54,9 @@ pub trait Host: Caller {
 
     /// Who knows how trees grow on this server; `None` while it starts.
     fn trees(&self) -> Option<Arc<dyn TreePlanner>>;
+
+    /// Who knows which entities are what kind of mob; `None` while the server starts.
+    fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>>;
 
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
@@ -123,6 +127,8 @@ pub struct NewEdit {
     pub world: String,
     /// What it does.
     pub operation: Operation,
+    /// What it does to entities.
+    pub entities: Option<Box<dyn EntityOperation>>,
     /// The most blocks it may change.
     pub limit: Option<u64>,
     /// Whether chunks that never were are generated.

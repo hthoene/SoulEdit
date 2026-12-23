@@ -11,6 +11,7 @@ pub mod common;
 pub mod edit;
 mod host;
 pub mod limits;
+pub mod mobs;
 pub mod outline;
 mod run;
 pub mod session;

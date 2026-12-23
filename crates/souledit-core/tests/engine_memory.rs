@@ -57,6 +57,7 @@ fn allocations(rows: i32) -> usize {
                 shared: Arc::default(),
             })),
             limit: None,
+            entities: None,
             generate: true,
             allowed: None,
             recorder: None,
