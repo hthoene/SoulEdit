@@ -18,7 +18,10 @@ alloc-counter = { path = "crates/alloc-counter" }
 soulshale-plugin = { git = "https://github.com/hthoene/soulshale", rev = "a609e2e48f6e94fc8b5ad57a520ee400d2973df6" }
 soulshale-wasm-guest = { git = "https://github.com/hthoene/soulshale-wasm", tag = "v0.1.2" }
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Settings: the parser alone, since values are read with their line.
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

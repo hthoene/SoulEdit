@@ -2,7 +2,7 @@
 
 World editing for [Soulshale](https://soulshale.org) servers: the commands Minecraft builders know, as a native plugin written in Rust. Its goal is that even huge edits do not hold up the server's ticks.
 
-**State:** at the beginning. The plugin loads and answers `/souledit version`; the edit commands follow.
+**State:** at the beginning. The general commands work; the edit commands follow.
 
 ## Install
 
@@ -15,7 +15,10 @@ SoulEdit needs Soulshale 0.1.0-beta.37 or newer. Install **one** of the two buil
 
 | Command | Permission | Default | What it does |
 |---|---|---|---|
-| `/souledit version` (`/se version`) | `souledit.version` | operators | shows version, build and server |
+| `/souledit <help\|version\|reload\|status>` (`/se`) | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` | operators | help, build and server, reading settings again, state |
+| `//help [command]` | `souledit.help` | operators | lists the commands or explains one |
+
+Settings are in `plugins/souledit/config.toml`, each with its default and what it does. To change a text or add a language, put it into `plugins/souledit/lang/<language>.json`, for example `{"souledit.general.fast.off": "Fast mode is over."}` in `en_us.json`. `/souledit reload` reads both again.
 
 ## Build
 
@@ -39,7 +42,7 @@ scripts/bench.sh              # speed, tick time, peak memory (Linux)
 - [Architecture](docs/architecture.md): crates, edit engine, how something new is added
 - [Specification](docs/specification.md): what every command does
 
-A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json` and `de.json`. Registration, permission and packaging follow from that.
+A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json`. Registration, permission and packaging follow from that.
 
 ## Licence
 

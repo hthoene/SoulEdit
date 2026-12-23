@@ -1,0 +1,80 @@
+//! `//perf`: which side effects edits of this session have.
+
+use crate::common::args::{Optional, Switch, arguments};
+use crate::common::kind::{Choice, SWITCH};
+use crate::common::message::{Click, Message, Tone};
+use crate::{Call, Command, Outcome, SenderKind};
+
+/// Something the server does because blocks have changed.
+#[derive(Clone, Copy, Debug)]
+enum SideEffect {
+    /// The blocks around react.
+    Neighbors,
+}
+
+const SIDE_EFFECTS: Choice<SideEffect> = Choice(&[(&["neighbors"], SideEffect::Neighbors)]);
+
+arguments! {
+    struct Input {
+        boxed: bool = Switch('h'),
+        effect: Option<SideEffect> = Optional(SIDE_EFFECTS),
+        on: Option<bool> = Optional(SWITCH),
+    }
+}
+
+pub const COMMAND: Command = Command {
+    group: None,
+    names: &["/perf"],
+    familiar: &[],
+    permission: "souledit.perf",
+    sender: SenderKind::Any,
+    text: "general.perf",
+    params: Input::PARAMS,
+    run: |given, call| {
+        let input = Input::read(given)?;
+        let default = call.settings.neighbors;
+        if input.effect.is_some() || input.on.is_some() {
+            call.session.change(|session| {
+                let now = session.neighbors.unwrap_or(default);
+                session.neighbors = Some(input.on.unwrap_or(!now));
+            });
+        }
+        let state = state(call);
+        Ok(Outcome::Reply(if input.boxed {
+            vec![Message::new("general.perf.title").tone(Tone::Accent), state]
+        } else {
+            vec![state]
+        }))
+    },
+};
+
+/// Shows the side effect; a click switches it.
+fn state(call: &Call<'_>) -> Message {
+    let own = call.session.with(|session| session.neighbors);
+    let on = own.unwrap_or(call.settings.neighbors);
+    let switch = Message::new(if on { "general.perf.on" } else { "general.perf.off" })
+        .tone(Tone::Accent)
+        .click(Click::Run(format!(
+            "//perf -h neighbors {}",
+            if on { "off" } else { "on" }
+        )));
+    Message::new("general.perf.neighbors").arg(switch)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::Server;
+
+    #[test]
+    fn a_session_deviates_from_the_settings_only_when_told() {
+        let server = Server::new("perf");
+        let (on, off) = (["neighbors: on"], ["neighbors: off"]);
+        assert_eq!(server.type_line("//perf"), off);
+        server.configure("side-effects.neighbors = true");
+        assert_eq!(server.type_line("//perf"), on);
+        assert_eq!(server.type_line("//perf neighbors"), off);
+        assert_eq!(server.type_line("//perf on"), on);
+        assert_eq!(server.type_line("//perf neighbors off"), off);
+        assert_eq!(server.type_line("//perf -h").len(), 2);
+    }
+}

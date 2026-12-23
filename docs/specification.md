@@ -51,7 +51,7 @@ Each command starts with a line like this:
 
 - A command shown as `//name` is typed with two slashes: its registered name is `/name`. A command shown as `/name` also answers to `//name`. Commands shown with `//` do not answer to one slash, so they do not collide with Vanilla (`/fill`) or other plugins.
 - Short names made of symbols (`//`, `/;`, `/,`, `/!`) are ordinary aliases. The foundation has to confirm that Soulshale and the client accept them as root names; if not, that is a Soulshale report and only the alias waits.
-- `/worldedit`, `/we` and `/fawe` are aliases of `/souledit`, and the tools also answer to their bare names (section 12.1). `commands.familiar-names = false` switches both off.
+- `/worldedit`, `/we` and `/fawe` are aliases of `/souledit`, and the tools also answer to their bare names (section 12.1). `commands.familiar-names = false` switches both off from the next start on.
 - If another plugin already owns a single-slash name, it keeps it; the `//` form, for tools `/tool …`, still works.
 
 ### 2.2 Arguments
@@ -60,6 +60,7 @@ Each command starts with a line like this:
 - Flags are one letter, may be combined (`-ae`) and may stand anywhere, before, between and behind the arguments. A token counts as flags only if it consists of `-` and letters; `-5` is a number, `-(x^2)` an expression. `--` ends the flags (needed for an expression such as `-x`).
 - An unknown flag, a surplus argument or a missing argument is an error that names the token and shows the usage. Nothing is edited then.
 - The **last** argument of type expression, search text or command line takes the rest of the line, so it needs no quotes. Flags of the command at the very end of the line still count as flags (`//g stone x^2+z^2<1 -h`), unless the expression assigns a variable of that name. Command lines keep everything behind them.
+- An optional argument is skipped when what is typed fits only a later one: `//perf on` switches all side effects, `/placement max up` leaves out the count.
 - Flags of older versions that no longer change anything are accepted and ignored: `-f` of `//replace` and `/replacenear`, `-d` of `//count` and `/brush recursive`, `-l` of `/butcher`.
 - Every argument has suggestions: blocks, states and their values, tags, biomes, named patterns and masks, schematic names, directions, tree types. Suggestions are found off the tick and only offer what the player may use.
 
@@ -162,7 +163,7 @@ Operators have `souledit.limit.unrestricted` by default; everybody else gets `li
 
 ### 2.10 Messages
 
-All texts are our own, live in language files (`en_us` and `de` from the start) and reach each player in the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are resolved before the arguments of the message are inserted.
+All texts are our own, live in a language file in English. An admin can change single texts or add a language; each player then gets the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are resolved before the arguments of the message are inserted.
 
 ## 3. Patterns
 
@@ -1027,7 +1028,7 @@ World in which commands work, instead of the player's own. Commands that need th
 
 > **`/searchitem [-b] [-i] [-p <page>] <text>`** (`//search`, `//l`) · `souledit.search` · common · any · no undo
 
-Finds blocks and items whose id or name contains all words; `-b` only blocks, `-i` only items. A click copies the id.
+Finds blocks and items whose id contains all words; `-b` only blocks, `-i` only items. A click copies the id.
 
 > **`/patterns [name|search] [-p <page>]`**, **`/masks [name|search] [-p <page>]`** · `souledit.help` · common · any · no undo
 
@@ -1127,6 +1128,7 @@ Not in the first version. Everything here can come later, except for switches of
 
 | Later | Why not in the first version |
 |---|---|
+| `/searchitem` by translated names | The server only knows the ids; the names are in each player's client. |
 | Scripts (`/cs`, `/.s`) | Run JavaScript inside the server; a language, an interface and a security question of their own. Data pack functions and Soulshale plugins do this job. |
 | `/schem share`, `/download`, `/asset`, loading from web addresses, `//image` | Need an outside service or let players make the server fetch any address. |
 | Creating worlds from images (`/cfi`) | A separate program in itself; not finished elsewhere either. |
