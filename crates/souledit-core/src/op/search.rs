@@ -18,6 +18,11 @@ pub trait SearchOperation: Debug + Send + Sync {
     /// A box around all it looks at and all that the operation after it may change.
     fn bounds(&self) -> BlockBox;
 
+    /// These chunks one by one, if they are only a small part of those in the bounds.
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        None
+    }
+
     /// What it reads besides the chunks it asks for.
     fn reach(&self) -> Reach;
 

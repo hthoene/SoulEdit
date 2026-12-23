@@ -2,7 +2,9 @@
 
 use crate::common::spec::area;
 
-area! { replace, set, smooth }
+mod copies;
+
+area! { faces, r#move, overlay, replace, set, smooth, stack, walls }
 
 pub use smooth::{checked_iterations, smoothing};
 

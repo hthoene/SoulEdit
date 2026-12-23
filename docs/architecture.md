@@ -192,9 +192,9 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 
 | Driver | For | The operation answers | Way through the world |
 |---|---|---|---|
-| **Block** | set, replace, walls, shapes, paste, move, stack, generate, deform | the new section for one section position | columns in sweep order, all in parallel |
+| **Block** | set, replace, walls, shapes, paste, generate, deform, the second half of move and stack | the new section for one section position | columns in sweep order, all in parallel |
 | **Column** | overlay, naturalize, smooth, snow, fall | the new column of a chunk from the top down | as Block; smoothing first needs only the heights of the neighbours |
-| **Search** | copy, count, everything built on flood and box | after each step, which chunks it wants to see next | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
+| **Search** | copy, count, the first half of move and stack, everything built on flood and box | after each step, which chunks it wants to see next | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
 | - **Flood** | hollow, drain, fill, fixwater, deltree, fuzzy selection | which blocks of a section can be entered | a search from section to section with one bit per block; the result is a set of blocks that a Block operation then fills |
 | - **Box** | morph, blendball, small things of several passes | all new sections at once | a search that reads its box and computes it in one piece |
 | **Placement** | forests, trees, features, scatter, ore | the blocks of all things that start in a chunk, which may lie up to its `spread` beyond | as Column: the first worker that needs the things of a chunk computes them, the chunks around use them too, then they are dropped. Trees come from Soulshale's `plan_feature`, which works on a copy and thus in the background |
@@ -206,9 +206,11 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 | `NONE` | only the block itself | `//set`, `//replace stone dirt` | until the section is written |
 | `blocks(n)` | n blocks around it | neighbour masks, `#offset`, `#spread` | until the neighbours are computed |
 | `columns(n)` | whole columns, n blocks around | `//smooth`, `//overlay` | until the neighbouring columns are computed |
-| `area(b)` | anywhere in a box | `//deform`, overlapping `//move` | until no open column reads them |
+| `area(b)` | anywhere in a box | `//deform` | until no open column reads them |
 
 A reach can combine these, and says whether biomes are read and whether the sections have to be computed in a fixed order (`in_order`, for formulas with memory shared by the whole edit); so the reach of operation, mask and pattern together loses nothing. Up to 128 blocks, the farthest that masks and patterns may look, the engine keeps the chunks around each chunk; what looks farther is a box around the bounds of the operation.
+
+**Few chunks in a wide box** (a move over a thousand blocks, a diagonal stack, the undo of both): the operation lists its chunks, and the engine leaves out what lies between them.
 
 **Keeping old sections.** Each old section carries the number of open columns that still read it. At zero it is freed. The world itself may be written as soon as its own section was read, because readers use the kept copy. With an area, or many rows of chunks at once, the kept copies can exceed the memory. Then they are packed and, if that is not enough, written to a temporary file (2.9).
 
@@ -330,7 +332,7 @@ flowchart LR
 - **Back pressure:** no permits, no further read. All queues between the stages lie inside the pool, so neither a slow disk nor a slow world can let one of them grow.
 - **Reading only as far ahead as needed:** the engine reads at most what it can write in the next 10 ticks. At 140,000 blocks per tick that is some 20 full columns, typically below 8 MiB.
 - **Cost of a column:** reserved with the worst case, 8 KiB per section for the old and as much for the new content. An edit whose waiting old sections take more than a quarter of the pool, that is 64 MiB or 8,192 sections, packs them, always in the background and never on the world's thread, and the difference is returned at once. Usual terrain needs 4 bits per block, 2 KiB per section; a section of one state needs 32 bytes. All smaller edits, and what is computed right away, are not packed at all and cost nothing extra.
-- **To disk** go packed sections as soon as those in memory take three quarters of the pool, that is for `//deform` and overlapping `//move` over some hundred million blocks. The last quarter always remains for work in progress, so such an edit cannot block itself or others. Each edit has its own file in `plugins/souledit/temp/`, deleted with the edit; what a crash leaves goes with the next start. Jobs read single sections back when they need them, mostly from the system's cache of the disk.
+- **To disk** go packed sections as soon as those in memory take three quarters of the pool, that is for `//deform` over some hundred million blocks. The last quarter always remains for work in progress, so such an edit cannot block itself or others. Each edit has its own file in `plugins/souledit/temp/`, deleted with the edit; what a crash leaves goes with the next start. Jobs read single sections back when they need them, mostly from the system's cache of the disk.
 - *Alternative: the history file.* It holds a section only once its change is computed, while an area is read as a whole before that, and nothing with `//fast on`.
 - **How the bounds are chosen:** N2 runs T1, T2, T5 and a large `//move` with 32 to 512 MiB, read-ahead of 5 to 40 ticks and 64 to 1,024 held chunks. The default is the smallest value that is at most 2 % slower than the best one. The numbers here are starting values **[A]**.
 - **No blockade:** every running edit is guaranteed the few columns its reach needs at once. If that is not possible for one more edit, it waits instead of starting.
@@ -480,6 +482,7 @@ Since Minecraft 26.4 the server keeps biomes **per block**. `chunks::write` acce
 - Place and origin are known when the command is accepted, the content is filled once when the copy has run. What refers to it before waits in the queue behind the copy.
 - **Immutable and shared.** `//copy` during a running paste creates a new one; the paste keeps the old.
 - `//rotate` and `//flip` change only a small transform, which is applied while pasting. Repeating them loses nothing and costs nothing.
+- **`//move` and `//stack` are a copy and pastes in one edit:** they read the region into a clipboard of their own, packed and within the same memory bound, and put it where it belongs. So source and target may overlap in any way, and what is left behind is only taken away where it was copied. *Alternative: read the source with a wide reach.* It needs no second reading, which is 4 % of the cost of writing, but a second implementation of what the clipboard does.
 - A paste rarely meets the section grid. Each target section collects rows from up to eight source sections. A paste reads from a `Tile`, not from the clipboard type; the pattern `#clipboard` uses the same one.
 - 1 million mixed blocks: copied in 0.1 to 0.3 s, pasted in 0.6 to 2.7 s on a busy machine **[M]**.
 - Planned with large clipboards (11b); until then a clipboard has to fit into the memory, and those of absent players leave when half of it is used: every clipboard is written to its file. The memory, `clipboard.memory-mb` for all players together (64, WASM 16), is a cache over these files: the ones unused longest leave first, and a clipboard larger than the cache is read section by section.
