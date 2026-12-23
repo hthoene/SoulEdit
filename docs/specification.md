@@ -946,23 +946,23 @@ Deletes the chunks the selection touches from the world, so that they are genera
 
 ## 16. Navigation
 
-All `player`, `no undo` (except the block `/up` and `/ceil` place, which is an edit of its own). A free place is two blocks high, also for sneaking or small players, without blocks that stop movement, and never in lava or fire. Teleports keep the view direction and end a ride. The search only looks into loaded chunks.
+All `player`, `no undo` (except the block `/up` and `/ceil` place, which is an edit of its own). A free place is two blocks high, also for sneaking or small players, without blocks that stop movement, and never in lava or fire. The place right above the highest block of the world is one too. Teleports keep the view direction and end a ride. The search only looks into loaded chunks.
 
 > **`/unstuck`** (`/!`) · `souledit.navigation.unstuck` · core
 
-If the player is inside a block: moves to the next free place above. Not stuck: message, no move.
+If the player is inside a block, lava or fire: moves to the next free place above. Not stuck: message, no move.
 
 > **`/ascend [levels=1]`** (`/asc`), **`/descend [levels=1]`** (`/desc`) · `souledit.navigation.ascend`, `souledit.navigation.descend` · common
 
-Goes up or down by floors: to the next free place with solid ground in the same column. Fewer floors than asked: as far as possible, with the number. None: message.
+Goes up or down by floors: to the next free place with solid ground in the same column. What the feet are in, such as a slab, is no floor above. The message tells the number of floors; fewer than asked: as far as possible. None: message.
 
 > **`/ceil [clearance=0] [-f] [-g]`** · `souledit.navigation.ceil` · common
 
-Goes directly below the ceiling above, leaving `clearance` free blocks over the head. Holds the player with a glass block below the feet (`-g`), or by flight (`-f`), if they may fly; without a flag as `navigation.hold` says (`glass`). No ceiling: message.
+Goes directly below the ceiling above, leaving `clearance` free blocks over the head. Holds the player with a glass block below the feet (`-g`), or by flight (`-f`), if they may fly, otherwise with glass too; without a flag as `navigation.hold` says (`glass`, or `flight`). With both flags it is glass. Where the player can stand anyway, neither is needed. No ceiling, or too little room below it: message.
 
 > **`/up <distance> [-f] [-g]`** · `souledit.navigation.up` · common
 
-Goes straight up, at most to just below the first block in the way, then holds the player as `/ceil`. The glass is only placed in air and is one history entry.
+Goes straight up, at most to right above the highest block of the world, then holds the player as `/ceil`. A block in the way before that: message, no move. The glass is only placed in air and is one history entry. The player goes once it is there; if it may not be placed (protection, limits), they stay where they are and are told why.
 
 > **`/thru`** · `souledit.navigation.thru` · common
 
@@ -1148,6 +1148,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `//size` of very large round, polygonal and convex shapes: estimated, because counting would hold up the tick.
 - `convex` with points in one line or plane: one block thick, because hardly any block centre lies exactly on it.
 - `/unstuck`: the nearest free place above, not the highest of the column.
+- `/up` and `/ceil` where the glass may not be placed: the player stays, instead of falling from up there.
 - `//hollow 0`: the same as 1.
 - `//revolve` leaves out air, and the later copy wins where two overlap.
 - `//fall`: the pattern goes where a block left and none came to lie, not into all air.

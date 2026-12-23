@@ -141,7 +141,7 @@ fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
             let given = server.give(&item)?;
             server.send(vec![if given { done } else { full }]);
         }
-        Outcome::Move { world, to } => server.move_to(&world, to)?,
+        Outcome::Move(there) => server.go(there)?,
         Outcome::Later(job) => {
             let server = server.anywhere();
             scheduler::run_async(move || {

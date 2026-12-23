@@ -108,6 +108,7 @@ pub fn search(call: &Call<'_>, world: String, which: Which, at: BlockPos) -> Ans
         is_quiet: false,
         drops: false,
         recording: None,
+        then: None,
         tell: Some(tell),
     }))
 }

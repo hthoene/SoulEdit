@@ -9,6 +9,7 @@ import random
 import re
 import time
 import tomllib
+from functools import partial
 from threading import Thread
 
 from project import ROOT
@@ -327,15 +328,18 @@ def pickaxe(server, tester):
     player.leave()
 
 
+def goes_to(player, line, *to):
+    """Fails unless a line takes the player there."""
+    start = len(player.heard)
+    player.slowly(line)
+    at = [float(n) for n in player.wait_for("at", start, 5)]
+    assert at == list(to), f"{line}: at {at}"
+
+
 def walls(server, tester):
     player = builder(server, tester, name="Walker")
     server.ask("fill -2 -60 2 2 -58 3 stone", "filled")
-
-    def goes(line, *to):
-        start = len(player.heard)
-        player.slowly(line)
-        at = [float(n) for n in player.wait_for("at", start, 5)]
-        assert at == list(to), f"{line}: at {at}"
+    goes = partial(goes_to, player)
 
     player.slowly("look 0 0")
     goes("/thru", 0.5, -60, 4.5)
@@ -349,6 +353,35 @@ def walls(server, tester):
     # A left click on the ground: it goes to the block in view, not to the clicked one.
     goes("break 0 -1 0", 0.5, -57, 2.5)
     server.ask("fill -2 -60 2 2 -58 3 air", "filled")
+    player.leave()
+
+
+def heights(server, tester):
+    player = builder(server, tester, name="Climber")
+    server.ask("setblock 0 -50 0 stone", "Changed")
+
+    def goes(line, y):
+        goes_to(player, line, 0.5, y, 0.5)
+
+    goes("/up 3", -57)
+    expect(server, (0, -58, 0), "glass")
+    player.slowly("/undo")
+    expect(server, (0, -58, 0), "air")
+    # The stone is in the way: the player stays.
+    start = len(player.heard)
+    player.slowly("/up 9")
+    assert "in the way" in " ".join(player.wait_for("chat", start))
+    assert not any(words[0] == "at" for _, words in player.heard[start:])
+    goes("/ceil", -52)
+    expect(server, (0, -53, 0), "glass")
+    goes("/descend", -60)
+    goes("/ascend 2", -49)
+    server.ask("setblock 0 -49 0 stone", "Changed")
+    goes("/!", -48)
+    goes("/up 3 -f", -45)
+    assert "1b" in server.ask(f"data get entity {player.name} abilities.flying", "entity data")
+    stays(server, (0, -46, 0), "air")
+    server.ask("fill 0 -53 0 0 -49 0 air", "filled")
     player.leave()
 
 
@@ -468,6 +501,7 @@ CHECKS = [
     ("tools", tools),
     ("the super pickaxe", pickaxe),
     ("/thru and /jumpto", walls),
+    ("/up, /ceil, /ascend, /descend and /unstuck", heights),
     ("shapes, formulas, plants and ores", generation),
 ]
 
