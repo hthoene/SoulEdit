@@ -298,6 +298,12 @@ impl Sessions {
         }))
     }
 
+    /// The session of a sender if it is in memory and can be used, for questions about anybody.
+    pub fn ready(&self, sender: Sender) -> Option<Arc<Slot>> {
+        let slot = self.read().get(&sender).cloned();
+        slot.filter(|slot| slot.is_ready())
+    }
+
     /// A player comes, or the console starts: [`load`](Self::load) has to follow.
     pub fn join(&self, sender: Sender) -> Arc<Slot> {
         let slot = self.get(sender);

@@ -10,6 +10,7 @@
 pub mod blocks;
 mod click;
 pub mod edit;
+pub mod exchange;
 mod host;
 pub mod limits;
 pub mod mobs;
