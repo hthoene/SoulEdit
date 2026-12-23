@@ -455,6 +455,30 @@ def network(bench):
     bench.discard()
 
 
+def schematics(bench):
+    """A building of 10 million mixed blocks into a file, back into the clipboard and into the
+    world."""
+    server = bench.server(probe=True, solid=True)
+    select(server, SMALL)
+    run(server, "//set stone,dirt,oak_planks,andesite,diorite")
+    server.ask("//placement pos1", "position")
+    done = r"in your clipboard|is saved"
+    server.ask("//copy", done, 300)
+
+    def seconds(command):
+        start = time.monotonic()
+        server.ask(command, f"{done}|{CHANGED}", 300)
+        return time.monotonic() - start
+
+    for command in ("/schem save big -f", "/schem load big", "//paste -o"):
+        server.settle()
+        edit = server.measure(lambda: seconds(command))
+        bench.record("schematic", f"{command}: time", edit.answer)
+        bench.record("schematic", f"{command}: longest tick", edit.tick_max)
+        bench.record("schematic", f"{command}: peak above before", edit.peak)
+    bench.discard()
+
+
 def wide_edits(bench, name, settings=None):
     """T1 and T6, and a move over itself, which keeps old content until it is read."""
     server = bench.server(probe=True, settings=settings, solid=True)
@@ -487,6 +511,7 @@ RUNS = {
     "brushes-beside": brushes_beside,
     "idle": idle,
     "network": network,
+    "schematics": schematics,
     "memory-bounds": memory_bounds,
     "engine-bounds": engine_bounds,
 }
@@ -534,5 +559,4 @@ PROVISIONAL = ("T1", "T1 (grass)", "T2", "T3", "T3 (T2)", "T6", "T6 (T2)", "T7",
 # Scenarios that wait for a feature, by work package.
 OPEN = [
     ("bounds", "//deform over tens of millions of blocks", "13"),
-    ("load", "//schem load and //paste of a large file", "12"),
 ]

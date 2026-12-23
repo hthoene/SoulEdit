@@ -363,7 +363,7 @@ flowchart LR
 | History | the record being written | pool, flushed at the latest every 16 MiB |
 | Undo and redo | records on their way from file to world | pool |
 | Clipboard | packed sections; later larger ones on disk with a cache | 64 MiB for all players together (WASM 16), 4.4 |
-| Schematics | streams, never the whole file | 1 MiB per running load or save |
+| Schematics | streams, never the whole file | 1 MiB per running load or save, one per player |
 | Brush | its box, at most 32,768 positions plus reach | below 1 MiB, pool, always guaranteed |
 | Block tables | facts, names and properties of all states | 4 MiB **[A]**, once |
 | Player without activity | session with bindings and settings | 16 KiB **[A]**; offline players: nothing, only files |
@@ -504,7 +504,15 @@ Since Minecraft 26.4 the server keeps biomes **per block**. `chunks::write` acce
 
 ### 4.5 Schematics
 
-A format is a reader and a writer over a stream, with the clipboard's sections as source or target: nothing has to be unpacked as a whole. Every length from a file is checked against the limits before memory is reserved, also after unpacking. The version of the data decides about upgrading: same version loads directly; older ones need **[S8]**. `.schematic` uses a table of old block numbers that we derive ourselves from public documentation; the same table serves `query`, `type` and `data` in expressions.
+A format is a reader and a writer over a stream, with the clipboard's sections as source or target: nothing has to be unpacked as a whole. Every length from a file is checked against the limits before memory is reserved, also after unpacking.
+
+- **Two passes.** The first keeps only the small values of a file, its *outline*: a format recognises its files from it and finds sizes, version and palettes wherever they stand, since the order of values in a file is free. The second reads the content. A palette that comes behind its blocks costs nothing extra: sections hold the file's own numbers until they are packed.
+- **Steps.** Loading and saving are state machines whose steps take a millisecond or less (at most 32 KiB unpacked or 32 sections). The commands hand them on as a `Task`; the plugin works through it in the background in slices of 20 ms, WASM 2 ms, and edits go first.
+- **Memory:** below 0.5 MiB while saving; while loading the clipboard itself, counted in the memory of all clipboards, and as little beside it. No file is read beyond 8 GiB unpacked.
+- **10 million mixed blocks**, a file of 3.6 MB: saved in 0.2 s, loaded in 0.3 s; WASM 0.3 and 0.6 s. No tick took longer because of it **[M]**.
+- **Files:** a new one is written beside its place, synced and then renamed. Who has saved which file stands in `owners.json` of the same folder, read only when somebody saves, moves or deletes.
+
+The version of the data decides about upgrading: same version loads directly; older ones need **[S8]**. `.schematic` uses a table of old block numbers that we derive ourselves from public documentation; the same table serves `query`, `type` and `data` in expressions.
 
 ---
 
