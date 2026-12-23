@@ -5,8 +5,11 @@ use crate::common::config::Reader;
 /// The largest limit; stands for none.
 pub const UNLIMITED: u64 = u64::MAX;
 
-/// The permission without which the limits apply.
+/// The permission that lifts all limits but [`ALWAYS`].
 pub const UNRESTRICTED: &str = "souledit.limit.unrestricted";
+
+/// Hold for everybody: nobody looks after what is left on the disk.
+const ALWAYS: [Limit; 2] = [Limit::HistoryDays, Limit::HistoryMb];
 
 macro_rules! limits {
     ($($(#[$meta:meta])* $name:ident $key:literal = $default:literal,)*) => {
@@ -102,14 +105,18 @@ impl LimitGroups {
 
     /// The most generous limits of all groups for which `may` finds the permission.
     pub fn of(&self, may: impl Fn(&str) -> bool) -> Limits {
-        if may(UNRESTRICTED) {
-            return Limits([UNLIMITED; KEYS.len()]);
-        }
         let mut limits = self.default;
         for (_, group) in self.groups.iter().filter(|(node, _)| may(node)) {
             for (value, other) in limits.0.iter_mut().zip(group.0) {
                 *value = other.max(*value);
             }
+        }
+        if may(UNRESTRICTED) {
+            let mut lifted = Limits([UNLIMITED; KEYS.len()]);
+            for limit in ALWAYS {
+                lifted.0[limit as usize] = limits.get(limit);
+            }
+            return lifted;
         }
         limits
     }
@@ -121,7 +128,7 @@ mod tests {
 
     #[test]
     fn the_most_generous_group_counts() {
-        let text = "limits.default.max-radius = 50\nlimits.a.max-radius = 9\nlimits.a.max-points = 30\nlimits.b.max-changes = -1";
+        let text = "limits.default.max-radius = 50\nlimits.a.max-radius = 9\nlimits.a.max-points = 30\nlimits.a.max-history-days = 30\nlimits.b.max-changes = -1";
         let mut reader = Reader::new("", text);
         let mut groups = LimitGroups::default();
         groups.read(&mut reader);
@@ -138,6 +145,12 @@ mod tests {
             [50, 30, UNLIMITED]
         );
         assert_eq!(values(&[UNRESTRICTED]), [UNLIMITED; 3]);
+        let history = |granted: &[&str]| {
+            let limits = groups.of(|node| granted.contains(&node));
+            [Limit::HistoryDays, Limit::HistoryMb].map(|limit| limits.get(limit))
+        };
+        assert_eq!(history(&[UNRESTRICTED]), [7, 1_024]);
+        assert_eq!(history(&[UNRESTRICTED, "souledit.limit.a"]), [30, 1_024]);
     }
 
     #[test]

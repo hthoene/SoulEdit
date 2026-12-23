@@ -107,6 +107,7 @@ fn record(case: &Case, history: &History<Folder>, tables: &Tables) {
     let summary = Summary {
         end: End::Done,
         changed: case.changed,
+        left_out: 0,
         not_loaded: 0,
         took_ns: 0,
     };
@@ -174,7 +175,7 @@ fn history(c: &mut Criterion) {
         let mut new: Vec<_> = heights.map(SectionContent::keep).collect();
         group.bench_function(format!("undo_{}", case.name), |b| {
             b.iter(|| {
-                let replay = history.replay(Direction::Undo, &tables, None);
+                let replay = history.replay(Direction::Undo, &tables);
                 let replay = replay.expect("a whole file").expect("an edit");
                 let Operation::Column(operation) = &replay.operation else {
                     return;

@@ -2,20 +2,18 @@
 
 use souledit_core::common::pos::SectionPos;
 use souledit_core::common::section::BlockSet;
-use souledit_core::mask::Mask;
-use souledit_core::op::Reach;
-use souledit_core::world::OldWorld;
+use souledit_core::engine::Allowed;
 use soulshale_plugin::services::{self, Action, Contract};
 use soulshale_plugin::{BlockPos, Uuid, World};
 
 /// The blocks a player may break and place.
 #[derive(Clone, Copy, Debug)]
-pub struct Allowed {
+pub struct Protection {
     player: Uuid,
     world: World,
 }
 
-impl Allowed {
+impl Protection {
     /// `None` if no plugin protects anything.
     pub fn of(player: Uuid, world: World) -> Option<Self> {
         let providers = services::providers(Contract::Protection);
@@ -28,12 +26,8 @@ impl Allowed {
     }
 }
 
-impl Mask for Allowed {
-    fn reach(&self) -> Reach {
-        Reach::NONE
-    }
-
-    fn retain(&self, at: SectionPos, _: &dyn OldWorld, set: &mut BlockSet) {
+impl Allowed for Protection {
+    fn retain(&self, at: SectionPos, set: &mut BlockSet) {
         let allowed = set.iter().filter(|&block| {
             let at = at.block(block);
             let (x, y, z) = (at.x, at.y, at.z);

@@ -1,6 +1,6 @@
 //! Everything a section holds, and a store of reused buffers for it.
 
-use super::Section;
+use super::{BlockSet, Section};
 use crate::common::biome::BiomeId;
 use crate::common::nbt::EncodedCompound;
 use crate::common::pos::BlockIndex;
@@ -57,6 +57,26 @@ impl SectionContent {
             biomes.fill(BiomeId::KEEP);
             biomes
         })
+    }
+
+    /// Where biomes are to be written that `old` does not have.
+    pub fn differing_biomes(&self, old: &Self) -> BlockSet {
+        let Some(new) = &self.biomes else {
+            return BlockSet::EMPTY;
+        };
+        let mut set = new.blocks_where(|biome| biome != BiomeId::KEEP);
+        let Some(old) = &old.biomes else {
+            return set;
+        };
+        if let (Some(new), Some(old)) = (new.as_uniform(), old.as_uniform())
+            && new == old
+        {
+            return BlockSet::EMPTY;
+        }
+        let same = set.iter().filter(|&at| new.get(at) == old.get(at));
+        let same: BlockSet = same.collect();
+        set.subtract(&same);
+        set
     }
 
     /// Turns it into [`keep`](Self::keep) without giving memory back.

@@ -11,13 +11,12 @@ use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::{DataVersion, Fact, StateId, StateTable, StateTableBuilder};
 use crate::common::testing::{Rng, block_states};
 use crate::engine::{
-    Edit, End, Engine, Executor, Failure, Memory, Piece, RecordError, Recorder, SessionId,
+    Allowed, Edit, End, Engine, Executor, Failure, Memory, Piece, RecordError, Recorder, SessionId,
     Settings, Summary, Urgency,
 };
 use crate::history::{
     Direction, EditInfo, Folder, History, HistoryError, KeepLimits, Storage, Tables,
 };
-use crate::mask::Mask;
 use crate::op::{BlockOperation, Operation, Reach};
 use crate::sim::{SimClock, SimDisk, SimExecutor, SimWorld, states};
 use crate::world::{Entity, OldWorld};
@@ -33,6 +32,7 @@ const ALL: KeepLimits = KeepLimits {
 const DONE: Summary = Summary {
     end: End::Done,
     changed: 0,
+    left_out: 0,
     not_loaded: 0,
     took_ns: 0,
 };
@@ -238,11 +238,21 @@ impl Sim {
     }
 
     fn submit(&mut self, operation: Operation, recorder: Box<dyn Recorder>) {
+        self.submit_allowed(operation, recorder, None);
+    }
+
+    fn submit_allowed(
+        &mut self,
+        operation: Operation,
+        recorder: Box<dyn Recorder>,
+        allowed: Option<Box<dyn Allowed>>,
+    ) {
         self.engine.submit(Edit {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation,
             limit: None,
+            allowed,
             recorder: Some(recorder),
         });
     }
@@ -286,25 +296,23 @@ impl Sim {
         self.finish()
     }
 
-    /// Answers the summary and the number of positions left out.
     fn replay(
         &mut self,
         direction: Direction,
-        allowed: Option<Box<dyn Mask>>,
-    ) -> Result<Option<(Summary, u64)>, HistoryError> {
-        let replay = self.history.replay(direction, &self.tables, allowed)?;
+        allowed: Option<Box<dyn Allowed>>,
+    ) -> Result<Option<Summary>, HistoryError> {
+        let replay = self.history.replay(direction, &self.tables)?;
         Ok(replay.map(|replay| {
             assert_eq!(replay.info.world, "minecraft:overworld");
-            self.submit(replay.operation, replay.recorder);
-            let summary = self.finish();
-            (summary, replay.left_out.count())
+            self.submit_allowed(replay.operation, replay.recorder, allowed);
+            self.finish()
         }))
     }
 
     #[track_caller]
     fn done(&mut self, direction: Direction) -> bool {
         match self.replay(direction, None).unwrap() {
-            Some((summary, _)) => {
+            Some(summary) => {
                 assert_eq!(summary.end, End::Done);
                 true
             }
@@ -423,7 +431,7 @@ fn script(sim: &mut Sim) {
         area([10, 0, 0], [31, 31, 20]),
     ];
     let edit = |sim: &mut Sim, at: usize| sim.edit(areas[at % 3], at as u64).end == End::Done;
-    let replay = |sim: &mut Sim, direction| matches!(sim.replay(direction, None), Ok(Some((summary, _))) if summary.end == End::Done);
+    let replay = |sim: &mut Sim, direction| matches!(sim.replay(direction, None), Ok(Some(summary)) if summary.end == End::Done);
     let _ = edit(sim, 0)
         && edit(sim, 1)
         && replay(sim, Undo)
@@ -566,7 +574,7 @@ fn a_file_cut_anywhere_is_read_up_to_its_last_whole_record() {
         entries += usize::from(entry.is_some());
         if let Some(entry) = entry {
             assert!(entry.bytes <= length as u64 && !entry.is_complete);
-            assert!(history.replay(Undo, &sim.tables, None).unwrap().is_some());
+            assert!(history.replay(Undo, &sim.tables).unwrap().is_some());
         } else {
             assert_eq!(disk.names().unwrap(), [""; 0], "length {length}");
         }
@@ -585,12 +593,8 @@ fn a_file_cut_anywhere_is_read_up_to_its_last_whole_record() {
 #[derive(Debug)]
 struct Outside(BlockBox);
 
-impl Mask for Outside {
-    fn reach(&self) -> Reach {
-        Reach::NONE
-    }
-
-    fn retain(&self, at: SectionPos, _: &dyn OldWorld, set: &mut BlockSet) {
+impl Allowed for Outside {
+    fn retain(&self, at: SectionPos, set: &mut BlockSet) {
         set.subtract(&BlockSet::from_box(at, &self.0));
     }
 }
@@ -602,9 +606,9 @@ fn protected_positions_are_left_out_counted_and_not_forgotten() {
     sim.edit(area([0, 0, 0], [31, 31, 31]), 2);
     let edited = cells(&sim.world);
     let protected = area([10, 4, 10], [20, 20, 20]);
-    let allowed = || Some(Box::new(Outside(protected)) as Box<dyn Mask>);
+    let allowed = || Some(Box::new(Outside(protected)) as Box<dyn Allowed>);
 
-    let (summary, left_out) = sim.replay(Undo, allowed()).unwrap().unwrap();
+    let summary = sim.replay(Undo, allowed()).unwrap().unwrap();
     let mut expected = start.clone();
     let mut count = 0;
     for at in all_blocks()
@@ -616,13 +620,13 @@ fn protected_positions_are_left_out_counted_and_not_forgotten() {
         expected.blocks[at] = block.clone();
         expected.biomes[at] = biome;
     }
-    assert_eq!((summary.end, left_out), (End::Done, count));
+    assert_eq!((summary.end, summary.left_out), (End::Done, count));
     assert_world(&sim, &expected, "undo");
     assert_eq!(sim.history.next(Undo), None);
 
     // Repeating it has nothing to do there, and later all of it can be taken back.
-    let (_, left_out) = sim.replay(Redo, allowed()).unwrap().unwrap();
-    assert_eq!(left_out, 0);
+    let summary = sim.replay(Redo, allowed()).unwrap().unwrap();
+    assert_eq!(summary.left_out, 0);
     assert_world(&sim, &edited, "redo");
     assert!(sim.done(Undo));
     assert_world(&sim, &start, "undo without protection");
@@ -641,7 +645,7 @@ fn a_cancelled_undo_goes_on_with_the_next_one() {
             assert!(sim.done(Undo));
         }
         let before = cells(&sim.world);
-        let replay = sim.history.replay(direction, &sim.tables, None);
+        let replay = sim.history.replay(direction, &sim.tables);
         let replay = replay.unwrap().unwrap();
         sim.submit(replay.operation, replay.recorder);
         while cells(&sim.world) == before {
@@ -831,7 +835,7 @@ fn files_hold_names_so_other_numbers_after_an_update_do_not_matter() {
     assert_eq!(cells(&after.world).blocks, expected);
 
     let removed = tables(table(&["minecraft:air", "minecraft:stone"]));
-    let result = after.history.replay(Undo, &removed, None);
+    let result = after.history.replay(Undo, &removed);
     assert!(matches!(result, Err(HistoryError::UnknownName(name)) if name == "minecraft:sand"));
     assert!(after.history.next(Undo).is_some());
 }
@@ -853,22 +857,14 @@ fn entities_come_back_with_their_data() {
         .unwrap();
     recorder.finish(&DONE, &[]).unwrap();
     let [added, removed] = [vec![entity(1)], vec![entity(2), entity(3)]];
-    let mut undo = sim
-        .history
-        .replay(Undo, &sim.tables, None)
-        .unwrap()
-        .unwrap();
+    let mut undo = sim.history.replay(Undo, &sim.tables).unwrap().unwrap();
     assert_eq!(undo.entities.parts(), 1);
     assert_eq!(
         undo.entities.read(0).unwrap(),
         [added.clone(), removed.clone()]
     );
     undo.recorder.finish(&DONE, &[]).unwrap();
-    let redo = sim
-        .history
-        .replay(Redo, &sim.tables, None)
-        .unwrap()
-        .unwrap();
+    let redo = sim.history.replay(Redo, &sim.tables).unwrap().unwrap();
     assert_eq!(redo.entities.read(0).unwrap(), [removed, added]);
 }
 
@@ -887,7 +883,7 @@ fn a_real_folder_keeps_the_history() {
     let again = History::open(Folder::new(&path)).unwrap();
     assert_eq!(again.entries(), history.entries());
     assert_eq!(again.info(2).unwrap().command, "//scatter");
-    let undo = again.replay(Undo, &sim.tables, None).unwrap().unwrap();
+    let undo = again.replay(Undo, &sim.tables).unwrap().unwrap();
     assert_eq!(undo.info.id, 1);
     drop(undo);
     again.clear().unwrap();

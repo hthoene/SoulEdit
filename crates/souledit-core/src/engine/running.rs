@@ -13,7 +13,7 @@ use super::memory::Memory;
 use super::plan::{ChunkArea, Plan, Position};
 use super::view::{Grid, OldColumn, View};
 use super::{
-    Edit, EditId, End, Executor, Failure, Progress, Recorder, SessionId, Summary, Urgency,
+    Allowed, Edit, EditId, End, Executor, Failure, Progress, Recorder, SessionId, Summary, Urgency,
 };
 use crate::common::biome::BiomeId;
 use crate::common::pos::{ChunkPos, SECTION_BLOCKS, SectionPos};
@@ -62,6 +62,7 @@ pub(super) struct Running {
     operation: Arc<Operation>,
     /// Only if its chunks have to be computed one after another.
     in_order: Option<Arc<Queue>>,
+    allowed: Option<Arc<dyn Allowed>>,
     plan: Plan,
     position: Position,
     /// Chunks to go through; fewer than planned once the limit is reached.
@@ -102,6 +103,7 @@ pub(super) struct Running {
 
     counted: u64,
     changed: u64,
+    left_out: u64,
     not_loaded: u64,
     started_ns: u64,
 }
@@ -173,6 +175,7 @@ impl Running {
             spent_ns: 0,
             in_order: edit.operation.reach().in_order.then(Arc::default),
             operation: Arc::new(edit.operation),
+            allowed: edit.allowed.map(Arc::from),
             position: Position::default(),
             chunks: plan.len(),
             limit: edit.limit,
@@ -199,6 +202,7 @@ impl Running {
             chunk_units: sections * units(4096),
             counted: 0,
             changed: 0,
+            left_out: 0,
             not_loaded: 0,
             started_ns,
             plan,
@@ -345,6 +349,7 @@ impl Running {
             number,
             chunk,
             operation: Arc::clone(&self.operation),
+            allowed: self.allowed.clone(),
             cancelled: Arc::clone(&self.cancelled),
             view,
             permit: tools.memory.take(new.len() * SECTION_BYTES),
@@ -636,6 +641,7 @@ impl Running {
 
     fn written<E: Executor>(&mut self, tools: &mut Tools<E>, column: Column) {
         self.position.written += 1;
+        self.left_out += u64::from(column.left_out);
         tools.give_column(column);
     }
 
@@ -685,6 +691,7 @@ impl Running {
                 None => End::Done,
             },
             changed: self.changed,
+            left_out: self.left_out,
             not_loaded: self.not_loaded,
             took_ns: tools.executor.now_ns() - self.started_ns,
         };

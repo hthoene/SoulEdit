@@ -182,6 +182,7 @@ impl Home {
                     urgency: start.urgency,
                     operation: start.operation,
                     limit: start.limit,
+                    allowed: start.allowed,
                     recorder: start.recorder,
                 });
                 self.listeners.insert(id, listener);

@@ -507,6 +507,7 @@ mod tests {
     const DONE: Summary = Summary {
         end: End::Done,
         changed: 0,
+        left_out: 0,
         not_loaded: 0,
         took_ns: 1,
     };

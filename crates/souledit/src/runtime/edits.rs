@@ -243,6 +243,7 @@ const fn nothing(end: End) -> Summary {
     Summary {
         end,
         changed: 0,
+        left_out: 0,
         not_loaded: 0,
         took_ns: 0,
     }
