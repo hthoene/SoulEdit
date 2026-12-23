@@ -56,6 +56,14 @@ impl Call<'_> {
         own.map_or(groups, |own| own.min(groups))
     }
 
+    /// The id of the world the command works in: that of `//world` or the one the sender is in.
+    pub fn world(&self) -> Result<String, Message> {
+        let chosen = self.session.with(|session| session.world.clone());
+        chosen
+            .or_else(|| self.host.world())
+            .ok_or_else(|| Message::new("common.needs-world"))
+    }
+
     /// Lets a command go on only after `//confirm`. `why` says what is about to happen.
     pub fn confirm(&self, why: impl FnOnce() -> Message) -> Result<(), Failure> {
         if self.confirmed {

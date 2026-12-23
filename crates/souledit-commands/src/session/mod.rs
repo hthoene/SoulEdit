@@ -1,11 +1,13 @@
 //! What SoulEdit remembers about each player and the console.
 
+mod selection;
 mod store;
 
 use serde::{Deserialize, Serialize};
 
 use crate::Command;
 
+pub use selection::{Selection, Selections, Which};
 pub use store::{Sessions, Slot};
 
 /// Who types commands and has a session.
@@ -37,6 +39,8 @@ pub struct Session {
     pub change_limit: Option<u64>,
     /// The id of the world commands work in; `None` for the player's own.
     pub world: Option<String>,
+    /// What is selected in each world.
+    pub selections: Selections,
     /// The command that waits for `//confirm`.
     #[serde(skip)]
     pub waiting: Option<Waiting>,

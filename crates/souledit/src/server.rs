@@ -98,18 +98,31 @@ impl Caller for Server {
 
     fn worlds(&self) -> Vec<WorldName> {
         let worlds = World::all().unwrap_or_default();
-        let names = worlds.iter().filter_map(|world| {
-            let names = raw::strings(|name| {
-                world.info(|info| {
-                    name(&info.dimension);
-                    name(&info.folder);
-                })
-            });
-            let [id, folder] = names.ok()?.try_into().ok()?;
-            Some(WorldName { id, folder })
-        });
-        names.collect()
+        worlds.into_iter().filter_map(name).collect()
     }
+}
+
+/// A world by the number `input` makes of it for command blocks.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the number holds two of 32 bits"
+)]
+fn handle(world: u64) -> WorldHandle {
+    WorldHandle {
+        index: (world >> 32) as u32,
+        generation: world as u32,
+    }
+}
+
+fn name(world: World) -> Option<WorldName> {
+    let names = raw::strings(|name| {
+        world.info(|info| {
+            name(&info.dimension);
+            name(&info.folder);
+        })
+    });
+    let [id, folder] = names.ok()?.try_into().ok()?;
+    Some(WorldName { id, folder })
 }
 
 /// The block a position is in.
@@ -138,6 +151,14 @@ impl Host for Server {
         // The console may do everything, and so may command blocks once they are switched on.
         self.player()
             .is_none_or(|player| player.has_permission(node).unwrap_or(false))
+    }
+
+    fn world(&self) -> Option<String> {
+        let world = match self.sender {
+            Sender::Block(world, _) => handle(world),
+            _ => self.player()?.position().ok()?.world,
+        };
+        name(World(world)).map(|world| world.id)
     }
 
     fn now_ms(&self) -> u64 {

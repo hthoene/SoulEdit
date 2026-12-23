@@ -117,6 +117,10 @@ impl Host for Server {
         !self.denied.contains(&node)
     }
 
+    fn world(&self) -> Option<String> {
+        matches!(self.sender, Sender::Player(_)).then(|| "minecraft:overworld".to_owned())
+    }
+
     fn now_ms(&self) -> u64 {
         self.now_ms
     }
