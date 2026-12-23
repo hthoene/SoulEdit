@@ -9,6 +9,7 @@
 - `//help` lists the commands and explains each one; `/searchitem` finds blocks and items.
 - `//wand` gives the selection wand; `//pos1`, `//pos2`, `//pos`, `//hpos1`, `//hpos2` and `//chunk` select without it. `/toggleeditwand` switches the wand off and on.
 - `//sel` switches between cuboid, extend, poly, ellipsoid, sphere, cyl, convex and fuzzy; `//expand`, `//contract`, `//shift`, `//outset` and `//inset` change the selection, `//size` describes it. The shape `fuzzy` selects all connected blocks of the clicked kind or, as `fuzzy=<mask>`, all that match.
+- `//count` counts the blocks of the selection that match a mask, `//distr` lists which blocks it is made of, with `-c` those of the clipboard, and `//trim` shrinks it to what is built there. They load the chunks they need, without generating new ones.
 - `/undo` and `/redo` take edits back and repeat them, several at once with `/undo 5`, also after a restart of the server. The contents of chests are kept. `/clearhistory` deletes the history. With `//fast on` edits cannot be undone. `max-history-days` and `max-history-mb` hold for operators and the console too.
 - Edits load the chunks they need by themselves, without holding up ticks, and generate those that never were; `chunks.generate-missing = false` leaves them out.
 - Edits, undo and redo leave protected areas untouched when a protection plugin is installed, and tell you how many blocks were skipped. `region-restrictions` in `config.toml` switches this off, `souledit.bypass.regions` skips it for a player.

@@ -26,7 +26,7 @@ impl FoundBlocks {
         for (section, blocks) in sections {
             if let Some(found) = &mut found {
                 found.add(section, &blocks);
-            } else if let Some(bounds) = extent(section, &blocks) {
+            } else if let Some(bounds) = blocks.extent(section) {
                 let mut start = Self {
                     sections: HashMap::new(),
                     bounds,
@@ -41,7 +41,7 @@ impl FoundBlocks {
 
     /// Adds blocks of one section.
     pub fn add(&mut self, section: SectionPos, blocks: &BlockSet) {
-        let Some(extent) = extent(section, blocks) else {
+        let Some(extent) = blocks.extent(section) else {
             return;
         };
         self.bounds = self.bounds.union(&extent);
@@ -95,35 +95,6 @@ impl std::fmt::Debug for FoundBlocks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "FoundBlocks({} in {:?})", self.volume, self.bounds)
     }
-}
-
-/// The smallest box around the blocks of a section.
-#[allow(
-    clippy::cast_possible_wrap,
-    reason = "numbers of bits and rows in a section"
-)]
-fn extent(section: SectionPos, blocks: &BlockSet) -> Option<BlockBox> {
-    let (mut columns, mut rows, mut layers) = (0_u64, 0_u16, 0_u16);
-    for (y, layer) in blocks.words().as_chunks::<4>().0.iter().enumerate() {
-        for (z, word) in layer.iter().enumerate() {
-            columns |= word;
-            for row in 0..4 {
-                rows |= u16::from(word >> (row * 16) & 0xffff != 0) << (z * 4 + row);
-            }
-        }
-        layers |= u16::from(layer.iter().any(|&word| word != 0)) << y;
-    }
-    let columns = columns | columns >> 32;
-    let columns = columns | columns >> 16;
-    #[allow(clippy::cast_possible_truncation, reason = "all rows are joined there")]
-    let columns = columns as u16;
-    if columns == 0 {
-        return None;
-    }
-    let first = section.bounds().min();
-    let low = [columns, layers, rows].map(|bits| bits.trailing_zeros() as i32);
-    let high = [columns, layers, rows].map(|bits| 15 - bits.leading_zeros() as i32);
-    Some(BlockBox::new(first.offset(low), first.offset(high)))
 }
 
 impl Shape for FoundBlocks {
