@@ -470,11 +470,14 @@ def schematics(bench):
         server.ask(command, f"{done}|{CHANGED}", 300)
         return time.monotonic() - start
 
+    server.settle()
+    bench.record("schematic", "without: longest", server.measure(lambda: time.sleep(3)).tick_max)
     for command in ("/schem save big -f", "/schem load big", "//paste -o"):
         server.settle()
         edit = server.measure(lambda: seconds(command))
         bench.record("schematic", f"{command}: time", edit.answer)
-        bench.record("schematic", f"{command}: longest tick", edit.tick_max)
+        bench.record("schematic", f"{command}: longest", edit.tick_max)
+        bench.record("schematic", f"{command}: longest on the processor", edit.work_max)
         bench.record("schematic", f"{command}: peak above before", edit.peak)
     bench.discard()
 
