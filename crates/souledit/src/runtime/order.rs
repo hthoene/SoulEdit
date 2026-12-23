@@ -22,7 +22,6 @@ pub enum Work {
     /// This edit.
     Ready(Start),
     /// The edit that a background job answers, or none.
-    #[expect(dead_code, reason = "undo and redo start this way")]
     Prepare(Prepare),
 }
 

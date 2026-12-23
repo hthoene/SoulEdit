@@ -137,7 +137,7 @@ These apply to every edit; entries only name what differs.
 | Forbidden block in a pattern (`blocks.disallowed`) | Error before the edit; `souledit.anyblock` allows it. |
 | Console without `//world` | Error that names `//world <world>`. |
 | Console and a `player` command | Error: needs a player in the game. |
-| Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. |
+| Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. Their history has the limits of `limits.default` and ends with the next start of the server. |
 | Permission missing | The command does not appear in suggestions and answers as unknown to that player. |
 
 ### 2.9 Limits
@@ -371,7 +371,7 @@ Two statements need the `;` between them unless the first ends with `}`. The val
 - **Random:** `random()` in [0, 1), `randint(n)` whole number in [0, n). Both follow rule 2 of section 2.6.
 - **Noise:** `perlin(seed,x,y,z,frequency,octaves,persistence)`, `voronoi(seed,x,y,z,frequency)`, `ridgedmulti(seed,x,y,z,frequency,octaves)`. Our own implementations: values lie in the usual range but are not number for number those of other programs.
 - **World:** `query(x,y,z,type,data)`, `queryRel(dx,dy,dz,type,data)`, `queryAbs(x,y,z,type,data)` return whether the block has this pre-1.13 number and data value; -1 matches everything; a variable given for `type` or `data` receives the value, and one that was not assigned before matches everything. The coordinates of `query` are those of the expression, `queryAbs` always takes those of the world. Blocks without an old number report -1 for both. So does `data` for blocks whose data value only told how they stood (stairs, doors, torches …). Air is 0, also above and below the world. Blocks can be at most 128 blocks away.
-- **Memory:** `megabuf(i)`, `megabuf(i,v)` and `closest(x,y,z,index,count,stride)` on a buffer of 65,536 numbers per evaluation; another index is an error. `closest` gives the index of the nearest point, -1 if `count` is 0. The variants with `g` in front (`gmegabuf`, `gclosest`) share a buffer for the whole edit; because the engine computes in parallel, an expression that writes to it is computed on one thread.
+- **Memory:** `megabuf(i)`, `megabuf(i,v)` and `closest(x,y,z,index,count,stride)` on a buffer of 65,536 numbers per evaluation; another index is an error. `closest` gives the index of the nearest point, -1 if `count` is 0. The variants with `g` in front (`gmegabuf`, `gclosest`) share a buffer for the whole edit; an edit with such an expression is computed section by section in a fixed order, so it gives the same result on every run.
 
 ### 5.4 Limits
 
@@ -971,7 +971,7 @@ History holds for each edit: time, command, world, box, the old and new content 
 
 > **`/undo [times=1] [player]`** · `souledit.history.undo`, for others `souledit.history.undo.others` · core · any · no undo
 
-Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back. `history.respect-regions = false` switches this off, `souledit.bypass.regions` skips it, and without a protection plugin nothing is asked. Fewer edits than asked: all there are, with the number. Edits in other worlds are undone there. An undo can be cancelled and continued with a further `//undo`.
+Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back. `history.respect-regions = false` switches this off, `souledit.bypass.regions` skips it, and without a protection plugin nothing is asked. Fewer edits than asked: all there are, with the number. `times` is at most 10,000; all of them have one result message, and the first error ends them. Edits in other worlds are undone there; while that world is not loaded, the command says so and changes nothing. An undo can be cancelled and continued with a further `//undo`.
 
 > **`/redo [times=1] [player]`** · `souledit.history.redo`, `souledit.history.redo.others` · core · any · no undo
 
@@ -980,6 +980,8 @@ Repeats edits taken back, with exactly the same content and the same rule for pr
 > **`/clearhistory [player]`** · `souledit.history.clear`, `souledit.history.clear.others` · common · any · not undoable
 
 Deletes the history, on disk too. Waits for running edits.
+
+With a player's name, all three wait among the edits of that player, who has to be online.
 
 > **`//history [player] [-p <page>]`** · `souledit.history.list`, `souledit.history.list.others` · rare · any · no undo
 

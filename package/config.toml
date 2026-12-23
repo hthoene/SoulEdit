@@ -30,6 +30,11 @@ neighbors = false
 # "side-effects" keeps the history and leaves out all side effects of //perf.
 mode = "no-history"
 
+[history]
+# Whether //undo and //redo leave out blocks in protected areas that the player may not edit now.
+# The permission souledit.bypass.regions has the same effect as false for a single player.
+respect-regions = true
+
 [engine]
 # Milliseconds per tick and world that edits may take on the world's thread. The server needs about
 # as much again on other threads, to compute light and to send the blocks.

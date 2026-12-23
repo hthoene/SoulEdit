@@ -5,7 +5,7 @@
 //! stopped before, is found out from the files.
 
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::bytes::Bytes;
 use super::file::{Contents, Ending, Journal};
@@ -33,6 +33,17 @@ const SPARE_LINES: usize = 256;
 /// The history of a session. Copies share it.
 #[derive(Debug)]
 pub struct History<S>(Arc<Shared<S>>);
+
+/// A history that lasts only as long as somebody else uses it.
+#[derive(Debug)]
+pub struct WeakHistory<S>(Weak<Shared<S>>);
+
+impl<S> WeakHistory<S> {
+    /// The history, if it is still in use.
+    pub fn upgrade(&self) -> Option<History<S>> {
+        self.0.upgrade().map(History)
+    }
+}
 
 #[derive(Debug)]
 struct Shared<S> {
@@ -136,6 +147,11 @@ impl<S> Clone for History<S> {
 }
 
 impl<S: Storage> History<S> {
+    /// For whoever has to find it again while it is in use: a folder must not be opened twice.
+    pub fn downgrade(&self) -> WeakHistory<S> {
+        WeakHistory(Arc::downgrade(&self.0))
+    }
+
     /// Reads which edits there are. Edits during which the server stopped are part of it as far
     /// as they were recorded. Touches files.
     pub fn open(storage: S) -> Result<Self, HistoryError> {

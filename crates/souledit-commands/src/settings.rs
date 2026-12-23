@@ -17,6 +17,10 @@ const VERSION: u32 = 1;
 /// All settings. A new one is a field, its default, a line in `read` and an entry in
 /// `package/config.toml`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of an admin"
+)]
 pub struct Settings {
     /// `commands.familiar-names`: whether names known from elsewhere are registered.
     pub familiar_names: bool,
@@ -28,6 +32,8 @@ pub struct Settings {
     pub neighbors: bool,
     /// `fast.mode`: what `//fast` does.
     pub fast_mode: FastMode,
+    /// `history.respect-regions`: whether undo and redo leave out what the player may not edit.
+    pub respect_regions: bool,
     /// `engine`: the time and memory of edits.
     pub engine: Engine,
     /// `wand` and `selection`: how areas are selected.
@@ -125,6 +131,7 @@ impl Default for Settings {
             keep_days: 14,
             neighbors: false,
             fast_mode: FastMode::NoHistory,
+            respect_regions: true,
             engine: Engine::default(),
             selection: Selecting::default(),
             trace_range: 300,
@@ -154,6 +161,7 @@ impl Settings {
             ("side-effects", FastMode::SideEffects),
         ];
         reader.choice("fast.mode", &mut self.fast_mode, &modes);
+        reader.switch("history.respect-regions", &mut self.respect_regions);
         self.engine.read(reader);
         self.selection.read(reader);
         reader.whole("trace.max-range", &mut self.trace_range, 1..=1000);
@@ -208,8 +216,8 @@ mod tests {
             .join("\n");
         let (settings, problems) = Settings::parse(&broken);
         assert_eq!(settings, Settings::default());
-        // Version, fifteen settings and fourteen limits.
-        assert_eq!(problems.len(), 30);
+        // Version, sixteen settings and fourteen limits.
+        assert_eq!(problems.len(), 31);
         let unknown = Message::new("common.config.unknown-key");
         assert!(problems.iter().all(|problem| problem.what != unknown));
 

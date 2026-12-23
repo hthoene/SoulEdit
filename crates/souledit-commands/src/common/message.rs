@@ -3,6 +3,8 @@
 
 use std::borrow::Cow;
 
+use souledit_core::common::shared::Text;
+
 /// A text for a player.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -150,6 +152,12 @@ fn fill(pattern: &str, out: &mut String, arg: &mut dyn FnMut(usize, &mut String)
         }
     }
     out.push_str(rest);
+}
+
+impl From<Text> for Message {
+    fn from(text: Text) -> Self {
+        text.args.into_iter().fold(Self::new(text.key), Self::arg)
+    }
 }
 
 impl From<String> for Message {

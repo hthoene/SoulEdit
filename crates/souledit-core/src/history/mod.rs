@@ -22,7 +22,7 @@ mod storage;
 #[cfg(test)]
 mod tests;
 
-pub use list::{Entry, History};
+pub use list::{Entry, History, WeakHistory};
 pub use recorder::EditRecorder;
 pub use replay::{Entities, LeftOut, Replay};
 pub use storage::{Folder, Storage, StoredFile};

@@ -1,0 +1,20 @@
+{
+  "souledit.history.clearhistory.done": "The history is deleted.",
+  "souledit.history.clearhistory.help": "Deletes the history: no edit before this can be undone or redone.",
+  "souledit.history.damaged": "The history of an edit is damaged. This edit is passed over from now on.",
+  "souledit.history.left-out": "%s blocks were left out because you may not edit them.",
+  "souledit.history.other-format": "Another version of SoulEdit wrote the history of this edit. //clearhistory deletes it.",
+  "souledit.history.redo.cancelled": "Cancelled. //undo takes back what is redone already (%s blocks).",
+  "souledit.history.redo.done": "Edits redone: %s. %s blocks changed in %s s.",
+  "souledit.history.redo.fewer": "There are no more edits to redo.",
+  "souledit.history.redo.help": "Repeats edits that were undone.",
+  "souledit.history.redo.nothing": "There is nothing to redo.",
+  "souledit.history.undo.cancelled": "Cancelled. %s blocks are undone already; //undo goes on with it.",
+  "souledit.history.undo.done": "Edits undone: %s. %s blocks changed in %s s.",
+  "souledit.history.undo.fewer": "There are no more edits to undo.",
+  "souledit.history.undo.help": "Takes back the last edits, the newest first.",
+  "souledit.history.undo.nothing": "There is nothing to undo.",
+  "souledit.history.unknown-name": "The history of this edit contains %s, which this server does not know. //clearhistory deletes it.",
+  "souledit.history.unusable": "The history cannot be read or written: %s",
+  "souledit.history.world-gone": "This edit was made in %s, which is not loaded."
+}
