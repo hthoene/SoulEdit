@@ -214,7 +214,7 @@ pub struct NewEdit {
     pub outside: bool,
     /// Whether it goes before large edits.
     pub urgency: Urgency,
-    /// Whether only what went wrong and what `tell` answers is told. For
+    /// Whether only what went wrong and what `tell` answers is told, as for
     /// clicks.
     pub is_quiet: bool,
     /// Whether the blocks it replaces drop as if the player had broken them.
