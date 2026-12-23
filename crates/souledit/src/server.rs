@@ -15,11 +15,13 @@ use souledit_commands::{About, Host, NewEdit, Registry, State, edit};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::engine::{Progress, SessionId, Summary, Urgency};
 use souledit_core::parse::Context;
+use soulshale_plugin::abi::worlds::{ray_hit, raytrace_flag};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{WorldHandle, info, raw, registry_entries, server, warn};
 
 use crate::common::exec;
 use crate::common::texts::Texts;
+use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
 
 /// What all callbacks and background jobs share.
@@ -31,6 +33,8 @@ pub struct Shared {
     pub texts: Texts,
     /// Known from `enable` on; no command runs earlier.
     pub running: OnceLock<Running>,
+    /// Who is shown an outline.
+    pub drawn: Drawn,
     /// The beginning of our clock.
     pub started: Instant,
 }
@@ -65,13 +69,36 @@ impl Shared {
     }
 }
 
+/// Where a [`Server`] is asked.
+pub trait Place {
+    /// The owner of the sender's world, if we run on it.
+    fn owner(&self) -> Option<&Ctx<'_>>;
+}
+
+/// Anywhere, such as in the background.
+#[derive(Clone, Copy, Debug)]
+pub struct Anywhere;
+
+impl Place for Anywhere {
+    fn owner(&self) -> Option<&Ctx<'_>> {
+        None
+    }
+}
+
+impl Place for &Ctx<'_> {
+    fn owner(&self) -> Option<&Ctx<'_>> {
+        Some(self)
+    }
+}
+
 /// The server for one sender.
 #[derive(Clone, Debug)]
-pub struct Server {
+pub struct Server<P = Anywhere> {
     /// What all share.
     pub shared: Arc<Shared>,
     /// Who asks.
     pub sender: Sender,
+    place: P,
     context: OnceCell<Option<Context>>,
 }
 
@@ -96,13 +123,46 @@ impl Listener for Report {
     }
 }
 
-impl Server {
-    pub const fn new(shared: Arc<Shared>, sender: Sender) -> Self {
+impl<P: Place> Server<P> {
+    pub const fn new(shared: Arc<Shared>, sender: Sender, place: P) -> Self {
         Self {
             shared,
             sender,
+            place,
             context: OnceCell::new(),
         }
+    }
+
+    /// The same for work that goes on elsewhere.
+    pub fn anywhere(&self) -> Server {
+        Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+    }
+
+    /// Puts an item into a free slot of the player, first of the hotbar, where it is also taken
+    /// into the hand. `false` if there is none.
+    pub fn give(&self, item: &str) -> Result<bool> {
+        let (Some(ctx), Some(player)) = (self.place.owner(), self.player()) else {
+            return Ok(false);
+        };
+        let player = ctx.player(player.uuid());
+        let stack = ItemStack::of(item, 1)?;
+        let is_free = |slot: &str| player.slot(slot).map(|stack| stack.is_empty());
+        for index in 0..9 {
+            let slot = format!("hotbar.{index}");
+            if is_free(&slot)? {
+                player.set_slot(&slot, &stack)?;
+                player.set_selected_slot(index)?;
+                return Ok(true);
+            }
+        }
+        for index in 0..27 {
+            let slot = format!("inventory.{index}");
+            if is_free(&slot)? {
+                player.set_slot(&slot, &stack)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Orders an edit. It tells its result itself.
@@ -122,7 +182,7 @@ impl Server {
                 recorder: None,
             }),
             listener: Box::new(Report {
-                server: Self::new(Arc::clone(&self.shared), self.sender),
+                server: self.anywhere(),
                 outside: edit.outside,
             }),
         });
@@ -149,7 +209,7 @@ impl Server {
     }
 }
 
-impl Caller for Server {
+impl<P: Place> Caller for Server<P> {
     fn position(&self) -> Option<BlockPos> {
         if let Sender::Block(_, [x, y, z]) = self.sender {
             return Some(BlockPos::new(x, y, z));
@@ -217,6 +277,11 @@ fn handle(world: u64) -> WorldHandle {
     }
 }
 
+/// The id of a loaded world.
+pub fn world_id(world: WorldHandle) -> Option<String> {
+    name(World(world)).map(|world| world.id)
+}
+
 fn name(world: World) -> Option<WorldName> {
     let names = raw::strings(|name| {
         world.info(|info| {
@@ -241,7 +306,7 @@ pub fn block(at: Vec3) -> BlockPos {
     )
 }
 
-impl Host for Server {
+impl<P: Place> Host for Server<P> {
     fn about(&self) -> About {
         About {
             version: env!("CARGO_PKG_VERSION"),
@@ -266,7 +331,7 @@ impl Host for Server {
             Sender::Block(world, _) => handle(world),
             _ => self.player()?.position().ok()?.world,
         };
-        name(World(world)).map(|world| world.id)
+        world_id(world)
     }
 
     fn now_ms(&self) -> u64 {
@@ -283,6 +348,25 @@ impl Host for Server {
             Registry::Items => "minecraft:item",
         })
         .unwrap_or_default()
+    }
+
+    fn target(&self, range: u32) -> Option<BlockPos> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let at = player.position().ok()?;
+        let view = View {
+            yaw: at.yaw,
+            pitch: at.pitch,
+        };
+        let [x, y, z] = view.vector().map(|n| n * f64::from(range));
+        let to = Vec3 {
+            x: at.eye.x + x,
+            y: at.eye.y + y,
+            z: at.eye.z + z,
+        };
+        let flags = raytrace_flag::BLOCKS | raytrace_flag::OUTLINE;
+        let world = ctx.world(at.world);
+        let hit = world.raytrace(at.eye, to, flags, player.uuid()).ok()?;
+        (hit.kind == ray_hit::BLOCK).then(|| BlockPos::new(hit.block.x, hit.block.y, hit.block.z))
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {

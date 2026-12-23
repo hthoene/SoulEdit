@@ -13,6 +13,7 @@ use soulshale_plugin::{Concurrent, data_dir, server, warn};
 use crate::common::texts::Texts;
 use crate::common::{exec, tables};
 use crate::input::{self, Roots};
+use crate::outline::Drawn;
 use crate::players;
 use crate::runtime::{Config, Edits};
 use crate::server::{Running, Shared};
@@ -52,6 +53,7 @@ impl ConcurrentPlugin for SoulEdit {
             state: Arc::new(state),
             texts: Texts::new("souledit"),
             running: OnceLock::new(),
+            drawn: Drawn::default(),
             started: Instant::now(),
         };
         shared.log_problems(&problems);

@@ -1,11 +1,12 @@
-//! `//pos2`: sets the second position.
+//! `//pos2`: sets the second point.
 
-use super::pos1::set;
+use souledit_core::common::pos::BlockPos;
+
+use super::change::{click, point};
 use crate::common::args::{Optional, arguments};
 use crate::common::kind::Coordinates;
 use crate::session::Which;
 use crate::{Command, SenderKind};
-use souledit_core::common::pos::BlockPos;
 
 arguments! {
     struct Input {
@@ -21,5 +22,8 @@ pub const COMMAND: Command = Command {
     sender: SenderKind::Any,
     text: "selection.pos2",
     params: Input::PARAMS,
-    run: |given, call| set(call, Which::Second, Input::read(given)?.coordinates),
+    run: |given, call| {
+        let at = point(call, Input::read(given)?.coordinates)?;
+        click(call, Which::Second, at)
+    },
 };

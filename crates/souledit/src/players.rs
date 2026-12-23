@@ -8,6 +8,7 @@ use souledit_commands::session::{Sender, Slot};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Concurrent, Owner, event, scheduler, warn};
 
+use crate::outline;
 use crate::plugin::SoulEdit;
 use crate::server::Shared;
 
@@ -40,10 +41,15 @@ pub fn start(shared: &Arc<Shared>) -> Result<()> {
 fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
     let slot = shared.state.sessions.join(Sender::Player(player.to_u128()));
     if slot.is_ready() {
-        return Ok(());
+        return outline::follow(shared, &slot);
     }
+    let all = Arc::clone(shared);
     in_background(shared, move |shared| {
-        shared.state.load_session(&slot, SystemTime::now())
+        let loaded = shared.state.load_session(&slot, SystemTime::now());
+        if let Err(error) = outline::follow(&all, &slot) {
+            warn!("The outline of a selection cannot be shown: {error}");
+        }
+        loaded
     })
 }
 

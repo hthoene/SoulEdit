@@ -96,6 +96,7 @@ impl Server {
         let messages = match outcome {
             Outcome::Reply(messages) => messages,
             Outcome::Later(job) => job(self),
+            Outcome::Give { item, done, full } => vec![Message::text(item), done, full],
             Outcome::Edit(edit) => {
                 self.edits.borrow_mut().push(edit);
                 Vec::new()
@@ -164,6 +165,10 @@ impl Host for Server {
             Registry::Items => &["minecraft:oak_log", "minecraft:oak_boat"],
         };
         ids.iter().map(|&id| id.to_owned()).collect()
+    }
+
+    fn target(&self, range: u32) -> Option<BlockPos> {
+        (range == 300).then(|| BlockPos::new(20, 70, 5))
     }
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {
@@ -270,6 +275,13 @@ fn every_text_exists_and_is_used() {
             });
         used.extend(letters.map(|letter| format!("{}.flag-{letter}", command.text)));
     }
+    // Settings are named alike.
+    let settings = include_str!("../../../package/config.toml");
+    let is_setting = |key: &str| {
+        let (table, name) = key.split_once('.').unwrap_or_default();
+        settings.contains(&format!("\n[{table}]\n")) && settings.contains(&format!("\n{name} = "))
+    };
+    used.retain(|key| !is_setting(key));
     let used: BTreeSet<String> = used.iter().map(|key| format!("souledit.{key}")).collect();
     let texts: BTreeSet<String> = areas
         .iter()

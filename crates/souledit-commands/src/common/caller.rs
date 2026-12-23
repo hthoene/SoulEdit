@@ -43,6 +43,21 @@ pub struct View {
     pub pitch: f32,
 }
 
+impl View {
+    /// The direction as a vector of length 1.
+    pub fn vector(self) -> [f64; 3] {
+        let (yaw, pitch) = (
+            f64::from(self.yaw).to_radians(),
+            f64::from(self.pitch).to_radians(),
+        );
+        [
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        ]
+    }
+}
+
 /// The names of a world.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorldName {

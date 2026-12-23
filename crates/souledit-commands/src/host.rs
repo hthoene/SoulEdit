@@ -2,6 +2,7 @@
 
 use std::ops::RangeInclusive;
 
+use souledit_core::common::pos::BlockPos;
 use souledit_core::op::Operation;
 
 use crate::Command;
@@ -31,8 +32,9 @@ pub trait Host: Caller {
     /// The ids in a registry of the game.
     fn ids(&self, registry: Registry) -> Vec<String>;
 
-    /// The id of the world the sender is in; `None` for the console.
-    fn world(&self) -> Option<String>;
+    /// The first block a player looks at within `range` blocks; blocks without collision such as
+    /// grass count.
+    fn target(&self, range: u32) -> Option<BlockPos>;
 
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
@@ -79,6 +81,15 @@ pub enum Outcome {
     Later(Job),
     /// Change the world. The result is told when the edit is over.
     Edit(NewEdit),
+    /// Give the player an item.
+    Give {
+        /// Its id.
+        item: String,
+        /// What the player is told then.
+        done: Message,
+        /// What the player is told when there is no free slot.
+        full: Message,
+    },
 }
 
 /// An edit a command has asked for.
@@ -109,6 +120,7 @@ impl std::fmt::Debug for Outcome {
         match self {
             Self::Reply(lines) => f.debug_tuple("Reply").field(lines).finish(),
             Self::Later(_) => f.write_str("Later"),
+            Self::Give { item, .. } => f.debug_tuple("Give").field(item).finish(),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
         }
     }

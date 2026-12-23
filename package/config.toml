@@ -46,6 +46,22 @@ memory-mb = 0
 # always has one.
 workers = 0
 
+[wand]
+# The item that selects: left click sets the first point, right click the second.
+item = "minecraft:wooden_axe"
+# The item //wand -n gives, to move with.
+navigation-item = "minecraft:compass"
+
+[selection]
+# Whether //chunk selects the whole height of the world instead of 256 blocks.
+chunk-full-height = false
+# Whether players see the outline of their selection without typing //drawsel.
+draw-default = false
+
+[trace]
+# How many blocks away a block may be that a player looks at, for commands such as //hpos1.
+max-range = 300
+
 # Limits for everybody but operators, who have souledit.limit.unrestricted. -1 means no limit.
 # More groups can be added as [limits.<name>]; a player with the permission souledit.limit.<name>
 # gets the most generous value of all their groups. What a group does not name comes from here.

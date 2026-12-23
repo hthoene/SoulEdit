@@ -30,6 +30,10 @@ pub struct Settings {
     pub fast_mode: FastMode,
     /// `engine`: the time and memory of edits.
     pub engine: Engine,
+    /// `wand` and `selection`: how areas are selected.
+    pub selection: Selecting,
+    /// `trace.max-range`: how far away a block may be that a player looks at.
+    pub trace_range: u32,
     /// `limits`: what players may do.
     pub limits: LimitGroups,
 }
@@ -71,6 +75,39 @@ impl Engine {
     }
 }
 
+/// How areas are selected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selecting {
+    /// `wand.item`: the item that selects.
+    pub wand: String,
+    /// `wand.navigation-item`: the item that moves its player.
+    pub navigation_wand: String,
+    /// `selection.chunk-full-height`: whether `//chunk` selects the whole height of the world.
+    pub chunk_full_height: bool,
+    /// `selection.draw-default`: whether the outline is shown until a player switches it off.
+    pub draw_default: bool,
+}
+
+impl Default for Selecting {
+    fn default() -> Self {
+        Self {
+            wand: "minecraft:wooden_axe".to_owned(),
+            navigation_wand: "minecraft:compass".to_owned(),
+            chunk_full_height: false,
+            draw_default: false,
+        }
+    }
+}
+
+impl Selecting {
+    fn read(&mut self, reader: &mut Reader<'_>) {
+        reader.id("wand.item", &mut self.wand);
+        reader.id("wand.navigation-item", &mut self.navigation_wand);
+        reader.switch("selection.chunk-full-height", &mut self.chunk_full_height);
+        reader.switch("selection.draw-default", &mut self.draw_default);
+    }
+}
+
 /// What `//fast` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FastMode {
@@ -89,6 +126,8 @@ impl Default for Settings {
             neighbors: false,
             fast_mode: FastMode::NoHistory,
             engine: Engine::default(),
+            selection: Selecting::default(),
+            trace_range: 300,
             limits: LimitGroups::default(),
         }
     }
@@ -116,6 +155,8 @@ impl Settings {
         ];
         reader.choice("fast.mode", &mut self.fast_mode, &modes);
         self.engine.read(reader);
+        self.selection.read(reader);
+        reader.whole("trace.max-range", &mut self.trace_range, 1..=1000);
         self.limits.read(reader);
     }
 
@@ -167,8 +208,8 @@ mod tests {
             .join("\n");
         let (settings, problems) = Settings::parse(&broken);
         assert_eq!(settings, Settings::default());
-        // Version, ten settings and fourteen limits.
-        assert_eq!(problems.len(), 25);
+        // Version, fifteen settings and fourteen limits.
+        assert_eq!(problems.len(), 30);
         let unknown = Message::new("common.config.unknown-key");
         assert!(problems.iter().all(|problem| problem.what != unknown));
 

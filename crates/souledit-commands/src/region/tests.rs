@@ -6,17 +6,18 @@ use souledit_core::op::Operation;
 use souledit_core::sim::{SimClock, SimWorld, states};
 
 use crate::limits::UNRESTRICTED;
-use crate::session::Which;
 use crate::testing::Server;
 
 fn select(server: &Server, corners: [Option<[i32; 3]>; 2]) {
     let session = server.state.sessions.get(server.sender);
     session.change(|session| {
         let selection = session.selections.of("minecraft:overworld");
-        for (which, corner) in [Which::First, Which::Second].into_iter().zip(corners) {
-            if let Some([x, y, z]) = corner {
-                selection.set(which, BlockPos::new(x, y, z));
-            }
+        let [first, second] = corners.map(|corner| corner.map(|[x, y, z]| BlockPos::new(x, y, z)));
+        if let Some(at) = first {
+            selection.first(at);
+        }
+        if let Some(at) = second {
+            selection.second(at, 20).unwrap();
         }
     });
 }

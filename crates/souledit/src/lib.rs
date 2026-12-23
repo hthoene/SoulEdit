@@ -4,6 +4,7 @@
 
 mod common;
 mod input;
+mod outline;
 mod players;
 mod plugin;
 mod runtime;

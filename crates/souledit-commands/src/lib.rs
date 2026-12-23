@@ -10,6 +10,7 @@ pub mod common;
 pub mod edit;
 mod host;
 pub mod limits;
+pub mod outline;
 mod run;
 pub mod session;
 pub mod settings;
@@ -23,7 +24,7 @@ mod selection;
 
 pub use common::spec::{CommandSpec, Group, Root, SenderKind};
 pub use host::{About, Answer, Failure, Host, Job, NewEdit, Outcome, Registry};
-pub use run::{Call, run, run_group, suggest};
+pub use run::{Call, click, is_wand_on, run, run_group, suggest};
 pub use state::State;
 
 /// What a command runs: it reads its arguments and answers.

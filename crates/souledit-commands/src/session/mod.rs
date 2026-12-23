@@ -10,7 +10,7 @@ use souledit_core::parse::Context;
 use crate::Command;
 use crate::common::caller::Tables;
 
-pub use selection::{Selection, Selections, Which};
+pub use selection::{Selections, Which, explain as explain_selection};
 pub use store::{Sessions, Slot};
 
 /// Who types commands and has a session.
