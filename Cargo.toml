@@ -67,5 +67,12 @@ codegen-units = 1
 panic = "unwind"
 strip = "debuginfo"
 
+# For trying a package out: after an edit it is ready in a fraction of the time.
+[profile.trial]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
 [profile.bench]
 strip = "none"
