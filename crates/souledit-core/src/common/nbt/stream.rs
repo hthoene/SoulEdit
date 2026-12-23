@@ -20,6 +20,7 @@ pub struct Stream<R> {
     path: String,
     /// Bytes of the array begun last that nobody has read.
     unread: u64,
+    is_quiet: bool,
     is_over: bool,
 }
 
@@ -96,6 +97,7 @@ impl<R: Read> Stream<R> {
             open: Vec::new(),
             path: String::new(),
             unread: 0,
+            is_quiet: false,
             is_over: false,
         };
         let mut reader = stream.reader();
@@ -122,8 +124,14 @@ impl<R: Read> Stream<R> {
         self.source.count
     }
 
+    /// While it is quiet, names are empty, texts too, and nothing is reserved: for parts of a file
+    /// that nobody wants.
+    pub const fn be_quiet(&mut self, is_quiet: bool) {
+        self.is_quiet = is_quiet;
+    }
+
     /// The next event; `None` when the outermost compound has ended.
-    pub fn next(&mut self) -> Result<Option<Event>, NbtError> {
+    pub fn next_event(&mut self) -> Result<Option<Event>, NbtError> {
         self.skip(u64::MAX)?;
         if self.is_over {
             return Ok(None);
@@ -148,7 +156,7 @@ impl<R: Read> Stream<R> {
                     self.is_over = self.open.is_empty();
                     return Ok((!self.is_over).then(|| self.close()));
                 }
-                (kind, self.reader().text()?.into_boxed_str())
+                (kind, self.text()?.into_boxed_str())
             }
         };
         self.begin(kind, name).map(Some)
@@ -172,6 +180,7 @@ impl<R: Read> Stream<R> {
             kind::BYTE_ARRAY => 1,
             kind::INT_ARRAY => 4,
             kind::LONG_ARRAY => 8,
+            kind::STRING => return Ok(Event::Value(name, Tag::String(self.text()?))),
             _ => return Ok(Event::Value(name, self.reader().value(kind)?)),
         };
         let length = self.length()?;
@@ -180,7 +189,7 @@ impl<R: Read> Stream<R> {
         Ok(Event::Numbers { name, numbers })
     }
 
-    /// Reads bytes of the array that [`next`](Self::next) has begun: fills the buffer unless the
+    /// Reads bytes of the array that [`next_event`](Self::next_event) has begun: fills the buffer unless the
     /// array ends before.
     pub fn read(&mut self, into: &mut [u8]) -> Result<usize, NbtError> {
         let count = usize::try_from(self.unread).map_or(into.len(), |left| left.min(into.len()));
@@ -189,8 +198,8 @@ impl<R: Read> Stream<R> {
         Ok(count)
     }
 
-    /// Leaves out bytes of the array that [`next`](Self::next) has begun, at most so many. `true`
-    /// if none are left. [`next`](Self::next) does the same with all of them at once.
+    /// Leaves out bytes of the array that [`next_event`](Self::next_event) has begun, at most so many. `true`
+    /// if none are left. [`next_event`](Self::next_event) does the same with all of them at once.
     pub fn skip(&mut self, most: u64) -> Result<bool, NbtError> {
         let count = self.unread.min(most);
         if self.source.count.saturating_add(self.unread) > self.source.most {
@@ -209,7 +218,7 @@ impl<R: Read> Stream<R> {
         self.source.source
     }
 
-    /// The compound that [`next`](Self::next) has begun, as a whole.
+    /// The compound that [`next_event`](Self::next_event) has begun, as a whole.
     pub fn compound(&mut self, limits: Limits) -> Result<Compound, NbtError> {
         self.close();
         let mut reader = Reader {
@@ -245,6 +254,21 @@ impl<R: Read> Stream<R> {
             self.path.truncate(closed.outside);
         }
         Event::End
+    }
+
+    fn text(&mut self) -> Result<String, NbtError> {
+        if !self.is_quiet {
+            return self.reader().text();
+        }
+        let length = u16::from_be_bytes(self.reader().array()?);
+        let mut rest = usize::from(length);
+        let mut bytes = [0; 64];
+        while rest > 0 {
+            let count = rest.min(bytes.len());
+            self.source.read_exact(&mut bytes[..count])?;
+            rest -= count;
+        }
+        Ok(String::new())
     }
 
     fn length(&mut self) -> Result<u32, NbtError> {
@@ -380,7 +404,7 @@ mod tests {
         let mut all = Vec::new();
         loop {
             let path = stream.path().to_owned();
-            let Some(event) = stream.next()? else {
+            let Some(event) = stream.next_event()? else {
                 stream.finish()?;
                 return Ok(all);
             };
@@ -428,15 +452,37 @@ mod tests {
     }
 
     #[test]
+    fn a_quiet_stream_leaves_out_texts_only() {
+        let bytes = sample();
+        let mut stream = Stream::open(&bytes[..], 1 << 16).unwrap();
+        stream.be_quiet(true);
+        let mut last = None;
+        let mut count = 0;
+        while let Some(event) = stream.next_event().unwrap() {
+            last = Some(event);
+            count += 1;
+        }
+        assert_eq!(count, events(&bytes).unwrap().len());
+        let empty = Event::Value(Box::default(), Tag::String(String::new()));
+        assert_eq!(last, Some(empty));
+    }
+
+    #[test]
     fn a_compound_can_be_taken_as_a_whole() {
         let bytes = sample();
         let mut stream = Stream::open(&bytes[..], 1 << 16).unwrap();
         assert_eq!(stream.name(), "root");
-        assert_eq!(stream.next().unwrap(), Some(Event::Compound("a".into())));
+        assert_eq!(
+            stream.next_event().unwrap(),
+            Some(Event::Compound("a".into()))
+        );
         let whole = stream.compound(LIMITS).unwrap();
         assert!(matches!(whole.get("b"), Some(Tag::Compound(_))));
         assert_eq!(stream.path(), "");
-        assert!(matches!(stream.next().unwrap(), Some(Event::List { .. })));
+        assert!(matches!(
+            stream.next_event().unwrap(),
+            Some(Event::List { .. })
+        ));
     }
 
     #[test]

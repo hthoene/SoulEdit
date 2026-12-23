@@ -93,7 +93,11 @@ impl fmt::Display for FormatError {
             }
             Self::MemoryFull => f.write_str("the memory for clipboards is full"),
             Self::Outdated(outdated) => {
-                write!(f, "the file has the old data version {}", outdated.version.0)
+                write!(
+                    f,
+                    "the file has the old data version {}",
+                    outdated.version.0
+                )
             }
             Self::NoRoom => f.write_str("too large for this format"),
             Self::NoContent(missing) => write!(f, "the clipboard is empty: {missing:?}"),

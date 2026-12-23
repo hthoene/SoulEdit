@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::load::Source;
 use super::{FormatError, PIECE};
-use crate::common::nbt::{Event, Tag};
+use crate::common::nbt::{Event, Numbers, Tag};
 
 /// As many numbers of a list as are kept.
 const FIRST: usize = 4;
@@ -22,6 +22,8 @@ pub struct Outline {
     found: HashMap<Box<str>, Found>,
     /// The entries so far of the containers that are open.
     entries: Vec<u32>,
+    /// So many containers are open around the entry of a list that is left out.
+    left_out: Option<usize>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -30,6 +32,31 @@ enum Found {
     /// A list or an array with its first numbers.
     List(u32, Vec<i64>),
     Other,
+}
+
+impl Found {
+    fn of(value: &Tag) -> Self {
+        Self::Number(match *value {
+            Tag::Byte(number) => number.into(),
+            Tag::Short(number) => number.into(),
+            Tag::Int(number) => number.into(),
+            Tag::Long(number) => number,
+            _ => return Self::Other,
+        })
+    }
+}
+
+/// The first numbers of an array.
+fn first_of(numbers: Numbers, stream: &mut Source) -> Result<Vec<i64>, FormatError> {
+    let mut first = Vec::new();
+    let mut bytes = [0; 8];
+    let size = usize::from(numbers.size);
+    while first.len() < FIRST && stream.read(&mut bytes[..size])? == size {
+        // The bytes of a smaller number stand in front, the largest first.
+        let shift = 64 - 8 * u32::from(numbers.size);
+        first.push(i64::from_be_bytes(bytes) >> shift);
+    }
+    Ok(first)
 }
 
 impl Outline {
@@ -55,12 +82,11 @@ impl Outline {
     pub fn three(&self, path: &str) -> Option<[i32; 3]> {
         match self.found.get(path)? {
             Found::List(3, numbers) => {
-                let [x, y, z] = numbers[..].try_into().ok()?;
-                Some([
-                    i32::try_from::<i64>(x).ok()?,
-                    i32::try_from(y).ok()?,
-                    i32::try_from(z).ok()?,
-                ])
+                let mut three = [0; 3];
+                for (into, &number) in three.iter_mut().zip(numbers) {
+                    *into = i32::try_from(number).ok()?;
+                }
+                (numbers.len() == 3).then_some(three)
             }
             _ => None,
         }
@@ -81,57 +107,48 @@ impl Outline {
             if !stream.skip(PIECE as u64)? {
                 return Ok(false);
             }
-            let path = stream.path().len();
-            let Some(event) = stream.next()? else {
+            let outside = stream.path().len();
+            let Some(event) = stream.next_event()? else {
                 stream.finish()?;
                 return Ok(true);
             };
             if event == Event::End {
                 self.entries.pop();
+                if self.left_out == Some(self.entries.len()) {
+                    self.left_out = None;
+                    stream.be_quiet(false);
+                }
                 continue;
             }
-            let is_kept = self.count();
+            let is_kept = self.count() && self.left_out.is_none();
             let (name, found) = match event {
-                Event::Compound(name) => (name, Found::Other),
-                Event::List { name, length } => (name, Found::List(length, Vec::new())),
-                Event::Numbers { name, numbers } => {
-                    let mut first = Vec::new();
-                    let mut number = [0; 8];
-                    let size = usize::from(numbers.size);
-                    while is_kept && first.len() < FIRST {
-                        if stream.read(&mut number[..size])? < size {
-                            break;
-                        }
-                        first.push(match size {
-                            1 => i64::from(number[0].cast_signed()),
-                            4 => i64::from(i32::from_be_bytes([
-                                number[0], number[1], number[2], number[3],
-                            ])),
-                            _ => i64::from_be_bytes(number),
-                        });
+                Event::End => continue,
+                Event::Compound(name) => {
+                    // An entry of a list has no name. There can be millions of them.
+                    if name.is_empty() && self.left_out.is_none() {
+                        self.left_out = Some(self.entries.len());
+                        stream.be_quiet(true);
                     }
+                    self.entries.push(0);
+                    (name, Found::Other)
+                }
+                Event::List { name, length } => {
+                    self.entries.push(0);
+                    (name, Found::List(length, Vec::new()))
+                }
+                Event::Numbers { name, numbers } => {
+                    let first = if is_kept {
+                        first_of(numbers, stream)?
+                    } else {
+                        Vec::new()
+                    };
                     (name, Found::List(numbers.length, first))
                 }
-                Event::Value(name, value) => {
-                    let number = match value {
-                        Tag::Byte(n) => Found::Number(n.into()),
-                        Tag::Short(n) => Found::Number(n.into()),
-                        Tag::Int(n) => Found::Number(n.into()),
-                        Tag::Long(n) => Found::Number(n),
-                        _ => Found::Other,
-                    };
-                    (name, number)
-                }
-                Event::End => continue,
+                Event::Value(name, value) => (name, Found::of(&value)),
             };
-            // A container is part of the path by now.
-            let is_container = stream.path().len() > path || matches!(found, Found::Other);
-            let outside = stream.path().get(..path).unwrap_or_default();
             if is_kept && name.len() <= LONGEST_NAME {
-                self.keep(outside, &name, found);
-            }
-            if is_container && stream.path().len() != path {
-                self.entries.push(0);
+                let path = stream.path().get(..outside).unwrap_or_default();
+                self.keep(path, &name, found);
             }
         }
         Ok(false)

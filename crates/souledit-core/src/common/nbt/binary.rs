@@ -119,6 +119,9 @@ fn decode(mut bytes: &[u8], limits: Limits) -> Result<Compound, NbtError> {
     .compound()
 }
 
+/// So many bytes can be reserved before they have arrived.
+const SHORT: usize = 256;
+
 pub(super) struct Reader<R> {
     pub source: R,
     pub budget: Budget,
@@ -142,7 +145,13 @@ impl<R: Read> Reader<R> {
 
     /// Reads `length` bytes and reserves only for what really arrives.
     fn bytes(&mut self, length: usize) -> Result<Vec<u8>, NbtError> {
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(length.min(SHORT));
+        if length <= SHORT {
+            // Most texts, and quicker than what follows.
+            bytes.resize(length, 0);
+            self.source.read_exact(&mut bytes)?;
+            return Ok(bytes);
+        }
         let mut part = self.source.by_ref().take(length as u64);
         if part.read_to_end(&mut bytes)? < length {
             return Err(NbtError::Truncated);
