@@ -1,6 +1,7 @@
 //! One edit while it runs: what it has read, computed, recorded and written.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashSet, VecDeque};
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::Sender;
@@ -11,6 +12,7 @@ use super::compute::{
 };
 use super::memory::Memory;
 use super::plan::{ChunkArea, Plan, Position};
+use super::searching::{Columns, Search, Searching};
 use super::view::{Grid, OldColumn, View};
 use super::{
     Edit, EditId, End, Executor, Failure, Progress, Recorder, SessionId, Summary, Urgency,
@@ -18,7 +20,7 @@ use super::{
 use crate::common::biome::BiomeId;
 use crate::common::pos::{ChunkPos, SECTION_BLOCKS, SectionPos};
 use crate::common::section::{Section, SectionContent, SectionPool};
-use crate::op::Operation;
+use crate::op::{Operation, SearchStep};
 use crate::world::{WorldAccess, WorldError};
 
 /// Chunks of an edit that are computed at the same time. Enough for all workers; more would only
@@ -59,7 +61,11 @@ pub(super) struct Running {
     pub urgency: Urgency,
     /// The time it took on the world's thread, to share the budget fairly.
     pub spent_ns: u64,
-    operation: Arc<Operation>,
+    /// Until it is over there is nothing to compute.
+    search: Option<Searching>,
+    operation: Option<Arc<Operation>>,
+    /// Those of the sections of the world.
+    heights: RangeInclusive<i32>,
     /// Only if its chunks have to be computed one after another.
     in_order: Option<Arc<Queue>>,
     plan: Plan,
@@ -86,7 +92,7 @@ pub(super) struct Running {
     area_columns: Vec<Option<Arc<OldColumn>>>,
     area: Option<Arc<Grid>>,
     /// Old chunks that chunks to come still read.
-    window: HashMap<ChunkPos, Option<Arc<OldColumn>>>,
+    window: Columns,
     /// Computed chunks behind one that is not, from the number `sequenced` on.
     arrived: VecDeque<Option<Column>>,
     sequenced: u64,
@@ -102,7 +108,7 @@ pub(super) struct Running {
 
     counted: u64,
     changed: u64,
-    not_loaded: u64,
+    not_loaded: HashSet<ChunkPos>,
     started_ns: u64,
 }
 
@@ -164,17 +170,19 @@ impl<E: Executor> Tools<E> {
 
 impl Running {
     pub fn new(id: EditId, edit: Edit, world: &impl WorldAccess, started_ns: u64) -> Self {
-        let plan = Plan::new(&edit.operation, &world.heights());
-        let sections = plan.heights.clone().count() as u64;
-        Self {
+        let heights = world.heights();
+        let mut running = Self {
             id,
             session: edit.session,
             urgency: edit.urgency,
             spent_ns: 0,
-            in_order: edit.operation.reach().in_order.then(Arc::default),
-            operation: Arc::new(edit.operation),
+            search: None,
+            operation: None,
+            plan: Plan::new(&edit.operation, &heights),
+            heights,
+            in_order: None,
             position: Position::default(),
-            chunks: plan.len(),
+            chunks: 0,
             limit: edit.limit,
             limit_reached: false,
             cancelled: Arc::default(),
@@ -188,7 +196,7 @@ impl Running {
 
             area_columns: Vec::new(),
             area: None,
-            window: HashMap::new(),
+            window: Columns::new(),
             arrived: VecDeque::new(),
             sequenced: 0,
             to_record: Vec::new(),
@@ -196,31 +204,55 @@ impl Running {
             jobs: 0,
             computing: 0,
             queued_units: 0,
-            chunk_units: sections * units(4096),
+            chunk_units: 0,
             counted: 0,
             changed: 0,
-            not_loaded: 0,
+            not_loaded: HashSet::new(),
             started_ns,
-            plan,
-        }
+        };
+        running.begin(edit.operation);
+        running
+    }
+
+    /// Starts with an operation, the first one or what a search has led to.
+    fn begin(&mut self, operation: Operation) {
+        self.plan = Plan::new(&operation, &self.heights);
+        let operation = match operation {
+            Operation::Search(search) => {
+                self.search = Some(Searching::new(search));
+                return;
+            }
+            operation => operation,
+        };
+        self.search = None;
+        self.chunks = self.plan.len();
+        self.chunk_units = self.plan.heights.clone().count() as u64 * units(4096);
+        self.in_order = operation.reach().in_order.then(Arc::default);
+        self.operation = Some(Arc::new(operation));
     }
 
     /// Whether later edits have to leave the chunk alone.
     pub fn holds(&self, chunk: ChunkPos) -> bool {
-        self.plan.holds(chunk, self.position)
+        let lets_others = |search: &Searching| !search.holds_others;
+        !self.search.as_ref().is_some_and(lets_others) && self.plan.holds(chunk, self.position)
     }
 
     /// Whether an urgent edit of these chunks may go before this one.
     pub fn lets_pass(&self, chunks: &[ChunkPos]) -> bool {
         let position = self.position;
         chunks.iter().all(|&chunk| {
-            let untouched = self.urgency == Urgency::Bulk && self.end.is_none();
+            // Nobody knows what a search has seen.
+            let is_open = self.end.is_none() && self.search.is_none();
+            let untouched = self.urgency == Urgency::Bulk && is_open;
             !self.holds(chunk) || untouched && self.plan.is_untouched(chunk, position)
         })
     }
 
     /// Every chunk it reads or changes.
     pub fn all_chunks(&self) -> Vec<ChunkPos> {
+        if self.search.as_ref().is_some_and(|s| !s.holds_others) {
+            return Vec::new();
+        }
         self.plan.all().collect()
     }
 
@@ -249,6 +281,16 @@ impl Running {
     ) -> Option<Step> {
         if self.end.is_some() || self.closing {
             return None;
+        }
+        if let Some(search) = &self.search {
+            search.operation.as_ref()?;
+            let Some(&chunk) = search.to_read.last() else {
+                return Some(Step::Read);
+            };
+            let bytes = self.plan.read_heights.clone().count() * SECTION_BYTES;
+            let fits = search.columns.is_empty() || memory.has(bytes);
+            let is_free = !earlier.iter().any(|edit| edit.holds(chunk));
+            return (fits && is_free).then_some(Step::Read);
         }
         let queued = self.queued_units + u64::from(self.computing) * self.chunk_units;
         let wanted = self.urgency == Urgency::Interactive || cost.ns(queued) < ahead_ns;
@@ -282,6 +324,12 @@ impl Running {
         tools: &mut Tools<E>,
         world: &mut impl WorldAccess,
     ) -> Result<(), WorldError> {
+        if self.search.is_some() {
+            return self.read_for_search(tools, world);
+        }
+        let Some(operation) = self.operation.clone() else {
+            return Ok(());
+        };
         if let Some(area) = self
             .plan
             .area
@@ -335,7 +383,7 @@ impl Running {
         };
         if view.column(chunk).is_none() {
             tools.give_view(view);
-            self.not_loaded += 1;
+            self.not_loaded.insert(chunk);
             self.arrive(tools, number, Column::empty(chunk));
             return Ok(());
         }
@@ -344,7 +392,7 @@ impl Running {
         let compute = Compute {
             number,
             chunk,
-            operation: Arc::clone(&self.operation),
+            operation,
             cancelled: Arc::clone(&self.cancelled),
             view,
             permit: tools.memory.take(new.len() * SECTION_BYTES),
@@ -389,6 +437,64 @@ impl Running {
                     error => Err(error),
                 }
             }
+        }
+    }
+
+    /// Reads the next chunk for the search, or lets it go on when it has all.
+    fn read_for_search<E: Executor>(
+        &mut self,
+        tools: &mut Tools<E>,
+        world: &mut impl WorldAccess,
+    ) -> Result<(), WorldError> {
+        let next = self.search.as_mut().and_then(|search| search.to_read.pop());
+        let column = match next {
+            Some(chunk) => Some((chunk, self.read_chunk(tools, world, chunk)?)),
+            None => None,
+        };
+        let Some(search) = &mut self.search else {
+            return Ok(());
+        };
+        search.columns.extend(column);
+        if search.to_read.is_empty()
+            && let Some(job) = search.job()
+        {
+            self.jobs += 1;
+            tools.run(self.id, self.urgency, || {
+                let (search, step) = job.run();
+                Content::Searched(Box::new(search), step)
+            });
+        }
+        Ok(())
+    }
+
+    /// Takes a search back after a step.
+    pub fn searched<E: Executor>(
+        &mut self,
+        tools: &mut Tools<E>,
+        done: Search,
+        step: Result<SearchStep, Failure>,
+    ) {
+        self.jobs -= 1;
+        let is_missing = |chunk: &ChunkPos| matches!(done.columns.get(chunk), Some(None));
+        self.not_loaded
+            .extend(done.asked.iter().copied().filter(is_missing));
+        for column in done.columns.into_values() {
+            tools.give_old(column);
+        }
+        if self.end.is_some() {
+            return;
+        }
+        match step {
+            Ok(SearchStep::Read(chunks)) => {
+                if let Some(search) = &mut self.search {
+                    search.permit = Some(tools.memory.take(done.operation.bytes()));
+                    search.operation = Some(done.operation);
+                    search.ask(chunks);
+                }
+            }
+            Ok(SearchStep::Go(operation)) => self.begin(operation),
+            Ok(SearchStep::Done) => self.search = None,
+            Err(failure) => self.end_early(tools, End::Failed(failure)),
         }
     }
 
@@ -512,7 +618,7 @@ impl Running {
         left_ns: u64,
     ) -> Result<(), WorldError> {
         if !self.limit_reached
-            && let Some(failure) = self.operation.failure()
+            && let Some(failure) = self.operation.as_ref().and_then(|op| op.failure())
         {
             let failure = Failure::Formula(failure.clone());
             self.end_early(tools, End::Failed(failure));
@@ -624,7 +730,7 @@ impl Running {
             tools.give_column(column);
             return Err(error);
         }
-        self.not_loaded += 1;
+        self.not_loaded.insert(column.chunk);
         if self.recorded {
             self.unwritten.extend(column.unwritten());
         }
@@ -665,13 +771,15 @@ impl Running {
 
     /// Whether nothing is left to do but to close it.
     pub fn is_over(&self) -> bool {
-        let done = self.end.is_some() || self.position.written == self.chunks;
+        let is_written = self.search.is_none() && self.position.written == self.chunks;
+        let done = self.end.is_some() || is_written;
         done && self.jobs == 0 && self.corrections.is_empty() && !self.closing
     }
 
     /// Gives all memory back. Answers the summary, or `None` if the recorder has to finish first.
     pub fn close<E: Executor>(&mut self, tools: &mut Tools<E>) -> Option<Summary> {
-        for (_, column) in self.window.drain() {
+        let search = self.search.take().map(|search| search.columns);
+        for (_, column) in self.window.drain().chain(search.unwrap_or_default()) {
             tools.give_old(column);
         }
         for column in self.area_columns.drain(..) {
@@ -685,7 +793,7 @@ impl Running {
                 None => End::Done,
             },
             changed: self.changed,
-            not_loaded: self.not_loaded,
+            not_loaded: self.not_loaded.len() as u64,
             took_ns: tools.executor.now_ns() - self.started_ns,
         };
         let Some(recorder) = self.recorder.take() else {

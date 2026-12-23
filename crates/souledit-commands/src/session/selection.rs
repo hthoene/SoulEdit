@@ -19,6 +19,8 @@ pub struct Selections {
     worlds: BTreeMap<String, Selection>,
     /// The kind of a selection in a world that has had none.
     default: SelectionKind,
+    /// The mask of `//sel fuzzy=<mask>`; without one it takes the kind of the clicked block.
+    pub fuzzy_mask: Option<String>,
     /// Whether the outline is shown; `None` as the settings say.
     pub drawn: Option<bool>,
     /// Whether the item of the wand works like any other.
@@ -31,6 +33,7 @@ impl Default for Selections {
         Self {
             worlds: BTreeMap::new(),
             default: SelectionKind::Cuboid,
+            fuzzy_mask: None,
             drawn: None,
             wand_off: false,
             version: 0,
@@ -63,6 +66,11 @@ impl Selections {
     /// Chooses the kind of selections in worlds that have had none.
     pub fn set_default(&mut self, kind: SelectionKind) {
         self.default = kind;
+    }
+
+    /// The kind of a selection in a world that has had none.
+    pub const fn default_kind(&self) -> SelectionKind {
+        self.default
     }
 
     /// A number that is another one after every change.
@@ -108,6 +116,7 @@ pub fn explain(error: SelectionError) -> Message {
 #[serde(default, rename_all = "kebab-case")]
 struct Saved {
     shape: String,
+    fuzzy_mask: Option<String>,
     drawn: Option<bool>,
     wand_off: bool,
     worlds: BTreeMap<String, SavedSelection>,
@@ -136,6 +145,7 @@ impl From<Selections> for Saved {
         let worlds = selections.worlds.iter();
         Self {
             shape: selections.default.name().to_owned(),
+            fuzzy_mask: selections.fuzzy_mask,
             drawn: selections.drawn,
             wand_off: selections.wand_off,
             worlds: worlds
@@ -153,6 +163,7 @@ impl From<Saved> for Selections {
                 .filter_map(|(world, selection)| Some((world, selection.restore()?)))
                 .collect(),
             default: SelectionKind::parse(&saved.shape).unwrap_or(SelectionKind::Cuboid),
+            fuzzy_mask: saved.fuzzy_mask,
             drawn: saved.drawn,
             wand_off: saved.wand_off,
             version: 0,

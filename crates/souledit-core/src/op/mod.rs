@@ -2,14 +2,20 @@
 
 mod fall;
 mod fill;
+mod flood;
 mod masked;
 mod reach;
+mod search;
 mod smooth;
+mod whole;
 
 pub use fall::FallingFill;
 pub use fill::Fill;
+pub use flood::{Flood, Reached, Steps, Through};
 pub use reach::Reach;
+pub use search::{CHUNKS_AT_ONCE, SearchOperation, SearchStep};
 pub use smooth::{Smooth, natural_ground};
+pub use whole::{BoxOperation, NewSections};
 
 use std::fmt::Debug;
 
@@ -25,6 +31,8 @@ pub enum Operation {
     Block(Box<dyn BlockOperation>),
     /// Each chunk as a whole, for work from the top down.
     Column(Box<dyn ColumnOperation>),
+    /// First a way through the world of its own, then perhaps another operation.
+    Search(Box<dyn SearchOperation>),
 }
 
 /// An operation that computes section by section. Called in the background, several at once.
@@ -66,11 +74,12 @@ pub trait ColumnOperation: Debug + Send + Sync {
 }
 
 impl Operation {
-    /// The blocks it may change.
+    /// The blocks it may look at as such or change.
     pub fn bounds(&self) -> BlockBox {
         match self {
             Self::Block(op) => op.bounds(),
             Self::Column(op) => op.bounds(),
+            Self::Search(op) => op.bounds(),
         }
     }
 
@@ -79,6 +88,7 @@ impl Operation {
         match self {
             Self::Block(op) => op.reach(),
             Self::Column(op) => op.reach(),
+            Self::Search(op) => op.reach(),
         }
     }
 
@@ -87,6 +97,7 @@ impl Operation {
         match self {
             Self::Block(op) => op.failure(),
             Self::Column(op) => op.failure(),
+            Self::Search(op) => op.failure(),
         }
     }
 }

@@ -43,6 +43,7 @@ fn changed(server: &Server, name: &str) -> usize {
                 }
             }
             Operation::Column(operation) => operation.compute(chunk, &world, &mut new),
+            Operation::Search(_) => unreachable!("no brush here searches"),
         }
         let is_there = |new: &SectionContent, at| new.blocks.get(at) == state(name);
         let count =

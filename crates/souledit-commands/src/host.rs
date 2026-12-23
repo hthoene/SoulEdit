@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::engine::Urgency;
+use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
 use souledit_core::op::Operation;
@@ -126,6 +126,32 @@ pub struct NewEdit {
     pub is_quiet: bool,
     /// What the history notes; `None` for an edit that cannot be taken back.
     pub recording: Option<Recording>,
+    /// What is told when it is over, in place of [`finished`](crate::edit::finished).
+    pub tell: Option<Tell>,
+}
+
+/// Makes the answer from the result of an edit.
+pub struct Tell(Told);
+
+type Told = Box<dyn FnOnce(&Summary) -> Vec<Message> + Send>;
+
+impl Tell {
+    /// An answer of its own. The closure can get what the operation has found from a value both
+    /// share.
+    pub fn new(tell: impl FnOnce(&Summary) -> Vec<Message> + Send + 'static) -> Self {
+        Self(Box::new(tell))
+    }
+
+    /// The answer.
+    pub fn about(self, summary: &Summary) -> Vec<Message> {
+        (self.0)(summary)
+    }
+}
+
+impl std::fmt::Debug for Tell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Tell")
+    }
 }
 
 /// What the history notes about an edit besides its blocks, and how much it may keep.

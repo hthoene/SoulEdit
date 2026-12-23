@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::memory::Permit;
+use super::searching::Search;
 use super::view::{OldColumn, View};
 use super::{Change, EditId, End, Failure, Recorder, Summary};
 use crate::common::pos::{BlockIndex, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::StateId;
-use crate::op::Operation;
+use crate::op::{Operation, SearchStep};
 
 /// What a job tells the engine.
 #[derive(Debug)]
@@ -22,6 +23,7 @@ pub(super) struct Report {
 
 #[derive(Debug)]
 pub(super) enum Content {
+    Searched(Box<Search>, Result<SearchStep, Failure>),
     Computed(Box<Computed>),
     Recorded(Box<Record>, Result<(), Failure>),
     Closed(Summary),
@@ -102,7 +104,7 @@ pub(super) struct Correction {
 }
 
 /// Runs code that is not the engine's. Its data is only thrown away after a panic.
-fn guarded<T>(work: impl FnOnce() -> T) -> Result<T, Failure> {
+pub(super) fn guarded<T>(work: impl FnOnce() -> T) -> Result<T, Failure> {
     catch_unwind(AssertUnwindSafe(work)).map_err(|_| Failure::Panicked)
 }
 
@@ -160,6 +162,8 @@ impl Compute {
                     }
                 }
                 Operation::Column(operation) => operation.compute(chunk, &view, &mut new),
+                // The engine runs a search before there is a chunk to compute.
+                Operation::Search(_) => {}
             })
             // Without a failure by now, none has touched this chunk.
             .and_then(|()| match operation.failure() {

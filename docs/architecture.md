@@ -188,13 +188,15 @@ Reading is 4 % of the cost of writing, so captures would save almost nothing and
 
 ### 2.2 Operations and their reach
 
-An operation says what it needs; the engine decides when and where it runs. There are four drivers, one for each kind of the specification (19.1).
+An operation says what it needs; the engine decides when and where it runs. There are four kinds of drivers, one for each kind of the specification (19.1).
 
 | Driver | For | The operation answers | Way through the world |
 |---|---|---|---|
 | **Block** | set, replace, walls, shapes, paste, move, stack, generate, deform | the new section for one section position | columns in sweep order, all in parallel |
 | **Column** | overlay, naturalize, smooth, snow, fall | the new column of a chunk from the top down | as Block; smoothing first needs only the heights of the neighbours |
-| **Flood** | hollow, drain, fill, fixwater, deltree, fuzzy selection | whether the spread enters a block | from section to section with one bit per block; the result is a set of blocks that a Block operation then fills |
+| **Search** | copy, count, everything built on flood and box | after each step, which chunks it wants to see next | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
+| - **Flood** | hollow, drain, fill, fixwater, deltree, fuzzy selection | which blocks of a section can be entered | a search from section to section with one bit per block; the result is a set of blocks that a Block operation then fills |
+| - **Box** | morph, blendball, small things of several passes | all new sections at once | a search that reads its box and computes it in one piece |
 | **Placement** | forests, trees, features, scatter, ore | a list of blocks for one origin | origins are planned in the background, sorted by section, then written like Block |
 
 **Reach** is part of the operation:
@@ -213,7 +215,9 @@ A reach can combine these, and says whether biomes are read and whether the sect
 - *Alternative: read from the world again.* Wrong, it may already be changed.
 - *Alternative: copy the whole region first.* Simple, but the memory grows with the edit.
 
-**Several passes** (`morph`, `blendball`) run on a dense box in memory; the radius limit keeps it small. `//smooth 20` needs no blocks between passes, only the heights of the columns within its reach.
+**A search** holds its bounds against later edits like a Block operation, unless it changes nothing and says so (fuzzy selection). A flood asks for the chunks in the order it reaches them, so where a limit ends it does not depend on threads.
+
+**Several passes** (`morph`, `blendball`) run on a dense box in memory (`Operation::whole`); the radius limit keeps it small. `//smooth 20` needs no blocks between passes, only the heights of the columns within its reach.
 
 ### 2.3 Section-wise evaluation
 

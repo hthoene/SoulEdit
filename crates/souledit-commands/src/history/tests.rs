@@ -6,7 +6,8 @@ use std::sync::Arc;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateId;
 use souledit_core::engine::{
-    Edit, End, Engine, Executor, Memory, Piece, Recorder, SessionId, Settings, Summary, Urgency,
+    Edit, End, Engine, Executor, Failure, Memory, Piece, Recorder, SessionId, Settings, Summary,
+    Urgency,
 };
 use souledit_core::history::{Direction, EditInfo, KeepLimits, Tables};
 use souledit_core::op::Operation;
@@ -101,8 +102,14 @@ impl Running {
         panic!("the edit does not come to an end");
     }
 
-    /// Types a command that edits and runs its edit.
+    /// Types a command that changes the whole selection and runs its edit.
     fn edit(&mut self, line: &str) {
+        let summary = self.run(line);
+        assert_eq!((summary.end, summary.changed), (End::Done, 1000), "{line}");
+    }
+
+    /// Types a command that edits and runs its edit.
+    fn run(&mut self, line: &str) -> Summary {
         assert_eq!(self.server.type_line(line), [""; 0]);
         let edit = self.server.edits.borrow_mut().pop().unwrap();
         let Recording {
@@ -121,8 +128,7 @@ impl Running {
             command,
         };
         let recorder = self.history.recorder(info, self.tables.clone(), keep);
-        let summary = self.finish(edit.operation, Box::new(recorder));
-        assert_eq!((summary.end, summary.changed), (End::Done, 1000), "{line}");
+        self.finish(edit.operation, Box::new(recorder))
     }
 
     /// Types an undo or redo, runs its steps and answers what is told.
@@ -175,6 +181,25 @@ fn several_edits_are_undone_and_redone_with_one_answer() {
     let told = running.replay("//undo 5");
     assert!(told[0].starts_with("Edits undone: 3. 3,000 blocks"));
     assert_eq!((told.len(), running.block()), (2, stone));
+}
+
+#[test]
+fn an_edit_that_a_formula_ended_is_undone() {
+    let mut running = Running::new("failed-formula");
+    let stone = running.block();
+    let slot = running.server.state.sessions.get(running.server.sender);
+    slot.change(|session| {
+        let selection = session.selections.of(OVERWORLD);
+        selection.first(BlockPos::new(0, 5, 5));
+        selection.second(BlockPos::new(3999, 5, 5), 20).unwrap();
+    });
+    let summary = running.run("//set =x<3000?3:queryRel(200*x,0,0,0,0)");
+    assert!(matches!(summary.end, End::Failed(Failure::Formula(_))));
+    assert!(summary.changed > 0 && running.block() != stone);
+    let told = running.replay("//undo");
+    let blocks = crate::edit::grouped(summary.changed);
+    assert!(told[0].contains(&format!("{blocks} blocks")), "{told:?}");
+    assert_eq!(running.block(), stone);
 }
 
 #[test]

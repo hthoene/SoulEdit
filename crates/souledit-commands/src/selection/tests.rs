@@ -1,10 +1,13 @@
 //! The selection commands as a player and the console see them.
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::engine::{End, Summary};
+use souledit_core::op::{Operation, SearchStep};
+use souledit_core::sim::{SimClock, SimWorld, states};
 
 use crate::limits::UNRESTRICTED;
 use crate::session::{Sender, Which};
-use crate::testing::Server;
+use crate::testing::{Server, english};
 use crate::{Outcome, click, is_wand_on};
 
 const WORLD: &str = "minecraft:overworld";
@@ -154,11 +157,61 @@ fn points_are_limited() {
     assert!(server.type_line("//pos2 0,0,99")[0].contains("20 points"));
 }
 
+/// Runs the search a command has ordered and answers what is told then.
+fn search(server: &Server, world: &SimWorld) -> Vec<String> {
+    let edit = server.edits.borrow_mut().pop().unwrap();
+    let Operation::Search(mut search) = edit.operation else {
+        panic!("no search");
+    };
+    let mut chunks = Vec::new();
+    while let SearchStep::Read(next) = search.step(&chunks, world) {
+        chunks = next;
+    }
+    let summary = Summary {
+        end: End::Done,
+        changed: 0,
+        not_loaded: 0,
+        took_ns: 1,
+    };
+    let lines = edit.tell.unwrap().about(&summary);
+    lines.iter().map(english).collect()
+}
+
 #[test]
-fn fuzzy_selections_say_that_they_cannot_search() {
-    let server = Server::new("fuzzy");
-    assert!(server.type_line("//sel fuzzy=stone")[1].contains("yet"));
-    assert!(server.type_line("//pos1")[0].contains("yet"));
+fn fuzzy_selections_find_connected_blocks() {
+    let mut server = Server::new("fuzzy");
+    let table = states();
+    let state = |text| table.parse(text).unwrap();
+    let mut world = SimWorld::new(-4..=19, state("air"), SimClock::default());
+    for x in 0..40 {
+        world.set_state(block(x, 5, 0), state("dirt"));
+        world.set_state(block(x, 6, 0), state("stone"));
+    }
+    let first = |line: &str| server.type_line(line).remove(0);
+    assert!(first("//sel fuzzy").contains("fuzzy"));
+    assert_eq!(server.type_line("//pos1 3,5,0"), [""; 0]);
+    let told = search(&server, &world);
+    assert_eq!(told, ["Selected 40 connected blocks at 3, 5, 0."]);
+    assert_eq!(area(&server), Some(boxed([0, 5, 0], [39, 5, 0])));
+    server.type_line("//pos2 3,6,0");
+    search(&server, &world);
+    assert_eq!(area(&server), Some(boxed([0, 5, 0], [39, 6, 0])));
+    assert!(first("//pos 1,5,0 2,5,0").contains("one point"));
+
+    assert!(server.type_line("//sel fuzzy=nothing")[0].contains("nothing"));
+    server.type_line("//sel fuzzy=dirt,stone");
+    server.type_line("//pos1 9,5,0");
+    let told = search(&server, &world);
+    assert_eq!(told, ["Selected 80 connected blocks at 9, 5, 0."]);
+    server.type_line("//pos1 9,9,0");
+    let told = search(&server, &world);
+    assert_eq!(told, ["The block at 9, 9, 0 does not match dirt,stone."]);
+
+    server.configure("limits.default.max-volume = 25");
+    server.denied.push(UNRESTRICTED);
+    server.type_line("//pos1 9,5,0");
+    let told = search(&server, &world);
+    assert_eq!(told.len(), 2, "{told:?}");
 }
 
 #[test]

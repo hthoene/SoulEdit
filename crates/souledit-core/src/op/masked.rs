@@ -1,6 +1,8 @@
 //! Any operation, limited to the blocks that match a mask.
 
-use super::{BlockOperation, ColumnOperation, Operation, Reach};
+use std::sync::Arc;
+
+use super::{BlockOperation, ColumnOperation, Operation, Reach, SearchOperation, SearchStep};
 use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
@@ -12,7 +14,7 @@ use crate::world::OldWorld;
 /// An operation of which only what matches a mask is kept.
 #[derive(Debug)]
 struct Masked<O: ?Sized> {
-    mask: Box<dyn Mask>,
+    mask: Arc<dyn Mask>,
     operation: Box<O>,
 }
 
@@ -21,9 +23,14 @@ impl Operation {
     /// before the edit.
     #[must_use]
     pub fn masked(self, mask: Box<dyn Mask>) -> Self {
+        self.limited(mask.into())
+    }
+
+    fn limited(self, mask: Arc<dyn Mask>) -> Self {
         match self {
             Self::Block(operation) => Self::Block(Box::new(Masked { mask, operation })),
             Self::Column(operation) => Self::Column(Box::new(Masked { mask, operation })),
+            Self::Search(operation) => Self::Search(Box::new(Masked { mask, operation })),
         }
     }
 }
@@ -94,10 +101,38 @@ impl ColumnOperation for Masked<dyn ColumnOperation> {
     }
 }
 
+/// The search sees everything; what it finds to do is limited.
+impl SearchOperation for Masked<dyn SearchOperation> {
+    fn bounds(&self) -> BlockBox {
+        self.operation.bounds()
+    }
+
+    fn reach(&self) -> Reach {
+        self.operation.reach().and(self.mask.reach())
+    }
+
+    fn holds_others(&self) -> bool {
+        self.operation.holds_others()
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.operation.failure()
+    }
+
+    fn bytes(&self) -> usize {
+        self.operation.bytes()
+    }
+
+    fn step(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> SearchStep {
+        match self.operation.step(chunks, old) {
+            SearchStep::Go(next) => SearchStep::Go(next.limited(Arc::clone(&self.mask))),
+            step => step,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
     use crate::common::pos::{BlockIndex, BlockPos};
     use crate::op::Fill;

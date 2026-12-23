@@ -12,7 +12,7 @@ use souledit_commands::common::message::Message;
 use souledit_commands::common::overrides;
 use souledit_commands::history::{self, NotLoaded, Steps};
 use souledit_commands::session::{History, Sender, Slot};
-use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, edit};
+use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, Tell, edit};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::engine::{Progress, SessionId, Summary, Urgency};
@@ -118,6 +118,7 @@ struct Report {
     is_recorded: bool,
     /// Only what went wrong is told, above the hotbar.
     is_quiet: bool,
+    tell: Option<Tell>,
 }
 
 /// An undo or redo of one or more edits. Each step has a copy.
@@ -152,7 +153,10 @@ impl Listener for Report {
             }
             return;
         }
-        let lines = edit::finished(summary, self.outside, self.is_recorded);
+        let lines = match self.tell.take() {
+            Some(tell) => tell.about(summary),
+            None => edit::finished(summary, self.outside, self.is_recorded),
+        };
         self.server.send(lines);
     }
 }
@@ -286,6 +290,7 @@ impl<P: Place> Server<P> {
                 outside: edit.outside,
                 is_recorded,
                 is_quiet: edit.is_quiet,
+                tell: edit.tell,
             }),
         };
         // Only clicks are interactive, and they come from the owner of the player's world.

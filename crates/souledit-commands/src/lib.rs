@@ -29,7 +29,7 @@ mod utility;
 
 pub use common::spec::{CommandSpec, Group, Root, SenderKind};
 pub use host::{
-    About, Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry,
+    About, Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry, Tell,
 };
 pub use run::{Call, click, is_bound, is_wand_on, run, run_group, suggest, use_brush};
 pub use state::State;
