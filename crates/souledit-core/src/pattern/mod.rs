@@ -13,6 +13,7 @@ use std::fmt::Debug;
 
 use crate::common::pos::SectionPos;
 use crate::common::section::{BlockSet, SectionContent};
+use crate::common::state::StateId;
 use crate::op::Reach;
 use crate::world::OldWorld;
 
@@ -31,4 +32,9 @@ pub trait Pattern: Debug + Send + Sync {
     /// Puts states, block entities or biomes into `new` for the blocks of `set`, and nothing for
     /// others. A block that gets nothing stays as it is.
     fn fill(&self, at: SectionPos, old: &dyn OldWorld, set: &BlockSet, new: &mut SectionContent);
+
+    /// The state it puts everywhere, if it is always the same one.
+    fn only_state(&self) -> Option<StateId> {
+        None
+    }
 }

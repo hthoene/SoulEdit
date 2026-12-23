@@ -84,6 +84,12 @@ impl Axis {
         )
     }
 
+    /// The first and last block whose square is at most `rest`; the last one may come first when
+    /// there is none.
+    pub fn within(&self, rest: f64) -> Option<(i64, i64)> {
+        (rest >= 0.0).then(|| self.reach(rest.sqrt()))
+    }
+
     /// The blocks of the row starting at `first` whose square is at most `rest`.
     pub fn row(&self, rest: f64, first: i64) -> u16 {
         if rest < 0.0 {

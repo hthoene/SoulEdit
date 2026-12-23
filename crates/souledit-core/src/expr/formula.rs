@@ -77,6 +77,14 @@ impl Formula {
         &self.expression
     }
 
+    /// Whether the text names a variable. It may then have another value after a run.
+    pub fn names(&self, variable: &str) -> bool {
+        let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        self.text
+            .split(|c| !is_part(c))
+            .any(|word| word == variable)
+    }
+
     /// The coordinates it calculates with.
     pub const fn space(&self) -> &Space {
         &self.space

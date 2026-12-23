@@ -6,6 +6,7 @@ use soulkit::message::Message;
 use soulkit::settings;
 
 use crate::limits::LimitGroups;
+use crate::ores::OreTable;
 
 /// The name of the file.
 pub const FILE: &str = "config.toml";
@@ -48,6 +49,7 @@ settings! {
         superpickaxe: SuperPickaxe,
         navigation: Navigation,
         naturalize: Naturalizing,
+        ores: OreTable,
         limits: LimitGroups,
     }
 }
@@ -247,8 +249,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Twenty-six settings and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 40);
+        // Twenty-six settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 56);
     }
 
     #[test]
