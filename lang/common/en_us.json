@@ -12,6 +12,7 @@
   "souledit.common.kind.command": "a command with everything behind it",
   "souledit.common.kind.coordinates": "coordinates x,y,z; ~ counts from your position",
   "souledit.common.kind.decimal": "a number from %s to %s",
+  "souledit.common.kind.expression": "a formula, such as 2*(3+4)^2 or sin(pi/4)",
   "souledit.common.kind.direction": "a direction: north, up, forward, left …",
   "souledit.common.kind.direction-diagonal": "a direction, also diagonal: north, up, forward, northeast …",
   "souledit.common.kind.directions": "one or more directions: north,up",

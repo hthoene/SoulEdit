@@ -1,0 +1,18 @@
+{
+  "souledit.expression.error.no-value": "A value is missing here, such as 5, x or (x+1).",
+  "souledit.expression.error.expected": "Here has to come: %s",
+  "souledit.expression.error.unexpected": "%s does not fit here.",
+  "souledit.expression.error.unknown-variable": "Nothing is known about %s. Give it a value first, such as a=5.",
+  "souledit.expression.error.unknown-function": "There is no function %s.",
+  "souledit.expression.error.wrong-count": "The number of values is wrong. It has to be: %s",
+  "souledit.expression.error.no-variable": "Only a variable can be changed, such as a or x.",
+  "souledit.expression.error.constant": "%s is a fixed number and cannot be changed.",
+  "souledit.expression.error.outside-loop": "This works only inside of while, do and for.",
+  "souledit.expression.error.too-deep": "Too many brackets inside each other.",
+  "souledit.expression.error.too-long": "The formula is too long.",
+  "souledit.expression.error.no-world": "There are no blocks to ask for here.",
+  "souledit.expression.error.too-many-repeats": "A loop can repeat at most %s times.",
+  "souledit.expression.error.too-many-steps": "The formula takes more than %s steps. Use fewer or shorter loops.",
+  "souledit.expression.error.too-far": "Other blocks can be at most %s blocks away.",
+  "souledit.expression.error.outside-memory": "The memory has places from 0 to %s."
+}

@@ -1,41 +1,11 @@
 //! Fills blocks with what stands, or what another pattern puts, at other places.
 
-use std::fmt::{self, Debug};
-use std::sync::{Mutex, PoisonError};
-
 use super::Pattern;
 use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockIndex, SECTION_BLOCKS, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::state::StateId;
 use crate::world::OldWorld;
-
-/// Buffers between two calls of a pattern: one for each worker that computes at the same time.
-pub struct Buffers<T>(Mutex<Vec<T>>);
-
-impl<T> Buffers<T> {
-    /// No buffer yet.
-    pub const fn new() -> Self {
-        Self(Mutex::new(Vec::new()))
-    }
-
-    /// Lends a buffer, a new one from `make` if none is free. The lock is only held to fetch it
-    /// and to bring it back.
-    pub fn lend<R>(&self, make: impl FnOnce() -> T, use_it: impl FnOnce(&mut T) -> R) -> R {
-        let free = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let kept = free().pop();
-        let mut buffer = kept.unwrap_or_else(make);
-        let result = use_it(&mut buffer);
-        free().push(buffer);
-        result
-    }
-}
-
-impl<T> Debug for Buffers<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Buffers")
-    }
-}
 
 /// Gives each block of `set` what `source` has at the place `from` answers.
 pub fn copy(

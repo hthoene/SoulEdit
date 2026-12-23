@@ -126,7 +126,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Goes on by so many bytes, which end a character.
-    pub(super) fn skip(&mut self, bytes: usize) {
+    pub(crate) fn skip(&mut self, bytes: usize) {
         self.at += bytes;
     }
 

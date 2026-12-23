@@ -1,6 +1,6 @@
 //! What an edit knows besides the text of a pattern or mask.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -10,7 +10,8 @@ use crate::common::pos::{BlockBox, SectionPos};
 use crate::common::random::PositionRandom;
 use crate::common::section::SectionContent;
 use crate::common::shape::Shape;
-use crate::common::state::{StateId, StateSet, StateTable};
+use crate::common::state::{OldNumbers, StateId, StateSet, StateTable};
+use crate::expr::Shared;
 
 /// What the texts of one edit refer to. All patterns and masks of an edit are read with the same
 /// one, so that their random choices are independent of each other.
@@ -35,6 +36,9 @@ pub struct Context {
     pub allows_data: bool,
     /// The states a pattern may not name.
     pub forbidden: StateSet,
+    /// What the expressions of the edit have in common. Tells whether one of them has failed.
+    pub shared: Arc<Shared>,
+    old_numbers: OnceCell<Arc<OldNumbers>>,
     random: PositionRandom,
     branches: Cell<u64>,
 }
@@ -109,6 +113,8 @@ impl Context {
             captured: Captured::default(),
             allows_data: true,
             forbidden: StateSet::new(),
+            shared: Arc::default(),
+            old_numbers: OnceCell::new(),
             random: PositionRandom::new(seed),
             branches: Cell::new(0),
         }
@@ -119,6 +125,14 @@ impl Context {
         let branch = self.branches.get();
         self.branches.set(branch.wrapping_add(1));
         self.random.branch(branch)
+    }
+
+    /// The numbers the blocks had before Minecraft 1.13.
+    pub fn old_numbers(&self) -> Arc<OldNumbers> {
+        let numbers = self
+            .old_numbers
+            .get_or_init(|| Arc::new(OldNumbers::new(&self.states)));
+        Arc::clone(numbers)
     }
 
     /// The block at a named place.

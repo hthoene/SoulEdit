@@ -16,4 +16,5 @@ crate::parse::named! {
     spread,
     linear,
     linear3d,
+    expression,
 }

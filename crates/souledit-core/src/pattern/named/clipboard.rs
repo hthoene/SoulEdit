@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
+use crate::common::buffers::Buffers;
 use crate::common::pos::{BlockPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::parse::{Named, ParseErrorKind, Tile};
-use crate::pattern::gather::{Buffers, Source, copy, for_sources, place};
+use crate::pattern::gather::{Source, copy, for_sources, place};
 use crate::pattern::{Pattern, PatternPlan};
 use crate::world::OldWorld;
 
@@ -40,7 +41,7 @@ pub const NAMED: Named<PatternPlan> = Named {
         Ok(PatternPlan::other(Repeat {
             start: context.area.min().offset(shift),
             tile,
-            buffers: Buffers::new(),
+            buffers: Buffers::default(),
         }))
     },
 };

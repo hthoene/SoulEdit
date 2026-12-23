@@ -9,6 +9,7 @@ use crate::common::nbt::{Compound, EncodedCompound, Limits, SnbtErrorKind, Tag};
 use crate::common::pos::{BlockIndex, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::testing::Rng;
+use crate::expr::ExprErrorKind;
 use crate::sim::landscape;
 use crate::{mask, pattern};
 
@@ -179,6 +180,13 @@ fn mistakes_in_masks_are_named_with_their_place() {
         ("^open", 1, 2, K::Expected('[')),
         ("#surfac", 0, 7, K::UnknownMask(name("#surfac"))),
         ("#region", 7, 7, K::NoSelection),
+        (
+            "stone,[=y<a]",
+            10,
+            11,
+            K::Expression(ExprErrorKind::UnknownVariable(name("a"))),
+        ),
+        ("=", 1, 1, K::Expression(ExprErrorKind::NoValue)),
         ("#id", 3, 3, K::NoClickedBlock),
     ];
     for (text, start, end, kind) in cases {
@@ -369,6 +377,9 @@ fn damaged_texts_are_refused_without_a_crash() {
         "[1][1][1]",
         "[stone,dirt]",
         "true",
+        "=y",
+        "=(",
+        "&&",
     ];
     let count = u32::try_from(pieces.len()).unwrap();
     for seed in 0..20_000 {

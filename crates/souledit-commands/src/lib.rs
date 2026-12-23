@@ -16,7 +16,9 @@ mod state;
 #[cfg(test)]
 mod testing;
 
+mod expression;
 mod general;
+mod utility;
 
 pub use common::spec::{CommandSpec, Group, Root, SenderKind};
 pub use host::{About, Answer, Failure, Host, Job, Outcome, Registry};
@@ -30,7 +32,10 @@ pub type Handler = fn(&mut common::args::Reader<'_>, &Call<'_>) -> Answer;
 pub type Command = CommandSpec<Handler>;
 
 /// The commands of each area, by the name of its folder here and in `lang/`.
-pub const AREAS: &[(&str, &[&Command])] = &[("general", general::COMMANDS)];
+pub const AREAS: &[(&str, &[&Command])] = &[
+    ("general", general::COMMANDS),
+    ("utility", utility::COMMANDS),
+];
 
 /// Every command.
 pub fn commands() -> impl Iterator<Item = &'static Command> {
