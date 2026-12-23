@@ -1,0 +1,91 @@
+//! A small table of block states.
+
+use crate::common::state::{DataVersion, Fact, StateId, StateTable, StateTableBuilder};
+use crate::common::testing::block_states;
+
+const SIDES: &[&str] = &["north", "south", "west", "east"];
+const BOOL: &[&str] = &["true", "false"];
+
+type SimBlock<'a> = (&'a str, &'a [Fact], &'a [(&'a str, &'a [&'a str])]);
+
+/// A few blocks of each kind that matters to edits: air (state 0), full blocks, one with a block
+/// entity, a liquid, and some that turn. The first state of each is its default.
+#[allow(
+    clippy::expect_used,
+    reason = "the blocks are fixed; a mistake here fails every test"
+)]
+pub fn states() -> StateTable {
+    use Fact::{Air, BlockEntity, FullCube, Liquid, Solid};
+    let blocks: &[SimBlock] = &[
+        ("minecraft:air", &[Air], &[]),
+        ("minecraft:cave_air", &[Air], &[]),
+        ("minecraft:stone", &[Solid, FullCube], &[]),
+        ("minecraft:dirt", &[Solid, FullCube], &[]),
+        (
+            "minecraft:grass_block",
+            &[Solid, FullCube],
+            &[("snowy", &["false", "true"])],
+        ),
+        ("minecraft:sand", &[Solid, FullCube], &[]),
+        ("minecraft:white_wool", &[Solid, FullCube], &[]),
+        ("minecraft:red_wool", &[Solid, FullCube], &[]),
+        (
+            "minecraft:water",
+            &[Liquid],
+            &[("level", &["0", "1", "2", "3"])],
+        ),
+        (
+            "minecraft:oak_log",
+            &[Solid, FullCube],
+            &[("axis", &["y", "x", "z"])],
+        ),
+        (
+            "minecraft:chest",
+            &[Solid, BlockEntity],
+            &[("facing", SIDES), ("type", &["single", "left", "right"])],
+        ),
+        (
+            "minecraft:oak_stairs",
+            &[Solid],
+            &[
+                ("facing", SIDES),
+                ("half", &["bottom", "top"]),
+                (
+                    "shape",
+                    &[
+                        "straight",
+                        "inner_left",
+                        "inner_right",
+                        "outer_left",
+                        "outer_right",
+                    ],
+                ),
+            ],
+        ),
+        (
+            "minecraft:oak_fence",
+            &[Solid],
+            &[
+                ("east", BOOL),
+                ("north", BOOL),
+                ("south", BOOL),
+                ("west", BOOL),
+            ],
+        ),
+    ];
+    let mut builder = StateTableBuilder::new(DataVersion(1));
+    let mut first = 0;
+    for (name, facts, properties) in blocks {
+        let states = block_states(name, facts, properties);
+        let id = StateId::new(first).expect("few states");
+        first += u32::try_from(states.len()).expect("few states");
+        builder
+            .add_block(name, id, id, states)
+            .expect("regular blocks");
+    }
+    let wool = ["white_wool", "red_wool"];
+    builder
+        .add_tag("minecraft:wool", wool)
+        .expect("known blocks");
+    builder.finish().expect("some blocks")
+}

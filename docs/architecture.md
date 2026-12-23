@@ -118,9 +118,11 @@ They stay in our three crates until a second plugin really needs them. To keep t
 
 | Seam | Between | Shape |
 |---|---|---|
-| `WorldAccess` | engine and adapter | trait with a generic parameter, used inside one slice: read sections, write sections, block entities, entities, biomes |
-| `Executor` | engine and adapter | functions of the module chosen by `cfg`: run a job, request a chunk, now |
-| `Operation` | commands and engine | what to compute, with its reach (2.2) |
+| `WorldAccess` | engine and adapter | trait with a generic parameter, used inside one slice: read and write the sections of a chunk with their blocks, block entities and biomes. Entities follow with 6b. |
+| `Executor` | engine and adapter | trait in `engine`, a type parameter of the engine: run a job, request a chunk, now, workers; the size of a piece is a constant |
+| `Operation` | commands and engine | what to compute, with its bounds and reach (2.2) |
+| `OldWorld` | engine and operations, masks, patterns | the world before the edit, asked by section |
+| `Shape`, `Mask`, `Pattern` | the areas and operations | one call per section (2.3) |
 | `Outcome` | commands and adapter | what a command wants: an edit, a query, a change of the session, a message, a teleport |
 | `Host` | commands and adapter | permissions, view, held item, online players, texts, protection |
 
@@ -197,14 +199,14 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 
 | Reach | Meaning | Examples | Old sections are kept |
 |---|---|---|---|
-| `None` | only the block itself | `//set`, `//replace stone dirt` | until the section is written |
-| `Blocks(n)` | n blocks around it, at most 16 | neighbour masks, `#offset`, `#spread` | until the neighbours are computed |
-| `Columns(n)` | whole columns, n blocks around | `//smooth`, `//overlay` | until the neighbouring columns are computed |
-| `Box(b)` | anywhere in a box | `//deform`, overlapping `//move` | until no open column reads them |
+| `NONE` | only the block itself | `//set`, `//replace stone dirt` | until the section is written |
+| `blocks(n)` | n blocks around it | neighbour masks, `#offset`, `#spread` | until the neighbours are computed |
+| `columns(n)` | whole columns, n blocks around | `//smooth`, `//overlay` | until the neighbouring columns are computed |
+| `area(b)` | anywhere in a box | `//deform`, overlapping `//move` | until no open column reads them |
 
-Reach is the largest of operation, mask and pattern. Beyond 16 blocks it becomes a `Box`.
+A reach can combine these, and says whether biomes are read; so the reach of operation, mask and pattern together loses nothing. The engine treats more than 16 blocks as a box around the bounds of the operation.
 
-**Keeping old sections.** Each old section carries the number of open columns that still read it. At zero it is freed. The world itself may be written as soon as its own section was read, because readers use the kept copy. With `Box` the kept copies can exceed the memory. Then the section is dropped from memory (2.9) and read back from the history file, which already contains it. With `//fast on` there is no history; the engine then writes such sections to a temporary file that is deleted with the edit.
+**Keeping old sections.** Each old section carries the number of open columns that still read it. At zero it is freed. The world itself may be written as soon as its own section was read, because readers use the kept copy. With an area the kept copies can exceed the memory. Then the section is dropped from memory (2.9) and read back from the history file, which already contains it. With `//fast on` there is no history; the engine then writes such sections to a temporary file that is deleted with the edit.
 
 - *Alternative: read from the world again.* Wrong, it may already be changed.
 - *Alternative: copy the whole region first.* Simple, but the memory grows with the edit.
@@ -221,9 +223,9 @@ Three data types carry the speed:
 
 For each section, in this order; each step can end the work:
 
-1. **Shape** answers `Empty`, `Full` or `Partial` with a `BlockSet`, computed in rows of 16. `Empty`: done.
+1. **Shape** answers with a `BlockSet`, computed in rows of 16. Empty: done. Whether a set is empty or full costs 64 words to find out, so there is no separate answer for it.
 2. **Mask** gets the set and returns the part that matches. Parts that only look at the block's state are merged into one `StateSet` when the edit starts, and are tested against the **palette**: usually 1 to 30 entries instead of 4096 blocks. No entry matches: done. All match: nothing to do per block.
-3. **Pattern** fills the set. A single block needs one new palette entry. If the mask covers whole palette entries, `//replace stone dirt` changes the palette and no index at all.
+3. **Pattern** fills the set. A single block needs one new palette entry. The new section starts as "keep" everywhere, so only what changes is put in.
 4. **Compare** with the old section: unchanged blocks do not count and are written as "keep".
 
 Neighbour masks shift bit sets: `>grass_block` is the set of grass blocks moved up by one, across section borders. Random numbers are a hash of seed and position, computed per row.
@@ -422,7 +424,7 @@ The history must be on disk before the world changes, yet the old content must b
 
 ### 4.2 Rotation and mirroring
 
-A rule per property, written by ourselves: `facing`, `axis`, `rotation`, the four sides of fences, `shape` of rails and stairs, `half`, `type` of chests, `hinge`, `orientation`. For each quarter turn or mirror a table from state to state is built on first use. Soulshale turns states only inside structure templates; a call for a single state would help other plugins and let us check our tables **[S12]**.
+A rule per property, written by ourselves: `facing`, `axis`, `rotation`, the four sides of fences, `shape` of rails and stairs, `half`, `type` of chests, `hinge`, `orientation`. A state is turned when it is asked for, once per palette entry (60 ns), so no tables from state to state are kept. Soulshale turns states only inside structure templates; a call for a single state would help other plugins and let us check our tables **[S12]**.
 
 ### 4.3 Biomes
 
@@ -540,7 +542,7 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 | Tool | `commands/tool/<name>.rs` | `tool/mod.rs` | left and right click |
 | Named pattern | `core/pattern/named/<name>.rs` | `named/mod.rs` | arguments, "fill this set in this section" |
 | Named mask | `core/mask/named/<name>.rs` | `named/mod.rs` | arguments, reach, "which of these match" |
-| Shape | `core/common/shape/<name>.rs` | `shape/mod.rs` | box, `Empty`/`Full`/`Partial`; for selections also what the clicks do |
+| Shape | `core/common/shape/<name>.rs` | `shape/mod.rs` | box, blocks of a section; for selections also what the clicks do |
 | Schematic format | `core/format/<name>.rs` | `format/mod.rs` | recognising, reading, optionally writing |
 | Limit | | the table in `commands/limits.rs` | name, default, what it counts |
 | Operation | `core/op/<name>.rs` | none, used by its command | one of the four drivers, reach |
@@ -566,7 +568,7 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 
 | Later | Seam | What it needs then | What we do for it now |
 |---|---|---|---|
-| **Transforms** for every edit | `Operation` | A wrapper that remaps positions and declares a `Box` reach. Edits without one are not affected. | reach is part of every operation |
+| **Transforms** for every edit | `Operation` | A wrapper that remaps positions and declares an area as reach. Edits without one are not affected. | reach is part of every operation |
 | **Several clipboards**, `/schem loadall`, `show` | `session.clipboard()` | A list behind the same function | one access function |
 | **Rollback** by player, place and time, `//inspect`, `//frb` | history | An index over the edit files, and an undo that only takes positions which still have the content of that edit | the header records player, time, world, box and command; the closing record lists the chunk columns; old **and** new content are stored |
 | **Paying blocks** from the inventory | stage 5, where the change limit is counted | The number of blocks per kind is taken from the player before stage 6, and what was not written is given back on cancel. Sensible for small edits only. | results pass one point in a fixed order before anything is written |
