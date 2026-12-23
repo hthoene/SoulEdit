@@ -12,7 +12,7 @@ use std::{fs, io};
 use souledit_core::history::{self, Folder, HistoryError, WeakHistory};
 use soulkit::files;
 
-use super::{Sender, Session};
+use super::{Pickaxe, Sender, Session};
 
 /// The history of a session on disk.
 pub type History = history::History<Folder>;
@@ -44,7 +44,7 @@ pub struct Slot {
     file: Mutex<()>,
     /// Opened for the first edit, undo or redo.
     history: OnceLock<History>,
-    /// The tick of the last click with a brush.
+    /// The tick of the last click with a brush or tool.
     clicked: AtomicU64,
 }
 
@@ -117,7 +117,7 @@ impl Slot {
         self.is_stored() && self.state().file == FileState::Changed
     }
 
-    /// Whether a click with a brush at this tick is not a part of the one before: clients report
+    /// Whether a click with a brush or tool at this tick is not a part of the one before: clients report
     /// some twice, at the latest in the next tick, and repeat a held button only every fourth.
     pub fn is_new_click(&self, tick: u64) -> bool {
         let is_new = tick > self.clicked.load(Relaxed) + 1;
@@ -337,6 +337,7 @@ impl Sessions {
             state.online = false;
             state.session.fast = false;
             state.session.waiting = None;
+            state.session.pickaxe = Pickaxe::default();
         }
     }
 
@@ -450,6 +451,7 @@ mod tests {
         slot.change(|session| {
             session.placement = placement;
             session.fast = true;
+            session.pickaxe.is_on = true;
         });
         assert!(slot.is_unsaved());
         leave(&sessions, now);
@@ -457,6 +459,7 @@ mod tests {
 
         let slot = join(&sessions, now + DAY);
         assert_eq!(slot.with(|s| (s.placement, s.fast)), (placement, false));
+        assert!(!slot.with(|s| s.pickaxe.is_on));
     }
 
     #[test]

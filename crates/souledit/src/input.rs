@@ -2,15 +2,16 @@
 
 use std::sync::Arc;
 
-use souledit_commands::session::{Sender, Which};
+use souledit_commands::session::{Sender, Session};
 use souledit_commands::{
-    COMMANDS, Command, Group, Handler, Outcome, click, is_bound, is_wand_on, run, use_brush,
+    COMMANDS, Click, Command, Group, Handler, Outcome, Taker, click, run, taker,
 };
 use souledit_core::common::pos::BlockPos;
+use souledit_core::common::state::Direction;
 use soulkit::command::run::suggest;
 use soulkit::command::{help, suggest::Suggestions};
 use soulkit_server::register::{Runs, Source};
-use soulkit_server::sdk::abi::{events::interact, hand};
+use soulkit_server::sdk::abi::{events::interact, face, hand};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, server};
 
@@ -59,22 +60,16 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
     Ok(())
 }
 
-/// A click with a brush or the wand does what these do and nothing else.
+/// A click with a brush, a tool or a wand does what these do and nothing else.
 fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'_>) -> Result<()> {
     let action = event.action();
-    let which = match action {
-        interact::LEFT_CLICK_BLOCK => Some(Which::First),
-        interact::USE_ON_BLOCK => Some(Which::Second),
-        interact::LEFT_CLICK_AIR | interact::USE_ITEM => None,
+    let (is_left, is_on_block) = match action {
+        interact::LEFT_CLICK_BLOCK => (true, true),
+        interact::LEFT_CLICK_AIR => (true, false),
+        interact::USE_ON_BLOCK => (false, true),
+        interact::USE_ITEM => (false, false),
         _ => return Ok(()),
     };
-    let state = &plugin.shared.state;
-    let sender = Sender::Player(event.player().to_u128());
-    let slot = state.sessions.get(sender);
-    let has_brushes = slot.with(|session| !session.bindings.is_empty());
-    if which.is_none() && !has_brushes {
-        return Ok(());
-    }
     // The client may use the other hand after the main one; that is the same click.
     let is_other_hand = event.hand() != hand::MAIN;
     // An empty hand has a kind too, but one without a name.
@@ -88,38 +83,51 @@ fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'
     let Some(held) = held.transpose()? else {
         return Ok(());
     };
-    if has_brushes {
-        let item = held.name()?;
-        if is_bound(&item, sender, state) {
-            event.cancel();
-            let is_use = matches!(action, interact::USE_ON_BLOCK | interact::USE_ITEM);
-            // A use on a block may be followed by one in the air for the same click.
-            if is_use && !is_other_hand && slot.is_new_click(server::stats()?.tick) {
-                let server = Server::new(Arc::clone(&plugin.shared), sender, ctx);
-                carry_out(&server, use_brush(&item, sender, state, &server))?;
-            }
+    let state = &plugin.shared.state;
+    let sender = Sender::Player(event.player().to_u128());
+    let slot = state.sessions.get(sender);
+    if !slot.with(Session::expects_clicks) {
+        // Most clicks end here.
+        let wand = &state.settings().wand;
+        let is_wand = held == Key::of(&wand.item)? || held == Key::of(&wand.navigation_item)?;
+        if !is_wand {
             return Ok(());
         }
     }
-    let Some(which) = which else {
+    let on = is_on_block.then(|| {
+        let at = event.pos();
+        (BlockPos::new(at.x, at.y, at.z), side(event.face()))
+    });
+    let made = Click { is_left, on };
+    let item = held.name()?;
+    let server = Server::new(Arc::clone(&plugin.shared), sender, ctx);
+    let Some(taker) = taker(&item, made, sender, state, &server) else {
         return Ok(());
     };
-    if held != Key::of(&state.settings().wand.item)? {
-        return Ok(());
-    }
-    let server = Server::new(Arc::clone(&plugin.shared), sender, ctx);
-    if !is_wand_on(server.sender, state, &server) {
-        return Ok(());
-    }
     event.cancel();
     if is_other_hand {
         return Ok(());
     }
-    let at = event.pos();
-    let at = BlockPos::new(at.x, at.y, at.z);
-    carry_out(&server, click(which, at, server.sender, state, &server))?;
+    // A click on a block may be followed by one in the air for the same click. To set a point
+    // twice does no harm.
+    let is_wand = matches!(taker, Taker::Wand(..));
+    if !is_wand && !slot.is_new_click(server::stats()?.tick) {
+        return Ok(());
+    }
+    carry_out(&server, click(taker, &item, made, sender, state, &server))?;
     players::save_later(&plugin.shared, &slot);
     Ok(())
+}
+
+fn side(number: u32) -> Direction {
+    match number {
+        face::DOWN => Direction::Down,
+        face::NORTH => Direction::North,
+        face::SOUTH => Direction::South,
+        face::WEST => Direction::West,
+        face::EAST => Direction::East,
+        _ => Direction::Up,
+    }
 }
 
 fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
@@ -134,6 +142,7 @@ fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
             server.send(vec![if given { done } else { full }]);
         }
         Outcome::Work { task, after_edits } => server.work(task, after_edits),
+        Outcome::Move { world, to } => server.move_to(&world, to)?,
         Outcome::Later(job) => {
             let server = server.anywhere();
             scheduler::run_async(move || {

@@ -10,10 +10,11 @@ use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{
-    Host, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State, Tables, Task, Tell, edit,
+    Host, Look, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State, Tables, Task, Tell,
+    edit,
 };
 use souledit_core::common::pos::BlockPos;
-use souledit_core::common::state::StateSet;
+use souledit_core::common::state::{StateId, StateSet};
 use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
@@ -140,7 +141,9 @@ impl Listener for Report {
 
     fn finished(&mut self, summary: &Summary) {
         if self.is_quiet {
-            if let Some(line) = edit::finished_quietly(summary) {
+            let told = edit::finished_quietly(summary);
+            let tell = || self.tell.take()?.about(summary).pop();
+            if let Some(line) = told.or_else(tell) {
                 self.server.hint(&line);
             }
             return;
@@ -204,6 +207,7 @@ impl Replaying {
             generate: self.shared.state.settings().chunks.generate_missing,
             // Of the one who has typed it, not of the one whose edits they are.
             allowed: self.server().allowed(world),
+            breaker: None,
             recorder: Some(replay.recorder),
         })
     }
@@ -262,6 +266,33 @@ impl<P: Place> Server<P> {
         Ok(false)
     }
 
+    /// Puts the player into the middle of a block. They look where they looked before.
+    pub fn move_to(&self, world: &str, to: BlockPos) -> Result<()> {
+        let (Some(ctx), Some(player)) = (self.place.owner(), self.player()) else {
+            return Ok(());
+        };
+        let Some(world) = worlds::find(world) else {
+            self.send(vec![Message::new("common.edit.world-gone").arg(world)]);
+            return Ok(());
+        };
+        let from = player.position()?;
+        let body = ctx.entity(player.uuid());
+        if body.vehicle()?.is_some() {
+            body.dismount()?;
+        }
+        let to = Location {
+            world: world.0,
+            pos: Vec3 {
+                x: f64::from(to.x) + 0.5,
+                y: f64::from(to.y),
+                z: f64::from(to.z) + 0.5,
+            },
+            yaw: from.yaw,
+            pitch: from.pitch,
+        };
+        player.move_to(&to)
+    }
+
     /// Where the sender may change something in a world; `None` for everywhere. Every edit asks.
     fn allowed(&self, world: World) -> Option<Box<dyn Allowed>> {
         let protection = Protection::of(self.player()?.uuid(), world)?;
@@ -285,6 +316,10 @@ impl<P: Place> Server<P> {
             limit: edit.limit,
             generate: edit.generate,
             allowed: self.allowed(world),
+            breaker: self
+                .player()
+                .filter(|_| edit.drops)
+                .map(|player| player.uuid().to_u128()),
             recorder: None,
         };
         let work = match edit.recording {
@@ -487,6 +522,14 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     }
 }
 
+fn block_pos(at: BlockPos) -> soulkit_server::sdk::BlockPos {
+    soulkit_server::sdk::BlockPos {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+    }
+}
+
 /// A random number. The standard library draws the keys of its hashers at random.
 fn random() -> u64 {
     RandomState::new().hash_one(())
@@ -561,6 +604,31 @@ impl<P: Place> Host for Server<P> {
         let mut world =
             LiveWorld::new(ctx, at.world, &without_data, &mut buffers, &arrivals).ok()?;
         trace(&ray, mask, &mut world).ok()?
+    }
+
+    fn state(&self, at: BlockPos) -> Option<StateId> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let world = World(player.position().ok()?.world);
+        let state = ctx.world(world.0).block(block_pos(at)).ok()?;
+        StateId::new(state.0)
+    }
+
+    fn look(&self, at: BlockPos, with_data: bool) -> Option<Look> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let world = ctx.world(player.position().ok()?.world);
+        let light = |at: BlockPos| {
+            let light = world.light(block_pos(at)).ok()?;
+            Some([light.sky, light.block])
+        };
+        let above = at.offset([0, 1, 0]);
+        // Fails for a block without data.
+        let data = with_data.then(|| world.block_entity(block_pos(at)).ok());
+        Some(Look {
+            light: light(at)?,
+            light_above: self.state(above).and_then(|_| light(above)),
+            biome: world.biome(block_pos(at)).ok()?.name().ok()?,
+            data: data.flatten(),
+        })
     }
 
     fn held(&self) -> Option<String> {

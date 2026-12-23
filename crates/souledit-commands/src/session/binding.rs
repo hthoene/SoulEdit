@@ -5,12 +5,12 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::Captured;
 use souledit_core::common::pos::BlockPos;
 
-/// A brush on a kind of item. Its texts are read again at every click, so that each one has its
+/// A brush or tool on a kind of item. Its texts are read again at every click, so that each one has its
 /// own random choices and follows changed limits.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Binding {
-    /// The first name of the brush.
+    /// The first name of the brush or tool.
     pub brush: String,
     /// Its arguments as typed.
     pub line: String,
@@ -30,6 +30,9 @@ pub struct Binding {
     /// Where was clicked, for brushes that need several clicks.
     #[serde(skip)]
     pub points: Points,
+    /// The property of blocks that a tool changes.
+    #[serde(skip)]
+    pub property: Option<String>,
 }
 
 /// Places in a world, in the order they were clicked.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::common::state::StateTable;
+use souledit_core::common::state::{StateId, StateTable};
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
@@ -36,6 +36,14 @@ pub trait Host: Caller<SoulEdit> {
     /// matches. `None` if it leaves the loaded chunks before that.
     fn sight(&self, range: u32, mask: &dyn Mask) -> Option<Sight>;
 
+    /// The state of a block in the player's world; `None` outside of it and in a chunk that is not
+    /// loaded.
+    fn state(&self, at: BlockPos) -> Option<StateId>;
+
+    /// What else there is to know about a block in the player's world, loaded as for
+    /// [`state`](Self::state). `with_data`: also what its block entity holds.
+    fn look(&self, at: BlockPos, with_data: bool) -> Option<Look>;
+
     /// The id of the item in the player's main hand; `None` if it is empty.
     fn held(&self) -> Option<String>;
 
@@ -57,6 +65,19 @@ pub trait Host: Caller<SoulEdit> {
     /// Ends the running edit of a sender and drops those that wait behind it. Answers how many
     /// it dropped, `None` if nothing was running.
     fn cancel(&self, whose: Sender) -> Option<usize>;
+}
+
+/// What there is to know about a block besides its state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// The light of the sky and that of blocks, 0 to 15.
+    pub light: [u32; 2],
+    /// The same in the block above; `None` at the top of the world.
+    pub light_above: Option<[u32; 2]>,
+    /// The id of the biome.
+    pub biome: String,
+    /// The data of its block entity as text, if it has one.
+    pub data: Option<String>,
 }
 
 /// Something the game has a list of.
@@ -109,10 +130,22 @@ pub enum Outcome {
         /// What the player is told when there is no free slot.
         full: Message,
     },
+    /// Put the player into the middle of a block, with the feet at its bottom. They look where
+    /// they looked before.
+    Move {
+        /// The id of the world.
+        world: String,
+        /// The block.
+        to: BlockPos,
+    },
 }
 
 /// An edit a command has asked for.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "choices that have nothing to do with each other"
+)]
 pub struct NewEdit {
     /// The id of the world.
     pub world: String,
@@ -128,8 +161,11 @@ pub struct NewEdit {
     pub outside: bool,
     /// Whether it goes before large edits.
     pub urgency: Urgency,
-    /// Whether only what went wrong is told, above the hotbar: for clicks.
+    /// Whether only what went wrong and what `tell` answers is told, above the hotbar: for
+    /// clicks.
     pub is_quiet: bool,
+    /// Whether the blocks it replaces drop as if the player had broken them.
+    pub drops: bool,
     /// What the history notes; `None` for an edit that cannot be taken back.
     pub recording: Option<Recording>,
     /// What is told when it is over, in place of [`finished`](crate::edit::finished).
@@ -204,6 +240,11 @@ impl Outcome {
     pub fn reply(message: Message) -> Self {
         Self::Reply(vec![message])
     }
+
+    /// Does nothing and says nothing.
+    pub const fn nothing() -> Self {
+        Self::Reply(Vec::new())
+    }
 }
 
 impl std::fmt::Debug for Outcome {
@@ -214,6 +255,7 @@ impl std::fmt::Debug for Outcome {
             Self::Later(_) => f.write_str("Later"),
             Self::Work { .. } => f.write_str("Work"),
             Self::Give { item, .. } => f.debug_tuple("Give").field(item).finish(),
+            Self::Move { to, .. } => f.debug_tuple("Move").field(to).finish(),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
             Self::Replay(replay) => f.debug_tuple("Replay").field(replay).finish(),
             Self::ClearHistory(whose) => f.debug_tuple("ClearHistory").field(whose).finish(),

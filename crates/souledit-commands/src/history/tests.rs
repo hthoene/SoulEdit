@@ -95,6 +95,7 @@ impl Running {
             limit: None,
             generate: true,
             allowed: None,
+            breaker: None,
             recorder: Some(recorder),
         });
         for _ in 0..1_000 {

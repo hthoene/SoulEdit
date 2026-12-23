@@ -1,14 +1,15 @@
 //! The selection commands as a player and the console see them.
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::state::Direction;
 use souledit_core::engine::{End, Summary};
 use souledit_core::op::{Operation, SearchStep};
 use souledit_core::sim::{SimClock, SimWorld, states};
 
+use crate::Click;
 use crate::limits::UNRESTRICTED;
-use crate::session::{Sender, Which};
+use crate::session::Sender;
 use crate::testing::{Server, english};
-use crate::{Outcome, click, is_wand_on};
 
 const WORLD: &str = "minecraft:overworld";
 
@@ -221,15 +222,16 @@ fn the_wand_sets_points_until_it_is_switched_off() {
     let mut server = Server::new("wand");
     assert_eq!(server.type_line("//wand")[0], "minecraft:wooden_axe");
     assert_eq!(server.type_line("//wand -n")[0], "minecraft:compass");
-    let press = |server: &Server, which, at| {
-        let outcome = click(which, at, server.sender, &server.state, server);
-        assert!(matches!(&outcome, Outcome::Reply(lines) if lines.len() == 1));
+    let press = |server: &Server, is_left, at| {
+        let on = Some((at, Direction::Up));
+        let click = Click { is_left, on };
+        server.click_as("minecraft:wooden_axe", click)
     };
-    press(&server, Which::First, block(1, 2, 3));
-    press(&server, Which::Second, block(3, 2, 1));
+    press(&server, true, block(1, 2, 3)).unwrap();
+    press(&server, false, block(3, 2, 1)).unwrap();
     assert_eq!(area(&server), Some(boxed([1, 2, 1], [3, 2, 3])));
 
-    let is_on = |server: &Server| is_wand_on(server.sender, &server.state, server);
+    let is_on = |server: &Server| press(server, true, block(0, 0, 0)).is_some();
     assert!(is_on(&server));
     assert!(server.type_line("/toggleeditwand")[0].contains("/tool none"));
     assert!(!is_on(&server));

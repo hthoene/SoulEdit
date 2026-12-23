@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use super::SimClock;
 use crate::common::biome::BiomeId;
-use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
+use crate::common::pos::{BlockIndex, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::world::{Entity, OldWorld, WorldAccess, WorldError};
@@ -29,6 +29,8 @@ pub struct SimWorld {
     never_generated: HashSet<ChunkPos>,
     broken: HashSet<ChunkPos>,
     entities: Vec<Entity>,
+    /// What was broken and by whom, in this order.
+    pub broken_by: Vec<(BlockPos, StateId, u128)>,
     requests: VecDeque<(ChunkPos, bool)>,
     /// Loaded by a request and not released.
     kept: HashSet<ChunkPos>,
@@ -54,6 +56,7 @@ impl SimWorld {
             never_generated: HashSet::new(),
             broken: HashSet::new(),
             entities: Vec::new(),
+            broken_by: Vec::new(),
             requests: VecDeque::new(),
             kept: HashSet::new(),
             most_kept: 0,
@@ -160,6 +163,29 @@ impl WorldAccess for SimWorld {
         }
         self.clock.advance_ns(self.write_ns * u64::from(changed));
         Ok(changed)
+    }
+
+    fn break_blocks(
+        &mut self,
+        chunk: ChunkPos,
+        sections: &[SectionContent],
+        breaker: u128,
+    ) -> Result<u32, WorldError> {
+        self.check(chunk, sections)?;
+        for new in sections {
+            let at = chunk.section(new.y);
+            let old = &self.content(at).blocks;
+            let replaced = |&block: &BlockIndex| {
+                let state = new.blocks.get(block);
+                state != StateId::KEEP && state != old.get(block)
+            };
+            let broken = BlockIndex::all().filter(replaced);
+            let broken: Vec<_> = broken
+                .map(|block| (at.block(block), old.get(block), breaker))
+                .collect();
+            self.broken_by.extend(broken);
+        }
+        self.write(chunk, sections)
     }
 
     fn is_loaded(&self, chunk: ChunkPos) -> bool {

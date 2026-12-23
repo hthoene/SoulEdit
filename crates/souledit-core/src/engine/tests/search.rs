@@ -5,7 +5,7 @@ use std::collections::{HashSet, VecDeque};
 use super::*;
 use crate::common::shape::Shape;
 use crate::common::state::Direction;
-use crate::op::{BoxOperation, Flood, NewSections, Steps, Through};
+use crate::op::{BoxOperation, Detached, Flood, NewSections, Steps, Through};
 
 const DOWN: &[Direction] = &[
     Direction::Down,
@@ -249,4 +249,75 @@ fn a_box_is_computed_in_one_piece() {
             assert_eq!(sim.world.state(at), before.state(from), "{at:?}");
         }
     }
+}
+
+#[test]
+fn only_what_nothing_holds_is_changed() {
+    // A bar of dirt in a cave of air, across the borders of chunks.
+    let (cave, bar) = (
+        area([0, 0, 0], [40, 40, 10]),
+        area([10, 20, 5], [30, 20, 5]),
+    );
+    for (holder, is_held) in [
+        (None, false),
+        (Some([31, 20, 5]), true),
+        (Some([16, 19, 5]), true),
+        // Only across an edge.
+        (Some([31, 21, 5]), false),
+    ] {
+        let mut sim = Sim::new(4, 1);
+        blocks(cave).for_each(|at| sim.world.set_state(at, id("air")));
+        blocks(bar).for_each(|at| sim.world.set_state(at, id("dirt")));
+        if let Some([x, y, z]) = holder {
+            sim.world.set_state(BlockPos::new(x, y, z), id("stone"));
+        }
+        let told = Arc::new(Mutex::new(false));
+        let (tell, dirt) = (Arc::clone(&told), [id("dirt")].into_iter().collect());
+        let start = BlockPos::new(20, 20, 5);
+        let flood = Flood {
+            through: Through::Matching(Box::new(States::new(dirt, &STATES))),
+            ..flood(start, cave, Steps::Around)
+        };
+        let operation = flood.then(move |reached| {
+            let shape: Arc<dyn Shape> = Arc::new(reached.blocks?);
+            let fill = Operation::Block(Box::new(Fill {
+                shape: Arc::clone(&shape),
+                mask: None,
+                pattern: Box::new(Single(id("air"))),
+                shared: Arc::default(),
+            }));
+            let holds = [id("stone")].into_iter().collect();
+            Some(Detached::then(shape, holds, fill, move || {
+                *tell.lock().unwrap() = true;
+            }))
+        });
+        sim.submit(1, Urgency::Interactive, operation);
+        let summary = sim.finish().remove(0).summary;
+        let expected = if is_held { 0 } else { 21 };
+        assert_eq!((summary.end, summary.changed), (End::Done, expected));
+        assert_eq!(*told.lock().unwrap(), is_held, "{holder:?}");
+    }
+}
+
+#[test]
+fn the_breaker_gets_what_really_changes() {
+    let mut sim = Sim::new(4, 1);
+    let place = area([14, 5, 5], [17, 5, 5]);
+    sim.world.set_state(BlockPos::new(15, 5, 5), id("air"));
+    sim.engine.submit(Edit {
+        session: SessionId(1),
+        urgency: Urgency::Interactive,
+        operation: fill(place, None, "air"),
+        entities: None,
+        limit: None,
+        generate: true,
+        allowed: None,
+        breaker: Some(7),
+        recorder: None,
+    });
+    sim.finish();
+    let mut broken = sim.world.broken_by.clone();
+    broken.sort_by_key(|(at, ..)| at.x);
+    let expected = [14, 16, 17].map(|x| (BlockPos::new(x, 5, 5), id("stone"), 7));
+    assert_eq!(broken, expected);
 }

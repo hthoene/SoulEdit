@@ -1,6 +1,7 @@
 //! Patterns and masks as arguments.
 
 use souledit_core::common::biome::BiomeId;
+use souledit_core::common::state::{StateSet, StateTable};
 use souledit_core::mask::{self, MaskPlan};
 use souledit_core::parse::{self, Context, ParseError};
 use souledit_core::pattern::{self, Pattern};
@@ -11,6 +12,16 @@ use soulkit::message::Message;
 
 use crate::SoulEdit;
 use crate::run::context_of;
+
+/// Fire of both kinds.
+pub const FIRE: [&str; 2] = ["fire", "soul_fire"];
+
+/// All states of some blocks; those the server does not know are left out.
+pub fn states_of(table: &StateTable, names: &[&str]) -> StateSet {
+    let blocks = names.iter().filter_map(|name| table.find(name));
+    let numbers = blocks.flat_map(|block| table.block(block).states());
+    numbers.filter_map(|number| table.state(number)).collect()
+}
 
 /// What to put: `stone`, `70%stone,30%dirt`, `#existing`.
 #[derive(Clone, Copy, Debug)]

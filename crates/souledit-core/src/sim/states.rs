@@ -107,9 +107,10 @@ pub fn states() -> StateTable {
             .add_block(name, id, id, states)
             .expect("regular blocks");
     }
-    let tags: [(&str, &[&str]); 4] = [
+    let tags: [(&str, &[&str]); 5] = [
         ("minecraft:wool", &["white_wool", "red_wool"]),
         ("minecraft:stairs", &["oak_stairs", "spruce_stairs"]),
+        ("minecraft:logs", &["oak_log", "spruce_log"]),
         ("minecraft:nothing", &[]),
         ("minecraft:supports_vegetation", &["dirt", "grass_block"]),
     ];

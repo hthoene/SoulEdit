@@ -120,6 +120,7 @@ fn chunks_that_never_were_are_generated_only_if_wanted() {
             limit: None,
             generate,
             allowed: None,
+            breaker: None,
             recorder: None,
         });
         let summary = sim.finish().remove(0).summary;

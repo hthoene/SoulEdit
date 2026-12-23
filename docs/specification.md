@@ -419,7 +419,7 @@ More than one of `-r`, `-o`, `-c` is an error.
 
 > **`//wand [-n]`** · `souledit.selection.wand` · core · player · no undo
 
-Gives the selection wand (`wand.item`, default `wooden_axe`), with `-n` the navigation wand (`wand.navigation-item`, default `compass`). It goes to a free slot, first the hotbar, and is selected there; an inventory without space is an error. Any item of this kind works as a wand while the player holds `souledit.selection.wand` and has not bound another tool to it. Left click sets the first, right click the second position; the click itself does nothing else (no block breaks, no strip of logs). Both hands sending the same right click count once.
+Gives the selection wand (`wand.item`, default `wooden_axe`), with `-n` the navigation wand (`wand.navigation-item`, default `compass`). It goes to a free slot, first the hotbar, and is selected there; an inventory without space is an error. It also removes a tool or brush from that item and switches the wand on again. Any item of this kind works as a wand while the player holds `souledit.selection.wand` and has not bound another tool to it. Left click sets the first, right click the second position; the click itself does nothing else (no block breaks, no strip of logs). Both hands sending the same right click count once.
 
 > **`//pos1 [coordinates]`**, **`//pos2 [coordinates]`** · `souledit.selection.pos` · core · any (console with coordinates) · no undo
 
@@ -752,7 +752,7 @@ All need a held item with a brush, otherwise error. `player`, `no undo`. Each al
 | `/scroll <size\|range\|target\|pattern …\|mask …\|none>` | `none` | `souledit.brush.options.scroll` | Turning the mouse wheel by one slot changes the value instead of the slot, or goes to the next of the named patterns or masks. | rare |
 | `/savebrush <name>`, `/loadbrush <name>`, `//listbrush` | | `souledit.brush.preset` | Stores a brush with its settings, binds it again, lists them. `savebrush` never overwrites without `-f`. | rare |
 
-`/brush none` (`/brush unbind`, `/none`) · `souledit.brush.none` removes the brush of the held item; without one, a message.
+`/brush none` (`/brush unbind`) · `souledit.brush.none` removes the brush of the held item; without one, a message.
 
 ### 11.3 Shapes
 
@@ -825,10 +825,12 @@ Bound as brushes (11.1), to the kind of item in the hand. All `player`; those th
 | `/tool deltree` | `souledit.tool.deltree` | removes the connected logs, leaves and huge mushroom blocks (26 directions, at most 10,000), if none of them touches the ground; otherwise message | nothing | common |
 | `/tool stacker [range=10] [mask=#air]` | `souledit.tool.stacker` | repeats the block away from the clicked side as far as the mask matches | nothing | rare |
 | `/tool lrbuild <left> <right>` | `souledit.tool.lrbuild` | puts its pattern at the free side of the target, or removes the target if the pattern is air | the same with the left pattern | rare |
-| `/tool info` | `souledit.tool.info` | position, block with states, light here and above, biome, block entity (with `souledit.nbt` its data) | nothing | common |
+| `/tool info` | `souledit.tool.info` | block with states, position, light here and above, biome, block entity (with `souledit.nbt` its data) | nothing | common |
 | `/tool none` (`unbind`) | none | removes the binding; for the wand items until the next `//wand` or `/tool selwand` | | core |
 
-`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker` and `info` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that.
+`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker` and `info` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message. The right to a tool is asked at every click.
+
+One click does one thing, the first that applies: the bound tool or brush, the selection wand, the navigation wand, the super pickaxe.
 
 **Bare names:** `/selwand`, `/navwand`, `/farwand`, `/tree`, `/repl`, `/cycler`, `/floodfill` (`/flood`), `/deltree`, `/lrbuild`, `/info` and `/none` do the same as `/tool …`, with the same arguments and permissions. On by default, `commands.familiar-names = false` switches them off (section 2.1). WorldEdit still documents them but advises `/tool`, because they collide easily; our help names `/tool` too.
 
@@ -840,7 +842,7 @@ Switches the super pickaxe: while on, a left click with any pickaxe breaks the b
 
 > **`/superpickaxe single`**, **`area <range>`**, **`recursive <range>`** (`/sp`, `/pickaxe`, `recur`) · `souledit.superpickaxe`, `souledit.superpickaxe.area`, `souledit.superpickaxe.recursive` · rare · player · undo
 
-Chooses what breaks: the block; all blocks of the same kind within the range; only the connected ones among them. Also switches it on. `range` up to `superpickaxe.max-range` (5). `superpickaxe.drops` (for `single`) and `superpickaxe.drops-many` (for the other two), both on by default, drop the items; undo does not take them back. Bedrock only with `souledit.superpickaxe.bedrock`.
+Chooses what breaks: the block; all blocks of the same kind within the range; only the connected ones among them. Also switches it on. `range` up to `superpickaxe.max-range` (5). `superpickaxe.drops` (for `single`) and `superpickaxe.drops-many` (for the other two), both on by default, drop the items; undo brings the blocks back but does not take the items away. What drops depends on the pickaxe in the hand, the game rule `block_drops` counts, and containers drop their contents; a chest whose loot nobody has rolled yet drops without it. Many items of one kind lie in one place. `area` breaks within a cube, `recursive` within a ball. Bedrock only with `souledit.superpickaxe.bedrock`.
 
 ## 13. Utility
 
@@ -946,7 +948,7 @@ Deletes the chunks the selection touches from the world, so that they are genera
 
 ## 16. Navigation
 
-All `player`, `no undo` (except the block `/up` and `/ceil` place, which is an edit of its own). A free place is two blocks high, for sneaking or small players as high as they are, without blocks that stop movement, and never in lava or fire. Teleports keep the view direction and end a ride. The search only looks into loaded chunks.
+All `player`, `no undo` (except the block `/up` and `/ceil` place, which is an edit of its own). A free place is two blocks high, also for sneaking or small players, without blocks that stop movement, and never in lava or fire. Teleports keep the view direction and end a ride. The search only looks into loaded chunks.
 
 > **`/unstuck`** (`/!`) · `souledit.navigation.unstuck` · core
 
@@ -966,11 +968,11 @@ Goes straight up, at most to just below the first block in the way, then holds t
 
 > **`/thru`** · `souledit.navigation.thru` · common
 
-Goes through the wall in view to the first free place behind it, through at most `navigation.max-wall` (6) blocks. Keeps the height, or uses the nearest ground within two blocks below. Nothing in the way or too thick: message.
+Goes through the wall in view to the first free place behind it, through at most `navigation.max-wall` (6) blocks; the wall may begin as far away. Keeps the height, or uses the nearest ground within two blocks below. Nothing in the way or too thick: message.
 
 > **`/jumpto [world,x,y,z]`** (`/j`) · `souledit.navigation.jumpto` · common
 
-Goes on top of the target block, or of the wall it belongs to, at the first free place above. Nothing in sight: message. With coordinates it goes there instead.
+Goes on top of the target block, or of the wall it belongs to, at the first free place above. Nothing in sight: message. With coordinates it goes exactly there instead.
 
 With the navigation wand, left click is `/jumpto` within `wand.navigation-range` (100) blocks and right click `/thru`, each with its own permission `souledit.navigation.jumpto.wand` and `souledit.navigation.thru.wand`.
 

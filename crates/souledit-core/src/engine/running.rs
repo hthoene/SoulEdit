@@ -86,6 +86,7 @@ pub(super) struct Running {
     /// Only if its chunks have to be computed one after another.
     in_order: Option<Arc<Queue>>,
     allowed: Option<Arc<dyn Allowed>>,
+    breaker: Option<u128>,
     plan: Plan,
     position: Position,
     /// Whether it has read anything.
@@ -235,6 +236,7 @@ impl Running {
             heights,
             in_order: None,
             allowed: edit.allowed.map(Arc::from),
+            breaker: edit.breaker,
             position: Position::default(),
             begun: false,
             written_beyond: BTreeSet::new(),
@@ -1021,7 +1023,11 @@ impl Running {
         // The world does not count blocks of which only the data changes.
         let changed: u32 = column.changed[part.clone()].iter().sum();
         let before = tools.executor.now_ns();
-        let result = world.write(column.chunk, &column.sections[part]);
+        let sections = &column.sections[part];
+        let result = match self.breaker {
+            None => world.write(column.chunk, sections),
+            Some(breaker) => world.break_blocks(column.chunk, sections, breaker),
+        };
         tools.cost.learn(cost, tools.executor.now_ns() - before);
         match result {
             Ok(_) => self.changed += u64::from(changed),

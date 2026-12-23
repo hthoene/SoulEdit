@@ -174,6 +174,106 @@ def clipboard_brush(server, tester):
     player.leave()
 
 
+def tools(server, tester):
+    player = builder(server, tester, name="Tooler")
+    click, hit, on_top = "click main 0 -1 3", "break 0 -1 3", (0, -60, 3)
+    player.slowly("/tool tree", click)
+    expect(server, on_top, "oak_log")
+    player.slowly("/undo")
+    expect(server, on_top, "air")
+    player.slowly("/repl gold_block", click)
+    expect(server, AIM, "gold_block")
+    # A left click only takes the block, also in creative mode.
+    player.slowly("break 2 -1 0", click)
+    expect(server, AIM, "grass_block")
+    stays(server, (2, -61, 0), "grass_block")
+    player.slowly("/undo")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    player.slowly("/tool stacker 3", click)
+    expect(server, (0, -58, 3), "grass_block")
+    stays(server, (0, -57, 3), "air")
+    player.slowly("/undo")
+    expect(server, on_top, "air")
+    player.slowly("/tool cycler", hit, click)
+    expect(server, AIM, "grass_block[snowy=true]")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block[snowy=false]")
+    player.slowly("/floodfill glass 1", click)
+    expect(server, (1, -61, 3), "glass")
+    stays(server, (2, -61, 3), "grass_block")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    player.slowly("/tool lrbuild air stone", "use main")
+    expect(server, on_top, "stone")
+    player.slowly("/undo")
+    expect(server, on_top, "air")
+    server.ask("setblock 0 -57 3 oak_log", "Changed")
+    player.slowly("/deltree", "click main 0 3 3")
+    expect(server, (0, -57, 3), "air")
+    start = len(player.heard)
+    player.slowly("/info", click)
+    time.sleep(0.5)
+    told = " ".join(" ".join(words) for _, words in player.heard[start:])
+    for part in ("minecraft:grass_block[", "0, -61, 3", "Light above it: 1", "plains"):
+        assert part in told, f"no {part} in {told}"
+    # The wand's item is no wand for who has unbound it.
+    player.slowly("/none", click)
+    stays(server, on_top, "air")
+    player.leave()
+
+
+def pickaxe(server, tester):
+    player = builder(server, tester, name="Miner")
+    server.say(f"gamemode survival {player.name}")
+    player.give("hotbar.0", "iron_pickaxe")
+    server.ask("fill 0 -60 4 2 -60 4 iron_ore", "filled")
+    player.slowly("break 0 0 4")
+    stays(server, (0, -60, 4), "iron_ore")
+    player.slowly("//", "break 0 0 4")
+    expect(server, (0, -60, 4), "air")
+    stays(server, (1, -60, 4), "iron_ore")
+    item = "execute if entity @e[type=item,nbt={Item:{id:\"minecraft:raw_iron\"}}]"
+    assert "passed" in server.ask(item, r"Test (passed|failed)"), "nothing dropped"
+    player.slowly("/undo")
+    expect(server, (0, -60, 4), "iron_ore")
+    player.slowly("/sp recursive 4", "break 0 0 4")
+    expect(server, (2, -60, 4), "air")
+    player.slowly("/undo")
+    expect(server, (2, -60, 4), "iron_ore")
+    player.slowly("/,", "break 0 0 4")
+    stays(server, (0, -60, 4), "iron_ore")
+    server.say("kill @e[type=item]")
+    server.ask("fill 0 -60 4 2 -60 4 air", "filled")
+    player.leave()
+
+
+def walls(server, tester):
+    player = builder(server, tester, name="Walker")
+    server.ask("fill -2 -60 2 2 -58 3 stone", "filled")
+
+    def goes(line, *to):
+        start = len(player.heard)
+        player.slowly(line)
+        at = [float(n) for n in player.wait_for("at", start, 5)]
+        assert at == list(to), f"{line}: at {at}"
+
+    player.slowly("look 0 0")
+    goes("/thru", 0.5, -60, 4.5)
+    player.slowly("look 180 0")
+    goes("/jumpto", 0.5, -57, 3.5)
+    player.go(*HOME)
+    player.give("hotbar.0", "compass")
+    player.slowly("look 0 0")
+    goes("use main", 0.5, -60, 4.5)
+    player.go(*HOME)
+    # A left click on the ground: it goes to the block in view, not to the clicked one.
+    goes("break 0 -1 0", 0.5, -57, 2.5)
+    server.ask("fill -2 -60 2 2 -58 3 air", "filled")
+    player.leave()
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
@@ -181,6 +281,9 @@ CHECKS = [
     ("the clipboard brush", clipboard_brush),
     ("clicks of the other hand", off_hand),
     ("a player without rights", without_rights),
+    ("tools", tools),
+    ("the super pickaxe", pickaxe),
+    ("/thru and /jumpto", walls),
 ]
 
 # Runs: each gets a `Bench` (bench.py) and calls `bench.record(target, what, value)`.
