@@ -8,6 +8,7 @@ pub mod engine;
 pub mod history;
 pub mod mask;
 pub mod op;
+pub mod parse;
 pub mod pattern;
 #[cfg(any(test, feature = "testing"))]
 pub mod sim;

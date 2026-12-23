@@ -138,8 +138,9 @@ fn count(world: &SimWorld, area: BlockBox, state: StateId) -> usize {
 }
 
 fn fill(area: BlockBox, from: Option<&str>, to: &str) -> Operation {
-    let mask =
-        from.map(|from| -> Box<dyn Mask> { Box::new(States([id(from)].into_iter().collect())) });
+    let mask = from.map(|from| -> Box<dyn Mask> {
+        Box::new(States::new([id(from)].into_iter().collect(), &STATES))
+    });
     Operation::Block(Box::new(Fill {
         shape: Box::new(area),
         mask,
@@ -680,7 +681,7 @@ fn peak(length: i32, bytes: usize) -> usize {
     let bounds = area([0, 0, 0], [79, 63, length]);
     let operation = Fill {
         shape: Box::new(bounds),
-        mask: Some(Box::new(Wide(States(mask)))),
+        mask: Some(Box::new(Wide(States::new(mask, &STATES)))),
         pattern: Box::new(Single(id("dirt"))),
     };
     sim.submit(1, Urgency::Bulk, Operation::Block(Box::new(operation)));

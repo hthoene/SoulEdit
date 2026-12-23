@@ -22,7 +22,10 @@ lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-enc
 # Finds damaged history. Uses the processor's instructions where there are some.
 crc32fast = "1.5.6"
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Settings: the parser alone, since values are read with their line.
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

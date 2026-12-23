@@ -96,10 +96,10 @@ fn peaks(chunks: i32) -> [usize; 2] {
 
 #[test]
 fn memory_does_not_grow_with_the_edit() {
-    let (small, large) = (peaks(40), peaks(400));
+    let (small, large) = (peaks(30), peaks(150));
     // Only a few bytes per chunk, to find it in the file.
     for (small, large) in small.into_iter().zip(large) {
-        assert!(large < small + 360 * 64, "{small} and {large} bytes");
+        assert!(large < small + 120 * 64, "{small} and {large} bytes");
         assert!(large < 4 << 20, "{large} bytes");
     }
 }

@@ -85,6 +85,16 @@ impl SectionPos {
         Self { x, y, z }
     }
 
+    /// The section `steps` sections away (x, y, z); stops at the edge of the number range.
+    #[must_use]
+    pub const fn offset(self, steps: [i32; 3]) -> Self {
+        Self {
+            x: self.x.saturating_add(steps[0]),
+            y: self.y.saturating_add(steps[1]),
+            z: self.z.saturating_add(steps[2]),
+        }
+    }
+
     /// The chunk that holds the section.
     pub const fn chunk(self) -> ChunkPos {
         ChunkPos {
