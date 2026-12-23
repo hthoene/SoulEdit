@@ -60,6 +60,12 @@ impl SimWorld {
         content.block_entities.retain(|e| e.block != at.index());
     }
 
+    /// Changes the biome of a block, at no cost.
+    pub fn set_biome(&mut self, at: BlockPos, biome: BiomeId) {
+        let content = self.content_mut(at.section());
+        content.biomes_mut().set(at.index(), biome);
+    }
+
     /// Gives a block a block entity, at no cost.
     pub fn set_block_entity(&mut self, at: BlockPos, data: BlockEntity) {
         let entities = &mut self.content_mut(at.section()).block_entities;

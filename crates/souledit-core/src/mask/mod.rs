@@ -1,11 +1,23 @@
 //! Masks: which blocks an edit may change.
 
+mod grammar;
+mod moved;
+pub mod named;
+mod neighbors;
+mod plan;
+mod states;
+
 use std::fmt::Debug;
 
 use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
 use crate::op::Reach;
 use crate::world::OldWorld;
+
+pub(crate) use grammar::mask;
+pub use grammar::{parse, parse_plan, suggest};
+pub use plan::MaskPlan;
+pub use states::States;
 
 /// A condition on blocks of the old world, asked section by section and by several workers at
 /// once.
