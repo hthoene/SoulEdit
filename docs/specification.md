@@ -150,7 +150,7 @@ Limits come from named groups in the configuration (`limits.default`, `limits.<n
 | `max-volume` | 50,000,000 | positions an edit may look at (volume of the selection or shape) |
 | `max-waiting` | 10 | edits of a session that wait behind the running one; more are refused |
 | `max-radius` | 256 | radii of generation and utility commands |
-| `max-brush-radius` | 15 | brush size; larger where a brush's own default is larger |
+| `max-brush-radius` | 6 | brush size; larger where a brush's own default is larger |
 | `max-iterations` | 20 | smoothing and morph passes |
 | `max-clipboard` | 50,000,000 | volume of a clipboard or a loaded schematic |
 | `max-entities` | 1,000 | entities an edit creates |
@@ -1102,7 +1102,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`//fast` works without history** (18). As in FAWE; in WorldEdit it switches side effects. `fast.mode = "side-effects"` gives WorldEdit's meaning. It ends with a relog. | Speed; the end with a relog prevents edits that cannot be undone by mistake. |
 | **History, clipboard and settings outlive logout and restart** for 14 days (2.5), and undo also covers entities, biomes, trees and `/butcher` (17). WorldEdit keeps a session for 10 minutes and cannot take back everything. | Loss of data. |
 | **Undo and redo leave out areas the player may not edit now** (17). The originals do not document what they do. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
-| **Default limits for everybody but operators** (2.9), among them 10 million changes, radius 256 and brush size 15. WorldEdit only limits brushes (6) and the points of a selection (20, as here) by default. All are settings. | Tick time, memory and disk of the server. 15 rather than 6, because FAWE's brushes start at sizes up to 10. |
+| **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |

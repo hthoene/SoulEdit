@@ -29,7 +29,7 @@ limits! {
     /// Radii of generation and utility commands.
     Radius "max-radius" = 256,
     /// Size of brushes.
-    BrushRadius "max-brush-radius" = 15,
+    BrushRadius "max-brush-radius" = 6,
     /// Passes of smoothing.
     Iterations "max-iterations" = 20,
     /// Volume of a clipboard or a loaded schematic.
