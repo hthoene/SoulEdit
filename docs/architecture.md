@@ -736,8 +736,13 @@ Core, per thread **[A]**: full section with one block below 1 µs; `//replace` w
 
 - **Core, speed:** benchmarks with `criterion`; the numbers of the reference machine are kept in the repository. More than 15 % slower needs a reason in the change.
 - **Core, memory:** the benchmarks and one test run with an allocator that counts calls and peak bytes. The test fails if a block operation allocates per section or an edit in `sim` exceeds its pool; this makes the memory bound part of the normal checks.
-- **Server:** `scripts/bench-server.sh` starts a server, runs T1 to T9 and writes a table: tick times from `tick_times`, CPU time of the world's thread, peak memory (`VmHWM` of the process, reset before each run, next to the engine's own count), bytes sent to a bot. Every run starts from the same prepared world and repeats three times. The brush test clicks every 5 ticks for a minute while T2 runs, and measures the ticks until the block arrives at the bot.
-- **Base:** work package 4 lays only the small part: one `criterion` benchmark, the counting allocator, and a script that starts the server with the plugin, runs one command and prints tick time and peak memory. N2 adds the scenarios.
+- **Server:** `scripts/bench.py` starts servers, runs the scenarios of `scripts/scenarios.py` and prints every value with median, range and target. A run begins with a new world and repeats three times. `--wasm` runs the same with the other build. The load of the machine and the time its processes wait for a processor stand beside the results, and `target/bench/` keeps every single value, so that later runs can be compared.
+  - A second plugin, the probe, writes down each tick: its length, and how long the world's thread worked and how long it waited for a processor. So a slow tick can be told from a busy machine.
+  - Memory is `VmHWM` of the process, reset before each edit; the light computed after an edit counts with it.
+  - A player program clicks every 4 to 6 ticks, at any point of a tick, with nine brushes of nine colours. The colour tells which click a block belongs to. A tick counts when it begins between the click and the arrival of the last block at the player.
+  - `scripts/server.py test` checks with the same players that both builds do what they should.
+  - A new scenario is one function and one line in `scenarios.py`, which also lists those that wait for a feature.
+  - Bounds that are constants of the engine, such as the read-ahead, are compared by building a package with another value and passing it as `--package`.
 - Every change to `engine`, `section`, `mask`, `pattern` or `world` states before and after.
 
 ---

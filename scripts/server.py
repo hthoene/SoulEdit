@@ -2,13 +2,15 @@
 """A real Soulshale server with this plugin, in a new world below target/server.
 
 usage: server.py run [--wasm]                     starts it with its console; `stop` ends it
-       server.py test                             loads both builds and asks each for its version
+       server.py test [--wasm | --native]         tries both builds, or one, with players
        server.py measure [--wasm] <command>...    tick time and peak memory after each command
 
 Builds the packages first; SKIP_BUILD=1 uses those in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA). `measure` needs Linux.
 """
 
+import atexit
+import ctypes
 import hashlib
 import os
 import pathlib
@@ -21,8 +23,10 @@ import sys
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
-from project import ID, ROOT, VERSION
+import scenarios
+from project import ID, ROOT, TARGET, VERSION
 
 RELEASE = "0.1.0-beta.37"
 GAME = "26.4.1"
@@ -38,13 +42,20 @@ level-seed=1
 gamemode=creative
 allow-flight=true
 spawn-protection=0
-spawn-monsters=false
+difficulty=peaceful
 max-tick-time=-1
 pause-when-empty-seconds=-1
 """
+SOLID = """generator-settings={"biome"\\:"minecraft\\:plains","layers"\\:[\
+{"block"\\:"minecraft\\:bedrock","height"\\:1},{"block"\\:"minecraft\\:stone","height"\\:380}]}
+"""
+# A call of the WASM build into the plugin that takes longer is reported by its layer.
+SLOW_CALL_MS = 25
 CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "soulshale-plugin-tools"
 START_SECONDS = 120
-STOP_SECONDS = 60
+# After a huge edit the server has light to compute before it can stop.
+STOP_SECONDS = 180
+TESTER = ROOT / "scripts/tester"
 
 
 def server_program():
@@ -70,10 +81,29 @@ def server_program():
     return program
 
 
-class Server:
-    """A running server; its console output is kept in console.log and in `lines`."""
+def let_debuggers_in():
+    """Lets gdb attach to this process, which Linux otherwise allows to its parent only."""
+    pr_set_ptracer, anyone = 0x59616D61, ctypes.c_ulong(-1)
+    ctypes.CDLL(None).prctl(pr_set_ptracer, anyone, 0, 0, 0)
 
-    def __init__(self, wasm, console=False):
+
+def build_tester():
+    """The player and the probe: the folder they are in."""
+    target = TARGET / "tester"
+    build = f"cargo build --quiet --locked --manifest-path {TESTER}/Cargo.toml --target-dir {target}"
+    subprocess.run(["bash", "-c", f". {ROOT}/scripts/env.sh && {build}"], check=True)
+    return target / "debug"
+
+
+class Server:
+    """A running server; its console output is kept in console.log and in `lines`.
+
+    `settings` replaces values of config.toml. With `probe`, `ticks()` knows every tick. `package` is
+    the plugin to use instead of the one in dist/, None for a server without it. A `solid` world is
+    stone up to near its top, so that edits below change no light.
+    """
+
+    def __init__(self, wasm, console=False, settings=None, probe=None, package="", solid=False):
         kind = "wasm" if wasm else "native"
         self.folder = ROOT / "target/server" / kind
         # Minecraft's data stays unpacked for the next start, everything else is new.
@@ -81,13 +111,29 @@ class Server:
             if entry.name != "cache":
                 shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
         plugins = self.folder / "plugins" / "wasm" if wasm else self.folder / "plugins"
-        plugins.mkdir(parents=True)
-        shutil.copy(ROOT / "dist" / f"{ID}.{'wasm' if wasm else 'soul'}", plugins)
+        (plugins / ID).mkdir(parents=True)
+        if package is not None:
+            name = f"{ID}.{'wasm' if wasm else 'soul'}"
+            shutil.copy(package or ROOT / "dist" / name, plugins / name)
+            (plugins / ID / "config.toml").write_text(configuration(settings or {}))
+        if wasm:
+            # Tells of a call that takes longer than the target.
+            (plugins / "permissions.toml").write_text(f"[limits.{ID}]\nsoft-deadline = {SLOW_CALL_MS}\n")
+        if probe:
+            folder = self.folder / "plugins/probe"
+            folder.mkdir()
+            shutil.copy(TESTER / "plugin.toml", folder)
+            shutil.copy(probe / "libprobe.so", folder)
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
-            port = 25565 if console else free.getsockname()[1]
+            self.port = 25565 if console else free.getsockname()[1]
         (self.folder / "eula.txt").write_text("eula=true\n")
-        (self.folder / "server.properties").write_text(f"server-port={port}\n{SETTINGS}")
+        properties = f"server-port={self.port}\n{SETTINGS}{SOLID if solid else ''}"
+        (self.folder / "server.properties").write_text(properties)
+        self.start(console)
+
+    def start(self, console=False):
+        """Starts it, again if it has stopped."""
         self.lines = []
         self.news = threading.Condition()
         self.process = subprocess.Popen(
@@ -98,19 +144,24 @@ class Server:
             stderr=None if console else subprocess.STDOUT,
             text=True,
             errors="replace",
+            preexec_fn=let_debuggers_in if platform.system() == "Linux" else None,
         )
+        atexit.register(self.process.kill)
         if not console:
             threading.Thread(target=self.read, daemon=True).start()
             self.wait_for(r"Done \(", START_SECONDS)
 
     def read(self):
-        with open(self.folder / "console.log", "w") as log:
+        with open(self.folder / "console.log", "a") as log:
             for line in self.process.stdout:
                 line = re.sub(r"\x1b\[[0-9;]*m", "", line.rstrip())
                 print(line, file=log, flush=True)
                 with self.news:
                     self.lines.append(line)
                     self.news.notify_all()
+        self.process.wait()
+        with self.news:
+            self.news.notify_all()
 
     def wait_for(self, pattern, seconds, start=0):
         """The first line from `start` on that matches."""
@@ -119,46 +170,182 @@ class Server:
             return next((l for l in self.lines[start:] if re.search(pattern, l)), None)
 
         with self.news:
-            if self.news.wait_for(find, seconds):
-                return find()
+            self.news.wait_for(lambda: find() or self.process.poll() is not None, seconds)
+            if found := find():
+                return found
+        code = self.process.poll()
         self.process.kill()
         tail = "\n".join(self.lines[-30:])
-        sys.exit(f"no line like {pattern!r} within {seconds} s:\n{tail}")
+        ended = "" if code is None else f"; the server ended with {code}"
+        sys.exit(f"no line like {pattern!r} within {seconds} s{ended}:\n{tail}")
+
+    def say(self, command):
+        self.process.stdin.write(command + "\n")
+        self.process.stdin.flush()
 
     def ask(self, command, pattern, seconds=10):
         start = len(self.lines)
-        self.process.stdin.write(command + "\n")
-        self.process.stdin.flush()
+        self.say(command)
         return self.wait_for(pattern, seconds, start)
 
     def stop(self):
-        self.process.stdin.write("stop\n")
-        self.process.stdin.flush()
+        """Stops it; the seconds that took. If it hangs, what its threads do is kept."""
+        start = time.monotonic()
+        self.say("stop")
         try:
             code = self.process.wait(STOP_SECONDS)
         except subprocess.TimeoutExpired:
+            kept = self.keep_stacks()
             self.process.kill()
-            sys.exit(f"the server did not stop within {STOP_SECONDS} s")
+            sys.exit(f"the server did not stop within {STOP_SECONDS} s, see {kept}")
         if code:
             sys.exit(f"the server ended with {code}, see {self.folder / 'console.log'}")
+        return time.monotonic() - start
+
+    def keep_stacks(self):
+        """The stacks of all threads and the console, in a folder that no later start empties."""
+        folder = TARGET / "server" / time.strftime("hang-%Y%m%d-%H%M%S")
+        folder.mkdir(parents=True)
+        shutil.copy(self.folder / "console.log", folder)
+        threads = pathlib.Path(f"/proc/{self.process.pid}/task").glob("*")
+        states = [f"{t.name} {(t / 'stat').read_text()}" for t in threads]
+        (folder / "threads").write_text("".join(states))
+        if shutil.which("gdb"):
+            gdb = ["gdb", "-p", str(self.process.pid), "-batch", "-ex", "thread apply all bt"]
+            for name in ("stacks", "stacks-later"):
+                with open(folder / name, "w") as stacks:
+                    subprocess.run(gdb, stdout=stacks, stderr=subprocess.STDOUT)
+                time.sleep(5)
+        return folder
+
+    def join(self, tester, name="Tester", op=True):
+        return Player(self, tester, name, op)
+
+    def is_block(self, at, block):
+        """Whether the block is there now."""
+        x, y, z = at
+        answer = self.ask(f"execute if block {x} {y} {z} {block}", r"Test (passed|failed)")
+        return "passed" in answer
+
+    def ticks(self, start, end):
+        """The ticks that began between two times: start (s), length (ms), and what the world's
+        thread used of a processor and waited for one meanwhile (ms)."""
+        lines = (self.folder / "plugins/probe/ticks").read_text().splitlines()
+        rows = [[int(n) for n in line.split()] for line in lines if line.count(" ") == 5]
+        return [
+            (us / 1e6, following[2] / 1e6, (following[3] - used) / 1e6, (following[4] - waited) / 1e6)
+            for (us, _, _, used, waited, _), following in zip(rows, rows[1:])
+            if start <= us / 1e6 <= end
+        ]
 
     def memory_mb(self, field):
         status = pathlib.Path(f"/proc/{self.process.pid}/status").read_text()
-        return int(re.search(rf"{field}:\s+(\d+)", status)[1]) // 1024
+        found = re.search(rf"{field}:\s+(\d+)", status)
+        assert found, f"the server is gone, it ended with {self.process.wait()}"
+        return int(found[1]) // 1024
 
     def reset_peak(self):
         pathlib.Path(f"/proc/{self.process.pid}/clear_refs").write_text("5")
 
 
-def test():
-    for wasm in (False, True):
-        build = "WASM" if wasm else "native"
-        server = Server(wasm)
-        # The parts, not the sentence: the console shows only the arguments of a plugin's text.
-        parts = [VERSION, build, f"Soulshale {RELEASE} for Minecraft {GAME}"]
-        answer = ".*".join(re.escape(part) for part in parts)
-        print("ok ", server.ask(f"{ID} version", answer))
-        server.stop()
+class Player:
+    """A player on a server. `heard` holds what the server sent: time (s) and words."""
+
+    def __init__(self, server, tester, name, op):
+        self.server = server
+        self.name = name
+        self.heard = []
+        self.process = subprocess.Popen(
+            [tester / "player", str(server.port), name],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        threading.Thread(target=self.read, daemon=True).start()
+        self.wait_for("at")
+        if op:
+            server.ask(f"op {name}", "operator")
+
+    def read(self):
+        for line in self.process.stdout:
+            us, *words = line.split()
+            self.heard.append((int(us) / 1e6, words))
+
+    def wait_for(self, kind, start=0, seconds=20):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            for _, words in self.heard[start:]:
+                if words[0] == kind:
+                    return words[1:]
+            time.sleep(0.02)
+        sys.exit(f"{self.name} got no {kind!r} within {seconds} s; last: {self.heard[-10:]}")
+
+    def do(self, *lines):
+        self.process.stdin.writelines(line + "\n" for line in lines)
+        self.process.stdin.flush()
+
+    def slowly(self, *lines):
+        """The same as fast as a quick player: the server runs a command after the clicks that
+        came in the same tick."""
+        for line in lines:
+            self.do(line)
+            time.sleep(0.11)
+
+    def go(self, x, y, z):
+        start = len(self.heard)
+        self.server.say(f"tp {self.name} {x} {y} {z}")
+        self.wait_for("at", start)
+
+    def give(self, slot, item):
+        self.server.ask(f"item replace entity {self.name} {slot} with {item}", "Replaced")
+
+    def bytes(self):
+        """How much the server sent so far, compressed."""
+        start = len(self.heard)
+        self.do("bytes")
+        return int(self.wait_for("bytes", start)[0])
+
+    def leave(self):
+        self.process.stdin.close()
+        self.process.wait(10)
+
+
+def configuration(settings):
+    """The default config.toml with other values, given as `section.key`."""
+    text = (ROOT / "package/config.toml").read_text()
+    for path, value in settings.items():
+        section, key = path.rsplit(".", 1)
+        line = rf"(?ms)(^\[{re.escape(section)}\]\n(?:(?!^\[).)*?^{re.escape(key)} = )[^\n]*"
+        text, found = re.subn(line, rf"\g<1>{value}", text)
+        if found != 1:
+            sys.exit(f"config.toml has no {path}")
+    return text
+
+
+def test(builds):
+    """The builds side by side, each on a server of its own."""
+    tester = build_tester()
+    with ThreadPoolExecutor() as pool:
+        for done in [pool.submit(try_build, wasm, tester) for wasm in builds]:
+            done.result()
+
+
+def try_build(wasm, tester):
+    build = "WASM" if wasm else "native"
+    server = Server(wasm)
+    # The parts, not the sentence: the console shows only the arguments of a plugin's text.
+    parts = [VERSION, build, f"Soulshale {RELEASE} for Minecraft {GAME}"]
+    server.ask(f"{ID} version", ".*".join(re.escape(part) for part in parts))
+    print(f"ok  {build}: version", flush=True)
+    for name, check in scenarios.CHECKS:
+        try:
+            check(server, tester)
+        except AssertionError as e:
+            sys.exit(f"FAILED  {build}: {name}: {e}, see {server.folder / 'console.log'}")
+        print(f"ok  {build}: {name}", flush=True)
+    if broken := [l for l in server.lines if re.search(r"ERROR|panicked|crashed", l)]:
+        sys.exit("\n".join(broken))
+    print(f"ok  {build}: stopped after {server.stop():.1f} s", flush=True)
 
 
 def measure(wasm, commands):
@@ -167,8 +354,7 @@ def measure(wasm, commands):
         server.reset_peak()
         before = server.memory_mb("VmRSS")
         start = len(server.lines)
-        server.process.stdin.write(command + "\n")
-        server.process.stdin.flush()
+        server.say(command)
         # `tick query` covers the last 100 ticks, so they shall all be ticks after the command.
         time.sleep(5.5)
         for line in server.lines[start:]:
@@ -183,16 +369,17 @@ def main():
     match sys.argv[1:]:
         case ["run" | "test" | "measure" as mode, *rest]:
             wasm = "--wasm" in rest
-            commands = [a for a in rest if a != "--wasm"]
+            commands = [a for a in rest if a not in ("--wasm", "--native")]
         case _:
             sys.exit(__doc__)
     if not os.environ.get("SKIP_BUILD"):
-        only = [] if mode == "test" else ["--wasm" if wasm else "--native"]
+        both = mode == "test" and len(sys.argv) == 2
+        only = [] if both else ["--wasm" if wasm else "--native"]
         subprocess.run([ROOT / "scripts/package.sh", *only], check=True)
     if mode == "run":
         Server(wasm, console=True).process.wait()
     elif mode == "test":
-        test()
+        test([w for w in (False, True) if not rest or w == wasm])
     else:
         measure(wasm, commands)
 
