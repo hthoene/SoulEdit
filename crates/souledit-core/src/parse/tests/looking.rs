@@ -63,7 +63,12 @@ impl Tile for Small {
         Self::SIZE.map(i32::unsigned_abs)
     }
 
-    fn fill(&self, from: &[[i32; 16]; 3], set: &BlockSet, new: &mut SectionContent) {
+    fn fill(
+        &self,
+        from: &[[i32; 16]; 3],
+        set: &BlockSet,
+        new: &mut SectionContent,
+    ) -> std::io::Result<()> {
         for block in set.iter() {
             let BlockPos { x, y, z } = SectionPos::new(0, 0, 0).block(block);
             let at = |axis: usize, own: i32| from[axis][usize::try_from(own).unwrap()];
@@ -78,6 +83,7 @@ impl Tile for Small {
                 new.blocks.set(block, self.stone);
             }
         }
+        Ok(())
     }
 }
 

@@ -18,8 +18,6 @@ arguments! {
 }
 
 const FLOWERS: &str = "minecraft:small_flowers";
-/// It hurts whoever walks through it.
-const LEFT_OUT: &str = "minecraft:wither_rose";
 const CACTUS: &str = "minecraft:cactus";
 
 /// Plants, each with how often it comes in relation to the others.
@@ -54,11 +52,11 @@ fn plant(table: &StateTable, name: &str) -> Option<StateId> {
     Some(table.block(table.find(name)?).default_state())
 }
 
-/// Grass with ferns, and all flowers equally often.
-fn meadow(table: &StateTable) -> Vec<(StateId, u32)> {
+/// Grass with ferns, and all flowers equally often, except some.
+fn meadow(table: &StateTable, left_out: &[String]) -> Vec<(StateId, u32)> {
     let flowers = table.tag(FLOWERS).unwrap_or_default().iter();
     let flowers = flowers.map(|&id| table.block(id));
-    let flowers = flowers.filter(|block| block.name() != LEFT_OUT);
+    let flowers = flowers.filter(|block| !left_out.iter().any(|name| name == block.name()));
     let mut plants: Vec<_> = flowers.map(|block| (block.default_state(), 2)).collect();
     let count = u32::try_from(plants.len()).unwrap_or(1).max(1);
     let green = [
@@ -69,11 +67,11 @@ fn meadow(table: &StateTable) -> Vec<(StateId, u32)> {
     plants
 }
 
-fn beds(table: &StateTable) -> Vec<Bed> {
+fn beds(table: &StateTable, left_out: &[String]) -> Vec<Bed> {
     let states = |name| named_states(table, name).unwrap_or_default();
     let mut beds = vec![Bed {
         ground: states("minecraft:grass_block"),
-        plants: meadow(table),
+        plants: meadow(table, left_out),
     }];
     beds.extend(BEDS.iter().map(|&(ground, plants)| {
         let known = |&(name, share): &(&str, u32)| Some((plant(table, name)?, share));
@@ -97,7 +95,7 @@ pub const COMMAND: Command = Command::with(&["/flora"], "souledit.region.flora",
         shape: Arc::clone(&region.shape),
         air: table.with_fact(Fact::Air).clone(),
         density,
-        beds: beds(table),
+        beds: beds(table, &call.settings.plants.left_out),
         lonely,
         blocking,
         random: context.random(),

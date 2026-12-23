@@ -175,7 +175,7 @@ veins it names count.
             let about = known.map_or("Veins of your own.", |(_, about, _)| about);
             Entry::new(name, about, OneOre.write(ore))
         });
-        vec![Part::new(path, Self::ABOUT, entries.collect())]
+        vec![Part::new(path, Self::ABOUT, entries.collect()).only_together()]
     }
 }
 

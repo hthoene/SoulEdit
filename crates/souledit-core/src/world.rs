@@ -103,13 +103,8 @@ pub struct Entity {
 
 impl Entity {
     /// The block in which it stands.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "worlds end long before; what lies beyond counts as the last block"
-    )]
     pub fn block(&self) -> BlockPos {
-        let [x, y, z] = self.pos.map(|coordinate| coordinate.floor() as i32);
-        BlockPos::new(x, y, z)
+        block_at(self.pos)
     }
 
     /// The chunk in which it stands.
@@ -121,6 +116,16 @@ impl Entity {
     pub(crate) fn bytes(&self) -> usize {
         size_of::<Self>() + self.data.as_bytes().len()
     }
+}
+
+/// The block in which a point lies.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "worlds end long before; what lies beyond counts as the last block"
+)]
+pub(crate) fn block_at(pos: [f64; 3]) -> BlockPos {
+    let [x, y, z] = pos.map(|coordinate| coordinate.floor() as i32);
+    BlockPos::new(x, y, z)
 }
 
 impl fmt::Display for WorldError {

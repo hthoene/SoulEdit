@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use souledit_commands::outline::{Mark, marks};
 use souledit_commands::session::{Sender, Slot};
+use souledit_commands::settings::Outline as Settings;
 use soulkit_server::sdk::nbt::{Compound, Nbt};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{FakeEntity, raw};
@@ -128,12 +129,12 @@ impl Outline {
         };
         if self.seen != Some(seen) {
             self.seen = Some(seen);
-            self.draw(&seen);
+            self.draw(&seen, &shared.state.settings().outline);
         }
         Next::GoOn
     }
 
-    fn draw(&mut self, seen: &Seen) {
+    fn draw(&mut self, seen: &Seen, settings: &Settings) {
         if self
             .world
             .as_ref()
@@ -158,15 +159,15 @@ impl Outline {
         for mark in wanted {
             // Fails when the player leaves, or when the server allows no more of them: the
             // outline is incomplete then.
-            let Ok(entity) = self.show(&mark, seen) else {
+            let Ok(entity) = self.show(&mark, seen, settings) else {
                 break;
             };
             self.shown.push((mark, entity));
         }
     }
 
-    fn show(&self, mark: &Mark, seen: &Seen) -> Result<FakeEntity> {
-        let pose = mark.pose();
+    fn show(&self, mark: &Mark, seen: &Seen, settings: &Settings) -> Result<FakeEntity> {
+        let pose = mark.pose(settings);
         let floats = |values: &[f32]| Nbt::List(values.iter().map(|&n| Nbt::Float(n)).collect());
         let data = Compound::new()
             .with(

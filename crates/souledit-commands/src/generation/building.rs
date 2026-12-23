@@ -10,9 +10,6 @@ use souledit_core::pattern::Pattern;
 use crate::edit::Region;
 use crate::{Answer, Call, Failure};
 
-/// So many blocks above and below the placement position plants look for ground.
-const GROUND: i32 = 10;
-
 /// Fills the shape that `shape` makes at the placement position, if its radii are allowed.
 pub fn build(
     call: &Call<'_>,
@@ -41,6 +38,8 @@ pub fn square(call: &Call<'_>, size: u32) -> Result<Region, Failure> {
     let by = i32::try_from(size).unwrap_or(i32::MAX);
     let world = call.world()?;
     let at = call.placement(&world)?;
-    let area = BlockBox::new(at.offset([-by, -GROUND, -by]), at.offset([by, GROUND, by]));
+    // At most 256, see the settings.
+    let height = call.settings.plants.height.cast_signed();
+    let area = BlockBox::new(at.offset([-by, -height, -by]), at.offset([by, height, by]));
     call.region_of(world, Arc::new(area))
 }

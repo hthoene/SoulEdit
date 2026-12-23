@@ -3,11 +3,13 @@
 mod copying;
 pub mod pasting;
 
-use souledit_core::clipboard::HeldClipboard;
+use souledit_core::clipboard::{HeldClipboard, Missing};
 use souledit_core::common::state::{Fact, StateId, StateTable};
 use soulkit::area;
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
+use crate::edit::grouped;
+use crate::limits::{Limit, Limits};
 use crate::{Call, Command, Failure};
 
 area! { Command: clearclipboard, copy, cut, flip, paste, rotate }
@@ -27,14 +29,19 @@ pub fn air(states: &StateTable) -> Result<StateId, Message> {
     air.ok_or_else(|| Message::new("common.starting"))
 }
 
-/// Says of the flags for entities and biomes, if they were typed, that they do nothing yet.
-pub fn not_yet(entities: bool, biomes: bool) -> impl Iterator<Item = Message> {
-    let flags = [("-e", entities), ("-b", biomes)];
-    let typed = flags.into_iter().filter(|&(_, typed)| typed);
-    typed.map(|(flag, _)| {
-        Message::new("clipboard.not-yet")
-            .arg(flag)
-            .tone(Tone::Error)
+/// Why blocks and entities could not be copied; `None` if something else has ended it. The limits
+/// are those of the player.
+pub fn refused(missing: Missing, limits: &Limits) -> Option<Message> {
+    let most = |text, limit| Message::new(text).arg(grouped(limits.get(limit)));
+    Some(match missing {
+        Missing::Pending | Missing::Cancelled => return None,
+        Missing::MemoryFull => Message::new("clipboard.why.memory-full"),
+        Missing::FileFull => Message::new("clipboard.why.file-full"),
+        Missing::Disk(kind) => Message::new("clipboard.why.disk").arg(kind.to_string()),
+        Missing::TooManyBlockEntities => {
+            most("clipboard.why.many-block-entities", Limit::BlockEntities)
+        }
+        Missing::TooManyEntities => most("clipboard.why.many-entities", Limit::Entities),
     })
 }
 

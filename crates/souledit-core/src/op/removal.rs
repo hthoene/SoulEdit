@@ -4,13 +4,11 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 use super::{EntityOperation, Within};
-use crate::common::nbt::{Compound, EncodedCompound, Limits, Tag};
+use crate::common::nbt::{Compound, EncodedCompound};
 use crate::common::shape::Shape;
 use crate::engine::RecordError;
+use crate::entity::{LIMITS, place, riders, uuid};
 use crate::world::Entity;
-
-/// More than an entity full of full containers takes. The data comes from the server itself.
-const LIMITS: Limits = Limits::of_bytes(1 << 30);
 
 /// Which entities go.
 pub trait EntityFilter: Debug + Send + Sync {
@@ -100,43 +98,10 @@ impl EntityOperation for Removal {
     }
 }
 
-/// The data of those that ride an entity.
-fn riders(data: &Compound) -> impl Iterator<Item = &Compound> {
-    let riders = match data.get("Passengers") {
-        Some(Tag::List(riders)) => riders.as_slice(),
-        _ => &[],
-    };
-    riders.iter().filter_map(|rider| match rider {
-        Tag::Compound(rider) => Some(rider),
-        _ => None,
-    })
-}
-
-fn place(data: &Compound) -> Option<[f64; 3]> {
-    let Some(Tag::List(place)) = data.get("Pos") else {
-        return None;
-    };
-    match place[..] {
-        [Tag::Double(x), Tag::Double(y), Tag::Double(z)] => Some([x, y, z]),
-        _ => None,
-    }
-}
-
-/// An id as the game writes it: four numbers, the highest one first.
-fn uuid(tag: &Tag) -> Option<u128> {
-    let Tag::IntArray(numbers) = tag else {
-        return None;
-    };
-    (numbers.len() == 4).then(|| {
-        let add = |id: u128, &number: &i32| id << 32 | u128::from(number.cast_unsigned());
-        numbers.iter().fold(0, add)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::nbt::parse;
+    use crate::common::nbt::{Tag, parse};
     use crate::common::pos::BlockPos;
     use crate::common::shape::Cylinder;
 

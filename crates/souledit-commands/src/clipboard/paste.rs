@@ -2,14 +2,16 @@
 
 use souledit_core::common::pos::BlockBox;
 use souledit_core::common::shape::Selection;
+use souledit_core::engine::End;
 use souledit_core::mask::MaskPlan;
 use soulkit::arguments;
 use soulkit::command::{Setting, Switch};
 use soulkit::message::Message;
 
-use super::pasting::{Parts, finished, paste};
-use super::{held, not_yet};
+use super::pasting::{Parts, finished, missing, paste};
+use super::held;
 use crate::blocks::BlockMask;
+use crate::limits::Limit;
 use crate::selection::shown;
 use crate::{Call, Command, Outcome, SoulEdit, Tell};
 
@@ -44,17 +46,23 @@ pub const COMMAND: Command = Command::with(&["/paste"], "souledit.clipboard.past
         let parts = Parts {
             air: !input.no_air,
             void: input.void,
+            biomes: input.biomes,
+            entities: input.entities,
             mask: input.mask,
         };
         let place = (at, world.clone());
-        let (region, operation) = paste(call, &held, place, parts, call.context()?)?;
+        let (region, operation, entities) = paste(call, &held, place, parts, call.context()?)?;
         let mut edit = call.new_edit(region, operation);
+        edit.entities = entities;
+        let most = call.limits().get(Limit::Entities);
         let selected = input.select.then(|| select(call, &world, bounds));
         let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
         edit.tell = Some(Tell::new(move |summary| {
             let mut lines = finished(&held, summary, outside, is_recorded);
             lines.extend(selected);
-            lines.extend(not_yet(input.entities, input.biomes));
+            if summary.end == End::Done {
+                lines.extend(missing(&held, (input.entities, most), input.biomes));
+            }
             lines
         }));
         Ok(Outcome::Edit(edit))

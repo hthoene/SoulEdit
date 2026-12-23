@@ -1,5 +1,6 @@
 //! Pasting: `//paste` and every command that puts a box of blocks from elsewhere into the world.
 
+use std::io;
 use std::sync::Arc;
 
 use crate::common::context::Tile;
@@ -19,6 +20,8 @@ pub struct Paste {
     pub corner: BlockPos,
     /// The part of its box that lies in the world.
     pub bounds: BlockBox,
+    /// Whether the tile has biomes.
+    pub biomes: bool,
     /// That of the context the masks of the tile were read with.
     pub shared: Arc<Shared>,
 }
@@ -29,7 +32,10 @@ impl BlockOperation for Paste {
     }
 
     fn reach(&self) -> Reach {
-        Reach::NONE
+        Reach {
+            biomes: self.biomes,
+            ..Reach::NONE
+        }
     }
 
     fn failure(&self) -> Option<&Failure> {
@@ -38,7 +44,9 @@ impl BlockOperation for Paste {
 
     fn compute(&self, at: SectionPos, _: &dyn OldWorld, new: &mut SectionContent) {
         let set = BlockSet::from_box(at, &self.bounds);
-        put(&*self.tile, self.corner, (at, &set), new);
+        if let Err(error) = put(&*self.tile, self.corner, (at, &set), new) {
+            self.shared.fail(Failure::Clipboard(error.to_string()));
+        }
     }
 }
 
@@ -49,9 +57,9 @@ pub(super) fn put(
     corner: BlockPos,
     (at, set): (SectionPos, &BlockSet),
     new: &mut SectionContent,
-) {
+) -> io::Result<()> {
     if set.is_empty() {
-        return;
+        return Ok(());
     }
     let start = at.bounds().min();
     // The set is within the world, so what lies in it is near enough to the corner.
@@ -61,5 +69,5 @@ pub(super) fn put(
         axis(start.y, corner.y),
         axis(start.z, corner.z),
     ];
-    tile.fill(&from, set, new);
+    tile.fill(&from, set, new)
 }

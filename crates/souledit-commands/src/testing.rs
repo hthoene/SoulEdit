@@ -26,11 +26,13 @@ use soulkit::files::Problem;
 use soulkit::message::Message;
 use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
+use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
-    COMMANDS, ChunkFacts, ChunkState, Click, Command, Host, Look, NewEdit, NewReplay, Outcome, Own,
-    RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run, taker,
+    COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, Host, Look, NewEdit,
+    NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run,
+    taker,
 };
 
 static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -82,6 +84,15 @@ impl MobKinds for Farm {
     }
 }
 
+/// The names of its blocks and biomes.
+fn names() -> souledit_core::history::Tables {
+    let tables = tables();
+    souledit_core::history::Tables {
+        states: tables.states,
+        biomes: tables.biomes,
+    }
+}
+
 /// A server with one sender: a player at 10, 64, -5 who looks south.
 pub struct Server {
     pub state: Arc<State>,
@@ -128,7 +139,13 @@ pub struct Server {
 impl Server {
     pub fn new(name: &str) -> Self {
         let folder = folder(name);
-        let (state, problems) = State::open(folder.clone(), 64 << 20);
+        let (state, problems) = State::open(
+            folder.clone(),
+            ClipboardRoom {
+                memory: 64 << 20,
+                file: 1 << 30,
+            },
+        );
         assert_eq!(problems, []);
         let server = Self {
             state: Arc::new(state),
@@ -154,6 +171,7 @@ impl Server {
             own: OnceCell::new(),
             folder,
         };
+        server.state.sessions.know(names());
         let slot = server.state.sessions.join(server.sender);
         server.state.load_session(&slot, SystemTime::now()).unwrap();
         server
@@ -262,7 +280,8 @@ impl Caller<SoulEdit> for Server {
     }
 
     fn may(&self, node: &str) -> bool {
-        !self.denied.contains(&node)
+        let off = &self.state.settings().permissions;
+        !off.is_off(node) && !self.denied.contains(&node)
     }
 
     fn world(&self) -> Option<String> {
@@ -307,8 +326,10 @@ impl Caller<SoulEdit> for Server {
         self.own.get_or_init(|| {
             let session = self.state.sessions.get(self.sender);
             let context = |session: &Session| session.context(&tables(), "minecraft:overworld", 1);
+            let mut context = session.with(context);
+            narrow(&mut context, &self.state.settings(), |node| self.may(node));
             Own {
-                context: Some(session.with(context)),
+                context: Some(context),
                 shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
             }
         })

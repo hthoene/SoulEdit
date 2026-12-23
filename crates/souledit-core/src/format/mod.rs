@@ -21,7 +21,7 @@ mod view;
 use std::fmt::Debug;
 
 pub use error::{FormatError, Outdated};
-pub use load::{LoadOrder, Loaded, Loading, SchematicFile};
+pub use load::{LeftOut, LoadOrder, Loaded, Loading, SchematicFile};
 pub use outline::Outline;
 pub use save::{SaveOrder, Saving};
 
@@ -104,3 +104,6 @@ const PIECE: usize = 1 << 15;
 
 /// As many sections as a step packs or counts.
 const SECTIONS: usize = 32;
+
+/// As many entities as a step writes.
+const ENTITIES: usize = 64;

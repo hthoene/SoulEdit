@@ -152,7 +152,7 @@ pub struct Tables {
 pub enum Outcome {
     /// Answer the sender, one message per line.
     Reply(Vec<Message>),
-    /// Show the player a line above the hotbar.
+    /// Show the player what a click has done, where the settings want it.
     Hint(Message),
     /// Work off the tick and answer the sender then.
     Later(Job),
@@ -229,7 +229,7 @@ pub struct NewEdit {
     pub outside: bool,
     /// Whether it goes before large edits.
     pub urgency: Urgency,
-    /// Whether only what went wrong and what `tell` answers is told, above the hotbar: for
+    /// Whether only what went wrong and what `tell` answers is told, as for
     /// clicks.
     pub is_quiet: bool,
     /// Whether the blocks it replaces drop as if the player had broken them.
@@ -342,7 +342,12 @@ pub enum Failure {
     /// Something is wrong; the player is told what.
     Wrong(command::Failure),
     /// The player has to confirm it first; the message says why.
-    Confirm(Message),
+    Confirm {
+        /// What is about to happen.
+        why: Message,
+        /// How long it waits, in seconds.
+        seconds: u32,
+    },
     /// Another command shall run instead, which the player has confirmed.
     Confirmed(&'static Command, String),
 }

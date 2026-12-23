@@ -9,6 +9,8 @@ use super::{Format, FormatError, PIECE, Reads, Writer, Writes};
 use crate::common::nbt::{Compound, Event, Limits, Tag};
 use crate::common::pos::BlockIndex;
 use crate::common::state::{DataVersion, StateId};
+use crate::entity::{doubles, three};
+use crate::world::Entity;
 
 /// The format.
 pub const STRUCTURE: Format = Format {
@@ -31,6 +33,7 @@ pub const STRUCTURE: Format = Format {
             offset: [0; 3],
             version: DataVersion(outline.int("DataVersion").unwrap_or(0)),
             entities: outline.length("entities"),
+            is_relative: true,
             content: Box::new(Reading::default()),
         })
     },
@@ -93,6 +96,13 @@ impl Reads for Reading {
                 ("palettes/", Event::Compound(_)) if self.palettes == 1 => {
                     let state = stream.compound(ENTRY)?;
                     self.name(&state, parts)?;
+                }
+                ("entities", Event::Compound(_)) => {
+                    let mut entity = stream.compound(ENTRY)?;
+                    let pos = entity.remove("pos").as_ref().and_then(three);
+                    if let Some(Tag::Compound(data)) = entity.remove("nbt") {
+                        parts.entity(pos, None, data)?;
+                    }
                 }
                 ("blocks", Event::Compound(_)) => self.block = Some(Block::default()),
                 ("blocks/", event) => {
@@ -174,25 +184,51 @@ impl Block {
 #[derive(Debug)]
 struct Writing {
     blocks: Numbering,
-    has_begun: bool,
+    /// Those still to be written, the next one last.
+    entities: Vec<Entity>,
+    stage: Stage,
     /// The next section.
     next: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Stage {
+    Head,
+    Entities,
+    Palette,
+    Blocks,
 }
 
 impl Writing {
     fn new(view: &View) -> Result<Self, FormatError> {
         Ok(Self {
             blocks: view.numbering(None)?,
-            has_begun: false,
+            entities: Vec::new(),
+            stage: Stage::Head,
             next: 0,
         })
     }
 
-    fn head(&self, view: &View, out: &mut Out) -> Result<(), FormatError> {
+    fn head(&mut self, view: &View, out: &mut Out) -> Result<(), FormatError> {
         let version = view.states.data_version().0;
         out.value("DataVersion", &Tag::Int(version))?;
         out.value("size", &ints(view.size.map(u32::cast_signed)))?;
-        out.compounds("entities", 0)?;
+        self.entities = view.entities()?;
+        self.entities.reverse();
+        out.compounds("entities", self.entities.len())?;
+        Ok(())
+    }
+
+    fn entity(entity: &Entity, out: &mut Out) -> Result<(), FormatError> {
+        let block = entity.block();
+        out.value("pos", &doubles(entity.pos))?;
+        out.value("blockPos", &ints([block.x, block.y, block.z]))?;
+        out.encoded("nbt", &entity.data)?;
+        out.end()?;
+        Ok(())
+    }
+
+    fn palette(&self, view: &View, out: &mut Out) -> Result<(), FormatError> {
         out.compounds("palette", self.blocks.values.len())?;
         for &number in &self.blocks.values {
             let state = StateId::new(number.into()).unwrap_or(StateId::KEEP);
@@ -218,18 +254,41 @@ impl Writing {
 
 impl Writes for Writing {
     fn step(&mut self, view: &View, out: &mut Out) -> Result<bool, FormatError> {
-        if !self.has_begun {
-            self.head(view, out)?;
-            self.has_begun = true;
-            return Ok(false);
-        }
+        self.stage = match self.stage {
+            Stage::Head => {
+                self.head(view, out)?;
+                Stage::Entities
+            }
+            Stage::Entities => {
+                for _ in 0..super::ENTITIES {
+                    let Some(entity) = self.entities.pop() else {
+                        self.stage = Stage::Palette;
+                        break;
+                    };
+                    Self::entity(&entity, out)?;
+                }
+                return Ok(false);
+            }
+            Stage::Palette => {
+                self.palette(view, out)?;
+                Stage::Blocks
+            }
+            Stage::Blocks => return self.blocks(view, out),
+        };
+        Ok(false)
+    }
+}
+
+impl Writing {
+    /// Writes the blocks of the next section.
+    fn blocks(&mut self, view: &View, out: &mut Out) -> Result<bool, FormatError> {
         // An empty section costs nothing, one with blocks is enough for a step.
         for _ in 0..super::SECTIONS {
             if self.next >= view.sections() {
                 return Ok(true);
             }
             self.next += 1;
-            let Some((packed, corner)) = view.section(self.next - 1) else {
+            let Some((packed, corner)) = view.section(self.next - 1)? else {
                 continue;
             };
             let mut entities = packed.entities.iter().collect::<Vec<_>>();

@@ -115,7 +115,7 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 - An edit is computed off the tick and applied in slices within a time budget per tick. The command returns at once; the result message comes when the edit is done.
 - Edits of one session run one after another in the order given. `//undo` directly after a large `//set` waits its turn and then takes that edit back.
 - Edits of different sessions run at the same time, unless their areas overlap; then the later one waits, but only for the chunk columns the earlier one is working on. A brush does not wait for a larger edit: in each chunk column it counts as made before or after it, depending on how far that edit is there.
-- From two seconds on, the player sees the progress in the action bar (percentage, blocks per second, waiting edits).
+- From two seconds on (`progress.after-seconds`; `progress.show = false` switches it off), the player sees the progress in the action bar (percentage, blocks per second, waiting edits).
 - `//cancel` stops the running edit and drops the waiting ones. What was already written stays and is one normal history entry, so `//undo` cleans it up.
 - Log out: running edits finish. Server stop: the edit stops at a slice boundary, its history entry is completed first. Crash: the history on disk is written before the world changes, so the part already applied can be undone after the start.
 
@@ -140,6 +140,7 @@ These apply to every edit; entries only name what differs.
 | Console and a `player` command | Error: needs a player in the game. |
 | Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. Their history has the limits of `limits.default` and ends with the next start of the server. |
 | Permission missing | The command does not appear in suggestions and answers as unknown to that player. |
+| Permission named in `permissions.off` | Nobody has it, neither operators nor the console nor command blocks. `souledit.<area>.*` takes all below. |
 
 ### 2.9 Limits
 
@@ -498,7 +499,7 @@ Table of block kinds with number and percentage (three digits), most frequent fi
 
 > **`//drawsel [on|off]`** · `souledit.selection.draw` · common · player · no undo
 
-Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points.
+Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points. `[outline]` names the blocks it is made of and the width of its lines.
 
 Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; chunks that were never generated or cannot be loaded count as air and are named in the message. Edits that run at the same time are not waited for, except those of the same player. `//cancel` ends them.
 
@@ -554,7 +555,7 @@ Sets the middle of the bounding box: one block per axis of odd length, two per a
 
 > **`//naturalize`** · `souledit.region.naturalize` · common · world · undo
 
-In each column, counted from the uppermost block of natural ground (by default the tags `#dirt`, `#grass_blocks` and `#base_stone_overworld`; `naturalize.ground` takes blocks and `#tags`): the first becomes `grass_block`, the next three `dirt`, all deeper ones `stone`. Other blocks (ores, planks, plants) stay and count as depth, without starting anew. Water or solid blocks directly on top give `dirt` instead of `grass_block`.
+In each column, counted from the uppermost block of natural ground (by default the tags `#dirt`, `#grass_blocks` and `#base_stone_overworld`; `naturalize.ground` takes blocks and `#tags`): the first becomes `grass_block`, the next three `dirt`, all deeper ones `stone`. Other blocks (ores, planks, plants) stay and count as depth, without starting anew. `naturalize.top`, `soil`, `soil-depth` and `stone` choose other blocks and more or fewer layers. Water or solid blocks directly on top give `dirt` instead of `grass_block`.
 
 > **`//smooth [iterations=1] [mask]`** · `souledit.region.smooth` · core · world · undo
 
@@ -578,7 +579,7 @@ As `//line`, but as a smooth curve through all points in order (centripetal Catm
 
 > **`//move [count=1] [offset=me] [pattern=air] [-s] [-a] [-e] [-b] [-m <mask>]`** · `souledit.region.move` · core · world · undo
 
-Moves the content of the region by `count` × `offset`. Source and target may overlap. Positions left behind get the pattern. `-s` moves the selection along, `-a` does not move air (the target keeps its blocks there), `-m` moves only matching blocks: the others stay where they are and count as air at the target, so with `-a` they change nothing there, `-e` takes entities along (not players), `-b` copies the biomes, those of the source stay. Block entities keep their data. The pattern after a direction: `//move 5 up stone`. `count` below 1 is an error. Protected positions stay as they are on both sides, so a protected chest is copied but not taken away. If the blocks do not fit into the memory of the clipboards, nothing changes.
+Moves the content of the region by `count` × `offset`. Source and target may overlap. Positions left behind get the pattern. `-s` moves the selection along, `-a` does not move air (the target keeps its blocks there), `-m` moves only matching blocks: the others stay where they are and count as air at the target, so with `-a` they change nothing there, `-e` takes entities along (not players), `-b` copies the biomes, those of the source stay. Block entities keep their data. The pattern after a direction: `//move 5 up stone`. `count` below 1 is an error. Protected positions stay as they are on both sides, so a protected chest is copied but not taken away. Entities keep their ids and what they carry. One that would end above or below the world stays, and a move without room for its blocks (section 8) changes nothing.
 
 > **`//stack [count=1] [offset=me] [-s] [-a] [-e] [-b] [-r] [-m <mask>]`** · `souledit.region.stack` · core · world · undo
 
@@ -602,7 +603,7 @@ In each column of the region, with a chance of `density` percent (0 to 100, deci
 
 > **`//flora [density=10]`** · `souledit.region.flora` · common · world · undo
 
-As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#small_flowers` on grass; cactus and dead bushes on sand; fungi, roots and nether sprouts on nylium. No wither roses. A cactus only grows where it could stand.
+As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#small_flowers` on grass; cactus and dead bushes on sand; fungi, roots and nether sprouts on nylium. No wither roses (`plants.left-out`). A cactus only grows where it could stand.
 
 > **`//fall [pattern=air] [-m]`** · `souledit.region.fall` · rare · world · undo
 
@@ -646,11 +647,11 @@ Mirrors through the origin across the plane at right angles to the direction; st
 
 Empties the clipboard and frees its memory and file.
 
-Without a clipboard, `//paste`, `//rotate` and `//flip` are errors. The clipboard has the limits `max-clipboard`, `max-entities` and `max-block-entities`; too large a copy is refused before it starts. Copies made while an earlier edit runs wait for it. `//paste`, `//rotate` and `//flip` can be typed at once after a copy; if the copy does not come to its end, the old clipboard is back and nothing is pasted.
+Without a clipboard, `//paste`, `//rotate` and `//flip` are errors. The clipboard has the limits `max-clipboard`, `max-entities` and `max-block-entities`; too large a volume is refused before the copy starts, too many entities or block entities end it. Copies made while an earlier edit runs wait for it. `//paste`, `//rotate` and `//flip` can be typed at once after a copy; if the copy does not come to its end, the old clipboard is back and nothing is pasted.
 
-A clipboard also has to fit into the memory for all clipboards (`clipboard.memory-mb`, 64 MB, WASM 16); otherwise the copy stops and the old one stays. Players who have left keep theirs until half of that memory is used.
+**Memory and disk:** the clipboards of all players share `clipboard.memory-mb` (64 MB, WASM 16). What does not fit there lies on disk, up to `clipboard.max-file-mb` for each clipboard (1024, WASM 256); beyond that the copy stops and the old one stays. The same holds for the blocks of `//move`, `//stack` and `//revolve`; then nothing changes. A few seconds after a copy the clipboard of a player or the console is on disk as a whole, so it is there again after a relog or restart, turned as it was. A clipboard too large for that lasts until its player leaves, and the server's log says so.
 
-**So far:** clipboards are only in memory and end with a restart of the server. `-e` and `-b` have no effect yet: the commands say so and do the rest, the brush refuses them.
+**Entities** come with everything they carry and with those that ride them. Their positions, views, motion, the walls that paintings and item frames hang on and the posts of leashes turn and move along. Pasted ones get new ids. If a clipboard has more than `max-entities`, a paste leaves all of them out and says so. **Biomes** are pasted for every position of the copied shape, also where `-a` or `-m` leave out the block.
 
 **The engine provides:** block states with a rotation and mirror rule for each property; block entity data that carries no position; entities relative to the origin; a clipboard larger than memory (in sections, on disk).
 
@@ -670,11 +671,11 @@ A file belongs to the player who has saved it; `owners.json` in the same folder 
 
 > **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
 
-Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one.
+Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; those of an older version of the game and more than `max-entities` are left out, which the message says.
 
 > **`/schem save <name> [format=sponge.3] [-f]`** · `souledit.schematic.save` · core · any · no undo
 
-Saves the clipboard with its rotation applied. An existing file is an error unless `-f` is given, which needs `souledit.schematic.overwrite` for files of others. Written to a temporary file first, so that no half file remains. A `//copy` that still waits or runs is saved once it is over. Blocks outside the copied shape are `structure_void` in the Sponge formats and missing in structures; a structure keeps no origin, so it is pasted from its lowest corner, and no biomes, which the message says.
+Saves the clipboard with its rotation applied. An existing file is an error unless `-f` is given, which needs `souledit.schematic.overwrite` for files of others. Written to a temporary file first, so that no half file remains. A `//copy` that still waits or runs is saved once it is over. Blocks outside the copied shape are `structure_void` in the Sponge formats and missing in structures; a structure keeps no origin, so it is pasted from its lowest corner, and no biomes, which the message says. Entities go into the file if the clipboard has them.
 
 > **`/schem list [folder|filter] [-d] [-n] [-p <page>]`** (`all`, `ls`) · `souledit.schematic.list` · core · any · no undo
 
@@ -692,7 +693,7 @@ Lists the formats of the table above with their names and what each keeps (entit
 
 Moves the file the clipboard was loaded from to another subfolder, `.` being the outermost one. Never overwrites. A clipboard that does not come from a file: error.
 
-**So far:** entities are left out, and the message says how many (they come with the clipboard's). Files of an older version of the game are loaded only if nothing in them has changed since, otherwise refused with what has changed; `.schematic` and `.litematic` files are recognised and refused.
+**So far:** files of an older version of the game are loaded only if nothing in them has changed since, otherwise refused with what has changed; `.schematic` and `.litematic` files are recognised and refused.
 
 **The engine provides:** upgrading block states, block entities and entities of older data versions; states as text, since numeric ids are only valid for one run of the server.
 
@@ -734,7 +735,7 @@ As `//forest` in a square of `size` blocks to each side of the placement positio
 
 > **`/pumpkins [size=10]`** · `souledit.generation.pumpkins` · rare · world · undo
 
-Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around. They replace air, short grass and ferns.
+Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around. They replace air, short grass and ferns. `plants.pumpkin-density` is that share, `plants.height` how far above and below the position it looks for ground, also for `/forestgen`.
 
 > **`//ore <mask> <pattern> <size> <frequency> <rarity> <minY> <maxY>`** · `souledit.generation.ore` · rare · world · undo
 
@@ -863,7 +864,7 @@ Bound as brushes (11.1), to the kind of item in the hand. All `player`; those th
 | `/tool info` | `souledit.tool.info` | block with states, position, light here and above, biome, block entity (with `souledit.nbt` its data) | nothing | common |
 | `/tool none` (`unbind`) | none | removes the binding; for the wand items until the next `//wand` or `/tool selwand` | | core |
 
-`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker` and `info` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message. The right to a tool is asked at every click.
+`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker` and `info` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message (`tools.deltree-range`, `tools.deltree-max-blocks`). The right to a tool is asked at every click.
 
 One click does one thing, the first that applies: the bound tool or brush, the selection wand, the navigation wand, the super pickaxe.
 
@@ -1005,7 +1006,7 @@ Goes straight up, at most to right above the highest block of the world, then ho
 
 > **`/thru`** · `souledit.navigation.thru` · common
 
-Goes through the wall in view to the first free place behind it, through at most `navigation.max-wall` (6) blocks; the wall may begin as far away. Keeps the height, or uses the nearest ground within two blocks below. Nothing in the way or too thick: message.
+Goes through the wall in view to the first free place behind it, through at most `navigation.max-wall` (6) blocks; the wall may begin as far away. Keeps the height, or uses the nearest ground within two blocks below (`navigation.max-drop`). Nothing in the way or too thick: message.
 
 > **`/jumpto [world,x,y,z]`** (`/j`) · `souledit.navigation.jumpto` · common
 
@@ -1075,7 +1076,7 @@ Section 2.7. With `souledit.cancel.others`, `//cancel <player>`.
 
 > **`//confirm`** · `souledit.confirm` · common · any · no undo
 
-Runs the command that waits for confirmation, for 30 seconds. Waiting are `/delchunks` and, if `confirm.blocks` is set (default off), edits above that size.
+Runs the command that waits for confirmation, for 30 seconds (`confirm.seconds`). Waiting are `/delchunks` and, if `confirm.blocks` is set (default 0, off), edits that cover more blocks than that.
 
 > **`//world [world]`** · `souledit.world` · common · any · no undo
 
@@ -1091,7 +1092,9 @@ Lists the named patterns or masks with arguments and an example.
 
 > **`/souledit <help|version|reload|status>`** (`/se`, `/worldedit`, `/we`, `/fawe`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
 
-`version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+`version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+
+**`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is. With `log.commands = true` the server's log names every command with its sender.
 
 ## 19. What the engine has to provide
 
@@ -1173,7 +1176,9 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
 | **Mistakes show the typed line with the faulty place marked** (2.10), in the colours the game uses for that. WorldEdit names the argument in yellow and gold instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
 | **One colour for all titles of results and one for those of the help** (2.10), the line beside them as long as the English text needs. Lines about colours in WorldEdit that fit no kind, such as the gray titles of `/we version`, follow the kind. | Colours are settings by kind of message; only the server knows the length in the player's language. |
-| **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. | Many clicks would push everything else out of the chat. |
+| **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. `messages.clicks = "chat"` puts those of clicks there too. | Many clicks would push everything else out of the chat. |
+| **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
+| **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 
 **Where the public documentation contradicts itself or says nothing,** we chose:

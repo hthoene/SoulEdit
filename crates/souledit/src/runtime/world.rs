@@ -19,8 +19,6 @@ use soulkit_server::Background;
 
 /// Ticks between two reports of progress.
 const PROGRESS_TICKS: u32 = 20;
-/// Edits shorter than this report none.
-const PROGRESS_FROM_NS: u64 = 2_000_000_000;
 
 /// The engine of a world with everything around it.
 #[derive(Debug)]
@@ -284,12 +282,8 @@ impl Home {
         if !self.slices.is_multiple_of(PROGRESS_TICKS) {
             return;
         }
-        let long: Vec<Progress> = self
-            .engine
-            .progress()
-            .filter(|progress| progress.running_ns >= PROGRESS_FROM_NS)
-            .collect();
-        for progress in long {
+        let running: Vec<Progress> = self.engine.progress().collect();
+        for progress in running {
             if let Some(listener) = self.listeners.get_mut(&progress.id) {
                 listener.progress(&progress, waiting(progress.session));
             }

@@ -1,18 +1,21 @@
 //! What a format reads: sizes and versions from the outline, then blocks, names and block entities
 //! in the order of the file.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::filling::Filling;
 use super::palette::{Age, Palette, Strange};
-use super::{FormatError, Reads};
-use crate::clipboard::{Clipboard, ContentBuilder, Grid};
+use super::{FormatError, LeftOut, Reads};
+use crate::clipboard::{Clipboard, ContentBuilder, Grid, Missing, Room};
 use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos};
 use crate::common::section::{BlockEntity, Section};
 use crate::common::state::{DataVersion, Fact, StateId, StateTable};
-use crate::engine::{Memory, Permit};
+use crate::engine::Permit;
+use crate::entity::{place, riders_mut, set_place, uuid};
+use crate::world::Entity;
 
 /// Farther away no block lies, whatever a file says. Leaves room to calculate.
 const FARTHEST: u32 = 1 << 30;
@@ -30,6 +33,8 @@ pub struct Header {
     pub version: DataVersion,
     /// How many entities there are.
     pub entities: u64,
+    /// Whether the places of entities are always counted from the lowest corner.
+    pub is_relative: bool,
     /// Reads the content.
     pub content: Box<dyn Reads>,
 }
@@ -41,14 +46,14 @@ pub struct Bounds {
     pub states: Arc<StateTable>,
     /// Its biomes.
     pub biomes: Arc<BiomeTable>,
-    /// The memory of all clipboards.
-    pub memory: Arc<Memory>,
-    /// Bytes that may be used beyond its bound, since a clipboard that is replaced frees them.
-    pub spare: usize,
+    /// Where the clipboard goes, and what of the file has to wait.
+    pub room: Room,
     /// The largest volume.
     pub max_volume: u64,
     /// The most block entities.
     pub max_block_entities: u64,
+    /// The most entities. If a file has more, all of them are left out.
+    pub max_entities: u64,
 }
 
 /// The content of a file as far as it was read.
@@ -67,6 +72,14 @@ pub struct Parts {
     block_entities: Vec<(BlockPos, EncodedCompound)>,
     /// Those with data of an older version.
     outdated: u64,
+    entities: Vec<Entity>,
+    /// Their ids.
+    ids: HashSet<u128>,
+    /// A number for one without an id; all lower ones are taken.
+    next_id: u128,
+    /// Why there are none although the file has some.
+    pub left_out: Option<LeftOut>,
+    is_relative: bool,
     permit: Permit,
 }
 
@@ -110,19 +123,33 @@ impl Parts {
         if volume > most {
             return Err(FormatError::TooLarge { volume, most });
         }
+        let age = Age {
+            file: header.version,
+            server: bounds.states.data_version(),
+        };
+        let left_out = if header.entities == 0 {
+            None
+        } else if age.is_older() {
+            Some(LeftOut::Outdated)
+        } else {
+            let most = bounds.max_entities;
+            (header.entities > most).then_some(LeftOut::TooMany { most })
+        };
         Ok(Self {
-            blocks: Filling::new(place.0, &bounds.memory, bounds.spare)?,
+            blocks: Filling::new(place.0, bounds.room.clone())?,
             biomes: None,
             place,
-            age: Age {
-                file: header.version,
-                server: bounds.states.data_version(),
-            },
+            age,
             block_names: Palette::default(),
             biome_names: Palette::default(),
             block_entities: Vec::new(),
             outdated: 0,
-            permit: bounds.memory.take(0),
+            entities: Vec::new(),
+            ids: HashSet::new(),
+            next_id: 1,
+            left_out,
+            is_relative: header.is_relative,
+            permit: bounds.room.memory.take(0),
             bounds,
         })
     }
@@ -155,7 +182,7 @@ impl Parts {
             let top = BlockPos::new(max.x, area.min().y, max.z);
             area = BlockBox::new(area.min(), top);
         }
-        let biomes = Filling::new(area, &self.bounds.memory, self.bounds.spare)?;
+        let biomes = Filling::new(area, self.bounds.room.clone())?;
         Ok(self.biomes.insert(biomes))
     }
 
@@ -190,10 +217,72 @@ impl Parts {
         }
         let data = EncodedCompound::new(&data)?;
         let bytes = data.as_bytes().len() + size_of::<(BlockPos, EncodedCompound)>();
-        if !self.permit.grow(bytes, self.bounds.spare) {
-            return Err(FormatError::MemoryFull);
-        }
+        self.reserve(bytes)?;
         self.block_entities.push((at, data));
+        Ok(())
+    }
+
+    /// Takes memory for what is no section; these can wait on disk.
+    fn reserve(&mut self, bytes: usize) -> Result<(), FormatError> {
+        let room = &self.bounds.room;
+        while !self.permit.grow(bytes, room.spare) {
+            if !self.blocks.put_away(None)? {
+                let is_taken = room.take_list(&mut self.permit, bytes);
+                return is_taken.then_some(()).ok_or(FormatError::MemoryFull);
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes an entity that stands at `pos`, counted from the lowest corner. Its type can stand in
+    /// the data as `id` or be given.
+    pub fn entity(
+        &mut self,
+        pos: Option<[f64; 3]>,
+        id: Option<Tag>,
+        mut data: Compound,
+    ) -> Result<(), FormatError> {
+        // More than the outline has promised are none.
+        if self.left_out.is_some() || self.entities.len() as u64 >= self.bounds.max_entities {
+            return Ok(());
+        }
+        let pos = pos.filter(|pos| pos.iter().all(|at| at.is_finite()));
+        let pos = pos.ok_or(FormatError::Damaged)?;
+        let area = self.place.0;
+        let corner = [area.min().x, area.min().y, area.min().z].map(f64::from);
+        // Some editors write where an entity stood in the world.
+        let is_inside = |at: [f64; 3]| {
+            let mut sides = at.iter().zip(area.size());
+            sides.all(|(&at, size)| (-1.0..=f64::from(size) + 1.0).contains(&at))
+        };
+        let from_corner = std::array::from_fn(|axis| pos[axis] - corner[axis]);
+        let is_absolute = !self.is_relative && !is_inside(pos) && is_inside(from_corner);
+        let pos = if is_absolute {
+            pos
+        } else {
+            std::array::from_fn(|axis| pos[axis] + corner[axis])
+        };
+        if let Some(id) = data.remove("id").or(id) {
+            data.insert("id", id);
+        }
+        data.remove("Pos");
+        let known = data.remove("UUID").as_ref().and_then(uuid);
+        // Copies get ids of their own. This one is only to tell it from the others here.
+        let own = known.filter(|&id| self.ids.insert(id));
+        let uuid = own.unwrap_or_else(|| {
+            while !self.ids.insert(self.next_id) {
+                self.next_id += 1;
+            }
+            self.next_id
+        });
+        gather_riders(&mut data, pos);
+        let entity = Entity {
+            uuid,
+            pos,
+            data: EncodedCompound::new(&data)?,
+        };
+        self.reserve(entity.bytes())?;
+        self.entities.push(entity);
         Ok(())
     }
 
@@ -225,8 +314,7 @@ impl Parts {
             .map(|id| states.block(id).default_state());
         let air = plain.or_else(|| states.with_fact(Fact::Air).iter().next());
         Ok(Packing {
-            builder: ContentBuilder::new(&area, &self.bounds.memory, self.bounds.spare)
-                .map_err(|_| FormatError::MemoryFull)?,
+            builder: ContentBuilder::new(&area, self.bounds.room.clone()).map_err(full)?,
             count: grid.count().unwrap_or(0),
             next: 0,
             entity: 0,
@@ -262,7 +350,7 @@ impl Packing {
         let entities = entities.take_while(|entity| entity.0.section() == at);
         let from = self.entity;
         self.entity += entities.count();
-        if !parts.blocks.take(self.next, &mut self.numbers) {
+        if !parts.blocks.take(self.next, &mut self.numbers)? {
             return Ok(());
         }
         let (names, air) = (&mut parts.block_names, self.air);
@@ -274,17 +362,21 @@ impl Packing {
             }
         });
 
-        let has_biomes = parts.biomes.as_mut().is_some_and(|biomes| {
+        let has_biomes = if let Some(biomes) = &mut parts.biomes {
             let grid = biomes.grid();
-            if grid.count() == Some(self.count) && biomes.bounds() == parts.blocks.bounds() {
-                return biomes.take(self.next, &mut self.numbers);
-            }
             let layer = biomes.bounds().min();
             let mut there = at;
             there.y = layer.section().y;
-            let found = grid.number(there);
-            let is_there = found.is_some_and(|n| biomes.copy(n, &mut self.numbers));
-            if is_there {
+            let is_whole =
+                grid.count() == Some(self.count) && biomes.bounds() == parts.blocks.bounds();
+            let is_there = if is_whole {
+                biomes.take(self.next, &mut self.numbers)?
+            } else if let Some(number) = grid.number(there) {
+                biomes.copy(number, &mut self.numbers)?
+            } else {
+                false
+            };
+            if is_there && !is_whole {
                 // One layer holds for all.
                 let layer = layer.index().get() & 0xf00;
                 let all = crate::common::section::BlockSet::FULL;
@@ -295,7 +387,9 @@ impl Packing {
                 self.numbers.fill_from(&all, &source, down, Some);
             }
             is_there
-        });
+        } else {
+            false
+        };
         if has_biomes {
             let names = &mut parts.biome_names;
             self.biomes.map_from(&mut self.numbers, |number| {
@@ -321,7 +415,7 @@ impl Packing {
         let entities = entities.collect();
         let biomes = has_biomes.then_some(&mut self.biomes);
         let put = self.builder.put(at, &mut self.blocks, entities, biomes);
-        put.map_err(|_| FormatError::MemoryFull)
+        put.map_err(full)
     }
 
     /// The clipboard, and what is not as it was in the file. Fails if something has to be
@@ -333,8 +427,32 @@ impl Packing {
         }
         let (area, origin) = self.parts.place;
         let clipboard = Clipboard::new(area, origin);
-        clipboard.fill(Ok(self.builder.finish()));
+        let content = self.builder.finish(self.parts.entities);
+        clipboard.fill(Ok(content.map_err(full)?));
         Ok((clipboard, self.strange))
+    }
+}
+
+/// Why a clipboard does not take more.
+fn full(missing: Missing) -> FormatError {
+    match missing {
+        Missing::FileFull => FormatError::DiskFull,
+        Missing::Disk(kind) => FormatError::Io(kind.into()),
+        _ => FormatError::MemoryFull,
+    }
+}
+
+/// Puts riders on what carries them if they are somewhere else, as in files whose places are
+/// counted differently.
+fn gather_riders(data: &mut Compound, pos: [f64; 3]) {
+    const FAR: f64 = 64.0;
+    for rider in riders_mut(data) {
+        let own = place(rider);
+        let is_far = |own: [f64; 3]| own.iter().zip(pos).any(|(own, at)| (own - at).abs() > FAR);
+        if own.is_some_and(is_far) {
+            set_place(rider, pos);
+        }
+        gather_riders(rider, own.filter(|&own| !is_far(own)).unwrap_or(pos));
     }
 }
 

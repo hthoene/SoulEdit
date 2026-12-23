@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New settings reach an existing `config.toml`: SoulEdit adds them at the start with explanation and default. Your values, comments and order stay.
+- Many more settings: blocks nobody may use (`blocks.disallowed`, `souledit.anyblock` allows them), permissions nobody has (`permissions.off`), commands in the log (`log.commands`), results of clicks in the chat (`messages.clicks`), the look of the outline, the layers of `//naturalize`, when progress is shown, how long `//confirm` waits and from how many blocks on an edit asks for it, and the limits of `/tool deltree`, `/tool info`, `/thru`, `/forestgen`, `/pumpkins`, `//flora` and of waiting clicks.
+- Data of block entities in patterns, such as `chest{Items:[]}`, needs the permission `souledit.nbt`.
 - `/souledit version` shows version, build and server, `/souledit status` what the plugin is doing, `/souledit reload` reads settings and texts again.
 - `//help` lists the commands and explains each one; `/searchitem` finds blocks and items.
 - `//wand` gives the selection wand; `//pos1`, `//pos2`, `//pos`, `//hpos1`, `//hpos2` and `//chunk` select without it. `/toggleeditwand` switches the wand off and on.
@@ -10,9 +13,9 @@
 - `/undo` and `/redo` take edits back and repeat them, several at once with `/undo 5`, also after a restart of the server. The contents of chests are kept. `/clearhistory` deletes the history. With `//fast on` edits cannot be undone. `max-history-days` and `max-history-mb` hold for operators and the console too.
 - Edits load the chunks they need by themselves, without holding up ticks, and generate those that never were; `chunks.generate-missing = false` leaves them out.
 - Edits, undo and redo leave protected areas untouched when a protection plugin is installed, and tell you how many blocks were skipped. `region-restrictions` in `config.toml` switches this off, `souledit.bypass.regions` skips it for a player.
-- `//copy`, `//cut` and `//paste` copy, move and repeat builds, with the contents of chests and the texts of signs. `//rotate` and `//flip` turn and mirror them in between, `/clearclipboard` empties the clipboard, `//size -c` describes it, and the pattern `#clipboard` repeats it. The clipboard outlasts a relog, but not yet a restart. `clipboard.memory-mb` limits the memory for all of them.
-- `/schem save` and `/schem load` keep builds as files that other editors read, with the contents of chests and with biomes: Sponge versions 3 and 2 and Minecraft's structure files, version 1 for loading. `/schem list`, `/schem move` and `/schem delete` look after the files, `/schem formats` lists the formats. Entities are left out for now, and files of older versions of the game are loaded only if nothing in them has changed since. `[schematics]` in `config.toml` sets the folder, a folder for each player and links; `max-schematics` and `max-schematic-mb` limit what a player keeps.
-- `/brush clipboard` pastes the clipboard at every click, with `-r` turned at random.
+- `//copy`, `//cut` and `//paste` copy, move and repeat builds, with the contents of chests and the texts of signs. `//rotate` and `//flip` turn and mirror them in between, `/clearclipboard` empties the clipboard, `//size -c` describes it, and the pattern `#clipboard` repeats it. `-e` takes entities along, `-b` biomes. The clipboard outlasts a relog and a restart. `clipboard.memory-mb` limits the memory for all of them; what does not fit goes to disk, up to `clipboard.max-file-mb` for each.
+- `/schem save` and `/schem load` keep builds as files that other editors read, with the contents of chests, entities and biomes: Sponge versions 3 and 2 and Minecraft's structure files, version 1 for loading. `/schem list`, `/schem move` and `/schem delete` look after the files, `/schem formats` lists the formats. Files of older versions of the game are loaded only if nothing in them has changed since. `[schematics]` in `config.toml` sets the folder, a folder for each player and links; `max-schematics` and `max-schematic-mb` limit what a player keeps.
+- `/brush clipboard` pastes the clipboard at every click, with `-r` turned at random, with `-e` and `-b` entities and biomes too.
 - `//drawsel` shows the outline of your selection. Only you see it, and no client mod is needed.
 - Other plugins can read a player's selection with the placeholders `souledit_selection` and `souledit_world` and set it with the event `souledit:select`, also in the WASM build.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
@@ -26,7 +29,7 @@
 - `/chunkinfo` tells about the chunk you are in, `/listchunks` lists those of the selection.
 - `/ascend` and `/descend` go up and down by floors, `/ceil` goes to the ceiling and `/up` straight up. Glass below your feet or flight keeps you there; `navigation.hold` in `config.toml` says which, `-g` and `-f` choose for once. `/unstuck` gets you out of a block.
 - `/undo` also takes back biomes set with the pattern `$<biome>`.
-- `//walls` and `//faces` set the sides of the selection, `//overlay` covers its surface. `//move` moves the selected blocks and `//stack` repeats them, with the contents of chests and the texts of signs.
+- `//walls` and `//faces` set the sides of the selection, `//overlay` covers its surface. `//move` moves the selected blocks and `//stack` repeats them, with the contents of chests and the texts of signs, with `-e` entities and with `-b` biomes.
 - `//smooth` evens out the terrain in the selection, `//snowsmooth` also shows its heights with layers of snow, and `//naturalize` turns the ground into grass, dirt and stone; `naturalize.ground` in `config.toml` says what counts as ground.
 - `//lay` replaces the surface of the selection, `//center` sets its middle, `//hollow` leaves a shell of what is in it, `//line` and `//curve` draw through its points.
 - `//deform` moves blocks by a formula, from the world or with `-l` from the clipboard. `//fall` lets blocks fall, `//revolve` repeats the selection around you.

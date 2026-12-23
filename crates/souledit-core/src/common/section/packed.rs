@@ -1,7 +1,9 @@
 //! The form of a section that waits: as small as possible, unpacked before use.
 
-use super::Section;
-use crate::common::bytes::Bytes;
+use super::{BlockEntity, Section, SectionContent};
+use crate::common::biome::BiomeId;
+use crate::common::bytes::{Bytes, put_block};
+use crate::common::nbt::{EncodedCompound, Limits};
 use crate::common::pos::{BlockIndex, SECTION_BLOCKS};
 use crate::common::state::StateId;
 
@@ -84,25 +86,25 @@ impl<T: Copy + Eq> PackedSection<T> {
     }
 
     /// Appends the content for [`read`](Self::read), with the numbers of this run of the server.
-    pub(crate) fn write(&self, number: impl Fn(T) -> u16, out: &mut Vec<u8>) {
-        let mut start = |palette: &[T]| {
+    pub(crate) fn write(&self, mut number: impl FnMut(T) -> u16, out: &mut Vec<u8>) {
+        let mut start = |palette: &[T], out: &mut Vec<u8>| {
             // One more than 4096 does not come up, there are no more blocks.
             let count = u16::try_from(palette.len()).unwrap_or(u16::MAX);
             out.extend_from_slice(&count.to_le_bytes());
             out.extend(palette.iter().flat_map(|&v| number(v).to_le_bytes()));
         };
         match &self.0 {
-            Form::Uniform(value) => start(&[*value]),
+            Form::Uniform(value) => start(&[*value], out),
             Form::Half(palette, packed) => {
-                start(palette);
+                start(palette, out);
                 out.extend_from_slice(&**packed);
             }
             Form::Byte(palette, packed) => {
-                start(palette);
+                start(palette, out);
                 out.extend_from_slice(&**packed);
             }
             Form::Full(palette, packed) => {
-                start(palette);
+                start(palette, out);
                 out.extend(packed.iter().flat_map(|index| index.to_le_bytes()));
             }
         }
@@ -153,6 +155,101 @@ impl<T: Copy + Eq> PackedSection<T> {
                 Form::Byte(palette, packed) => size_of_val(&**palette) + size_of_val(&**packed),
                 Form::Full(palette, packed) => size_of_val(&**palette) + size_of_val(&**packed),
             }
+    }
+}
+
+/// More than the data of one block entity ever takes.
+const NBT_LIMITS: Limits = Limits::of_bytes(256 << 20);
+
+/// Everything a section holds while it waits.
+#[derive(Debug)]
+pub(crate) struct PackedContent {
+    /// The states, [`StateId::KEEP`] for what is not meant.
+    pub blocks: PackedSection,
+    pub entities: Box<[BlockEntity]>,
+    pub biomes: Option<PackedSection<BiomeId>>,
+}
+
+impl PackedContent {
+    /// Packs a content without changing it; `buffer` is only for work.
+    pub fn copy_of(content: &SectionContent, buffer: &mut SectionContent) -> Self {
+        buffer.blocks.copy_from(&content.blocks);
+        Self {
+            blocks: PackedSection::pack(&mut buffer.blocks),
+            entities: content.block_entities.as_slice().into(),
+            biomes: content.biomes.as_ref().map(|biomes| {
+                let buffer = buffer.biomes_mut();
+                buffer.copy_from(biomes);
+                PackedSection::pack(buffer)
+            }),
+        }
+    }
+
+    /// The memory it takes.
+    pub fn bytes(&self) -> usize {
+        let data = self.entities.iter().map(|e| e.data.as_bytes().len());
+        self.blocks.bytes()
+            + self.biomes.as_ref().map_or(0, PackedSection::bytes)
+            + size_of_val(&*self.entities)
+            + data.sum::<usize>()
+    }
+
+    /// The working form.
+    pub fn unpack(&self, y: i32) -> SectionContent {
+        let mut content = SectionContent::keep(y);
+        self.blocks.unpack(&mut content.blocks);
+        content.block_entities = self.entities.to_vec();
+        content.biomes = self.biomes.as_ref().map(|packed| {
+            let mut biomes = Section::uniform(BiomeId::KEEP);
+            packed.unpack(&mut biomes);
+            biomes
+        });
+        content
+    }
+
+    /// Appends it with the numbers that states and biomes shall have there.
+    pub fn write(
+        &self,
+        (state, biome): (impl FnMut(StateId) -> u16, impl FnMut(BiomeId) -> u16),
+        out: &mut Vec<u8>,
+    ) {
+        self.blocks.write(state, out);
+        out.push(u8::from(self.biomes.is_some()));
+        if let Some(biomes) = &self.biomes {
+            biomes.write(biome, out);
+        }
+        for entity in &self.entities {
+            let block = u16::try_from(entity.block.get()).unwrap_or(u16::MAX);
+            out.extend_from_slice(&block.to_le_bytes());
+            put_block(out, entity.data.as_bytes());
+        }
+    }
+
+    /// Reads what [`write`](Self::write) has written. `None` if it makes no sense.
+    pub fn read(
+        bytes: &[u8],
+        (state, biome): (
+            impl Fn(u16) -> Option<StateId>,
+            impl Fn(u16) -> Option<BiomeId>,
+        ),
+    ) -> Option<Self> {
+        let bytes = &mut Bytes(bytes);
+        let blocks = PackedSection::read(bytes, state)?;
+        let biomes = match bytes.u8()? {
+            0 => None,
+            _ => Some(PackedSection::read(bytes, biome)?),
+        };
+        let mut entities = Vec::new();
+        while !bytes.is_empty() {
+            let block = BlockIndex::new(bytes.u16()?.into())?;
+            let data = EncodedCompound::from_bytes(bytes.block()?, NBT_LIMITS).ok()?;
+            entities.push(BlockEntity { block, data });
+        }
+        Some(Self {
+            blocks,
+            entities: entities.into(),
+            biomes,
+        })
     }
 }
 

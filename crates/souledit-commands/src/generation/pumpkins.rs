@@ -13,9 +13,6 @@ use super::building::square;
 use crate::blocks::named_states;
 use crate::{Command, SoulEdit};
 
-/// Of 100 columns with grass so many get a patch.
-const DENSITY: f64 = 2.0;
-
 /// Plants that give way, besides air.
 const SMALL_PLANTS: [&str; 2] = ["short_grass", "fern"];
 
@@ -56,7 +53,7 @@ pub const COMMAND: Command =
         let kinds = KINDS.iter().map(|text| state(table, text));
         let operation = Operation::placement(Pumpkins {
             shape: Arc::clone(&region.shape),
-            density: DENSITY,
+            density: call.settings.plants.pumpkin_density,
             ground: named_states(table, "grass_block").unwrap_or_default(),
             firm: table.with_fact(Fact::FullCube).clone(),
             free,

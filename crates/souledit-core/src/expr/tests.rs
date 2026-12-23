@@ -8,6 +8,7 @@ use super::{
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos, SectionPos};
 use crate::common::random::PositionRandom;
 use crate::common::section::BlockSet;
+use crate::common::shared::Failure;
 use crate::common::testing::Rng;
 use crate::sim::landscape;
 use crate::world::OldWorld;
@@ -641,7 +642,9 @@ fn a_failure_stops_every_expression_of_the_edit() {
     assert_eq!(count(&*fine), 4096);
     assert_eq!(count(&*broken), 0);
     assert_eq!(count(&*fine), 0);
-    let failure = context.shared.failure().unwrap();
+    let Some(Failure::Formula(failure)) = context.shared.failure() else {
+        panic!("it fails because of a formula");
+    };
     assert_eq!(
         (failure.at.clone(), &failure.what),
         (6..29, &K::TooFar.text())

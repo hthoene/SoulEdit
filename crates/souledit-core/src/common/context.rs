@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt::Debug;
+use std::io;
 use std::sync::Arc;
 
 use crate::common::biome::BiomeTable;
@@ -152,8 +153,14 @@ pub trait Tile: Debug + Send + Sync {
     /// Puts blocks and block entities into `new` for the blocks of `set`. `from` tells for each
     /// axis which coordinate in the box, counted from its lowest corner, the 16 coordinates of the
     /// section stand for; those of blocks in `set` lie inside. What is not part of the tile
-    /// stays as it is.
-    fn fill(&self, from: &[[i32; 16]; 3], set: &BlockSet, new: &mut SectionContent);
+    /// stays as it is, and so do biomes that are there already. Fails if a part of the tile that
+    /// lies on disk cannot be read.
+    fn fill(
+        &self,
+        from: &[[i32; 16]; 3],
+        set: &BlockSet,
+        new: &mut SectionContent,
+    ) -> io::Result<()>;
 }
 
 impl Context {

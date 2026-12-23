@@ -1,16 +1,18 @@
 //! The plugin's life: what it registers, starts and saves.
 
-use std::sync::{Arc, OnceLock};
+use std::convert::Infallible;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use souledit_commands::blocks::unknown;
 use souledit_commands::settings::Engine;
-use souledit_commands::{Handler, RENAMED_TEXTS, State};
+use souledit_commands::{ClipboardRoom, Handler, RENAMED_TEXTS, State};
 use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
 use soulkit_server::register::Names;
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{Concurrent, data_dir, warn};
+use soulkit_server::sdk::{Concurrent, data_dir};
 use soulkit_server::target::{by_target, default_workers, workers};
 use soulkit_server::{Soon, Texts, Wait};
 
@@ -23,8 +25,11 @@ use crate::{exchange, players, tables};
 /// The memory for all running edits together, in bytes, unless configured.
 const DEFAULT_MEMORY: usize = by_target(256 << 20, 32 << 20);
 
-/// The memory for all clipboards together, in bytes, unless configured.
-const DEFAULT_CLIPBOARDS: usize = by_target(64 << 20, 16 << 20);
+/// The room for clipboards unless configured.
+const DEFAULT_CLIPBOARDS: ClipboardRoom = ClipboardRoom {
+    memory: by_target(64 << 20, 16 << 20),
+    file: by_target(1 << 30, 256 << 20),
+};
 
 /// The time between a change of a session and its saving, so that many changes make one file.
 const SAVE_DELAY: Duration = Duration::from_secs(5);
@@ -64,9 +69,16 @@ impl ConcurrentPlugin for SoulEdit {
             quiet: SAVE_DELAY,
             most: SAVE_DELAY,
         };
-        let sessions = Arc::clone(&state);
-        let shared = Arc::new(Shared {
-            saving: Soon::new("A session file", wait, move || sessions.sessions.save_all()),
+        let shared = Arc::new_cyclic(|shared: &Weak<Shared>| Shared {
+            saving: {
+                let shared = Weak::clone(shared);
+                Soon::new("A session file", wait, move || {
+                    if let Some(shared) = shared.upgrade() {
+                        players::save(&shared);
+                    }
+                    Ok::<_, Infallible>(())
+                })
+            },
             state,
             texts: Texts::new("souledit"),
             running: OnceLock::new(),
@@ -104,16 +116,17 @@ impl ConcurrentPlugin for SoulEdit {
 
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
         let tables = tables::read()?;
-        let folder = data_dir()?.join("temp");
+        let settings = self.shared.state.settings();
+        self.shared.texts.log(&unknown(&settings, &tables.states));
+        let folder = data_dir()?.join("temp/edits");
         let with_data = tables.states.with_fact(Fact::BlockEntity).clone();
         self.shared.running.get_or_init(|| Running {
             tables,
-            edits: Edits::new(
-                config(&self.shared.state.settings().engine),
-                with_data,
-                folder,
-            ),
+            edits: Edits::new(config(&settings.engine), with_data, folder),
         });
+        if let Some(running) = self.shared.running.get() {
+            self.shared.state.sessions.know(running.names());
+        }
         self.names.keep_ours()?;
         players::start(&self.shared)
     }
@@ -123,9 +136,7 @@ impl ConcurrentPlugin for SoulEdit {
             running.edits.stop();
         }
         self.shared.saving.finish();
-        if let Err(error) = self.shared.state.sessions.save_all() {
-            warn!("A session file could not be written: {error}");
-        }
+        while !players::save_step(&self.shared) {}
         Ok(())
     }
 }

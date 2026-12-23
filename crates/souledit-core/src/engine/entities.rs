@@ -21,6 +21,7 @@ pub(super) struct EntityWork {
     /// Away while a job works with it.
     operation: Option<Box<dyn EntityOperation>>,
     within: Within,
+    waits_for_search: bool,
     /// The chunks in which it looks for entities. Those that are loaded are known only then.
     chunks: Option<Chunks>,
     phase: Phase,
@@ -45,6 +46,11 @@ enum Phase {
         next: u64,
         found: Vec<Entity>,
     },
+    /// Ready for the job that shows the entities to the operation before its search, or that job
+    /// is under way.
+    Show(Vec<Entity>),
+    /// The search goes on.
+    Search,
     /// Ready for the job that finds out what to remove or to add, or that job is under way.
     Plan {
         change: EntityChange,
@@ -56,11 +62,14 @@ enum Phase {
         left: VecDeque<Entity>,
         /// What differs from what the recorder knows.
         truths: Vec<EntityTruth>,
+        /// Those that were removed, as they were then.
+        went: Vec<Entity>,
     },
     /// Ready for the job that records the truths, or that job is under way.
     Correct {
         change: EntityChange,
         truths: Vec<EntityTruth>,
+        went: Vec<Entity>,
     },
     /// The blocks change.
     Blocks,
@@ -80,12 +89,17 @@ pub(super) struct EntityJob {
 
 #[derive(Debug)]
 enum Task {
+    /// Gets those that were found.
+    Show(Vec<Entity>),
     /// Gets those that were found and leaves those to remove or to add.
     Plan {
         within: Option<Vec<Entity>>,
         entities: Vec<Entity>,
     },
-    Correct(Vec<EntityTruth>),
+    Correct {
+        truths: Vec<EntityTruth>,
+        went: Vec<Entity>,
+    },
 }
 
 impl Chunks {
@@ -107,7 +121,9 @@ impl Chunks {
 impl EntityWork {
     pub fn new(operation: Box<dyn EntityOperation>) -> Self {
         let within = operation.within();
+        let waits_for_search = operation.waits_for_search();
         Self {
+            waits_for_search,
             operation: Some(operation),
             within,
             chunks: match within {
@@ -115,9 +131,13 @@ impl EntityWork {
                 Within::Loaded(_) | Within::Nowhere => None,
             },
             phase: if within == Within::Nowhere {
-                Phase::Plan {
-                    change: EntityChange::Removed,
-                    found: Vec::new(),
+                if waits_for_search {
+                    Phase::Search
+                } else {
+                    Phase::Plan {
+                        change: EntityChange::Removed,
+                        found: Vec::new(),
+                    }
                 }
             } else {
                 Phase::Look {
@@ -134,6 +154,21 @@ impl EntityWork {
     /// Whether the blocks may change now.
     pub const fn lets_blocks_change(&self) -> bool {
         matches!(self.phase, Phase::Blocks)
+    }
+
+    /// Whether a search may go on now.
+    pub const fn lets_search(&self) -> bool {
+        matches!(self.phase, Phase::Search | Phase::Blocks)
+    }
+
+    /// The search is over; if it is not one to wait for, nothing changes.
+    pub fn search_is_done(&mut self) {
+        if matches!(self.phase, Phase::Search) {
+            self.phase = Phase::Plan {
+                change: EntityChange::Removed,
+                found: Vec::new(),
+            };
+        }
     }
 
     pub const fn is_over(&self) -> bool {
@@ -189,16 +224,21 @@ impl EntityWork {
                 change,
                 left,
                 mut truths,
+                went,
             } => {
                 truths.extend(
                     left.iter()
                         .map(|entity| EntityTruth::Untouched(entity.uuid)),
                 );
-                Phase::Correct { change, truths }
+                Phase::Correct {
+                    change,
+                    truths,
+                    went,
+                }
             }
             phase @ Phase::Correct { .. } => phase,
             // What a job plans that is under way does not come to be.
-            phase @ Phase::Plan { .. } if self.operation.is_none() => phase,
+            phase @ (Phase::Show(_) | Phase::Plan { .. }) if self.operation.is_none() => phase,
             _ => Phase::Over,
         };
     }
@@ -241,9 +281,14 @@ impl EntityWork {
                 }
                 *next += 1;
                 if *next >= chunks.len() {
-                    self.phase = Phase::Plan {
-                        change: EntityChange::Removed,
-                        found: std::mem::take(found),
+                    let found = std::mem::take(found);
+                    self.phase = if self.waits_for_search {
+                        Phase::Show(found)
+                    } else {
+                        Phase::Plan {
+                            change: EntityChange::Removed,
+                            found,
+                        }
                     };
                 }
             }
@@ -251,6 +296,7 @@ impl EntityWork {
                 change,
                 left,
                 truths,
+                went,
             } => {
                 for _ in 0..AT_ONCE {
                     let Some(entity) = left.front() else {
@@ -263,13 +309,21 @@ impl EntityWork {
                         truth => truth?,
                     };
                     self.changed += u64::from(matches!(truth, None | Some(EntityTruth::Was(_))));
+                    let planned = left.pop_front();
+                    if self.waits_for_search && *change == EntityChange::Removed {
+                        went.extend(match &truth {
+                            None => planned,
+                            Some(EntityTruth::Was(was)) => Some(was.clone()),
+                            Some(_) => None,
+                        });
+                    }
                     truths.extend(truth);
-                    left.pop_front();
                 }
                 if left.is_empty() {
                     self.phase = Phase::Correct {
                         change: *change,
                         truths: std::mem::take(truths),
+                        went: std::mem::take(went),
                     };
                 }
             }
@@ -284,14 +338,27 @@ impl EntityWork {
         recorder: &mut Option<Box<dyn Recorder>>,
         allowed: Option<&Arc<dyn Allowed>>,
     ) -> Option<EntityJob> {
-        if !matches!(self.phase, Phase::Plan { .. } | Phase::Correct { .. }) {
+        if !matches!(
+            self.phase,
+            Phase::Show(_) | Phase::Plan { .. } | Phase::Correct { .. }
+        ) {
             return None;
         }
         let operation = self.operation.take()?;
         let (change, task) = match &mut self.phase {
-            Phase::Correct { change, truths } => (*change, Task::Correct(std::mem::take(truths))),
+            Phase::Show(found) => (EntityChange::Removed, Task::Show(std::mem::take(found))),
+            Phase::Correct {
+                change,
+                truths,
+                went,
+            } => {
+                let (truths, went) = (std::mem::take(truths), std::mem::take(went));
+                (*change, Task::Correct { truths, went })
+            }
             Phase::Plan { change, found } => {
-                let is_look = *change == EntityChange::Removed && self.within != Within::Nowhere;
+                let is_look = *change == EntityChange::Removed
+                    && self.within != Within::Nowhere
+                    && !self.waits_for_search;
                 let task = Task::Plan {
                     within: is_look.then(|| std::mem::take(found)),
                     entities: Vec::new(),
@@ -320,6 +387,7 @@ impl EntityWork {
             EntityChange::Added => Phase::Over,
         };
         self.phase = match job.task {
+            Task::Show(_) => Phase::Search,
             Task::Plan { mut entities, .. } if !entities.is_empty() => {
                 // Those of a chunk one after another, so that few are needed at a time.
                 entities.sort_by_key(|entity| {
@@ -330,6 +398,7 @@ impl EntityWork {
                     change,
                     left: entities.into(),
                     truths: Vec::new(),
+                    went: Vec::new(),
                 }
             }
             _ => next,
@@ -376,6 +445,7 @@ impl EntityJob {
 
     fn work(&mut self) -> Result<(), RecordError> {
         match &mut self.task {
+            Task::Show(found) => self.operation.found(std::mem::take(found)),
             Task::Plan { within, entities } => {
                 if let Some(found) = within.take() {
                     self.operation.found(found);
@@ -401,12 +471,15 @@ impl EntityJob {
                     recorder.flush()?;
                 }
             }
-            Task::Correct(truths) => {
+            Task::Correct { truths, went } => {
                 if let Some(recorder) = &mut self.recorder
                     && !truths.is_empty()
                 {
                     recorder.correct_entities(self.change, truths)?;
                     recorder.flush()?;
+                }
+                if !went.is_empty() {
+                    self.operation.went(std::mem::take(went));
                 }
             }
         }

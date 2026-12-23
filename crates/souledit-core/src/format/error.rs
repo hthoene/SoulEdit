@@ -37,6 +37,8 @@ pub enum FormatError {
     },
     /// The clipboards of all players take as much memory as they may.
     MemoryFull,
+    /// The clipboard would take more of the disk than one may.
+    DiskFull,
     /// The file is of an older version of the game and has content that was different then.
     Outdated(Outdated),
     /// The format has no room for so large a clipboard.
@@ -69,6 +71,7 @@ impl From<NbtError> for FormatError {
 impl From<io::Error> for FormatError {
     fn from(error: io::Error) -> Self {
         match error.kind() {
+            ErrorKind::FileTooLarge => Self::DiskFull,
             // What unpacking says of data that is not packed like that.
             ErrorKind::InvalidData | ErrorKind::InvalidInput | ErrorKind::UnexpectedEof => {
                 Self::Damaged
@@ -92,6 +95,7 @@ impl fmt::Display for FormatError {
                 write!(f, "more than {most} blocks with data")
             }
             Self::MemoryFull => f.write_str("the memory for clipboards is full"),
+            Self::DiskFull => f.write_str("too large for a clipboard on disk"),
             Self::Outdated(outdated) => {
                 write!(
                     f,

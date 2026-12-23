@@ -8,11 +8,10 @@ use flate2::read::GzDecoder;
 
 use super::parts::{Bounds, Header, Packing, Parts};
 use super::{FORMATS, Format, FormatError, Outline};
-use crate::clipboard::Clipboard;
+use crate::clipboard::{Clipboard, Room};
 use crate::common::biome::BiomeTable;
 use crate::common::nbt::Stream;
 use crate::common::state::StateTable;
-use crate::engine::Memory;
 
 /// No file is larger once it is unpacked. Bounds the time that a hostile one takes.
 const MOST_UNPACKED: u64 = 1 << 33;
@@ -37,20 +36,32 @@ pub struct LoadOrder {
     pub states: Arc<StateTable>,
     /// Its biomes.
     pub biomes: Arc<BiomeTable>,
-    /// The memory of all clipboards.
-    pub memory: Arc<Memory>,
-    /// Bytes that may be used beyond its bound, since the clipboard that is replaced frees them.
-    pub spare: usize,
+    /// Where the clipboard goes, and what of the file has to wait.
+    pub room: Room,
     /// The largest volume.
     pub max_volume: u64,
     /// The most block entities.
     pub max_block_entities: u64,
+    /// The most entities. If a file has more, all of them are left out.
+    pub max_entities: u64,
+}
+
+/// Why the entities of a file were left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeftOut {
+    /// There are more than allowed.
+    TooMany {
+        /// The limit.
+        most: u64,
+    },
+    /// The file is of an older version of the game, and their data would have to be upgraded.
+    Outdated,
 }
 
 /// A file that was loaded.
 #[derive(Debug)]
 pub struct Loaded {
-    /// Its blocks, block entities and biomes.
+    /// Its blocks, block entities, entities and biomes.
     pub clipboard: Clipboard,
     /// Its format.
     pub format: &'static Format,
@@ -58,8 +69,8 @@ pub struct Loaded {
     pub unknown: Vec<String>,
     /// How many of them there are.
     pub unknown_count: u32,
-    /// Entities in the file, which were left out.
-    pub entities: u64,
+    /// How many entities of the file were left out, and why.
+    pub left_out: Option<(u64, LeftOut)>,
     /// Whether the file is of a newer version of the game.
     pub is_newer: bool,
 }
@@ -80,7 +91,7 @@ enum Stage {
     Packing {
         packing: Box<Packing>,
         /// The rest of the answer.
-        loaded: (&'static Format, u64, bool),
+        loaded: (&'static Format, Option<(u64, LeftOut)>, bool),
     },
 }
 
@@ -101,10 +112,10 @@ impl Loading {
             bounds: Bounds {
                 states: order.states,
                 biomes: order.biomes,
-                memory: order.memory,
-                spare: order.spare,
+                room: order.room,
                 max_volume: order.max_volume,
                 max_block_entities: order.max_block_entities,
+                max_entities: order.max_entities,
             },
             stage: Some(Stage::Outline(Box::new((
                 open(order.file)?,
@@ -138,7 +149,8 @@ impl Loading {
                 } = &mut *reading;
                 if header.content.step(source, parts)? {
                     let entities = reading.header.entities;
-                    let loaded = (reading.format, entities, reading.parts.is_newer());
+                    let left_out = reading.parts.left_out.map(|why| (entities, why));
+                    let loaded = (reading.format, left_out, reading.parts.is_newer());
                     let packing = Box::new(reading.parts.pack()?);
                     Stage::Packing { packing, loaded }
                 } else {
@@ -151,13 +163,13 @@ impl Loading {
             } => {
                 if packing.step()? {
                     let (clipboard, strange) = packing.finish()?;
-                    let (format, entities, is_newer) = loaded;
+                    let (format, left_out, is_newer) = loaded;
                     return Ok(Some(Loaded {
                         clipboard,
                         format,
                         unknown: strange.unknown,
                         unknown_count: strange.unknown_count,
-                        entities,
+                        left_out,
                         is_newer,
                     }));
                 }

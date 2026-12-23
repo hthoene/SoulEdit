@@ -6,9 +6,11 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 
+use souledit_commands::blocks::narrow;
 use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
-use souledit_commands::session::{History, Sender, Slot};
+use souledit_commands::session::{History, Sender, Session, Slot};
+use souledit_commands::settings::Spot;
 use souledit_commands::{
     ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State,
     Tables, Task, Tell, edit,
@@ -110,7 +112,7 @@ struct Report {
     server: Server,
     outside: bool,
     is_recorded: bool,
-    /// Only what went wrong is told, above the hotbar.
+    /// Only what went wrong is told, as an answer to a click.
     is_quiet: bool,
     tell: Option<Tell>,
     then: Option<Move>,
@@ -153,7 +155,7 @@ impl Listener for Report {
             let told = edit::finished_quietly(summary);
             let tell = || self.tell.take()?.about(summary).pop();
             if let Some(line) = told.or_else(tell) {
-                self.server.hint(&line);
+                self.server.tell_click(line);
             }
             return;
         }
@@ -162,6 +164,8 @@ impl Listener for Report {
             None => edit::finished(summary, self.outside, self.is_recorded),
         };
         self.server.send(lines);
+        // A new clipboard, or files that nobody uses any more.
+        self.server.shared.saving.ask();
     }
 }
 
@@ -224,7 +228,7 @@ impl Replaying {
 
 impl Running {
     /// The names in the history.
-    fn names(&self) -> core::Tables {
+    pub fn names(&self) -> core::Tables {
         core::Tables {
             states: Arc::clone(&self.tables.states),
             biomes: Arc::clone(&self.tables.biomes),
@@ -470,7 +474,11 @@ impl<P: Place> Server<P> {
             return;
         };
         let (edits, server) = (running.edits.clone(), self.anywhere());
-        let begin = move || edits.work_through(task, move |lines| server.send(lines));
+        let tell = move |lines| {
+            server.send(lines);
+            server.shared.saving.ask();
+        };
+        let begin = move || edits.work_through(task, tell);
         if !after_edits {
             return begin();
         }
@@ -485,11 +493,23 @@ impl<P: Place> Server<P> {
     }
 
     fn show_progress(&self, progress: &Progress, waiting: usize) {
-        self.hint(&edit::progress(progress, waiting));
+        let settings = &self.shared.state.settings().progress;
+        let from_ns = u64::from(settings.after_seconds) * 1_000_000_000;
+        if settings.show && progress.running_ns >= from_ns {
+            self.hint(&edit::progress(progress, waiting));
+        }
+    }
+
+    /// Tells what a click has done, where the settings want it.
+    pub fn tell_click(&self, line: Message) {
+        match self.shared.state.settings().messages.clicks {
+            Spot::Hotbar => self.hint(&line),
+            Spot::Chat => self.send(vec![line]),
+        }
     }
 
     /// Shows a player a line above the hotbar.
-    pub fn hint(&self, line: &Message) {
+    fn hint(&self, line: &Message) {
         if let Some(player) = self.player() {
             // Fails only when the player has left.
             let text = self.shared.texts.text(line, Some(player.uuid()));
@@ -506,6 +526,17 @@ impl<P: Place> Server<P> {
         Who::new(self.sender, self.place.owner())
     }
 
+    /// Who it is, for the log.
+    pub fn sender_name(&self) -> String {
+        let id = match self.sender {
+            Sender::Console => return "Console".to_owned(),
+            Sender::Block(_, at) => return format!("Command block at {at:?}"),
+            Sender::Player(id) | Sender::Entity(id) => id,
+        };
+        let player = who::online().into_iter().find(|player| player.id == id);
+        player.map_or_else(|| format!("{id:032x}"), |player| player.name)
+    }
+
     fn player(&self) -> Option<Player> {
         self.who().player()
     }
@@ -517,7 +548,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     }
 
     fn may(&self, node: &str) -> bool {
-        self.who().may(node)
+        !self.shared.state.settings().permissions.is_off(node) && self.who().may(node)
     }
 
     fn position(&self) -> Option<BlockPos> {
@@ -550,7 +581,13 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
             let context = |running: &Running| {
                 let world = session.with(|session| session.world.clone());
                 let world = world.or_else(|| self.world()).unwrap_or_default();
-                session.with(|session| session.context(&running.tables, &world, self.seed))
+                let context =
+                    |session: &Session| session.context(&running.tables, &world, self.seed);
+                let mut context = session.with(context);
+                narrow(&mut context, &self.shared.state.settings(), |node| {
+                    self.may(node)
+                });
+                context
             };
             Own {
                 context: self.shared.running.get().map(context),

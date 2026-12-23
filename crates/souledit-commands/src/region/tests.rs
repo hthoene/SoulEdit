@@ -214,7 +214,7 @@ fn a_move_takes_chests_along_over_itself_and_chunk_borders() {
     put(&mut world, [12, 64, -5], "air");
     world::select(&server, [10, 64, -5], [14, 64, -5]);
     let told = run(&server, &mut world, "//move 3 east stone -se");
-    assert_eq!(told[1], "-e has no effect yet.");
+    assert_eq!(told.len(), 1, "there are no entities: {told:?}");
     assert_eq!(selected(&server).min(), block([13, 64, -5]));
     let all: Vec<_> = (10..18).map(|x| [x, 64, -5]).collect();
     let numbers = [None, None, None, Some(1), Some(2), None, Some(4), Some(5)];
@@ -422,6 +422,13 @@ fn ground_becomes_grass_dirt_and_stone() {
     server.configure("naturalize.ground = [\"#mod:rock\"]");
     let told = run(&server, &mut world, "//naturalize");
     assert!(told[0].contains("#mod:rock"), "{told:?}");
+
+    server.configure("naturalize = { soil-depth = 1, stone = 'red_wool' }");
+    run(&server, &mut world, "//naturalize");
+    assert_eq!(
+        column(&world, 2),
+        format!("{grass} dirt red_wool red_wool red_wool red_wool")
+    );
 }
 
 #[test]
@@ -636,6 +643,15 @@ fn copies_turn_around_the_player() {
         assert!(at(&world, [10, 64, -5]).contains(state), "{line}");
     }
     assert!(server.type_line("//revolve 2")[0].contains("90"));
-    let told = run(&server, &mut empty(), "//revolve 1 -eb");
-    assert!(told.join(" ").contains("-e has no effect yet."), "{told:?}");
+    let mut world = empty();
+    let pig = world::entity(1, "pig", [10.5, 64.0, -2.5]);
+    world.all_entities().push(pig);
+    world::select(&server, [10, 64, -3], [10, 64, -3]);
+    let told = run(&server, &mut world, "//revolve 1 -eb");
+    assert_eq!(told[1], "Entities copied: 1.");
+    assert_eq!(world.all_entities()[1].pos, [10.5, 64.0, -6.5]);
+    run(&server, &mut world, "//stack 2 up -e");
+    assert_eq!(world.all_entities().len(), 4);
+    let unique: std::collections::HashSet<_> = world::ids(&mut world).into_iter().collect();
+    assert_eq!(unique.len(), 4);
 }

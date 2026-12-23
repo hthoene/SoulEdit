@@ -3,15 +3,21 @@
 use std::sync::Arc;
 
 use soulkit::config::reloaded;
+use soulkit::files::Problem;
 use soulkit::message::{Message, Tone};
 
-use crate::{Command, Outcome, };
+use crate::{Command, Outcome, blocks};
 
 pub const COMMAND: Command = Command::with(&["reload"], "souledit.reload", |_, call| {
         let state = Arc::clone(call.state);
         let names = call.settings.commands.familiar_names;
+        let states = call.context().ok().map(|context| Arc::clone(&context.states));
         Ok(Outcome::Later(Box::new(move |host| {
             let mut lines = reloaded(&state.reload(), &host.reload_texts());
+            if let Some(states) = states {
+                let unknown = blocks::unknown(&state.settings(), &states);
+                lines.extend(unknown.iter().map(Problem::message));
+            }
             if state.settings().commands.familiar_names != names {
                 lines.push(Message::new("general.reload.restart").tone(Tone::Quiet));
             }
@@ -42,6 +48,15 @@ mod tests {
         server.write("config.toml", "session.keep-days = 3\ncommands.familiar-names = false");
         assert_eq!(server.type_line("/souledit reload").len(), 2);
         assert_eq!(server.state.settings().session.keep_days, 3);
+    }
+
+    #[test]
+    fn blocks_the_server_does_not_have_are_named() {
+        let server = Server::new("reload-blocks");
+        server.write("config.toml", "blocks.disallowed = ['stone', 'stoone', '#stoone']");
+        let lines = server.type_line("/souledit reload");
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].contains("blocks.disallowed") && lines[1].contains("minecraft:stoone"));
     }
 
     #[test]

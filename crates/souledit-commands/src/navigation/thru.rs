@@ -6,9 +6,6 @@ use soulkit::message::Message;
 use super::room::Room;
 use crate::{Answer, Call, Command, Move, Outcome};
 
-/// So far below the player's feet the ground behind the wall may be.
-const DOWN: i32 = 2;
-
 pub const COMMAND: Command =
     Command::with(&["thru"], "souledit.navigation.thru", |_, call| pass(call))
         .text("navigation.thru")
@@ -51,7 +48,9 @@ pub fn pass(call: &Call<'_>) -> Answer {
     let mut behind = columns.take(most + 1);
     let to = behind.find(|&at| room.is_free(at));
     let to = to.ok_or_else(|| Message::new("navigation.thru.too-thick").arg(most))?;
-    let below = (0..=DOWN).map(|down| to.offset([0, -down, 0]));
+    // At most 64, see the settings.
+    let most = call.settings.navigation.max_drop.cast_signed();
+    let below = (0..=most).map(|down| to.offset([0, -down, 0]));
     let mut reachable = below.take_while(|&at| room.is_free(at));
     let ground = reachable.find(|&at| room.has_ground(at));
     Ok(Outcome::Move(Move::to(room.world, ground.unwrap_or(to))))

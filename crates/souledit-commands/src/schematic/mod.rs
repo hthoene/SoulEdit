@@ -152,6 +152,7 @@ fn told(error: &FormatError) -> Message {
             Message::new("schematic.many-block-entities").arg(grouped(*most))
         }
         FormatError::MemoryFull => Message::new("schematic.memory-full"),
+        FormatError::DiskFull => Message::new("schematic.disk-full"),
         FormatError::Outdated(outdated) => return self::outdated(outdated),
         FormatError::NoRoom => Message::new("schematic.no-room"),
         FormatError::NoContent(_) => Message::new("schematic.no-content"),

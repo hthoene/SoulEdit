@@ -4,7 +4,9 @@ use std::io;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use souledit_commands::Task;
 use souledit_commands::session::{Sender, Session, Slot};
+use soulkit::message::Message;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
 
@@ -19,9 +21,8 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
     load.on::<event::PlayerLeave>().handle(|plugin, _, leave| {
         let sender = Sender::Player(leave.player().to_u128());
         plugin.shared.state.sessions.quit(sender);
-        in_background(&plugin.shared, move |shared| {
-            shared.state.sessions.leave(sender, SystemTime::now())
-        })
+        save(&plugin.shared);
+        Ok(())
     })?;
     Ok(())
 }
@@ -75,9 +76,36 @@ fn open_history(shared: &Shared, slot: &Slot) {
     let _ = shared.state.sessions.history(slot);
 }
 
+/// Saves what has changed, in the background and piece by piece.
+pub fn save(shared: &Arc<Shared>) {
+    if let Some(running) = shared.running.get() {
+        let saving = Saving(Arc::clone(shared));
+        running.edits.work_through(Box::new(saving), drop);
+    }
+}
+
+/// Goes on with it; `true` once all is saved.
+pub fn save_step(shared: &Shared) -> bool {
+    shared
+        .state
+        .save(SystemTime::now())
+        .unwrap_or_else(|error| {
+            warn!("A session file could not be written: {error}");
+            false
+        })
+}
+
+struct Saving(Arc<Shared>);
+
+impl Task for Saving {
+    fn step(&mut self) -> Option<Vec<Message>> {
+        save_step(&self.0).then(Vec::new)
+    }
+}
+
 /// Saves a session a little later if it has changed.
 pub fn save_later(shared: &Shared, slot: &Slot) {
-    if slot.is_unsaved() {
+    if shared.state.is_unsaved(slot) {
         shared.saving.ask();
     }
 }
