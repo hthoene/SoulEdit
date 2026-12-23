@@ -1,35 +1,29 @@
 //! `//outset`: grows the selection on all sides.
 
 use souledit_core::common::shape::{Along, Sides};
+use soulkit::arguments;
+use soulkit::command::{Required, Switch};
+use soulkit::message::Message;
 
 use super::change::{DISTANCE, reshape};
-use crate::common::args::{Required, Switch, arguments};
-use crate::common::message::Message;
-use crate::{Command, SenderKind};
+use crate::{Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         amount: i32 = Required(DISTANCE),
         horizontal: bool = Switch('h'),
         vertical: bool = Switch('v'),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/outset"],
-    familiar: &[],
-    permission: "souledit.selection.outset",
-    sender: SenderKind::Any,
-    text: "selection.outset",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/outset"], "souledit.selection.outset", |given, call| {
         let input = Input::read(given)?;
         let sides = Sides::outset(input.amount, along(input.horizontal, input.vertical));
         let done = Message::new("selection.expand.done");
         reshape(call, done, |selection| selection.resize(&sides))
-    },
-};
+    })
+.text("selection.outset")
+.takes(Input::PARAMS);
 
 /// The axes the flags `-h` and `-v` stand for. Both mean the same as none.
 pub fn along(horizontal: bool, vertical: bool) -> Along {

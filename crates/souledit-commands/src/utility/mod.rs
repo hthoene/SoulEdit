@@ -1,7 +1,9 @@
 //! Commands that help while building.
 
-use crate::common::spec::area;
+use soulkit::area;
 
-area! {
+use crate::Command;
+
+area! { Command:
     calc,
 }

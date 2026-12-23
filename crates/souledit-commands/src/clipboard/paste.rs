@@ -4,18 +4,19 @@ use souledit_core::common::pos::BlockBox;
 use souledit_core::common::shape::Selection;
 use souledit_core::engine::End;
 use souledit_core::mask::MaskPlan;
+use soulkit::arguments;
+use soulkit::command::{Setting, Switch};
+use soulkit::message::{Message, Tone};
 
 use super::pasting::{Parts, paste};
 use super::{held, not_yet};
 use crate::blocks::BlockMask;
-use crate::common::args::{Setting, Switch, arguments};
-use crate::common::message::{Message, Tone};
 use crate::selection::shown;
-use crate::{Call, Command, Outcome, SenderKind, Tell, edit};
+use crate::{Call, Command, Outcome, SoulEdit, Tell, edit};
 
 arguments! {
     #[allow(clippy::struct_excessive_bools, reason = "independent flags of a command")]
-    struct Input {
+    struct Input for SoulEdit {
         no_air: bool = Switch('a'),
         entities: bool = Switch('e'),
         biomes: bool = Switch('b'),
@@ -27,15 +28,7 @@ arguments! {
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/paste"],
-    familiar: &[],
-    permission: "souledit.clipboard.paste",
-    sender: SenderKind::Any,
-    text: "clipboard.paste",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/paste"], "souledit.clipboard.paste", |given, call| {
         let input = Input::read(given)?;
         let held = held(call)?;
         let world = call.world()?;
@@ -71,8 +64,9 @@ pub const COMMAND: Command = Command {
             lines
         }));
         Ok(Outcome::Edit(edit))
-    },
-};
+    })
+.text("clipboard.paste")
+.takes(Input::PARAMS);
 
 /// Selects the box a paste covers.
 fn select(call: &Call<'_>, world: &str, bounds: BlockBox) -> Message {

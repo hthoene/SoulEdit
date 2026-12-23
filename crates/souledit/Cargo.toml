@@ -14,10 +14,8 @@ crate-type = ["cdylib"]
 [dependencies]
 souledit-commands.workspace = true
 souledit-core.workspace = true
-soulshale-plugin.workspace = true
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-soulshale-wasm-guest.workspace = true
+soulkit = { workspace = true, features = ["commands"] }
+soulkit-server.workspace = true
 
 [lints]
 workspace = true

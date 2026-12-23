@@ -1,29 +1,22 @@
 //! `//flip`: mirrors the clipboard.
 
 use souledit_core::common::state::{Axis, Turn};
+use soulkit::arguments;
+use soulkit::command::Or;
+use soulkit::command::direction::Direction;
+use soulkit::command::kind::{Diagonals, OneDirection};
+use soulkit::message::Message;
 
 use super::held;
-use crate::common::args::{Or, arguments};
-use crate::common::direction::Direction;
-use crate::common::kind::{Diagonals, OneDirection};
-use crate::common::message::Message;
-use crate::{Command, Outcome, SenderKind};
+use crate::{Command, Outcome, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         direction: Direction = Or(OneDirection(Diagonals::No), "me"),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/flip", "/mirror"],
-    familiar: &[],
-    permission: "souledit.clipboard.flip",
-    sender: SenderKind::Any,
-    text: "clipboard.flip",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/flip", "/mirror"], "souledit.clipboard.flip", |given, call| {
         let axis = match Input::read(given)?.direction.step() {
             [0, 0, _] => Axis::Z,
             [0, ..] => Axis::Y,
@@ -33,5 +26,6 @@ pub const COMMAND: Command = Command {
         call.session
             .change(|session| session.set_clipboard(Some(turned)));
         Ok(Outcome::reply(Message::new("clipboard.flip.done")))
-    },
-};
+    })
+.text("clipboard.flip")
+.takes(Input::PARAMS);

@@ -1,30 +1,23 @@
 //! `//pos`: sets several points at once.
 
 use souledit_core::common::pos::BlockPos;
+use soulkit::arguments;
+use soulkit::command::{Many, Setting};
+use soulkit::command::kind::Coordinates;
 
 use super::change::{click, point, set, with_volume};
 use super::sel::{Chosen, OneShape};
-use crate::common::args::{Many, Setting, arguments};
-use crate::common::kind::Coordinates;
 use crate::session::Which;
-use crate::{Command, SenderKind};
+use crate::{Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         points: Vec<BlockPos> = Many(Coordinates),
         shape: Option<Chosen> = Setting('s', OneShape),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/pos"],
-    familiar: &[],
-    permission: "souledit.selection.pos",
-    sender: SenderKind::Any,
-    text: "selection.pos",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/pos"], "souledit.selection.pos", |given, call| {
         let input = Input::read(given)?;
         let first = point(call, input.points.first().copied())?;
         let world = call.world()?;
@@ -43,5 +36,6 @@ pub const COMMAND: Command = Command {
             selection = now;
         }
         Ok(with_volume(lines, &selection))
-    },
-};
+    })
+.text("selection.pos")
+.takes(Input::PARAMS);

@@ -1,29 +1,25 @@
 //! `//clearhistory`: deletes the history.
 
-use crate::common::args::{Optional, arguments};
-use crate::common::kind::Word;
-use crate::{Command, Outcome, SenderKind};
+use soulkit::arguments;
+use soulkit::command::Optional;
+use soulkit::command::caller::OnlinePlayer;
+use soulkit::command::kind::OnePlayer;
+
+use crate::{Command, Outcome, SoulEdit};
 
 /// The permission to delete the history of others.
 const OTHERS: &str = "souledit.history.clear.others";
 
 arguments! {
-    struct Input {
-        player: Option<String> = Optional(Word),
+    struct Input for SoulEdit {
+        player: Option<OnlinePlayer> = Optional(OnePlayer),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["clearhistory"],
-    familiar: &[],
-    permission: "souledit.history.clear",
-    sender: SenderKind::Any,
-    text: "history.clearhistory",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["clearhistory"], "souledit.history.clear", |given, call| {
         let whose = call.whose(Input::read(given)?.player, OTHERS)?;
         call.may_wait(whose)?;
         Ok(Outcome::ClearHistory(whose))
-    },
-};
+    })
+.text("history.clearhistory")
+.takes(Input::PARAMS);

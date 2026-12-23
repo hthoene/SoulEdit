@@ -51,19 +51,19 @@ flowchart TD
     plugin["souledit (cdylib)<br/>server adapter, executor, events"]
     commands["souledit-commands (rlib)<br/>commands, sessions, brushes, texts"]
     core["souledit-core (rlib)<br/>engine, data types, shapes, patterns, history, formats"]
-    sdk["soulshale-plugin (SDK)"]
-    guest["soulshale-wasm-guest<br/>(wasm32 only)"]
-    plugin --> commands --> core
+    kit["soulkit (library)<br/>commands, settings, messages, files, positions"]
+    server["soulkit-server (library)<br/>brings the SDK and, on wasm32 only, the guest"]
+    plugin --> commands --> core --> kit
     plugin --> core
-    plugin --> sdk
-    plugin -.-> guest
+    commands --> kit
+    plugin --> server --> kit
 ```
 
 | Crate | Responsibility | May depend on | Must not |
 |---|---|---|---|
-| `souledit-core` | Block data, shapes, masks, patterns, expressions, operations, the edit engine as a state machine, history, clipboard, schematic formats, NBT | small permissive crates: `lz4_flex`, `flate2` (pure Rust backend), `crc32fast`, `rustc-hash`, `png` | Soulshale, clocks, threads, global state; `unsafe` (`forbid`) |
-| `souledit-commands` | Command definitions and their logic, argument parser, suggestions, sessions, brushes and tools, limits, configuration types, message keys | `souledit-core`, `serde`, `toml`, `serde_json` | Soulshale; `unsafe` (`forbid`) |
-| `souledit` | Implements the ports of the other two with the SDK: world access, executor, commands, events, permissions, texts, placeholders, protection | both, `soulshale-plugin`; on wasm32 also `soulshale-wasm-guest` | game logic, parsing, algorithms |
+| `souledit-core` | Block data, shapes, masks, patterns, expressions, operations, the edit engine as a state machine, history, clipboard, schematic formats, NBT | small permissive crates: `soulkit` without its features; `lz4_flex`, `flate2` (pure Rust backend), `crc32fast`, `rustc-hash`, `png` | Soulshale, clocks, threads, global state; `unsafe` (`forbid`) |
+| `souledit-commands` | Commands and their logic, argument types of our own, sessions, brushes and tools, limits, settings, message keys | `souledit-core`, `soulkit`, `serde`, `serde_json` | Soulshale; `unsafe` (`forbid`) |
+| `souledit` | Implements the ports of the other two with the SDK: world access, edits, commands, clicks, placeholders, protection | both, `soulkit`, `soulkit-server`, which hands on the SDK | game logic, parsing, algorithms |
 
 Files are read and written with `std::fs` in all three crates; it works natively and in the WASM folder `/data`. Paths come from the plugin crate.
 
@@ -71,7 +71,7 @@ Files are read and written with `std::fs` in all three crates; it works natively
 
 | `souledit-core` | Holds |
 |---|---|
-| `common::pos` | block, section and chunk positions, boxes, the index order `(y * 16 + z) * 16 + x` |
+| `common::pos` | block, section and chunk positions, boxes, the index order `(y * 16 + z) * 16 + x`; from SoulKit |
 | `common::state` | `StateId`, `StateTable` (names, properties, facts), `StateSet`, rotation and mirror tables |
 | `common::section` | `Section`, `BlockSet`, buffer pool |
 | `common::shape` | cuboid, ellipsoid, cylinder, polygon, hull, … |
@@ -87,33 +87,33 @@ Files are read and written with `std::fs` in all three crates; it works natively
 
 | `souledit-commands` | Holds |
 |---|---|
-| `common::spec`, `common::line` | command definitions, splitting and parsing of a line, usage, suggestions |
-| `common::config`, `common::message`, `common::limits` | typed settings, message keys and arguments, limit groups |
+| `run`, `host` | how our commands run: `Call`, `Outcome`, `Failure`, `//confirm`; what they ask of the server |
+| `settings`, `limits` | the settings of `config.toml`, limit groups |
 | `session` | session, bindings, persistence |
 | `region`, `selection`, `clipboard`, `schematic`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
 | `souledit` | Holds |
 |---|---|
-| `common::exec::{native,wasm}` | the compile-time seam of section 5 |
-| `common::{tables,rights,protection,texts,placeholders}` | filling the `StateTable`; permissions; protection; texts; placeholders |
-| `world` | the only place that reads and writes the world |
+| `server` | the server as the sender of a command sees it, and the answers to commands |
+| `tables` | filling the `StateTable` |
+| `world` | the only place that reads and writes the world; protection |
 | `runtime` | one engine per world and the task that calls it, the order of each session's edits over all worlds; chunk requests and tickets follow with 6b |
-| `input` | commands, clicks, hotbar, joins, locale changes |
+| `input`, `players` | commands and clicks; sessions that come and go |
 | `outline` | display of the selection |
 
-### Parts that further plugins could share
+### What comes from SoulKit
 
-More plugins follow in this project, SoulGuard first. Candidates for a shared library later are exactly the modules below `common`:
+[SoulKit](https://github.com/hthoene/SoulKit) is the library of all plugins of this project. SoulEdit has no copies of what is in it.
 
-| Part | SoulGuard would need it for |
-|---|---|
-| positions, shapes, `BlockSet` | regions, answers for whole areas |
-| command definitions, parser, suggestions, help | its own commands |
-| configuration, limits, messages, language files | the same handling for admins |
-| permissions, protection contract, placeholders, executor | the same behaviour on native and WASM |
-| lint configuration, check, package and benchmark scripts | taken over as files from work package 4 |
+| Part | What SoulEdit uses | What stays here |
+|---|---|---|
+| `soulkit::command` | descriptions, arguments, the reading of a line, faults with their place, suggestions, help | `Command::with` our own handler: a command gets a `Call` with session and settings and answers with our `Outcome`; masks, patterns, trees and formulas as argument types |
+| `soulkit::config` | `settings!`, reading with line numbers, the written file, reloading | the settings; the table for each limit group |
+| `soulkit::message`, `texts`, `files` | messages, changed texts, files that survive a crash | our texts in `lang/`; one of ours with a key of the library replaces it |
+| `soulkit::{pos, polygon}` | positions, boxes, the outline of polygons | `BlockSet`, sections, all shapes |
+| `soulkit_server` | names, permissions, suggestions, texts, what is known of a sender, background work, saving, the difference between native and WASM | edits, the world, protection, the outline |
 
-They stay in our three crates until a second plugin really needs them. To keep the later move cheap, one rule holds from the start: **a file below `common` imports only `common` and outside crates**, and never contains the name of the plugin; id and prefix come in as a value. One search in the quick check enforces it.
+SoulEdit uses the parts one by one and not `Kit`, because its commands need more than an answer: an edit with a history, a confirmation, a session that has to be loaded first. What a second plugin needs as well moves to SoulKit, never into a copy.
 
 ### Public seams
 
@@ -510,9 +510,9 @@ A format is a reader and a writer over a stream, with the clipboard's sections a
 
 ## 5. Native and WASM
 
-Both come from the same crates. The seam is one module of the plugin crate, chosen by `cfg(target_arch = "wasm32")`:
+Both come from the same crates. The seam is one file of `soulkit-server`, `target.rs`; values of our own that differ come from its `by_target`:
 
-| | `exec/native.rs` | `exec/wasm.rs` |
+| | native | WASM |
 |---|---|---|
 | Background jobs | `scheduler::run_async`, several at once; Soulshale provides as many plugin threads as it has workers | one job at a time from the same queue, in slices of 2 ms |
 | Workers | half of the cores, 1 to 8 (`engine.workers`) | constant 1 |
@@ -538,7 +538,7 @@ Both come from the same crates. The seam is one module of the plugin crate, chos
 
 ### 6.1 Commands
 
-- Each command is a constant description: names, arguments, flags, permission, sender, priority class, handler. Parser, usage, `//help`, suggestions, permission nodes and the reference in the documentation are generated from it.
+- Each command is a constant description: names, arguments, flags, permission, sender, priority class, handler. Parser, usage, `//help`, suggestions, permission nodes and the reference in the documentation are generated from it, by SoulKit.
 - The server's command tree only knows the name and one argument "rest of the line". Our own parser handles quotes, brackets, flags and positions for error marks.
 - Handlers get a snapshot of session and sender and return an `Outcome`.
 - Suggestions are answered off the tick, from the event `TabComplete`, which also knows where a text belongs. They only read the session and the tables. The WASM build answers from the command tree, on the tick, because an admin has to allow a WASM plugin the event first.
@@ -547,7 +547,7 @@ Both come from the same crates. The seam is one module of the plugin crate, chos
 
 ### 6.2 Sessions
 
-A session is a value behind one lock per player. The lock is held only to copy something out or in, never during a call into the server and never while an edit is computed. It is saved in the background after changes, at the latest 5 seconds later, and when the player leaves.
+A session is a value behind one lock per player. The lock is held only to copy something out or in, never during a call into the server and never while an edit is computed. It is saved in the background 5 seconds after a change, all changed ones at once, and when the player leaves.
 
 ### 6.3 Permissions and limits
 
@@ -605,7 +605,7 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 
 | New | File | One line in | Provides |
 |---|---|---|---|
-| Command | `commands/<area>/<name>.rs` | that area's `mod.rs` | description with the handler, built with `Command::new` |
+| Command | `commands/<area>/<name>.rs` | that area's `mod.rs` | description with the handler, built with `Command::with` |
 | Brush | `commands/brush/<name>.rs` | `brush/mod.rs` | arguments, which settings it accepts, function from a click to an `Operation` |
 | Tool | `commands/tool/<name>.rs` | `tool/mod.rs` | left and right click |
 | Named pattern | `core/pattern/named/<name>.rs` | `named/mod.rs` | arguments, "fill this set in this section" |
@@ -617,7 +617,7 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 
 The line is a small macro that declares the module and adds it to the list, for example `area! { set, replace, walls }`. Texts go into `lang/<area>/`.
 
-**New commands use the builder:** `Command::new(names, permission, run)`, then what differs from the default: `.within(&GROUP)`, `.text("region.walls")`, `.takes(Input::PARAMS)`, `.player()`, `.familiar(names)`. This is the form the shared library keeps. Descriptions written out as a structure stay valid, but no new ones are added.
+**A command** is `Command::with(names, permission, |given, call| …)`, then what differs from the default: `.within(&GROUP)`, `.text("region.walls")`, `.takes(Input::PARAMS)`, `.player()`, `.familiar(names)`. Its arguments are a structure of `arguments! { struct Input for SoulEdit { … } }`. There is no other form.
 
 ### 7.2 What comes for free
 
@@ -840,7 +840,7 @@ Brushes thus start directly after the first working edit, with nothing left to m
 
 | Folder | Owner in step 2 and 3 |
 |---|---|
-| `core/engine`, `plugin/world`, `plugin/runtime`, `plugin/common/exec` | 6a, 6b |
+| `core/engine`, `plugin/world`, `plugin/runtime` | 6a, 6b |
 | `core/history` | 7 |
 | `core/mask`, `core/pattern` | 9a |
 | `core/common/shape`, `commands/selection`, `plugin/outline` | 8a, 8b |

@@ -6,16 +6,17 @@ use souledit_core::common::pos::BlockBox;
 use souledit_core::mask::MaskPlan;
 use souledit_core::op::{Operation, Smooth, natural_ground};
 use souledit_core::parse::Context;
+use soulkit::arguments;
+use soulkit::command::{Optional, Or};
+use soulkit::command::kind::Whole;
+use soulkit::message::Message;
 
 use crate::blocks::BlockMask;
-use crate::common::args::{Optional, Or, arguments};
-use crate::common::kind::Whole;
-use crate::common::message::Message;
 use crate::limits::Limit;
-use crate::{Call, Command, SenderKind};
+use crate::{Call, Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         iterations: u32 = Or(Whole(1_u32, 1_000), "1"),
         mask: Option<MaskPlan> = Optional(BlockMask),
     }
@@ -47,19 +48,12 @@ pub fn smoothing(
     )))
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/smooth"],
-    familiar: &[],
-    permission: "souledit.region.smooth",
-    sender: SenderKind::Any,
-    text: "region.smooth",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/smooth"], "souledit.region.smooth", |given, call| {
         let region = call.region()?;
         let Input { iterations, mask } = Input::read(given)?;
         let iterations = checked_iterations(call, iterations)?;
         let operation = smoothing(region.shape.bounds(), iterations, mask, call.context()?);
         call.edit(region, operation)
-    },
-};
+    })
+.text("region.smooth")
+.takes(Input::PARAMS);

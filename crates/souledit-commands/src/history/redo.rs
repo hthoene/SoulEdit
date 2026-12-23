@@ -3,18 +3,11 @@
 use souledit_core::history::Direction;
 
 use super::{Which, replay};
-use crate::{Command, SenderKind};
+use crate::{Command, };
 
 /// The permission to do so with the edits of others.
 const OTHERS: &str = "souledit.history.redo.others";
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["redo"],
-    familiar: &[],
-    permission: "souledit.history.redo",
-    sender: SenderKind::Any,
-    text: "history.redo",
-    params: Which::PARAMS,
-    run: |given, call| replay(given, call, Direction::Redo, OTHERS),
-};
+pub const COMMAND: Command = Command::with(&["redo"], "souledit.history.redo", |given, call| replay(given, call, Direction::Redo, OTHERS))
+.text("history.redo")
+.takes(Which::PARAMS);

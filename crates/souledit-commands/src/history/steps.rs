@@ -4,8 +4,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use souledit_core::engine::{End, Failure, Summary};
 use souledit_core::history::{Direction, History, HistoryError, Replay, Storage, Tables};
+use soulkit::message::{Message, Tone};
 
-use crate::common::message::{Message, Tone};
 use crate::edit::{grouped, missing, result, seconds};
 
 /// The steps of a `//undo` or `//redo`. For each of them [`prepare`](Self::prepare) is called at

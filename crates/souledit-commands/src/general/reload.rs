@@ -2,40 +2,24 @@
 
 use std::sync::Arc;
 
-use crate::common::config::Problem;
-use crate::common::message::{Message, Tone};
-use crate::{Command, Outcome, SenderKind};
+use soulkit::config::reloaded;
+use soulkit::message::Message;
 
-pub const COMMAND: Command = Command {
-    group: Some(&super::SOULEDIT),
-    names: &["reload"],
-    familiar: &[],
-    permission: "souledit.reload",
-    sender: SenderKind::Any,
-    text: "general.reload",
-    params: &[],
-    run: |_, call| {
+use crate::{Command, Outcome, };
+
+pub const COMMAND: Command = Command::with(&["reload"], "souledit.reload", |_, call| {
         let state = Arc::clone(call.state);
-        let names = call.settings.familiar_names;
+        let names = call.settings.commands.familiar_names;
         Ok(Outcome::Later(Box::new(move |host| {
-            let settings = state.reload();
-            let texts = host.reload_texts();
-            let mut lines = Vec::new();
-            if !settings.is_empty() {
-                lines.push(Message::new("general.reload.kept").tone(Tone::Error));
-            } else if texts.is_empty() {
-                lines.push(Message::new("general.reload.done"));
-            } else {
-                lines.push(Message::new("general.reload.texts").tone(Tone::Error));
-            }
-            lines.extend(settings.iter().chain(&texts).map(Problem::message));
-            if state.settings().familiar_names != names {
+            let mut lines = reloaded(&state.reload(), &host.reload_texts());
+            if state.settings().commands.familiar_names != names {
                 lines.push(Message::new("general.reload.restart"));
             }
             lines
         })))
-    },
-};
+    })
+.within(&super::SOULEDIT)
+.text("general.reload");
 
 #[cfg(test)]
 mod tests {
@@ -54,10 +38,10 @@ mod tests {
                 "config.toml:5: fast.mode: Choose one of: \"no-history\", \"side-effects\".",
             ]
         );
-        assert_eq!(server.state.settings().keep_days, 14);
+        assert_eq!(server.state.settings().session.keep_days, 14);
         server.write("config.toml", "session.keep-days = 3\ncommands.familiar-names = false");
         assert_eq!(server.type_line("/souledit reload").len(), 2);
-        assert_eq!(server.state.settings().keep_days, 3);
+        assert_eq!(server.state.settings().session.keep_days, 3);
     }
 
     #[test]

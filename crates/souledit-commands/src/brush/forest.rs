@@ -3,16 +3,18 @@
 use std::sync::Arc;
 
 use souledit_core::op::{Forest, Operation, TREE_AREA, TreePlanner, TreeSite};
+use soulkit::arguments;
+use soulkit::command::{Or, Required};
+use soulkit::command::kind::{Decimal, SIZE};
+use soulkit::message::Message;
 
 use super::shape::{BrushShape, SHAPE};
 use super::{Brush, Target, binds};
-use crate::common::args::{Or, Required, arguments};
-use crate::common::kind::{Decimal, SIZE};
-use crate::common::message::Message;
 use crate::trees::{OneTree, Tree, loose, unknown};
+use crate::SoulEdit;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         shape: BrushShape = Required(SHAPE),
         radius: f64 = Or(SIZE, "5"),
         density: f64 = Or(Decimal(0.0, 100.0), "20"),

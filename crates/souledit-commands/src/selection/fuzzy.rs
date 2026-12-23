@@ -7,11 +7,11 @@ use souledit_core::common::shape::{Region, Selection};
 use souledit_core::common::state::Direction;
 use souledit_core::engine::{End, Urgency};
 use souledit_core::op::{Flood, Steps, Through};
+use soulkit::command::Kind;
+use soulkit::message::{Message, Tone};
 
 use super::change::shown;
 use crate::blocks::BlockMask;
-use crate::common::kind::Kind;
-use crate::common::message::{Message, Tone};
 use crate::edit::{self, WORLD_EDGE, grouped};
 use crate::limits::Limit;
 use crate::session::Which;
@@ -30,7 +30,7 @@ pub fn search(call: &Call<'_>, world: String, which: Which, at: BlockPos) -> Ans
     let through = match &mask {
         Some(text) => {
             let plan = BlockMask.parse(text, call.host);
-            let plan = plan.map_err(|fault| Failure::Refused(fault.what))?;
+            let plan = plan.map_err(|fault| Failure::from(fault.what))?;
             Through::Matching(plan.into_mask(&context.states))
         }
         None => Through::SameKind(Arc::clone(&context.states)),

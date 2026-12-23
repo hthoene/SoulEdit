@@ -1,17 +1,10 @@
 //! `/souledit version`: which build of the plugin runs on which server.
 
-use crate::common::message::Message;
-use crate::{Command, Outcome, SenderKind};
+use soulkit::message::Message;
 
-pub const COMMAND: Command = Command {
-    group: Some(&super::SOULEDIT),
-    names: &["version"],
-    familiar: &[],
-    permission: "souledit.version",
-    sender: SenderKind::Any,
-    text: "general.version",
-    params: &[],
-    run: |_, call| {
+use crate::{Command, Outcome, };
+
+pub const COMMAND: Command = Command::with(&["version"], "souledit.version", |_, call| {
         let about = call.host.about();
         Ok(Outcome::reply(
             Message::new("general.version")
@@ -19,8 +12,9 @@ pub const COMMAND: Command = Command {
                 .arg(about.format)
                 .arg(about.server),
         ))
-    },
-};
+    })
+.within(&super::SOULEDIT)
+.text("general.version");
 
 #[cfg(test)]
 mod tests {

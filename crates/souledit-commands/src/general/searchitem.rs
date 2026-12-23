@@ -2,14 +2,16 @@
 
 use std::collections::BTreeSet;
 
-use crate::common::args::{Required, Setting, Switch, arguments};
-use crate::common::kind::{PAGE, Words};
-use crate::common::message::{Click, Message};
-use crate::common::page::page;
-use crate::{Command, Outcome, Registry, SenderKind};
+use soulkit::arguments;
+use soulkit::command::{Required, Setting, Switch};
+use soulkit::command::kind::{PAGE, Words};
+use soulkit::command::page::page;
+use soulkit::message::{Click, Message};
+
+use crate::{Command, Outcome, Registry, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         blocks: bool = Switch('b'),
         items: bool = Switch('i'),
         page: Option<usize> = Setting('p', PAGE),
@@ -17,15 +19,7 @@ arguments! {
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["searchitem", "/search", "/l"],
-    familiar: &[],
-    permission: "souledit.search",
-    sender: SenderKind::Any,
-    text: "general.searchitem",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["searchitem", "/search", "/l"], "souledit.search", |given, call| {
         let input = Input::read(given)?;
         let command = call.command;
         Ok(Outcome::Later(Box::new(move |host| {
@@ -56,8 +50,9 @@ pub const COMMAND: Command = Command {
             })
             .unwrap_or_else(|fault| vec![fault.what])
         })))
-    },
-};
+    })
+.text("general.searchitem")
+.takes(Input::PARAMS);
 
 #[cfg(test)]
 mod tests {

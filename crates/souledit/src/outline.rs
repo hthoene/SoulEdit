@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use souledit_commands::outline::{Mark, marks};
 use souledit_commands::session::{Sender, Slot};
-use soulshale_plugin::nbt::{Compound, Nbt};
-use soulshale_plugin::prelude::*;
-use soulshale_plugin::{FakeEntity, raw};
+use soulkit_server::sdk::nbt::{Compound, Nbt};
+use soulkit_server::sdk::prelude::*;
+use soulkit_server::sdk::{FakeEntity, raw};
+use soulkit_server::worlds;
 
-use crate::server::{Shared, world_id};
+use crate::server::Shared;
 
 /// Ticks between two looks at a selection.
 const PERIOD_TICKS: u64 = 2;
@@ -139,7 +140,8 @@ impl Outline {
             .is_none_or(|(world, _)| *world != seen.world)
         {
             self.shown.clear();
-            self.world = world_id(handle(seen.world)).map(|id| (seen.world, id));
+            self.world =
+                worlds::name(World(handle(seen.world))).map(|world| (seen.world, world.id));
         }
         let selection = self.world.as_ref().and_then(|(_, id)| {
             let selection = |s: &souledit_commands::session::Session| s.selections.get(id).cloned();

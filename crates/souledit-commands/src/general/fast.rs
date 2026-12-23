@@ -1,40 +1,35 @@
 //! `//fast`: edits without history or without side effects.
 
-use crate::common::args::{Optional, arguments};
-use crate::common::kind::SWITCH;
-use crate::common::message::Message;
+use soulkit::arguments;
+use soulkit::command::Optional;
+use soulkit::command::kind::SWITCH;
+use soulkit::message::Message;
+
 use crate::settings::FastMode;
-use crate::{Command, Outcome, SenderKind};
+use crate::{Command, Outcome, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         on: Option<bool> = Optional(SWITCH),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/fast"],
-    familiar: &[],
-    permission: "souledit.fast",
-    sender: SenderKind::Any,
-    text: "general.fast",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/fast"], "souledit.fast", |given, call| {
         let wanted = Input::read(given)?.on;
         let on = call.session.change(|session| {
             session.fast = wanted.unwrap_or(!session.fast);
             session.fast
         });
         Ok(Outcome::reply(Message::new(
-            match (on, call.settings.fast_mode) {
+            match (on, call.settings.fast.mode) {
                 (false, _) => "general.fast.off",
                 (true, FastMode::NoHistory) => "general.fast.no-history",
                 (true, FastMode::SideEffects) => "general.fast.side-effects",
             },
         )))
-    },
-};
+    })
+.text("general.fast")
+.takes(Input::PARAMS);
 
 #[cfg(test)]
 mod tests {

@@ -6,16 +6,18 @@ use souledit_core::mask::Mask;
 use souledit_core::op::{Fill, Operation};
 use souledit_core::parse::Context;
 use souledit_core::pattern::Pattern;
+use soulkit::arguments;
+use soulkit::command::{Or, Required};
+use soulkit::command::kind::SIZE;
+use soulkit::message::Message;
 
 use super::shape::BrushShape;
 use super::{Brush, binds};
 use crate::blocks::BlockPattern;
-use crate::common::args::{Or, Required, arguments};
-use crate::common::kind::SIZE;
-use crate::common::message::Message;
+use crate::SoulEdit;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
         radius: f64 = Or(SIZE, "5"),
     }

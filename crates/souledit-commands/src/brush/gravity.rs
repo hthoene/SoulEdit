@@ -6,15 +6,17 @@ use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::state::Fact;
 use souledit_core::op::{Gravity, Operation};
 use souledit_core::pattern::Single;
+use soulkit::arguments;
+use soulkit::command::{Or, Setting};
+use soulkit::command::kind::{SIZE, Whole};
 
 use super::shape::{RADIUS, whole};
 use super::{Brush, binds, checked_size};
 use crate::clipboard::air;
-use crate::common::args::{Or, Setting, arguments};
-use crate::common::kind::{SIZE, Whole};
+use crate::SoulEdit;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         radius: f64 = Or(SIZE, "5"),
         height: Option<u32> = Setting('h', Whole(0_u32, 10_000)),
     }

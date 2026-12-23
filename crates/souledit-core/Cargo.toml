@@ -10,11 +10,12 @@ publish.workspace = true
 
 [features]
 # The simulated world and random input, for the tests of this and other crates.
-testing = []
+testing = ["soulkit/testing"]
 
 [dependencies]
 crc32fast.workspace = true
 lz4_flex.workspace = true
+soulkit.workspace = true
 
 [dev-dependencies]
 alloc-counter.workspace = true

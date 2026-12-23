@@ -3,10 +3,10 @@
 use souledit_core::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag, read_named};
 use souledit_core::common::pos::ChunkPos;
 use souledit_core::world::Entity;
-use soulshale_plugin::abi::entities::SpawnSpec;
-use soulshale_plugin::abi::inventories::{Holder, holder};
-use soulshale_plugin::abi::{Aabb, BlockPos, Str, Uuid, Vec3, item_stack, size_of};
-use soulshale_plugin::{Ctx, Error, ErrorCode, Key, Result, WorldHandle, raw, warn};
+use soulkit_server::sdk::abi::entities::SpawnSpec;
+use soulkit_server::sdk::abi::inventories::{Holder, holder};
+use soulkit_server::sdk::abi::{Aabb, BlockPos, Str, Uuid, Vec3, item_stack, size_of};
+use soulkit_server::sdk::{Ctx, Error, ErrorCode, Key, Result, WorldHandle, raw, warn};
 
 /// More than an entity full of full containers takes. The data comes from the server itself.
 const LIMITS: Limits = Limits::of_bytes(1 << 30);

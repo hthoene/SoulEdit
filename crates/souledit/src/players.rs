@@ -5,15 +5,12 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use souledit_commands::session::{Sender, Slot};
-use soulshale_plugin::prelude::*;
-use soulshale_plugin::{Concurrent, Owner, event, scheduler, warn};
+use soulkit_server::sdk::prelude::*;
+use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
 
 use crate::outline;
 use crate::plugin::SoulEdit;
 use crate::server::Shared;
-
-/// Ticks between a change of a session and its saving, so that many changes make one file.
-const SAVE_DELAY_TICKS: u64 = 100;
 
 /// Follows players who come and leave.
 pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
@@ -78,16 +75,11 @@ fn open_history(shared: &Shared, slot: &Slot) {
     let _ = shared.state.sessions.history(slot);
 }
 
-/// Saves a session a little later if it has changed and nobody else does so already.
-pub fn save_later(shared: &Arc<Shared>, slot: Arc<Slot>) -> Result<()> {
-    if !slot.plan_saving() {
-        return Ok(());
+/// Saves a session a little later if it has changed.
+pub fn save_later(shared: &Shared, slot: &Slot) {
+    if slot.is_unsaved() {
+        shared.saving.ask();
     }
-    let shared = Arc::clone(shared);
-    scheduler::run_on(Owner::Global, SAVE_DELAY_TICKS, move |_| {
-        in_background(&shared, move |shared| shared.state.sessions.save(&slot))
-    })?;
-    Ok(())
 }
 
 fn in_background(

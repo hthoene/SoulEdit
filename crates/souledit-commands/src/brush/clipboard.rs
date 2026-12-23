@@ -3,18 +3,20 @@
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::{Axis, Turn};
 use souledit_core::mask::MaskPlan;
+use soulkit::arguments;
+use soulkit::command::{Setting, Switch};
+use soulkit::message::Message;
 
 use super::{Brush, binds, checked_size};
 use crate::blocks::BlockMask;
 use crate::clipboard::pasting::{Parts, paste};
 use crate::clipboard::not_yet;
-use crate::common::args::{Setting, Switch, arguments};
-use crate::common::message::Message;
 use crate::limits::DEFAULT_BRUSH_RADIUS;
+use crate::SoulEdit;
 
 arguments! {
     #[allow(clippy::struct_excessive_bools, reason = "independent flags of a command")]
-    struct Input {
+    struct Input for SoulEdit {
         no_air: bool = Switch('a'),
         entities: bool = Switch('e'),
         biomes: bool = Switch('b'),

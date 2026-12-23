@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::shape::{Cylinder, Ellipsoid, Shape};
+use soulkit::command::kind::Choice;
 
 use super::{Target, checked_size};
-use crate::common::kind::Choice;
 use crate::edit::Region;
 use crate::{Call, Failure};
 

@@ -8,9 +8,12 @@ has no feature yet is in OPEN.
 import random
 import re
 import time
+import tomllib
 from threading import Thread
 
-from project import NAME
+from project import ROOT
+
+NAME = tomllib.loads((ROOT / "package/plugin.toml").read_text())["name"]
 
 # Checks: they get a server that runs and the folder of the player's program.
 

@@ -13,9 +13,9 @@ use souledit_core::history::{Direction, EditInfo, KeepLimits, Tables};
 use souledit_core::op::Operation;
 use souledit_core::sim::{SimClock, SimExecutor, SimWorld};
 use souledit_core::world::OldWorld as _;
+use soulkit::message::Message;
 
 use super::Steps;
-use crate::common::message::Message;
 use crate::limits::UNRESTRICTED;
 use crate::session::{History, Sender};
 use crate::testing::{Server, english, tables};

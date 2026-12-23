@@ -2,15 +2,12 @@
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::shape::{ExtendSelection, Selection, SelectionKind};
+use soulkit::arguments;
+use soulkit::command::{Caller, Fault, Kind, Offers, Optional, Switch};
+use soulkit::message::Message;
 
 use super::change::with_volume;
-use crate::common::args::{Optional, Switch, arguments};
-use crate::common::caller::Caller;
-use crate::common::fault::Fault;
-use crate::common::kind::Kind;
-use crate::common::message::Message;
-use crate::common::suggest::Offers;
-use crate::{Call, Command, Failure, SenderKind};
+use crate::{Call, Command, Failure, SoulEdit};
 
 /// Blocks along x and z.
 const WIDTH: i32 = 16;
@@ -18,22 +15,14 @@ const WIDTH: i32 = 16;
 const HEIGHT: i32 = 256;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         coordinates: Option<Place> = Optional(ChunkPlace),
         selection: bool = Switch('s'),
         chunks: bool = Switch('c'),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/chunk"],
-    familiar: &[],
-    permission: "souledit.selection.chunk",
-    sender: SenderKind::Any,
-    text: "selection.chunk",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/chunk"], "souledit.selection.chunk", |given, call| {
         let input = Input::read(given)?;
         let world = call.world()?;
         let touched = if input.selection {
@@ -76,8 +65,9 @@ pub const COMMAND: Command = Command {
         };
         let done = done.arg(low.y).arg(high.y);
         Ok(with_volume(vec![done], &selection))
-    },
-};
+    })
+.text("selection.chunk")
+.takes(Input::PARAMS);
 
 /// A block in the wanted chunk.
 fn place(call: &Call<'_>, input: &Input) -> Result<BlockPos, Failure> {
@@ -138,10 +128,10 @@ struct Place {
 #[derive(Clone, Copy, Debug)]
 struct ChunkPlace;
 
-impl Kind for ChunkPlace {
+impl Kind<SoulEdit> for ChunkPlace {
     type Value = Place;
 
-    fn parse(&self, text: &str, _: &dyn Caller) -> Result<Place, Fault> {
+    fn parse(&self, text: &str, _: &dyn Caller<SoulEdit>) -> Result<Place, Fault> {
         let number = |part: &str| {
             let digits = part.strip_prefix('~');
             let number = match digits {
@@ -161,7 +151,7 @@ impl Kind for ChunkPlace {
         }
     }
 
-    fn suggest(&self, _: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, _: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         offers.add("~,~");
     }
 

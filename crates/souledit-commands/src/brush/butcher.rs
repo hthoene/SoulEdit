@@ -5,16 +5,18 @@ use std::sync::Arc;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::Cylinder;
 use souledit_core::op::{Operation, Removal};
+use soulkit::arguments;
+use soulkit::command::{Ignored, Or, Switch};
+use soulkit::command::kind::SIZE;
+use soulkit::message::Message;
 
 use super::shape::RADIUS;
 use super::{Brush, Stroked, binds, checked_size};
-use crate::common::args::{Ignored, Or, Switch, arguments};
-use crate::common::kind::SIZE;
-use crate::common::message::Message;
 use crate::mobs::Mobs;
+use crate::SoulEdit;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         radius: f64 = Or(SIZE, "5"),
         pets: bool = Switch('p'),
         traders: bool = Switch('n'),

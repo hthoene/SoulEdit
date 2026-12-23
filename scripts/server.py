@@ -98,9 +98,10 @@ def build_tester():
 class Server:
     """A running server; its console output is kept in console.log and in `lines`.
 
-    `settings` replaces values of config.toml. With `probe`, `ticks()` knows every tick. `package` is
-    the plugin to use instead of the one in dist/, None for a server without it. A `solid` world is
-    stone up to near its top, so that edits below change no light.
+    `settings` are values for config.toml, given as `section.key`; a wrong one ends the script. With
+    `probe`, `ticks()` knows every tick. `package` is the plugin to use instead of the one in dist/,
+    None for a server without it. A `solid` world is stone up to near its top, so that edits below
+    change no light.
     """
 
     def __init__(self, wasm, console=False, settings=None, probe=None, package="", solid=False):
@@ -115,7 +116,10 @@ class Server:
         if package is not None:
             name = f"{ID}.{'wasm' if wasm else 'soul'}"
             shutil.copy(package or ROOT / "dist" / name, plugins / name)
-            (plugins / ID / "config.toml").write_text(configuration(settings or {}))
+        if settings:
+            # The rest has its defaults.
+            lines = [f"{path} = {value}\n" for path, value in settings.items()]
+            (plugins / ID / "config.toml").write_text("".join(lines))
         if wasm:
             # Tells of a call that takes longer than the target.
             (plugins / "permissions.toml").write_text(f"[limits.{ID}]\nsoft-deadline = {SLOW_CALL_MS}\n")
@@ -150,6 +154,8 @@ class Server:
         if not console:
             threading.Thread(target=self.read, daemon=True).start()
             self.wait_for(r"Done \(", START_SECONDS)
+            if wrong := [line for line in self.lines if re.search(r"config\.toml:\d+: ", line)]:
+                sys.exit("\n".join(wrong))
 
     def read(self):
         with open(self.folder / "console.log", "a") as log:
@@ -308,18 +314,6 @@ class Player:
     def leave(self):
         self.process.stdin.close()
         self.process.wait(10)
-
-
-def configuration(settings):
-    """The default config.toml with other values, given as `section.key`."""
-    text = (ROOT / "package/config.toml").read_text()
-    for path, value in settings.items():
-        section, key = path.rsplit(".", 1)
-        line = rf"(?ms)(^\[{re.escape(section)}\]\n(?:(?!^\[).)*?^{re.escape(key)} = )[^\n]*"
-        text, found = re.subn(line, rf"\g<1>{value}", text)
-        if found != 1:
-            sys.exit(f"config.toml has no {path}")
-    return text
 
 
 def test(builds):

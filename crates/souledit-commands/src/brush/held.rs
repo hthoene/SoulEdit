@@ -1,6 +1,8 @@
 //! The item in the hand and its brush.
 
-use crate::common::message::Message;
+use soulkit::command;
+use soulkit::message::Message;
+
 use crate::session::Binding;
 use crate::{Answer, Call, Failure, Outcome, Registry};
 
@@ -15,11 +17,11 @@ pub fn item(call: &Call<'_>) -> Result<String, Message> {
 /// The item in the hand if a brush can be bound to it.
 pub fn free(call: &Call<'_>) -> Result<String, Message> {
     let item = item(call)?;
-    let wands = &call.settings.selection;
-    if item == wands.wand || item == wands.navigation_wand {
+    let wands = &call.settings.wand;
+    if item == wands.item || item == wands.navigation_item {
         return Err(Message::new("brush.wand").arg(item));
     }
-    if !call.settings.brush_blocks && call.host.ids(Registry::Blocks).contains(&item) {
+    if !call.settings.brush.allow_blocks && call.host.ids(Registry::Blocks).contains(&item) {
         return Err(Message::new("brush.is-block"));
     }
     Ok(item)
@@ -39,7 +41,7 @@ pub fn change(
     change(&mut binding)?;
     // The fault is at a place in the line of the brush, not in what was typed now.
     try_out(call, &binding).map_err(|failure| match failure {
-        Failure::Typed(fault) => Failure::Refused(fault.what),
+        Failure::Wrong(command::Failure::Typed(fault)) => fault.what.into(),
         failure => failure,
     })?;
     call.session
@@ -58,8 +60,7 @@ pub fn change_argument(
         let missing = || Message::new(missing).arg(binding.brush.clone());
         let brush = super::named(&binding.brush).ok_or_else(missing)?;
         let params = brush.command.params;
-        let changed =
-            crate::common::args::with_value(params, &binding.line, (name, value), call.host);
+        let changed = command::args::with_value(params, &binding.line, (name, value), call.host);
         binding.line = changed.ok_or_else(missing)?;
         // What a text refers to counts from the moment the text is given.
         let now = call.context()?.captured.clipboard.clone();

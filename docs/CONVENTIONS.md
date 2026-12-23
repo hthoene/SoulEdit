@@ -1,6 +1,6 @@
 # Conventions
 
-These rules hold for every plugin of this project. Part 1 is the same text in every repository; part 2 holds what is special to this one. Words: **must** is checked by a script or in review, **should** allows exceptions with a reason.
+These rules hold for every plugin of this project. Part 1 is the same text in every repository, SoulKit has the original; part 2 holds what is special to this one. Words: **must** is checked by a script or in review, **should** allows exceptions with a reason.
 
 ## Priorities
 
@@ -31,7 +31,7 @@ Everything in the repository is in English: code, comments, documentation, texts
 
 - **Layers:** core, commands, plugin. The core knows neither Soulshale nor threads nor clocks. The commands know the core. Only the plugin crate knows Soulshale, and it holds no logic that could be tested without a server.
 - **One topic per module, one owner per piece of state.** Others go through functions of the owner.
-- **Shared parts** live below `common/`. A file there imports only `common` and outside crates and never contains the plugin's name. This keeps them ready for a shared library.
+- **Shared parts** live in the library SoulKit. What only one plugin needs stays in the plugin; what a second one needs moves to SoulKit instead of being copied.
 - **Growing:** something new (a command, a shape, a flag) is one file plus one line in the list of its area. If it needs a change in the engine or in a central list, the seam is wrong: talk about it first.
 - **No abstraction ahead of need.** A trait needs two implementations or a test that needs the second one. Name later seams in the plan, do not build them.
 - **Size:** source files at most 1,500 lines, functions at most 150. Split along a topic.
@@ -76,7 +76,7 @@ Everything in the repository is in English: code, comments, documentation, texts
 ## Native and WASM
 
 - Both come from the same code. The native build is the main product.
-- The difference lies in one module, `common::exec`, chosen with `cfg(target_arch = "wasm32")`. No other file asks for the target.
+- The difference lies in one file, `target.rs` of `soulkit-server`. No other file asks for the target; a value a plugin itself wants to differ comes from `by_target`.
 - The native build pays nothing for WASM: no trait object for the difference, no check at run time, no smaller limit, no clock query that only WASM needs.
 - Pieces of background work must always end; for WASM they stay below 5 ms.
 
@@ -148,21 +148,20 @@ similar_names = "allow"
 
 | Script | When | What |
 |---|---|---|
-| `scripts/quick-check.sh` | before every push | the conventions of `scripts/lint.py` (provenance, size of files, imports of `common`, target only in `common::exec`, SDK and WASM guest on the same commit, no WASM crate in the native build), formatting, licences, clippy for native and `wasm32-wasip2`, tests of the crates the change can affect |
+| `scripts/quick-check.sh` | before every push | the conventions of `scripts/lint.py` (provenance, size of files, no question for the target, SDK and WASM guest on the same commit, no WASM crate in the native build, shared files as in SoulKit), formatting, licences, clippy for native and `wasm32-wasip2`, tests of the crates the change can affect, documentation |
 | `scripts/check.sh` | before landing and releases | all of that with all tests, security advisories, both packages |
 | `scripts/package.sh` | release, trying out | builds the `.soul` package and the WASM component into `dist/`; `PROFILE=trial` before it, or before `scripts/server.py run` and `test`, builds much faster code for trying out, never for releases and measurements |
-| `scripts/server.py` | changes to the plugin crate, release | `run`: a server with the plugin; `test`: both builds on a real server with players, the checks of `scripts/scenarios.py`; `measure`: tick time and peak memory of commands |
-| `scripts/bench.py` | changes to hot paths, release | the runs of `scripts/scenarios.py` on a real server against the targets, three times each; every value with its conditions goes to `target/bench/` |
-| `scripts/bench.sh` | changes to hot paths, release | speed of the core, then `bench.py` |
+| `scripts/server.py` | changes to the plugin crate, release | `run`: a server with the plugin; `test`: both builds load and answer; `measure`: tick time and peak memory of commands |
+| `scripts/bench.sh` | changes to hot paths, release | speed of the core, then `server.py measure` |
 
-- The scripts read the plugin's name and id from the manifest, so the next repository takes them over unchanged. Only `scripts/scenarios.py` knows what the plugin does. `scripts/tester` holds the player and the probe that writes down every tick.
+- The scripts read the plugin's name and id from the manifest, so the next repository takes them over unchanged. `scripts/lint.py` compares the shared files, among them part 1 of this text, with the SoulKit commit the repository builds with.
 - Checks stay fast by caching, by running in parallel and by skipping what a change cannot affect, never by checking less.
 
 ## Configuration, texts, permissions
 
 - `config.toml` is read into typed settings with defaults and checks. Every key has a comment in the default file. The file has a `config-version`.
 - A wrong value never stops the server: the message names key and line, the old or default value stays in force.
-- No text for players in code. Every key exists in `lang/<area>/en_us.json`; a test checks this.
+- No text for players in code. Every key exists in a file `en_us.json` below `lang/`; a test checks this.
 - Every action has a permission node with a safe default, checked when it is carried out and not only when it is set up.
 
 ## Commits and changes
@@ -184,7 +183,8 @@ similar_names = "allow"
 - **An edit reads the world as it was before the edit.** An operation declares its reach and never reads beyond it.
 - **Order never matters.** Random numbers and noise are functions of seed and position. The result is the same for any number of workers.
 - **Section-wise:** masks, patterns and shapes work on `BlockSet` and `Section`. Index order is `(y * 16 + z) * 16 + x`.
-- **Hot paths**, whose changes state numbers before and after: `engine`, `common::section`, `mask`, `pattern`, `expr`, `op`, `history` and the module `world`.
+- **Hot paths**, whose changes state numbers before and after: `engine`, `common::section`, `common::shape`, `mask`, `pattern`, `expr`, `op`, `history` and the module `world`; also a new version of SoulKit, which has the positions.
 - **Every named mask, pattern, shape and brush** gets tests of its meaning; the general checks of the registries run by themselves.
-- **Commands** return an `Outcome` and never call the server.
+- **Commands** are described with `Command::with`, return an `Outcome` and never call the server.
 - **The specification** (`docs/specification.md`) decides on behaviour. Whoever deviates changes it in the same commit.
+- **Checks of our own:** `scripts/server.py test` tries both builds on a real server with players, with the checks of `scripts/scenarios.py`. `scripts/bench.py` runs the scenarios there against the targets, three times each, and writes every value with its conditions to `target/bench/`; `scripts/bench.sh` measures the core before. Only `scripts/scenarios.py` knows what the plugin does. `scripts/tester` holds the player and the probe that writes down every tick.

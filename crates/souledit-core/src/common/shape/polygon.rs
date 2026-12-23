@@ -2,8 +2,10 @@
 
 use std::sync::Arc;
 
+use soulkit::polygon::{self, Row};
+
 use super::outline::{Line, prism};
-use super::rows::{first_block, layers, sampled, span};
+use super::rows::{layers, sampled};
 use super::selection::{Click, Select, SelectionError, put};
 use super::{Region, Shape, Sides};
 use crate::common::pos::{BlockBox, BlockPos, SectionPos};
@@ -11,123 +13,22 @@ use crate::common::section::BlockSet;
 
 /// Up to this many blocks along z the volume is exact.
 const EXACT_ROWS: i64 = 1 << 14;
-/// Coordinates further out are moved here. No world reaches that far, and the products of two
-/// distances stay in 64 bits.
-const EDGE: i32 = 1 << 26;
 
-/// The columns whose centres lie in a polygon or on its edge. Where edges cross, areas inside an
-/// even number of loops are outside.
+/// The columns of a [ground plan](polygon::Polygon) between two heights.
 #[derive(Clone, Debug)]
 pub struct Polygon {
-    corners: Vec<[i32; 2]>,
-    edges: Vec<Edge>,
+    plan: polygon::Polygon,
     bounds: BlockBox,
-}
-
-/// An edge from (x, z) on, towards higher z or along x.
-#[derive(Clone, Copy, Debug)]
-struct Edge {
-    x: i64,
-    z: i64,
-    dx: i64,
-    dz: i64,
-}
-
-/// What an edge does to a row of blocks.
-enum Crossing {
-    /// The blocks from the first number on change sides. If the edge meets the centre of a
-    /// block, it is the second.
-    Flip(i64, Option<i64>),
-    /// The blocks between both numbers lie on the edge.
-    Touch(i64, i64),
-}
-
-impl Edge {
-    fn new([ax, az]: [i32; 2], [bx, bz]: [i32; 2]) -> Self {
-        let ((x, z), (ex, ez)) = if (az, ax) <= (bz, bx) {
-            ((ax, az), (bx, bz))
-        } else {
-            ((bx, bz), (ax, az))
-        };
-        let [x, z, ex, ez] = [x, z, ex, ez].map(i64::from);
-        Self {
-            x,
-            z,
-            dx: ex - x,
-            dz: ez - z,
-        }
-    }
-
-    /// The crossing with the row at `z`, which must lie between its ends. The upper end only
-    /// touches, so that a corner between two edges is crossed once.
-    fn crossing(&self, z: i64) -> Crossing {
-        if self.dz == 0 {
-            return Crossing::Touch(self.x, self.x + self.dx);
-        }
-        let along = self.dx * (z - self.z);
-        let x = self.x + along.div_euclid(self.dz);
-        if z == self.z + self.dz {
-            return Crossing::Touch(x, x);
-        }
-        Crossing::Flip(x + 1, (along.rem_euclid(self.dz) == 0).then_some(x))
-    }
 }
 
 impl Polygon {
     /// The polygon with these corners (x, z) in order, closed from the last to the first, between
     /// two heights. `None` without a corner.
     pub fn new(corners: &[[i32; 2]], heights: [i32; 2]) -> Option<Self> {
-        let corners: Vec<_> = corners
-            .iter()
-            .map(|corner| corner.map(|n| n.clamp(-EDGE, EDGE)))
-            .collect();
+        let plan = polygon::Polygon::new(corners)?;
         let point = |[x, z]: [i32; 2], y| BlockPos::new(x, y, z);
-        let start = *corners.first()?;
-        let bounds = corners.iter().fold(
-            BlockBox::new(point(start, heights[0]), point(start, heights[1])),
-            |bounds, &corner| {
-                let corner = point(corner, heights[0]);
-                bounds.union(&BlockBox::new(corner, corner))
-            },
-        );
-        let next = corners.iter().cycle().skip(1);
-        let edges = corners.iter().zip(next).map(|(&a, &b)| Edge::new(a, b));
-        Some(Self {
-            edges: edges.collect(),
-            corners,
-            bounds,
-        })
-    }
-
-    /// The blocks of the row at `z`. The lists are only there to be used again.
-    fn count_row(&self, z: i64, flips: &mut Vec<i64>, spans: &mut Vec<(i64, i64)>) -> u64 {
-        flips.clear();
-        spans.clear();
-        for edge in &self.edges {
-            if !(edge.z..=edge.z + edge.dz).contains(&z) {
-                continue;
-            }
-            match edge.crossing(z) {
-                Crossing::Flip(from, on) => {
-                    flips.push(from);
-                    spans.extend(on.map(|x| (x, x)));
-                }
-                Crossing::Touch(from, to) => spans.push((from, to)),
-            }
-        }
-        flips.sort_unstable();
-        spans.extend(flips.as_chunks::<2>().0.iter().map(|&[a, b]| (a, b - 1)));
-        spans.sort_unstable();
-        let mut counted = i64::MIN;
-        let mut count = 0;
-        for &(from, to) in spans.iter() {
-            let from = from.max(counted);
-            if to >= from {
-                count += (to - from + 1).unsigned_abs();
-                counted = to + 1;
-            }
-        }
-        count
+        let bounds = BlockBox::new(point(plan.min(), heights[0]), point(plan.max(), heights[1]));
+        Some(Self { plan, bounds })
     }
 }
 
@@ -140,50 +41,28 @@ impl Shape for Polygon {
         if self.bounds.intersection(&section.bounds()).is_none() {
             return BlockSet::EMPTY;
         }
-        let [first_x, _, first_z] = first_block(section);
-        let mut inside = [0_u16; 16];
-        let mut touched = [0_u16; 16];
-        for edge in &self.edges {
-            let rows = edge.z.max(first_z)..=(edge.z + edge.dz).min(first_z + 15);
-            // Edges further east than the section change nothing in it.
-            if rows.is_empty() || edge.x.min(edge.x + edge.dx) > first_x + 15 {
-                continue;
-            }
-            for z in rows {
-                let row = usize::try_from(z - first_z).unwrap_or(0) & 15;
-                match edge.crossing(z) {
-                    Crossing::Flip(from, on) => {
-                        inside[row] ^= span(from - first_x, 15);
-                        if let Some(x) = on {
-                            touched[row] |= span(x - first_x, x - first_x);
-                        }
-                    }
-                    Crossing::Touch(from, to) => {
-                        touched[row] |= span(from - first_x, to - first_x);
-                    }
-                }
-            }
-        }
-        for (inside, touched) in inside.iter_mut().zip(touched) {
-            *inside |= touched;
-        }
-        layers(section, &inside, self.bounds.min().y, self.bounds.max().y)
+        let columns = self.plan.chunk(section.chunk());
+        layers(section, &columns, self.bounds.min().y, self.bounds.max().y)
     }
 }
 
 impl Region for Polygon {
     fn volume(&self) -> u64 {
         let (min, max) = (self.bounds.min(), self.bounds.max());
-        let (mut flips, mut spans) = (Vec::new(), Vec::new());
+        let mut row = Row::default();
         let layer = sampled(min.z.into(), max.z.into(), EXACT_ROWS).fold(0_u64, |sum, (z, n)| {
-            sum.saturating_add(self.count_row(z, &mut flips, &mut spans) * n)
+            // The rows come from between two numbers of 32 bits.
+            let pieces = self.plan.row(i32::try_from(z).unwrap_or(max.z), &mut row);
+            let count: u64 = pieces.iter().map(|[a, b]| (b - a).unsigned_abs() + 1).sum();
+            sum.saturating_add(count * n)
         });
         layer.saturating_mul(u64::from(max.y.abs_diff(min.y)) + 1)
     }
 
     fn outline(&self) -> Vec<Line> {
         let corners: Vec<_> = self
-            .corners
+            .plan
+            .corners()
             .iter()
             .map(|corner| corner.map(|n| f64::from(n) + 0.5))
             .collect();

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""What the scripts have to know about this plugin, read from its manifests.
+"""What the scripts have to know about this repository, read from its manifests.
 
-usage: project.py id | version | wasm-rev | affected
+usage: project.py id | wasm-rev | affected
 """
 
 import json
@@ -13,8 +13,9 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
-MANIFEST = tomllib.loads((ROOT / "package/plugin.toml").read_text())
-ID, NAME = MANIFEST["id"], MANIFEST["name"]
+# The plugin of the repository, that is what has package/ and lang/. SoulKit has its example.
+PLUGIN = next(p.parent for p in [ROOT / "package", *ROOT.glob("examples/*/package")] if p.is_dir())
+ID = tomllib.loads((PLUGIN / "package/plugin.toml").read_text())["id"]
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 LOCKED = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
 
@@ -48,19 +49,22 @@ def affected():
     if it touches a file that is not known to matter to some crates only."""
     metadata = json.loads(run("cargo", "metadata", "--locked", "--no-deps", "--format-version=1"))
     packages = {p["name"]: p for p in metadata["packages"]}
+    folders = {
+        str(pathlib.Path(p["manifest_path"]).parent.relative_to(ROOT)) + "/": name
+        for name, p in packages.items()
+    }
     files = None if os.environ.get("CHECK_ALL") else changed_files()
     if not files:
         return sorted(packages)
     hit = set()
     for file in files:
-        top, *rest = file.split("/")
-        if top == "crates":
-            hit.add(rest[0])
-        elif top == "lang":
+        owner = next((name for folder, name in folders.items() if file.startswith(folder)), None)
+        if owner:
+            hit.add(owner)
+        elif file.startswith("lang/") and f"{ID}-commands" in packages:
             hit.add(f"{ID}-commands")
-        elif top != "docs" and not file.endswith(".md"):
+        elif not file.startswith("docs/") and not file.endswith(".md"):
             return sorted(packages)
-    hit &= packages.keys()
     while True:
         users = {n for n, p in packages.items() if any(d["name"] in hit for d in p["dependencies"])}
         if users <= hit:
@@ -69,13 +73,12 @@ def affected():
 
 
 if __name__ == "__main__":
-    answers = {
-        "id": lambda: [ID],
-        "version": lambda: [VERSION],
-        "wasm-rev": lambda: [wasm_rev()],
-        "affected": affected,
-    }
-    if len(sys.argv) != 2 or sys.argv[1] not in answers:
-        sys.exit(__doc__)
-    for line in answers[sys.argv[1]]():
-        print(line)
+    match sys.argv[1:]:
+        case ["id"]:
+            print(ID, end="")
+        case ["wasm-rev"]:
+            print(wasm_rev(), end="")
+        case ["affected"]:
+            print(*affected(), sep="\n", end="")
+        case _:
+            sys.exit(__doc__)

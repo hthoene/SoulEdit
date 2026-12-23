@@ -1,9 +1,11 @@
 //! `//perf`: which side effects edits of this session have.
 
-use crate::common::args::{Optional, Switch, arguments};
-use crate::common::kind::{Choice, SWITCH};
-use crate::common::message::{Click, Message, Tone};
-use crate::{Call, Command, Outcome, SenderKind};
+use soulkit::arguments;
+use soulkit::command::{Optional, Switch};
+use soulkit::command::kind::{Choice, SWITCH};
+use soulkit::message::{Click, Message, Tone};
+
+use crate::{Call, Command, Outcome, SoulEdit};
 
 /// Something the server does because blocks have changed.
 #[derive(Clone, Copy, Debug)]
@@ -15,24 +17,16 @@ enum SideEffect {
 const SIDE_EFFECTS: Choice<SideEffect> = Choice(&[(&["neighbors"], SideEffect::Neighbors)]);
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         boxed: bool = Switch('h'),
         effect: Option<SideEffect> = Optional(SIDE_EFFECTS),
         on: Option<bool> = Optional(SWITCH),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/perf"],
-    familiar: &[],
-    permission: "souledit.perf",
-    sender: SenderKind::Any,
-    text: "general.perf",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/perf"], "souledit.perf", |given, call| {
         let input = Input::read(given)?;
-        let default = call.settings.neighbors;
+        let default = call.settings.side_effects.neighbors;
         if input.effect.is_some() || input.on.is_some() {
             call.session.change(|session| {
                 let now = session.neighbors.unwrap_or(default);
@@ -45,13 +39,14 @@ pub const COMMAND: Command = Command {
         } else {
             vec![state]
         }))
-    },
-};
+    })
+.text("general.perf")
+.takes(Input::PARAMS);
 
 /// Shows the side effect; a click switches it.
 fn state(call: &Call<'_>) -> Message {
     let own = call.session.with(|session| session.neighbors);
-    let on = own.unwrap_or(call.settings.neighbors);
+    let on = own.unwrap_or(call.settings.side_effects.neighbors);
     let switch = Message::new(if on { "general.perf.on" } else { "general.perf.off" })
         .tone(Tone::Accent)
         .click(Click::Run(format!(

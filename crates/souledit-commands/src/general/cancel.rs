@@ -1,28 +1,23 @@
 //! `//cancel`: ends the running edit and drops the waiting ones.
 
-use crate::common::args::{Optional, arguments};
-use crate::common::kind::Word;
-use crate::common::message::Message;
-use crate::{Command, Outcome, SenderKind};
+use soulkit::arguments;
+use soulkit::command::Optional;
+use soulkit::command::caller::OnlinePlayer;
+use soulkit::command::kind::OnePlayer;
+use soulkit::message::Message;
+
+use crate::{Command, Outcome, SoulEdit};
 
 /// The permission to cancel the edits of others.
 const OTHERS: &str = "souledit.cancel.others";
 
 arguments! {
-    struct Input {
-        player: Option<String> = Optional(Word),
+    struct Input for SoulEdit {
+        player: Option<OnlinePlayer> = Optional(OnePlayer),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/cancel"],
-    familiar: &[],
-    permission: "souledit.cancel",
-    sender: SenderKind::Any,
-    text: "general.cancel",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/cancel"], "souledit.cancel", |given, call| {
         let whose = call.whose(Input::read(given)?.player, OTHERS)?;
         // The running edit tells its result itself.
         let lines = match call.host.cancel(whose) {
@@ -32,8 +27,9 @@ pub const COMMAND: Command = Command {
             Some(waiting) => vec![Message::new("general.cancel.waiting").arg(waiting)],
         };
         Ok(Outcome::Reply(lines))
-    },
-};
+    })
+.text("general.cancel")
+.takes(Input::PARAMS);
 
 #[cfg(test)]
 mod tests {

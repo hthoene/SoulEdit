@@ -5,11 +5,12 @@ use souledit_core::mask::{self, MaskPlan};
 use souledit_core::parse::{self, Context, ParseError};
 use souledit_core::pattern::{self, Pattern};
 
-use crate::common::caller::{Caller, InContext};
-use crate::common::fault::Fault;
-use crate::common::kind::Kind;
-use crate::common::message::Message;
-use crate::common::suggest::Offers;
+use soulkit::command::caller::WithOwn;
+use soulkit::command::{Caller, Fault, Kind, Offers};
+use soulkit::message::Message;
+
+use crate::SoulEdit;
+use crate::run::context_of;
 
 /// What to put: `stone`, `70%stone,30%dirt`, `#existing`.
 #[derive(Clone, Copy, Debug)]
@@ -27,14 +28,14 @@ pub struct OneBiome;
 #[derive(Clone, Copy, Debug)]
 pub struct Later<K>(pub K);
 
-impl Kind for BlockPattern {
+impl Kind<SoulEdit> for BlockPattern {
     type Value = Box<dyn Pattern>;
 
-    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<Self::Value, Fault> {
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<Self::Value, Fault> {
         read(text, caller, pattern::parse)
     }
 
-    fn suggest(&self, caller: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         offer(caller, offers, pattern::suggest);
     }
 
@@ -43,15 +44,15 @@ impl Kind for BlockPattern {
     }
 }
 
-impl Kind for BlockMask {
+impl Kind<SoulEdit> for BlockMask {
     /// Still to be combined with the other masks of the edit.
     type Value = MaskPlan;
 
-    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<Self::Value, Fault> {
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<Self::Value, Fault> {
         read(text, caller, mask::parse_plan)
     }
 
-    fn suggest(&self, caller: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         offer(caller, offers, mask::suggest);
     }
 
@@ -60,19 +61,17 @@ impl Kind for BlockMask {
     }
 }
 
-impl Kind for OneBiome {
+impl Kind<SoulEdit> for OneBiome {
     type Value = BiomeId;
 
-    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<BiomeId, Fault> {
-        let Some(context) = caller.context() else {
-            return Err(Fault::all(text, Message::new("common.starting")));
-        };
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<BiomeId, Fault> {
+        let context = context_of(caller).map_err(|what| Fault::all(text, what))?;
         let biome = context.biomes.find(text);
         biome.ok_or_else(|| Fault::all(text, Message::new("common.unknown-biome").arg(text)))
     }
 
-    fn suggest(&self, caller: &dyn Caller, offers: &mut Offers<'_>) {
-        let names = caller.context().map(|context| context.biomes.names());
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
+        let names = caller.own().as_ref().map(|context| context.biomes.names());
         for name in names.into_iter().flatten() {
             offers.add(name);
         }
@@ -90,19 +89,25 @@ pub fn before_click(context: &Context) -> Context {
     context
 }
 
-impl<K: Kind> Kind for Later<K> {
+impl<K: Kind<SoulEdit>> Kind<SoulEdit> for Later<K> {
     type Value = String;
 
-    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<String, Fault> {
-        let context = caller.context().map(before_click);
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<String, Fault> {
+        let context = caller.own().as_ref().map(before_click);
         match context {
-            Some(context) => self.0.parse(text, &InContext { caller, context })?,
+            Some(own) => self.0.parse(
+                text,
+                &WithOwn {
+                    caller,
+                    own: Some(own),
+                },
+            )?,
             None => self.0.parse(text, caller)?,
         };
         Ok(text.to_owned())
     }
 
-    fn suggest(&self, caller: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         self.0.suggest(caller, offers);
     }
 
@@ -113,21 +118,19 @@ impl<K: Kind> Kind for Later<K> {
 
 fn read<T>(
     text: &str,
-    caller: &dyn Caller,
+    caller: &dyn Caller<SoulEdit>,
     parse: fn(&str, &Context) -> Result<T, ParseError>,
 ) -> Result<T, Fault> {
-    let Some(context) = caller.context() else {
-        return Err(Fault::all(text, Message::new("common.starting")));
-    };
+    let context = context_of(caller).map_err(|what| Fault::all(text, what))?;
     parse(text, context).map_err(|error| Fault::new(error.at, error.kind.text().into()))
 }
 
 fn offer(
-    caller: &dyn Caller,
+    caller: &dyn Caller<SoulEdit>,
     offers: &mut Offers<'_>,
     suggest: fn(&str, &Context) -> parse::Suggestions,
 ) {
-    let Some(context) = caller.context() else {
+    let Some(context) = caller.own().as_ref() else {
         return;
     };
     let found = suggest(offers.typed, context);

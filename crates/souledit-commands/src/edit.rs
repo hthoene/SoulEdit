@@ -10,9 +10,9 @@ use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summa
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
 use souledit_core::world::WorldError;
+use soulkit::command::Fault;
+use soulkit::message::{Message, Tone};
 
-use crate::common::fault::Fault;
-use crate::common::message::{Message, Tone};
 use crate::limits::{Limit, UNLIMITED};
 use crate::session::{Anchor, Sender};
 use crate::settings::{FastMode, Settings};
@@ -146,7 +146,7 @@ impl Call<'_> {
     /// What the history notes about an edit; `None` with `//fast`.
     fn recording(&self, bounds: BlockBox) -> Option<Recording> {
         let fast = self.session.with(|session| session.fast);
-        if fast && self.settings.fast_mode == FastMode::NoHistory {
+        if fast && self.settings.fast.mode == FastMode::NoHistory {
             return None;
         }
         let limits = match self.sender {
@@ -236,7 +236,7 @@ impl Call<'_> {
             operation,
             entities: None,
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),
-            generate: self.settings.generate_missing,
+            generate: self.settings.chunks.generate_missing,
             outside: region.outside,
             urgency: Urgency::Bulk,
             is_quiet: false,
@@ -249,7 +249,7 @@ impl Call<'_> {
 
 /// Whether the edits of the one `may` asks about leave out what a protection plugin does not allow.
 pub fn is_restricted(settings: &Settings, may: impl FnOnce(&str) -> bool) -> bool {
-    settings.region_restrictions && !may(BYPASS)
+    settings.protection.region_restrictions && !may(BYPASS)
 }
 
 /// What is told when an edit is over. `outside`: a part lay above or below the world.
@@ -376,7 +376,7 @@ mod tests {
         let mut settings = Settings::default();
         assert!(is_restricted(&settings, |_| false));
         assert!(!is_restricted(&settings, |node| node == "souledit.bypass.regions"));
-        settings.region_restrictions = false;
+        settings.protection.region_restrictions = false;
         assert!(!is_restricted(&settings, |_| false));
     }
 

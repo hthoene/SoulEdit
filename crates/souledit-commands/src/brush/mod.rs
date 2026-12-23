@@ -14,22 +14,19 @@ use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::Urgency;
 use souledit_core::op::{EntityOperation, Operation};
+use soulkit::command::Kind;
+use soulkit::command::caller::WithOwn;
+use soulkit::message::Message;
 
 use crate::blocks::{BlockMask, before_click};
-use crate::common::args::{Param, Reader};
-use crate::common::caller::InContext;
-use crate::common::kind::Kind;
-use crate::common::message::Message;
 use crate::edit::Region;
 use crate::limits::{Limit, UNLIMITED};
+use crate::run::context_of;
 use crate::session::{Binding, Points};
-use crate::{Answer, Call, Command, Failure, Group, NewEdit, Outcome};
+use crate::{Answer, Call, Command, Failure, Group, NewEdit, Outcome, Param, Reader};
 
 /// `/brush …`
-static GROUP: Group = Group {
-    names: &["brush", "br"],
-    familiar: &[],
-};
+static GROUP: Group = Group::new(&["brush", "br"]);
 
 /// So many clicks wait for the edit of an earlier one; more are dropped.
 const MOST_WAITING: usize = 10;
@@ -123,7 +120,7 @@ macro_rules! brushes {
         /// The commands of this area.
         pub const COMMANDS: &[&Command] = &[
             $(&$brush::BRUSH.command,)*
-            $(&$setting::COMMAND, &in_group(&$setting::COMMAND),)*
+            $(&$setting::COMMAND, &$setting::COMMAND.within(&GROUP),)*
             $(&$other::COMMAND,)*
         ];
 
@@ -146,18 +143,11 @@ const fn binds(
     text: &'static str,
     params: &'static [Param],
 ) -> Command {
-    Command::new(names, permission, bind)
+    Command::with(names, permission, bind)
         .within(&GROUP)
         .text(text)
         .takes(params)
         .player()
-}
-
-const fn in_group(command: &Command) -> Command {
-    Command {
-        group: Some(&GROUP),
-        ..*command
-    }
 }
 
 /// The brush with this first name.
@@ -233,20 +223,22 @@ pub fn stroke(
     if let Some(captured) = &binding.captured {
         context.captured = captured.clone();
     }
-    let farthest = call.settings.trace_range;
+    let farthest = call.settings.trace.max_range;
     let range = binding.range.map_or(farthest, |range| range.min(farthest));
     let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
-    let caller = InContext {
+    let caller = WithOwn {
         caller: call.host,
-        context,
+        own: Some(context),
     };
     let stops = Kind::parse(&BlockMask, stops, &caller)?;
     let sight = call
         .host
-        .sight(range, &*stops.into_mask(&caller.context.states))
+        .sight(range, &*stops.into_mask(&context_of(&caller)?.states))
         .filter(|sight| sight.is_hit || binding.range.is_some())
         .ok_or_else(|| Message::new("common.no-target").arg(range))?;
-    let mut context = caller.context;
+    let Some(mut context) = caller.own else {
+        return nothing();
+    };
     context.clicked = sight.state.or(context.clicked);
     let stroked = paint(call, brush, binding, (sight.at, world.clone()), context)?;
     if brush.uses_points {
@@ -281,11 +273,11 @@ fn paint(
     mut context: Context,
 ) -> Result<Stroked, Failure> {
     context.area = BlockBox::new(at, at);
-    let caller = InContext {
+    let caller = WithOwn {
         caller: call.host,
-        context,
+        own: Some(context),
     };
-    let context = &caller.context;
+    let context = context_of(&caller)?;
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
     let clipboard = brush.uses_clipboard.then(|| {
         let bound = binding.clipboard.clone();

@@ -4,33 +4,40 @@
 pub mod world;
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateId;
-use souledit_core::common::testing::Rng;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
 use souledit_core::parse::Context;
 use souledit_core::sim::states;
 use souledit_core::trace::Sight;
+use soulkit::command::caller::{About, Caller, OnlinePlayer, Sender, View, WorldName};
+use soulkit::command::help;
+use soulkit::command::run::suggest;
+use soulkit::command::spec::{Root, all};
+use soulkit::files::Problem;
+use soulkit::message::Message;
+use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
-use crate::common::args::{Reader, Role};
-use crate::common::caller::{Caller, Tables, View, WorldName};
-use crate::common::config::Problem;
-use crate::common::message::{Content, Message};
-use crate::common::testing::{Somebody, folder, pick};
 use crate::mobs::{MobKind, MobKinds};
-use crate::session::Sender;
 use crate::{
-    AREAS, About, Command, Host, NewEdit, NewReplay, Outcome, Registry, Root, State, commands, run,
-    run_group, use_brush,
+    COMMANDS, Command, Host, NewEdit, NewReplay, Outcome, RENAMED_TEXTS, Reader, Registry,
+    SoulEdit, State, Tables, run, use_brush,
 };
+
+static ENGLISH: LazyLock<English> = LazyLock::new(|| {
+    English::read(
+        "souledit",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"),
+    )
+    .renamed(RENAMED_TEXTS)
+});
 
 /// A few blocks and biomes.
 pub fn tables() -> Tables {
@@ -95,7 +102,7 @@ pub struct Server {
     pub replays: RefCell<Vec<NewReplay>>,
     /// Whose history was deleted.
     pub cleared: Cell<Option<Sender>>,
-    context: OnceCell<Context>,
+    context: OnceCell<Option<Context>>,
     folder: PathBuf,
 }
 
@@ -153,7 +160,9 @@ impl Server {
             .or_else(|| root.command(&format!("{rest} ")));
         match (root, command) {
             (_, Some((command, start))) => self.run(command, rest.get(start..).unwrap_or("")),
-            (Root::Group(group, _), None) => self.lines(run_group(group, self)),
+            (Root::Group(group, _), None) => {
+                self.lines(Outcome::Reply(help::group(group, COMMANDS, self)))
+            }
             (Root::Command(_), None) => unreachable!(),
         }
     }
@@ -186,7 +195,38 @@ impl Server {
     }
 }
 
-impl Caller for Server {
+impl Caller<SoulEdit> for Server {
+    fn sender(&self) -> Sender {
+        self.sender
+    }
+
+    fn may(&self, node: &str) -> bool {
+        !self.denied.contains(&node)
+    }
+
+    fn world(&self) -> Option<String> {
+        matches!(self.sender, Sender::Player(_)).then(|| "minecraft:overworld".to_owned())
+    }
+
+    fn players(&self) -> Vec<OnlinePlayer> {
+        vec![OnlinePlayer {
+            id: 2,
+            name: "other".to_owned(),
+        }]
+    }
+
+    fn about(&self) -> About {
+        About {
+            version: "1.2.3".to_owned(),
+            format: "native",
+            server: "Soulshale 0.1.0 for Minecraft 26.4.1".to_owned(),
+        }
+    }
+
+    fn reload_texts(&self) -> Vec<Problem> {
+        soulkit::texts::load(&self.state.texts()).1
+    }
+
     fn position(&self) -> Option<BlockPos> {
         matches!(self.sender, Sender::Player(_)).then(|| BlockPos::new(10, 64, -5))
     }
@@ -199,34 +239,18 @@ impl Caller for Server {
     }
 
     fn worlds(&self) -> Vec<WorldName> {
-        Somebody { body: None }.worlds()
+        Somebody::<SoulEdit>::console(None).worlds()
     }
 
-    fn context(&self) -> Option<&Context> {
-        Some(self.context.get_or_init(|| {
+    fn own(&self) -> &Option<Context> {
+        self.context.get_or_init(|| {
             let session = self.state.sessions.get(self.sender);
-            session.with(|session| session.context(&tables(), "minecraft:overworld", 1))
-        }))
+            Some(session.with(|session| session.context(&tables(), "minecraft:overworld", 1)))
+        })
     }
 }
 
 impl Host for Server {
-    fn about(&self) -> About {
-        About {
-            version: "1.2.3",
-            format: "native",
-            server: "Soulshale 0.1.0 for Minecraft 26.4.1".to_owned(),
-        }
-    }
-
-    fn may(&self, node: &str) -> bool {
-        !self.denied.contains(&node)
-    }
-
-    fn world(&self) -> Option<String> {
-        matches!(self.sender, Sender::Player(_)).then(|| "minecraft:overworld".to_owned())
-    }
-
     fn now_ms(&self) -> u64 {
         self.now_ms
     }
@@ -276,10 +300,6 @@ impl Host for Server {
         Some(-64..=319)
     }
 
-    fn player(&self, name: &str) -> Option<Sender> {
-        (name == "other").then_some(Sender::Player(2))
-    }
-
     fn waiting(&self, _: Sender) -> usize {
         self.waiting
     }
@@ -288,180 +308,19 @@ impl Host for Server {
         self.cancelled.set(Some(whose));
         (self.waiting > 0).then(|| self.waiting - 1)
     }
-
-    fn reload_texts(&self) -> Vec<Problem> {
-        crate::common::overrides::load(&self.state.texts()).1
-    }
 }
 
 /// A message in English. Fails when a text is missing or takes another number of arguments.
 pub fn english(message: &Message) -> String {
-    check(message);
-    message.render(&|key| text("en_us", key))
-}
-
-fn check(message: &Message) {
-    match &message.content {
-        Content::Text(_) => {}
-        Content::Parts(parts) => parts.iter().for_each(check),
-        Content::Key(key, args) => {
-            let text = text("en_us", key).unwrap_or_else(|| panic!("{key} has no text"));
-            let places = text.replace("%%", "").matches("%s").count();
-            assert_eq!(places, args.len(), "{key}: {text}");
-            args.iter().for_each(check);
-        }
-    }
-}
-
-fn text(locale: &str, key: &str) -> Option<String> {
-    let area = key.split('.').next()?;
-    texts(area, locale).remove(&format!("souledit.{key}"))
-}
-
-fn texts(area: &str, locale: &str) -> BTreeMap<String, String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../lang")
-        .join(area)
-        .join(locale)
-        .with_extension("json");
-    let json = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    serde_json::from_str(&json).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
-/// The text keys written in the source files below a folder.
-fn keys_in_code(folder: &Path, areas: &BTreeSet<&str>, keys: &mut BTreeSet<String>) {
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            keys_in_code(&path, areas, keys);
-            continue;
-        }
-        let source = std::fs::read_to_string(&path).unwrap();
-        // The pieces between two quotes; a key holds none itself.
-        for text in source.split('"') {
-            let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-.".contains(c);
-            let area = text.split_once('.').map(|(area, _)| area);
-            if area.is_some_and(|area| areas.contains(area)) && text.chars().all(plain) {
-                keys.insert(text.to_owned());
-            }
-        }
-    }
+    ENGLISH.text(message)
 }
 
 #[test]
-fn every_text_exists_and_is_used() {
-    let areas: BTreeSet<&str> = AREAS
-        .iter()
-        .map(|(area, _)| *area)
-        .chain(["common"])
-        .collect();
-    let mut used = BTreeSet::new();
-    keys_in_code(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &areas,
-        &mut used,
-    );
-    for command in commands() {
-        // The beginning of the keys of a command need not be a key itself.
-        if text("en_us", command.text).is_none() {
-            used.remove(command.text);
-        }
-        used.insert(format!("{}.help", command.text));
-        let letters = command
-            .params
-            .iter()
-            .filter_map(|param| match param.shape.role() {
-                Role::Switch(letter) | Role::Setting(letter) => Some(letter),
-                _ => None,
-            });
-        used.extend(letters.map(|letter| format!("{}.flag-{letter}", command.text)));
-    }
-    // Settings are named alike.
-    let settings = include_str!("../../../package/config.toml");
-    let is_setting = |key: &str| {
-        let (table, name) = key.split_once('.').unwrap_or_default();
-        settings.contains(&format!("\n[{table}]\n")) && settings.contains(&format!("\n{name} = "))
-    };
-    used.retain(|key| !is_setting(key));
-    let used: BTreeSet<String> = used.iter().map(|key| format!("souledit.{key}")).collect();
-    let texts: BTreeSet<String> = areas
-        .iter()
-        .flat_map(|area| texts(area, "en_us").into_keys())
-        .collect();
-    let missing: Vec<_> = used.difference(&texts).collect();
-    let unused: Vec<_> = texts.difference(&used).collect();
-    assert!(
-        missing.is_empty() && unused.is_empty(),
-        "missing {missing:?}, unused {unused:?}"
-    );
-}
-
-#[test]
-fn every_command_and_flag_is_explained() {
-    for command in commands() {
-        english(&command.help());
-        for param in command.params {
-            if let Some(kind) = param.shape.kind() {
-                english(&kind.explain());
-            }
-            if let Role::Switch(letter) | Role::Setting(letter) = param.shape.role() {
-                english(&command.flag_help(letter));
-            }
-        }
-    }
-}
-
-#[test]
-fn names_of_commands_are_unique() {
-    let mut names = BTreeSet::new();
-    let mut groups = BTreeSet::new();
-    for command in commands() {
-        assert_ne!(command.names, [""; 0]);
-        let mut add = |group: &str, name: &str| {
-            let name = (group.to_owned(), name.to_owned());
-            assert!(names.insert(name.clone()), "{name:?} is taken");
-        };
-        command.familiar.iter().for_each(|name| add("", name));
-        let group = command.group.map_or("", |group| group.names[0]);
-        command.names.iter().for_each(|name| add(group, name));
-        if let Some(group) = command.group
-            && groups.insert(group.names)
-        {
-            let all = group.names.iter().chain(group.familiar);
-            all.for_each(|name| add("", name));
-        }
-    }
-}
-
-#[test]
-fn permissions_follow_the_scheme() {
-    for command in commands() {
-        let node = command.permission;
-        let words = node.strip_prefix("souledit.").unwrap_or_default();
-        let valid = |c: char| c.is_ascii_lowercase() || c == '-';
-        assert!(
-            words
-                .split('.')
-                .all(|word| !word.is_empty() && word.chars().all(valid)),
-            "{node}"
-        );
-    }
-}
-
-#[test]
-fn defaults_are_valid_and_letters_unique() {
-    let player = Server::new("defaults");
-    for command in commands() {
-        let mut letters = BTreeSet::new();
-        for param in command.params {
-            if let Role::Default(text) = param.shape.role() {
-                assert!(param.shape.kind().unwrap().fits(text, &player), "{text}");
-            }
-            if let Some(letter) = param.shape.role().letter() {
-                assert!(letters.insert(letter), "{}: -{letter}", command.typed());
-            }
-        }
-    }
+fn commands_and_texts_are_complete() {
+    let context = Server::new("complete").own().clone();
+    // The core has texts as well.
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+    check_commands(COMMANDS, &Somebody::player(context), &ENGLISH, source);
 }
 
 #[test]
@@ -471,12 +330,12 @@ fn no_command_fails_on_random_lines() {
     ];
     let server = Server::new("random");
     let mut random = Rng::new(16);
-    for command in commands() {
+    for command in all(COMMANDS) {
         for _ in 0..500 {
             let line: String = (0..random.below(8))
-                .map(|_| pick(&mut random, &PIECES))
+                .filter_map(|_| random.pick(&PIECES).copied())
                 .collect();
-            crate::suggest(command, &line, &server);
+            suggest(command, &line, &server);
             if Reader::new(command.params, &line, &server).is_ok() {
                 server.run(command, &line);
             }

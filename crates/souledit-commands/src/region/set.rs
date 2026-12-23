@@ -4,26 +4,19 @@ use std::sync::Arc;
 
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
+use soulkit::arguments;
+use soulkit::command::Required;
 
-use crate::common::args::{Required, arguments};
 use crate::blocks::BlockPattern;
-use crate::{Command, SenderKind};
+use crate::{Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/set"],
-    familiar: &[],
-    permission: "souledit.region.set",
-    sender: SenderKind::Any,
-    text: "region.set",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/set"], "souledit.region.set", |given, call| {
         let region = call.region()?;
         let fill = Fill {
             shape: region.shape.clone(),
@@ -32,5 +25,6 @@ pub const COMMAND: Command = Command {
             shared: Arc::clone(&call.context()?.shared),
         };
         call.edit(region, Operation::Block(Box::new(fill)))
-    },
-};
+    })
+.text("region.set")
+.takes(Input::PARAMS);

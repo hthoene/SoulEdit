@@ -1,28 +1,22 @@
 //! `/range`: how far the brush in the hand reaches.
 
+use soulkit::arguments;
+use soulkit::command::Optional;
+use soulkit::command::kind::Whole;
+use soulkit::message::Message;
+
 use super::held::change;
-use crate::common::args::{Optional, arguments};
-use crate::common::kind::Whole;
-use crate::common::message::Message;
-use crate::{Command, SenderKind};
+use crate::{Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         blocks: Option<u32> = Optional(Whole(1_u32, 1_000)),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["range"],
-    familiar: &[],
-    permission: "souledit.brush.options.range",
-    sender: SenderKind::Player,
-    text: "brush.range",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["range"], "souledit.brush.options.range", |given, call| {
         let range = Input::read(given)?.blocks;
-        let most = call.settings.trace_range;
+        let most = call.settings.trace.max_range;
         if range.is_some_and(|range| range > most) {
             return Err(Message::new("common.out-of-range").arg(1).arg(most).into());
         }
@@ -31,5 +25,7 @@ pub const COMMAND: Command = Command {
             binding.range = range;
             Ok(())
         })
-    },
-};
+    })
+.text("brush.range")
+.takes(Input::PARAMS)
+.player();

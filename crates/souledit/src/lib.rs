@@ -2,13 +2,13 @@
 
 #![deny(unsafe_code)]
 
-mod common;
 mod input;
 mod outline;
 mod players;
 mod plugin;
 mod runtime;
 mod server;
+mod tables;
 mod world;
 
-soulshale_plugin::export_plugin!(concurrent plugin::SoulEdit);
+soulkit_server::sdk::export_plugin!(concurrent plugin::SoulEdit);

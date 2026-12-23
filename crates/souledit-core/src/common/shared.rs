@@ -3,6 +3,8 @@
 use std::ops::Range;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+pub use soulkit::message::Text;
+
 use super::memory::Memory;
 
 /// What the patterns, masks and expressions of one edit have in common.
@@ -21,15 +23,6 @@ pub struct Failure {
     pub at: Range<usize>,
     /// What is wrong there.
     pub what: Text,
-}
-
-/// A text of the language files with what stands for its `%s`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Text {
-    /// The key without the plugin's name.
-    pub key: &'static str,
-    /// What the `%s` stand for: names, numbers and typed text.
-    pub args: Vec<String>,
 }
 
 impl Shared {

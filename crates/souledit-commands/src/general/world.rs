@@ -1,25 +1,19 @@
 //! `//world`: lets commands work in another world.
 
-use crate::common::args::{Optional, arguments};
-use crate::common::kind::OneWorld;
-use crate::common::message::Message;
-use crate::{Command, Outcome, SenderKind};
+use soulkit::arguments;
+use soulkit::command::Optional;
+use soulkit::command::kind::OneWorld;
+use soulkit::message::Message;
+
+use crate::{Command, Outcome, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         world: Option<String> = Optional(OneWorld),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/world"],
-    familiar: &[],
-    permission: "souledit.world",
-    sender: SenderKind::Any,
-    text: "general.world",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/world"], "souledit.world", |given, call| {
         let world = Input::read(given)?.world;
         let answer = match &world {
             Some(id) => Message::new("general.world.set").arg(id.as_str()),
@@ -27,8 +21,9 @@ pub const COMMAND: Command = Command {
         };
         call.session.change(|session| session.world = world);
         Ok(Outcome::reply(answer))
-    },
-};
+    })
+.text("general.world")
+.takes(Input::PARAMS);
 
 #[cfg(test)]
 mod tests {
