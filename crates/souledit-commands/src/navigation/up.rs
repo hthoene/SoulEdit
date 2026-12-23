@@ -23,11 +23,12 @@ pub const COMMAND: Command = Command::with(&["up"], "souledit.navigation.up", |g
     let (room, from) = Room::here(call)?;
     // Glass has to fit below the feet.
     let highest = (from.y + input.distance).min(room.heights.end() + 1);
-    let above = (from.y + 1..=highest).map(|y| BlockPos { y, ..from });
+    let to = BlockPos { y: highest, ..from };
     // Whatever the feet are in, the head has to get through.
-    let way = above.take_while(|at| room.is_open(at.offset([0, 1, 0])));
-    let to = way.last();
-    let to = to.ok_or_else(|| Message::new("navigation.up.blocked"))?;
+    let mut way = from.y + 2..=highest + 1;
+    if highest <= from.y || !way.all(|y| room.is_open(BlockPos { y, ..from })) {
+        return Err(Message::new("navigation.up.blocked").into());
+    }
     let how = hold::chosen(call, input.flight, input.glass);
     hold::go(call, room, to, how)
 })

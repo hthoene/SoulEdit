@@ -289,6 +289,11 @@ def heights(server, tester):
     expect(server, (0, -58, 0), "glass")
     player.slowly("/undo")
     expect(server, (0, -58, 0), "air")
+    # The stone is in the way: the player stays.
+    start = len(player.heard)
+    player.slowly("/up 9")
+    assert "in the way" in " ".join(player.wait_for("chat", start))
+    assert not any(words[0] == "at" for _, words in player.heard[start:])
     goes("/ceil", -52)
     expect(server, (0, -53, 0), "glass")
     goes("/descend", -60)

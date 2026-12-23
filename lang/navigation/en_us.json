@@ -18,7 +18,7 @@
   "souledit.navigation.thru.too-thick": "There is no free place behind at most %s blocks of wall.",
   "souledit.navigation.unstuck.free": "You are not stuck.",
   "souledit.navigation.unstuck.help": "Gets you out of a block, to the next free place above.",
-  "souledit.navigation.up.blocked": "There is a block right above you.",
+  "souledit.navigation.up.blocked": "There is a block in the way above you.",
   "souledit.navigation.up.flag-f": "Keeps you there by flight, if you may fly.",
   "souledit.navigation.up.flag-g": "Keeps you there on a block of glass.",
   "souledit.navigation.up.help": "Takes you straight up and keeps you there."

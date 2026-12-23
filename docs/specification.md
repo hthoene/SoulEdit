@@ -960,7 +960,7 @@ Goes directly below the ceiling above, leaving `clearance` free blocks over the 
 
 > **`/up <distance> [-f] [-g]`** · `souledit.navigation.up` · common
 
-Goes straight up, at most to just below the first block in the way, then holds the player as `/ceil`. A block right above the head: message, no move. The glass is only placed in air and is one history entry. The player goes once it is there; if it may not be placed (protection, limits), they stay where they are and are told why.
+Goes straight up, at most to right above the highest block of the world, then holds the player as `/ceil`. A block in the way before that: message, no move. The glass is only placed in air and is one history entry. The player goes once it is there; if it may not be placed (protection, limits), they stay where they are and are told why.
 
 > **`/thru`** · `souledit.navigation.thru` · common
 
@@ -1144,7 +1144,6 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `//size` of very large round, polygonal and convex shapes: estimated, because counting would hold up the tick.
 - `convex` with points in one line or plane: one block thick, because hardly any block centre lies exactly on it.
 - `/unstuck`: the nearest free place above, not the highest of the column.
-- `/up` with a block in the way: as far as there is room, instead of not at all.
 - `/up` and `/ceil` where the glass may not be placed: the player stays, instead of falling from up there.
 - `//hollow 0`: the same as 1.
 - `//revolve` leaves out air, and the later copy wins where two overlap.

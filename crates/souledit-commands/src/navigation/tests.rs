@@ -136,7 +136,10 @@ fn glass_or_flight_keeps_who_went_up() {
 
     column(&mut server, &[74], "stone");
     assert_eq!(glass(&server, "/ceil"), [10, 72, -5]);
-    assert_eq!(glass(&server, "/up 20"), [10, 72, -5]);
+    assert_eq!(glass(&server, "/up 8"), [10, 72, -5]);
+    for line in ["/up 9", "/up 20", "/up 4000"] {
+        assert!(go(&server, line).unwrap_err().contains("in the way"));
+    }
     assert_eq!(glass(&server, "/ceil 7"), [10, 65, -5]);
     assert!(go(&server, "/ceil 8").unwrap_err().contains("too low"));
     server.configure("navigation.hold = \"flight\"");
@@ -151,5 +154,5 @@ fn glass_or_flight_keeps_who_went_up() {
     assert!(!server.flies.get());
     assert_eq!(go(&server, "/up 3 -g"), Ok([10, 67, -5]));
     column(&mut server, &[66], "stone");
-    assert!(go(&server, "/up 1").unwrap_err().contains("right above"));
+    assert!(go(&server, "/up 1").unwrap_err().contains("in the way"));
 }
