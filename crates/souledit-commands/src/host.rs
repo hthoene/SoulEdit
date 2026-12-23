@@ -3,32 +3,22 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
+use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::state::StateTable;
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
 use souledit_core::op::{EntityOperation, Operation, TreePlanner};
 use souledit_core::trace::Sight;
+use soulkit::command::{self, Caller, Fault, Sender};
+use soulkit::message::Message;
 
-use crate::Command;
-use crate::common::caller::Caller;
-use crate::common::config::Problem;
-use crate::common::fault::Fault;
-use crate::common::message::Message;
 use crate::mobs::MobKinds;
-use crate::session::Sender;
+use crate::{Command, SoulEdit};
 
 /// The server as the sender of a command sees it. No answer may wait for a file or a world.
-pub trait Host: Caller {
-    /// Which build runs where.
-    fn about(&self) -> About;
-
-    /// Whether the sender has a permission.
-    fn may(&self, node: &str) -> bool;
-
-    /// The id of the world the sender is in; `None` for the console.
-    fn world(&self) -> Option<String>;
-
+pub trait Host: Caller<SoulEdit> {
     /// Milliseconds on a clock that never goes back.
     fn now_ms(&self) -> u64;
 
@@ -61,18 +51,12 @@ pub trait Host: Caller {
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
 
-    /// The online player with a name.
-    fn player(&self, name: &str) -> Option<Sender>;
-
     /// How many edits of a sender wait behind the running one.
     fn waiting(&self, whose: Sender) -> usize;
 
     /// Ends the running edit of a sender and drops those that wait behind it. Answers how many
     /// it dropped, `None` if nothing was running.
     fn cancel(&self, whose: Sender) -> Option<usize>;
-
-    /// Reads the texts an admin has changed. Touches files, so only for [`Outcome::Later`].
-    fn reload_texts(&self) -> Vec<Problem>;
 }
 
 /// Something the game has a list of.
@@ -84,15 +68,15 @@ pub enum Registry {
     Items,
 }
 
-/// Which build of the plugin runs on which server.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct About {
-    /// The plugin's version.
-    pub version: &'static str,
-    /// The build's format: native or WASM.
-    pub format: &'static str,
-    /// Name and version of the server.
-    pub server: String,
+/// What the server knows by name.
+#[derive(Clone, Debug)]
+pub struct Tables {
+    /// The block states.
+    pub states: Arc<StateTable>,
+    /// The biomes.
+    pub biomes: Arc<BiomeTable>,
+    /// The ids of all kinds of entities.
+    pub entity_types: Arc<[Box<str>]>,
 }
 
 /// What a command wants to happen.
@@ -221,24 +205,28 @@ pub type Answer = Result<Outcome, Failure>;
 /// Why a command does nothing.
 #[derive(Clone, Debug)]
 pub enum Failure {
-    /// Something is wrong with the typed line.
-    Typed(Fault),
-    /// Something else is wrong; the message says what to do.
-    Refused(Message),
+    /// Something is wrong; the player is told what.
+    Wrong(command::Failure),
     /// The player has to confirm it first; the message says why.
     Confirm(Message),
     /// Another command shall run instead, which the player has confirmed.
     Confirmed(&'static Command, String),
 }
 
+impl From<command::Failure> for Failure {
+    fn from(failure: command::Failure) -> Self {
+        Self::Wrong(failure)
+    }
+}
+
 impl From<Fault> for Failure {
     fn from(fault: Fault) -> Self {
-        Self::Typed(fault)
+        Self::Wrong(fault.into())
     }
 }
 
 impl From<Message> for Failure {
     fn from(message: Message) -> Self {
-        Self::Refused(message)
+        Self::Wrong(message.into())
     }
 }

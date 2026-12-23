@@ -1,18 +1,11 @@
 //! `/brush none`: the item in the hand is no brush any more.
 
-use super::held;
-use crate::common::message::Message;
-use crate::{Command, Outcome, SenderKind};
+use soulkit::message::Message;
 
-pub const COMMAND: Command = Command {
-    group: Some(&super::GROUP),
-    names: &["none", "unbind"],
-    familiar: &["none"],
-    permission: "souledit.brush.none",
-    sender: SenderKind::Player,
-    text: "brush.none",
-    params: &[],
-    run: |_, call| {
+use super::held;
+use crate::{Command, Outcome, };
+
+pub const COMMAND: Command = Command::with(&["none", "unbind"], "souledit.brush.none", |_, call| {
         let item = held::item(call)?;
         let bound = call
             .session
@@ -22,5 +15,8 @@ pub const COMMAND: Command = Command {
         } else {
             Message::new("brush.none-held")
         }))
-    },
-};
+    })
+.within(&super::GROUP)
+.text("brush.none")
+.player()
+.familiar(&["none"]);

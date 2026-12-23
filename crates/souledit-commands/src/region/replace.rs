@@ -5,28 +5,21 @@ use std::sync::Arc;
 use souledit_core::mask::MaskPlan;
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
+use soulkit::arguments;
+use soulkit::command::{Ignored, Or, Required};
 
-use crate::common::args::{Ignored, Or, Required, arguments};
 use crate::blocks::{BlockMask, BlockPattern};
-use crate::{Command, SenderKind};
+use crate::{Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         mask: MaskPlan = Or(BlockMask, "#existing"),
         pattern: Box<dyn Pattern> = Required(BlockPattern),
         _force: () = Ignored('f'),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/replace", "/re", "/rep"],
-    familiar: &[],
-    permission: "souledit.region.replace",
-    sender: SenderKind::Any,
-    text: "region.replace",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/replace", "/re", "/rep"], "souledit.region.replace", |given, call| {
         let region = call.region()?;
         let input = Input::read(given)?;
         let context = call.context()?;
@@ -37,5 +30,6 @@ pub const COMMAND: Command = Command {
             shared: Arc::clone(&context.shared),
         };
         call.edit(region, Operation::Block(Box::new(fill)))
-    },
-};
+    })
+.text("region.replace")
+.takes(Input::PARAMS);

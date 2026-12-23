@@ -6,9 +6,9 @@ use souledit_core::clipboard::{Clipboard, Copy, HeldClipboard, Missing};
 use souledit_core::engine::Summary;
 use souledit_core::mask::MaskPlan;
 use souledit_core::pattern::Pattern;
+use soulkit::message::{Message, Tone};
 
 use super::{air, not_yet};
-use crate::common::message::{Message, Tone};
 use crate::edit::{self, Region, grouped};
 use crate::limits::Limit;
 use crate::session::Slot;

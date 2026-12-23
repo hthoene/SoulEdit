@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 use std::{fs, io};
 
 use souledit_core::history::{self, Folder, HistoryError, WeakHistory};
+use soulkit::files;
 
 use super::{Sender, Session};
 
@@ -65,14 +66,6 @@ enum FileState {
     Same,
     /// The session is newer.
     Changed,
-    /// The session is newer, and somebody will save it.
-    Planned,
-}
-
-impl FileState {
-    const fn is_newer(self) -> bool {
-        matches!(self, Self::Changed | Self::Planned)
-    }
 }
 
 impl Slot {
@@ -119,15 +112,9 @@ impl Slot {
         change(&mut state.session)
     }
 
-    /// Whether the caller has to see to it that the session is saved soon. Answers `true` once
-    /// until it has been saved.
-    pub fn plan_saving(&self) -> bool {
-        let mut state = self.state();
-        let wanted = state.file == FileState::Changed && self.is_stored();
-        if wanted {
-            state.file = FileState::Planned;
-        }
-        wanted
+    /// Whether the session has to be saved.
+    pub fn is_unsaved(&self) -> bool {
+        self.is_stored() && self.state().file == FileState::Changed
     }
 
     /// Whether a click with a brush at this tick is not a part of the one before: clients report
@@ -271,7 +258,7 @@ impl Sessions {
             Err(error) => {
                 drop(state);
                 if error.kind() == ErrorKind::InvalidData {
-                    fs::rename(&path, path.with_extension("json.damaged"))?;
+                    files::put_aside(&path)?;
                 }
                 Err(error)
             }
@@ -283,21 +270,15 @@ impl Sessions {
         let _file = slot.file.lock().unwrap_or_else(PoisonError::into_inner);
         let json = {
             let mut state = slot.state();
-            if !state.file.is_newer() || !slot.is_stored() {
+            if state.file != FileState::Changed || !slot.is_stored() {
                 return Ok(());
             }
             state.file = FileState::Same;
             serde_json::to_vec(&state.session)
         };
-        let folder = self.folder.join(slot.name());
-        let path = folder.join(FILE);
-        let written = json.map_err(io::Error::from).and_then(|json| {
-            fs::create_dir_all(&folder)?;
-            // The old file stays whole until the new one is.
-            let part = path.with_extension("part");
-            fs::write(&part, json)?;
-            fs::rename(&part, &path)
-        });
+        let path = self.folder.join(slot.name()).join(FILE);
+        let written = json.map_err(io::Error::from);
+        let written = written.and_then(|json| files::write(&path, &json));
         if written.is_err() {
             slot.state().file = FileState::Changed;
         }
@@ -325,7 +306,7 @@ impl Sessions {
         let mut slots = self.write();
         let state = slot.state();
         let has_clipboard = state.session.clipboard().is_some();
-        if !state.online && !state.file.is_newer() && !has_clipboard {
+        if !state.online && state.file != FileState::Changed && !has_clipboard {
             drop(state);
             slots.remove(&sender);
         }
@@ -342,7 +323,7 @@ impl Sessions {
             }
             state.session.set_clipboard(None);
             // Whoever saves it forgets it then.
-            state.file.is_newer()
+            state.file == FileState::Changed
         });
     }
 
@@ -356,11 +337,17 @@ impl Sessions {
         }
     }
 
-    /// Saves all sessions; answers with the errors.
-    pub fn save_all(&self) -> Vec<io::Error> {
+    /// Saves all sessions that have changed; answers with the last error.
+    pub fn save_all(&self) -> io::Result<()> {
         let slots: Vec<_> = self.read().values().cloned().collect();
-        let saved = slots.iter().map(|slot| self.save(slot));
-        saved.filter_map(Result::err).collect()
+        let mut result = Ok(());
+        for slot in slots {
+            // One that fails keeps none of the others from being saved.
+            if let Err(error) = self.save(&slot) {
+                result = Err(error);
+            }
+        }
+        result
     }
 
     /// Deletes what nobody has used for `keep` before `now`, and what command blocks and entities
@@ -433,7 +420,7 @@ mod tests {
     const KEEP: Duration = Duration::from_hours(14 * 24);
 
     fn sessions(name: &str) -> Sessions {
-        Sessions::new(crate::common::testing::folder(name).join("sessions"))
+        Sessions::new(soulkit::testing::folder(name).join("sessions"))
     }
 
     fn join(sessions: &Sessions, now: SystemTime) -> Arc<Slot> {
@@ -456,13 +443,12 @@ mod tests {
             offset: [0, 5, 0],
         };
         let slot = join(&sessions, now);
-        assert!(!slot.plan_saving());
+        assert!(!slot.is_unsaved());
         slot.change(|session| {
             session.placement = placement;
             session.fast = true;
         });
-        assert!(slot.plan_saving());
-        assert!(!slot.plan_saving(), "one promise is enough");
+        assert!(slot.is_unsaved());
         leave(&sessions, now);
         assert_eq!(sessions.count(), 0);
 
@@ -614,10 +600,10 @@ mod tests {
         for x in 0..1_000 {
             let slot = sessions.get(Sender::Block(0, [x, 0, 0]));
             slot.change(|session| session.change_limit = Some(5));
-            assert!(!slot.plan_saving());
+            assert!(!slot.is_unsaved());
         }
         assert!(sessions.count() <= MAX_OTHERS);
-        assert!(sessions.save_all().is_empty());
+        assert!(sessions.save_all().is_ok());
         assert!(!sessions.folder().exists());
     }
 }

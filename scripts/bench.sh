@@ -5,4 +5,4 @@ set -euo pipefail
 . "$(dirname "$0")/env.sh"
 
 cargo bench --locked --workspace --benches
-python3 scripts/server.py measure "${@:-$ID version}"
+python3 scripts/server.py measure "${@:-$(python3 scripts/project.py id) version}"

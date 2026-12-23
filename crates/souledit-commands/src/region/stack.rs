@@ -1,16 +1,17 @@
 //! `//stack`: repeats the content of the region.
 
 use souledit_core::mask::MaskPlan;
+use soulkit::arguments;
+use soulkit::command::{Or, Setting, Switch};
+use soulkit::command::kind::Offset;
 
 use super::copies::{COUNT, Order, put};
-use crate::Command;
+use crate::{Command, SoulEdit};
 use crate::blocks::BlockMask;
-use crate::common::args::{Or, Setting, Switch, arguments};
-use crate::common::kind::Offset;
 
 arguments! {
     #[allow(clippy::struct_excessive_bools, reason = "independent flags of a command")]
-    struct Input {
+    struct Input for SoulEdit {
         count: u32 = Or(COUNT, "1"),
         offset: [i32; 3] = Or(Offset, "me"),
         select: bool = Switch('s'),
@@ -22,7 +23,7 @@ arguments! {
     }
 }
 
-pub const COMMAND: Command = Command::new(&["/stack"], "souledit.region.stack", |given, call| {
+pub const COMMAND: Command = Command::with(&["/stack"], "souledit.region.stack", |given, call| {
     let region = call.region()?;
     let input = Input::read(given)?;
     let size = if input.blocks {

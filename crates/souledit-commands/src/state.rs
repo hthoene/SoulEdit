@@ -2,22 +2,24 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use souledit_core::engine::Memory;
+use soulkit::command::Sender;
+use soulkit::command::spec::{Familiar, Roots, Slashes, all, roots};
+use soulkit::config::Current;
+use soulkit::files::Problem;
 
-use crate::common::config::Problem;
-use crate::common::spec::{Familiar, Root, roots};
-use crate::session::{Sender, Sessions, Slot};
-use crate::settings::Settings;
-use crate::{Handler, commands};
+use crate::session::{Sessions, Slot};
+use crate::settings::{FILE, Settings};
+use crate::{COMMANDS, Handler, SoulEdit};
 
 /// Settings and sessions.
 #[derive(Debug)]
 pub struct State {
     folder: PathBuf,
-    settings: RwLock<Arc<Settings>>,
+    settings: Current<Settings>,
     /// The sessions of all senders.
     pub sessions: Sessions,
     /// The memory of all clipboards.
@@ -28,14 +30,14 @@ impl State {
     /// Reads the settings from the plugin's folder. Wrong values keep their defaults. Touches
     /// files. `clipboard_bytes` is the memory for all clipboards unless the settings name one.
     pub fn open(folder: PathBuf, clipboard_bytes: usize) -> (Self, Vec<Problem>) {
-        let (settings, problems) = Settings::load(&folder);
-        let clipboard_bytes = match settings.clipboard_mb {
+        let (settings, problems) = Current::<Settings>::open(folder.join(FILE));
+        let clipboard_bytes = match settings.get().clipboard.memory_mb {
             0 => clipboard_bytes,
             mb => (mb as usize).saturating_mul(1 << 20),
         };
         let state = Self {
             clipboards: Arc::new(Memory::new(clipboard_bytes)),
-            settings: RwLock::new(Arc::new(settings)),
+            settings,
             sessions: Sessions::new(folder.join("sessions")),
             folder,
         };
@@ -44,19 +46,12 @@ impl State {
 
     /// The settings as they are now. Whoever keeps them does not see later changes.
     pub fn settings(&self) -> Arc<Settings> {
-        Arc::clone(&self.settings.read().unwrap_or_else(PoisonError::into_inner))
+        self.settings.get()
     }
 
     /// Reads the settings again. If anything is wrong, the old ones stay. Touches files.
     pub fn reload(&self) -> Vec<Problem> {
-        let (settings, problems) = Settings::load(&self.folder);
-        if problems.is_empty() {
-            *self
-                .settings
-                .write()
-                .unwrap_or_else(PoisonError::into_inner) = Arc::new(settings);
-        }
-        problems
+        self.settings.reload()
     }
 
     /// Lets go of the clipboards of absent players once the clipboards take half of their memory.
@@ -72,17 +67,17 @@ impl State {
     }
 
     /// The first words to register, without the slash the player types.
-    pub fn roots(&self) -> std::collections::BTreeMap<String, Root<Handler>> {
-        let familiar = if self.settings().familiar_names {
+    pub fn roots(&self) -> Roots<SoulEdit, Handler> {
+        let familiar = if self.settings().commands.familiar_names {
             Familiar::With
         } else {
             Familiar::Without
         };
-        roots(commands(), familiar)
+        roots(all(COMMANDS), familiar, Slashes::OneOrTwo)
     }
 
     fn keep(&self) -> Duration {
-        Duration::from_hours(24 * u64::from(self.settings().keep_days))
+        Duration::from_hours(24 * u64::from(self.settings().session.keep_days))
     }
 
     /// Reads the file of a session. Touches files.

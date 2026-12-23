@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
 """The conventions no other tool checks (docs/CONVENTIONS.md). Prints every violation."""
 
+import json
+import pathlib
 import re
 import sys
 import tomllib
 
-from project import ID, LOCKED, ROOT, run
+from project import ID, LOCKED, PLUGIN, ROOT, run
 
 MAX_LINES = 1500
-NATIVE_TARGETS = [
-    "x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-gnu",
-    "x86_64-pc-windows-msvc",
-    "x86_64-apple-darwin",
-    "aarch64-apple-darwin",
-]
+# The one file that may ask for the target.
+TARGET_FILE = "crates/soulkit-server/src/target.rs"
 # Traces of code, texts or data that is not ours.
 FOREIGN = re.compile(
     r"com\.sk89q|com\.fastasyncworldedit|com\.plotsquared|net\.minecraft\.|org\.bukkit"
@@ -22,6 +19,30 @@ FOREIGN = re.compile(
     re.IGNORECASE,
 )
 FOREIGN_FILES = (".java", ".class", ".jar", ".kt")
+# The library knows no plugin; in the repository of a plugin there is no library.
+PLUGINS = re.compile(r"soul(edit|guard|plots)", re.IGNORECASE)
+LIBRARY = "crates/soulkit"
+# The same in every repository. SoulKit has the originals.
+SHARED = [
+    ".shellcheckrc",
+    "clippy.toml",
+    "deny.toml",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    "scripts/bundle.py",
+    "scripts/env.sh",
+    "scripts/lint.py",
+    "scripts/package.sh",
+    "scripts/project.py",
+]
+CONVENTIONS = "docs/CONVENTIONS.md"
+NATIVE_TARGETS = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
 
 problems = []
 
@@ -34,21 +55,14 @@ def check_source(path, text):
     lines = text.splitlines()
     if len(lines) > MAX_LINES:
         problem(path, f"{len(lines)} lines, at most {MAX_LINES}")
-    in_exec = "/common/exec/" in path
-    in_common = "/common/" in path
     for number, line in enumerate(lines, 1):
         where = f"{path}:{number}"
-        if re.search(r"target_arch|target_family|wasm32|cfg.*\bwasi\b", line) and not in_exec:
-            problem(where, "only common/exec may depend on the target")
+        if re.search(r"target_arch|target_family|wasm32|cfg.*\bwasi\b", line) and path != TARGET_FILE:
+            problem(where, "only soulkit-server may depend on the target")
         if re.match(r"\s*#!\[(allow|expect)", line):
             problem(where, "allow lints at the smallest place, not for a whole file")
-        if in_common:
-            # The common part of another crate of this workspace is common too.
-            rest = re.sub(rf"\b{ID}_\w+::common\b", "", line)
-            if ID in rest.lower():
-                problem(where, "files below common/ do not know the plugin")
-            if re.search(r"\bcrate::(?!common\b|Command\b)", rest):
-                problem(where, "files below common/ import only common and outside crates")
+        if path.startswith(LIBRARY) and PLUGINS.search(line):
+            problem(where, "the library knows no plugin")
 
 
 def check_files():
@@ -69,18 +83,18 @@ def check_files():
 
 
 def check_manifests():
-    for manifest in sorted(ROOT.glob("crates/*/Cargo.toml")):
+    for manifest in sorted([*ROOT.glob("crates/*/Cargo.toml"), *ROOT.glob("examples/*/Cargo.toml")]):
         crate = tomllib.loads(manifest.read_text())
         where = manifest.relative_to(ROOT)
         if crate.get("lints") != {"workspace": True}:
             problem(where, "needs `[lints] workspace = true`")
         if crate["package"].get("license") != {"workspace": True}:
             problem(where, "needs `license.workspace = true`")
-        if crate["package"]["name"] in (f"{ID}-core", f"{ID}-commands"):
+        if re.search(r"^soulkit|-(core|commands)$", crate["package"]["name"]):
             if "#![forbid(unsafe_code)]" not in (manifest.parent / "src/lib.rs").read_text():
-                problem(where, "core and commands declare `#![forbid(unsafe_code)]`")
-    if tomllib.loads((ROOT / "package/wasm-plugin.toml").read_text())["id"] != ID:
-        problem("package/wasm-plugin.toml", "another id than package/plugin.toml")
+                problem(where, "needs `#![forbid(unsafe_code)]` in src/lib.rs")
+    if tomllib.loads((PLUGIN / "package/wasm-plugin.toml").read_text())["id"] != ID:
+        problem(PLUGIN.relative_to(ROOT) / "package/wasm-plugin.toml", "another id than plugin.toml")
     abi = [p["source"] for p in LOCKED if p["name"] == "soulshale-abi"]
     if len(abi) != 1:
         problem("Cargo.lock", f"SDK and WASM guest name different Soulshale commits: {abi}")
@@ -104,8 +118,28 @@ def check_native_tree():
         problem("wasm32-wasip2", "the check of the native tree no longer recognises WASM crates")
 
 
+def first_part(folder):
+    """The conventions that hold for every repository."""
+    return (folder / CONVENTIONS).read_text().split("\n# Part 1", 1)[-1].split("\n# Part 2", 1)[0]
+
+
+def check_shared():
+    """The shared files equal those of the SoulKit commit this repository builds with."""
+    if not any(p["name"] == "soulkit" and "source" in p for p in LOCKED):
+        return
+    metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version=1"))
+    manifest = next(p["manifest_path"] for p in metadata["packages"] if p["name"] == "soulkit")
+    original = pathlib.Path(manifest).parents[2]
+    for path in SHARED:
+        if (ROOT / path).read_bytes() != (original / path).read_bytes():
+            problem(path, f"differs from {original / path}")
+    if first_part(ROOT) != first_part(original):
+        problem(CONVENTIONS, f"part 1 differs from {original / CONVENTIONS}")
+
+
 check_files()
 check_manifests()
 check_native_tree()
+check_shared()
 print("\n".join(problems))
 sys.exit(bool(problems))

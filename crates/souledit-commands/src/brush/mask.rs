@@ -1,26 +1,20 @@
 //! `/mask`: limits the brush in the hand to some blocks.
 
+use soulkit::arguments;
+use soulkit::command::Optional;
+use soulkit::message::Message;
+
 use super::held::change;
 use crate::blocks::{BlockMask, Later};
-use crate::common::args::{Optional, arguments};
-use crate::common::message::Message;
-use crate::{Command, SenderKind};
+use crate::{Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         mask: Option<String> = Optional(Later(BlockMask)),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["mask"],
-    familiar: &[],
-    permission: "souledit.brush.options.mask",
-    sender: SenderKind::Player,
-    text: "brush.mask",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["mask"], "souledit.brush.options.mask", |given, call| {
         let mask = Input::read(given)?.mask;
         let done = match &mask {
             Some(mask) => Message::new("brush.mask.set").arg(mask.clone()),
@@ -30,5 +24,7 @@ pub const COMMAND: Command = Command {
             binding.mask = mask;
             Ok(())
         })
-    },
-};
+    })
+.text("brush.mask")
+.takes(Input::PARAMS)
+.player();

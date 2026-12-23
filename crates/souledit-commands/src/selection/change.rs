@@ -2,11 +2,11 @@
 
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::{Click, Selection, SelectionError, SelectionKind, Sides};
+use soulkit::command::direction::Direction;
+use soulkit::command::kind::Whole;
+use soulkit::message::Message;
 
 use super::fuzzy;
-use crate::common::direction::Direction;
-use crate::common::kind::Whole;
-use crate::common::message::Message;
 use crate::edit::grouped;
 use crate::limits::Limit;
 use crate::session::{Which, explain_selection};

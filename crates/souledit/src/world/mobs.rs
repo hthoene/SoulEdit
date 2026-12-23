@@ -1,8 +1,8 @@
 //! What the entities of this server are.
 
 use souledit_commands::mobs::{MobKind, MobKinds};
-use soulshale_plugin::abi::data::mob_category;
-use soulshale_plugin::{Key, raw};
+use soulkit_server::sdk::abi::data::mob_category;
+use soulkit_server::sdk::{Key, raw};
 
 /// Asks the server's registry.
 #[derive(Clone, Copy, Debug)]

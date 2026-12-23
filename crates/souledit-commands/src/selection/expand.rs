@@ -1,34 +1,24 @@
 //! `//expand`: moves sides of the selection outwards.
 
 use souledit_core::common::shape::Sides;
+use soulkit::arguments;
+use soulkit::command::{Caller, Fault, Kind, Offers, Optional, Required};
+use soulkit::command::direction::Direction;
+use soulkit::command::kind::{Diagonals, Directions, Whole};
+use soulkit::message::Message;
 
 use super::change::{FARTHEST, reshape, together, towards};
-use crate::common::args::{Optional, Required, arguments};
-use crate::common::caller::Caller;
-use crate::common::direction::Direction;
-use crate::common::fault::Fault;
-use crate::common::kind::{Diagonals, Directions, Kind, Whole};
-use crate::common::message::Message;
-use crate::common::suggest::Offers;
-use crate::{Command, SenderKind};
+use crate::{Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         amount: Amount = Required(BlocksOrVert),
         reverse: Option<i32> = Optional(Blocks("selection.expand.negative")),
         directions: Option<Vec<Direction>> = Optional(Directions(Diagonals::Yes)),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/expand"],
-    familiar: &[],
-    permission: "souledit.selection.expand",
-    sender: SenderKind::Any,
-    text: "selection.expand",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/expand"], "souledit.selection.expand", |given, call| {
         let input = Input::read(given)?;
         let done = Message::new("selection.expand.done");
         let Amount::Blocks(amount) = input.amount else {
@@ -48,8 +38,9 @@ pub const COMMAND: Command = Command {
         let directions = towards(call, input.directions)?;
         let sides = together(&directions, |to| Sides::expand(to, amount, reverse));
         reshape(call, done, |selection| selection.resize(&sides))
-    },
-};
+    })
+.text("selection.expand")
+.takes(Input::PARAMS);
 
 /// How far the sides move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,10 +55,10 @@ enum Amount {
 #[derive(Clone, Copy, Debug)]
 struct BlocksOrVert;
 
-impl Kind for BlocksOrVert {
+impl Kind<SoulEdit> for BlocksOrVert {
     type Value = Amount;
 
-    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<Amount, Fault> {
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<Amount, Fault> {
         if text.eq_ignore_ascii_case("vert") {
             return Ok(Amount::Vert);
         }
@@ -75,7 +66,7 @@ impl Kind for BlocksOrVert {
         Kind::parse(&blocks, text, caller).map(Amount::Blocks)
     }
 
-    fn suggest(&self, _: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, _: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         offers.add("vert");
     }
 
@@ -90,23 +81,23 @@ pub struct Blocks(pub &'static str);
 
 const RANGE: Whole<i32> = Whole(0, FARTHEST);
 
-impl Kind for Blocks {
+impl Kind<SoulEdit> for Blocks {
     type Value = i32;
 
-    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<i32, Fault> {
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<i32, Fault> {
         if text.starts_with('-') && self.fits(text, caller) {
             return Err(Fault::all(text, Message::new(self.0)));
         }
         Kind::parse(&RANGE, text, caller)
     }
 
-    fn suggest(&self, _: &dyn Caller, _: &mut Offers<'_>) {}
+    fn suggest(&self, _: &dyn Caller<SoulEdit>, _: &mut Offers<'_>) {}
 
     fn explain(&self) -> Message {
-        Kind::explain(&RANGE)
+        Kind::<SoulEdit>::explain(&RANGE)
     }
 
-    fn fits(&self, text: &str, caller: &dyn Caller) -> bool {
+    fn fits(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> bool {
         Kind::fits(&RANGE, text, caller)
     }
 }

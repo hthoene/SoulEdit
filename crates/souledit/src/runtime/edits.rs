@@ -11,11 +11,11 @@ use souledit_core::common::state::StateSet;
 use souledit_core::common::storage::Folder;
 use souledit_core::engine::{End, Failure, Memory, SessionId, Sessions, Settings, Summary};
 use souledit_core::world::WorldError;
-use soulshale_plugin::{Ctx, Owner, WorldHandle, error, scheduler};
+use soulkit_server::sdk::{Ctx, Owner, WorldHandle, error, scheduler};
 
 use super::world::{Message, Over, WorldEdits};
 use super::{Listener, Order, Start, Work};
-use crate::common::exec::Background;
+use soulkit_server::Background;
 
 /// The longest that a stop waits for running jobs.
 const STOP_WAIT: Duration = Duration::from_secs(2);

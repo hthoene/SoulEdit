@@ -2,33 +2,22 @@
 
 use souledit_core::common::shape::{Selection, SelectionKind};
 use souledit_core::mask;
+use soulkit::arguments;
+use soulkit::command::{Caller, Fault, Kind, Offers, Optional, Switch};
+use soulkit::message::{Click, Message, Tone};
 
 use crate::blocks::BlockMask;
-use crate::common::args::{Optional, Switch, arguments};
-use crate::common::caller::Caller;
-use crate::common::fault::Fault;
-use crate::common::kind::Kind;
-use crate::common::message::{Click, Message, Tone};
-use crate::common::suggest::Offers;
 use crate::session::Selections;
-use crate::{Command, Outcome, SenderKind};
+use crate::{Command, Outcome, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         shape: Option<Chosen> = Optional(OneShape),
         default: bool = Switch('d'),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/sel", ";", "/desel", "/deselect"],
-    familiar: &[],
-    permission: "souledit.selection.sel",
-    sender: SenderKind::Any,
-    text: "selection.sel",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/sel", ";", "/desel", "/deselect"], "souledit.selection.sel", |given, call| {
         let input = Input::read(given)?;
         let world = call.world()?;
         let kind = call.session.change(|session| {
@@ -52,8 +41,9 @@ pub const COMMAND: Command = Command {
             lines.push(Message::new("selection.sel.default").arg(kind.name()));
         }
         Ok(Outcome::Reply(lines))
-    },
-};
+    })
+.text("selection.sel")
+.takes(Input::PARAMS);
 
 /// A kind of selections by its name; `fuzzy` may carry a mask.
 #[derive(Clone, Copy, Debug)]
@@ -81,10 +71,10 @@ impl Chosen {
     }
 }
 
-impl Kind for OneShape {
+impl Kind<SoulEdit> for OneShape {
     type Value = Chosen;
 
-    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<Chosen, Fault> {
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<Chosen, Fault> {
         if let Some((name, mask)) = text.split_at_checked(FUZZY.len())
             && name.eq_ignore_ascii_case(FUZZY)
         {
@@ -109,9 +99,9 @@ impl Kind for OneShape {
             })
     }
 
-    fn suggest(&self, caller: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         if let Some(typed) = offers.typed.strip_prefix(FUZZY)
-            && let Some(context) = caller.context()
+            && let Some(context) = caller.own().as_ref()
         {
             let found = mask::suggest(typed, context);
             offers.from(FUZZY.len() + found.from);

@@ -10,7 +10,7 @@ use souledit_core::common::shape::{
     PolygonSelection, Selection, SelectionError, SelectionKind, Shape, SphereSelection,
 };
 
-use crate::common::message::Message;
+use soulkit::message::Message;
 
 /// The selections of a session by the ids of their worlds.
 #[derive(Clone, Debug, Serialize, Deserialize)]

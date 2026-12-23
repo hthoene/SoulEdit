@@ -7,10 +7,10 @@ use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::state::{Fact, StateSet};
 use souledit_core::mask::MaskPlan;
 use souledit_core::pattern::Pattern;
+use soulkit::command::kind::Whole;
+use soulkit::message::{Message, Tone};
 
 use crate::clipboard::{air, not_yet};
-use crate::common::kind::Whole;
-use crate::common::message::{Message, Tone};
 use crate::edit::{self, Region};
 use crate::session::explain_selection;
 use crate::{Answer, Call, Failure, Outcome, Tell};

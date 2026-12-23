@@ -8,15 +8,19 @@ use souledit_core::common::shape::{Cylinder, Shape};
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::named::SetBiome;
 
+use soulkit::arguments;
+use soulkit::command::{Or, Required, Switch};
+use soulkit::command::kind::SIZE;
+
 use super::shape::{BrushShape, RADIUS, SHAPE, whole};
 use super::{Brush, binds, checked_size};
 use crate::blocks::OneBiome;
-use crate::common::args::{Or, Required, Switch, arguments};
-use crate::common::kind::SIZE;
 use souledit_core::common::pos::BlockBox;
 
+use crate::SoulEdit;
+
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         shape: BrushShape = Required(SHAPE),
         radius: f64 = Or(SIZE, "5"),
         biome: BiomeId = Required(OneBiome),

@@ -1,27 +1,20 @@
 //! `//limit`: how many blocks an edit of this session may change.
 
-use crate::common::args::{Optional, arguments};
-use crate::common::fault::Fault;
-use crate::common::kind::Whole;
-use crate::common::message::Message;
+use soulkit::arguments;
+use soulkit::command::{Fault, Optional};
+use soulkit::command::kind::Whole;
+use soulkit::message::Message;
+
 use crate::limits::{Limit, UNLIMITED};
-use crate::{Command, Outcome, SenderKind};
+use crate::{Command, Outcome, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         blocks: Option<i64> = Optional(Whole(-1, i64::MAX)),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/limit"],
-    familiar: &[],
-    permission: "souledit.limit",
-    sender: SenderKind::Any,
-    text: "general.limit",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/limit"], "souledit.limit", |given, call| {
         let own = Input::read(given)?
             .blocks
             .map(|blocks| u64::try_from(blocks).unwrap_or(UNLIMITED));
@@ -35,8 +28,9 @@ pub const COMMAND: Command = Command {
             UNLIMITED => Message::new("general.limit.none"),
             blocks => Message::new("general.limit.set").arg(blocks),
         }))
-    },
-};
+    })
+.text("general.limit")
+.takes(Input::PARAMS);
 
 #[cfg(test)]
 mod tests {

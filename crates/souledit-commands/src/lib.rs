@@ -2,12 +2,12 @@
 //! the server, so everything here is tested without one.
 //!
 //! A new command is one file in the folder of its area plus its name in the `area!` list there.
-//! It is described with [`Command::new`](CommandSpec::new), its texts go into `lang/<area>/`.
+//! It is described with [`Command::with`](soulkit::command::Command::with), its texts go into
+//! `lang/<area>/`.
 
 #![forbid(unsafe_code)]
 
 pub mod blocks;
-pub mod common;
 pub mod edit;
 mod host;
 pub mod limits;
@@ -30,33 +30,65 @@ mod region;
 mod selection;
 mod utility;
 
-pub use common::spec::{CommandSpec, Group, Root, SenderKind};
 pub use host::{
-    About, Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry, Tell,
+    Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry, Tables, Tell,
 };
-pub use run::{Call, click, is_bound, is_wand_on, run, run_group, suggest, use_brush};
+pub use run::{Call, click, is_bound, is_wand_on, run, use_brush};
 pub use state::State;
 
+use souledit_core::common::context::Context;
+use soulkit::command::line::Brackets;
+use soulkit::command::{self, App, args};
+
+/// The plugin, as its argument types see it.
+#[derive(Clone, Copy, Debug)]
+pub struct SoulEdit;
+
+impl App for SoulEdit {
+    /// What patterns and masks refer to. `None` until the server has told us its blocks.
+    type Own = Option<Context>;
+    /// Our own [`Outcome`] says what a command wants.
+    type Effect = ();
+
+    /// `stone[a=b, c=d]` is one piece.
+    const BRACKETS: Brackets = Brackets::Together;
+}
+
 /// What a command runs: it reads its arguments and answers.
-pub type Handler = fn(&mut common::args::Reader<'_>, &Call<'_>) -> Answer;
+pub type Handler = fn(&mut Reader<'_>, &Call<'_>) -> Answer;
 
 /// A command of `SoulEdit`.
-pub type Command = CommandSpec<Handler>;
+pub type Command = command::Command<SoulEdit, Handler>;
 
-/// The commands of each area, by the name of its folder here and in `lang/`.
-pub const AREAS: &[(&str, &[&Command])] = &[
-    ("brush", brush::COMMANDS),
-    ("clipboard", clipboard::COMMANDS),
-    ("general", general::COMMANDS),
-    ("history", history::COMMANDS),
-    ("region", region::COMMANDS),
-    ("selection", selection::COMMANDS),
-    ("utility", utility::COMMANDS),
+/// Commands that share a first word.
+pub type Group = command::Group<SoulEdit>;
+
+/// Gives a command its arguments.
+pub type Reader<'a> = args::Reader<'a, SoulEdit>;
+
+/// An argument in the description of a command.
+pub type Param = args::Param<SoulEdit>;
+
+/// The commands of each area, which has a folder here and in `lang/`.
+pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
+    brush::COMMANDS,
+    clipboard::COMMANDS,
+    general::COMMANDS,
+    history::COMMANDS,
+    region::COMMANDS,
+    selection::COMMANDS,
+    utility::COMMANDS,
 ];
 
-/// Every command.
-pub fn commands() -> impl Iterator<Item = &'static Command> {
-    AREAS
-        .iter()
-        .flat_map(|(_, commands)| commands.iter().copied())
-}
+/// Texts that had a key of their own before the library had them.
+pub const RENAMED_TEXTS: &[(&str, &str)] = &[
+    ("general.help.aliases", "common.help.aliases"),
+    ("general.help.group", "common.help.group"),
+    ("general.help.line", "common.help.line"),
+    ("general.help.permission", "common.help.permission"),
+    ("general.help.title", "common.help.title"),
+    ("general.help.topic", "common.kind.topic"),
+    ("general.reload.done", "common.reload.done"),
+    ("general.reload.kept", "common.reload.kept"),
+    ("general.reload.texts", "common.reload.texts"),
+];

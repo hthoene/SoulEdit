@@ -8,8 +8,8 @@ use souledit_core::common::pos::{ChunkPos, SectionPos};
 use souledit_core::common::section::SectionContent;
 use souledit_core::common::state::StateSet;
 use souledit_core::world::{Entity, WorldAccess, WorldError};
-use soulshale_plugin::abi::chunks::chunk_state;
-use soulshale_plugin::{Ctx, Error, ErrorCode, World, WorldHandle, error, raw};
+use soulkit_server::sdk::abi::chunks::chunk_state;
+use soulkit_server::sdk::{Ctx, Error, ErrorCode, World, WorldHandle, error, raw};
 
 use super::block_entities;
 use super::chunks::{self, Buffers};
@@ -72,7 +72,7 @@ impl<'a> LiveWorld<'a> {
         with_data: &'a StateSet,
         buffers: &'a mut Buffers,
         arrivals: &'a Arc<Arrivals>,
-    ) -> soulshale_plugin::Result<Self> {
+    ) -> soulkit_server::sdk::Result<Self> {
         let (mut min_y, mut height) = (0, 0);
         raw::worlds::info(world, &mut |info| {
             min_y = info.min_y;

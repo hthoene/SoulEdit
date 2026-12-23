@@ -1,33 +1,26 @@
 //! `//size`: tells how large the selection or the clipboard is.
 
 use souledit_core::common::pos::BlockPos;
+use soulkit::arguments;
+use soulkit::command::Switch;
+use soulkit::message::Message;
 
 use super::change::shown;
 use crate::clipboard::held;
-use crate::common::args::{Switch, arguments};
-use crate::common::message::Message;
 use crate::edit::grouped;
 use crate::session::explain_selection;
-use crate::{Answer, Call, Command, Outcome, SenderKind};
+use crate::{Answer, Call, Command, Outcome, SoulEdit};
 
 /// Points told at most; an unlimited selection may have any number.
 const MAX_POINTS: usize = 20;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         clipboard: bool = Switch('c'),
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/size"],
-    familiar: &[],
-    permission: "souledit.selection.size",
-    sender: SenderKind::Any,
-    text: "selection.size",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/size"], "souledit.selection.size", |given, call| {
         if Input::read(given)?.clipboard {
             return clipboard(call);
         }
@@ -56,8 +49,9 @@ pub const COMMAND: Command = Command {
             lines.push(Message::new("selection.size.blocks").arg(grouped(region.volume())));
             lines
         })))
-    },
-};
+    })
+.text("selection.size")
+.takes(Input::PARAMS);
 
 fn size(size: [u32; 3]) -> Message {
     size.into_iter()

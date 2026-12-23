@@ -45,7 +45,7 @@ scripts/bench.sh              # speed, tick time, peak memory (Linux)
 - [Architecture](docs/architecture.md): crates, edit engine, how something new is added
 - [Specification](docs/specification.md): what every command does
 
-A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json`. Its description begins with `Command::new(names, permission, run)`; older files still write out the structure. Registration, permission and packaging follow from that.
+A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json`. Its description begins with `Command::with(names, permission, run)`. Registration, permission, help and packaging follow from that.
 
 ## Licence
 

@@ -6,7 +6,7 @@ use souledit_core::engine::{
     Allowed, Progress, RecordError, Recorder, SessionId, Summary, Urgency,
 };
 use souledit_core::op::{EntityOperation, Operation};
-use soulshale_plugin::WorldHandle;
+use soulkit_server::sdk::WorldHandle;
 
 /// An edit of a session, started when the earlier ones are over.
 #[derive(Debug)]

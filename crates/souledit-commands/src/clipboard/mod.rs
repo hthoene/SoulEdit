@@ -5,12 +5,12 @@ pub mod pasting;
 
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::state::{Fact, StateId, StateTable};
+use soulkit::area;
+use soulkit::message::{Message, Tone};
 
-use crate::common::message::{Message, Tone};
-use crate::common::spec::area;
-use crate::{Call, Failure};
+use crate::{Call, Command, Failure};
 
-area! { clearclipboard, copy, cut, flip, paste, rotate }
+area! { Command: clearclipboard, copy, cut, flip, paste, rotate }
 
 /// What the sender has copied last, or an error that says how to copy.
 pub fn held(call: &Call<'_>) -> Result<HeldClipboard, Failure> {

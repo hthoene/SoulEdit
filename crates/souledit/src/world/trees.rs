@@ -3,9 +3,9 @@
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateId;
 use souledit_core::op::{TreePlanner, TreeSite};
-use soulshale_plugin::abi::worlds::{FeatureSpec, feature_flag};
-use soulshale_plugin::abi::{BlockPos as Pos, Str};
-use soulshale_plugin::{ErrorCode, raw, record_size};
+use soulkit_server::sdk::abi::worlds::{FeatureSpec, feature_flag};
+use soulkit_server::sdk::abi::{BlockPos as Pos, Str};
+use soulkit_server::sdk::{ErrorCode, raw, record_size};
 
 /// Plans trees with the server's own generator, without touching a world.
 #[derive(Clone, Copy, Debug)]

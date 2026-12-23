@@ -4,15 +4,17 @@ use std::sync::Arc;
 
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
+use soulkit::arguments;
+use soulkit::command::{Or, Required};
+use soulkit::command::kind::SIZE;
 
 use super::shape::{BrushShape, SHAPE};
 use super::{Brush, binds};
 use crate::blocks::BlockPattern;
-use crate::common::args::{Or, Required, arguments};
-use crate::common::kind::SIZE;
+use crate::SoulEdit;
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         shape: BrushShape = Required(SHAPE),
         radius: f64 = Or(SIZE, "5"),
         pattern: Box<dyn Pattern> = Required(BlockPattern),

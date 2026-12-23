@@ -12,25 +12,12 @@ use souledit_core::clipboard::{Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::parse::Context;
 
-use crate::Command;
-use crate::common::caller::Tables;
+use crate::{Command, Tables};
 
 pub use binding::{Binding, Points};
 pub use selection::{Selections, Which, explain as explain_selection};
+pub use soulkit::command::Sender;
 pub use store::{History, Sessions, Slot};
-
-/// Who types commands and has a session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Sender {
-    /// The console.
-    Console,
-    /// A player by UUID.
-    Player(u128),
-    /// A command block: its world as a number of this server run, and its place.
-    Block(u64, [i32; 3]),
-    /// Somebody a command block, a function or the console runs commands as.
-    Entity(u128),
-}
 
 /// The state of one player or the console. A new part is a field here; what shall outlive the
 /// server is saved by itself, the rest gets `#[serde(skip)]`.

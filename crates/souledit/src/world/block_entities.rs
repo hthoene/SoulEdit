@@ -4,7 +4,7 @@
 use souledit_core::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag, read_named};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::section::{BlockEntity, SectionContent};
-use soulshale_plugin::warn;
+use soulkit_server::sdk::warn;
 
 /// The name of the list.
 const LIST: &str = "block_entities";

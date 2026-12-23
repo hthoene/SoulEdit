@@ -2,14 +2,15 @@
 
 use souledit_core::mask::MaskPlan;
 use souledit_core::pattern::Pattern;
+use soulkit::arguments;
+use soulkit::command::{Or, Setting, Switch};
 
 use super::copying::{self, Order};
 use crate::blocks::{BlockMask, BlockPattern};
-use crate::common::args::{Or, Setting, Switch, arguments};
-use crate::{Command, SenderKind};
+use crate::{Command, SoulEdit};
 
 arguments! {
-    struct Input {
+    struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Or(BlockPattern, "air"),
         entities: bool = Switch('e'),
         biomes: bool = Switch('b'),
@@ -17,15 +18,7 @@ arguments! {
     }
 }
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["/cut"],
-    familiar: &[],
-    permission: "souledit.clipboard.cut",
-    sender: SenderKind::Any,
-    text: "clipboard.cut",
-    params: Input::PARAMS,
-    run: |given, call| {
+pub const COMMAND: Command = Command::with(&["/cut"], "souledit.clipboard.cut", |given, call| {
         let region = call.region()?;
         let input = Input::read(given)?;
         let order = Order {
@@ -35,5 +28,6 @@ pub const COMMAND: Command = Command {
             biomes: input.biomes,
         };
         copying::copy(call, region, order)
-    },
-};
+    })
+.text("clipboard.cut")
+.takes(Input::PARAMS);

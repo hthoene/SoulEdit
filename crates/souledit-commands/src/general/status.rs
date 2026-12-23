@@ -2,18 +2,11 @@
 
 use std::path::Path;
 
-use crate::common::message::{Message, Tone};
-use crate::{Command, Outcome, SenderKind};
+use soulkit::message::{Message, Tone};
 
-pub const COMMAND: Command = Command {
-    group: Some(&super::SOULEDIT),
-    names: &["status"],
-    familiar: &[],
-    permission: "souledit.status",
-    sender: SenderKind::Any,
-    text: "general.status",
-    params: &[],
-    run: |_, call| {
+use crate::{Command, Outcome, };
+
+pub const COMMAND: Command = Command::with(&["status"], "souledit.status", |_, call| {
         let sessions = call.state.sessions.count();
         let folder = call.state.sessions.folder().to_owned();
         Ok(Outcome::Later(Box::new(move |host| {
@@ -28,8 +21,9 @@ pub const COMMAND: Command = Command {
             }
             lines
         })))
-    },
-};
+    })
+.within(&super::SOULEDIT)
+.text("general.status");
 
 /// The size of all files below a folder in KiB, rounded up. What cannot be read does not count.
 fn size_kb(folder: &Path) -> u64 {
@@ -58,7 +52,7 @@ mod tests {
             ["Sessions: 1 in memory, 0 KiB on disk", "Server: 3.2 ms per tick"]
         );
         server.type_line("//limit 5");
-        assert!(server.state.sessions.save_all().is_empty());
+        assert!(server.state.sessions.save_all().is_ok());
         assert!(server.type_line("/souledit status")[1].contains(" 1 KiB"));
     }
 }

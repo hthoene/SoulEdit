@@ -2,17 +2,9 @@
 
 use super::placement::describe;
 use crate::session::{Anchor, Placement};
-use crate::{Command, Outcome, SenderKind};
+use crate::{Command, Outcome, };
 
-pub const COMMAND: Command = Command {
-    group: None,
-    names: &["toggleplace"],
-    familiar: &[],
-    permission: "souledit.placement",
-    sender: SenderKind::Player,
-    text: "general.toggleplace",
-    params: &[],
-    run: |_, call| {
+pub const COMMAND: Command = Command::with(&["toggleplace"], "souledit.placement", |_, call| {
         let placement = call.session.change(|session| {
             let anchor = match session.placement.anchor {
                 Anchor::Player => Anchor::Pos1,
@@ -25,8 +17,9 @@ pub const COMMAND: Command = Command {
             session.placement
         });
         Ok(Outcome::reply(describe(placement)))
-    },
-};
+    })
+.text("general.toggleplace")
+.player();
 
 #[cfg(test)]
 mod tests {
