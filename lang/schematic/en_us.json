@@ -28,6 +28,7 @@
   "souledit.schematic.list.line": "%s (%s, %s)",
   "souledit.schematic.list.matching": "Schematics with \"%s\" in their name",
   "souledit.schematic.list.nothing": "There are none.",
+  "souledit.schematic.list.open": "Click to list the folder %s",
   "souledit.schematic.list.title": "Schematics",
   "souledit.schematic.load.done": "%s is in your clipboard: %s blocks, format %s. Paste it with %s.",
   "souledit.schematic.load.help": "Loads a schematic as your clipboard. The format is found by itself.",

@@ -4,6 +4,7 @@
 
 - Limits per group: the limits of `[limits.<name>]` now replace those of `[limits.default]` for players with `souledit.limit.<name>`, so a group can also be stricter; with several groups the most generous value counts. `//limits` shows a player what holds, `//limits <player>` an operator that of others.
 - The WASM build works in pieces of 2 ms: a brush appears within one or two ticks, also in the middle of a huge edit, and forests, formulas and floods no longer hold up the server for long. It asks for 128 MiB of memory.
+- Whoever points at something clickable in the chat reads what a click does. Colours in `[colors]` can also be bold: `name = "gold bold"`.
 - More patterns: noise (`#simplex`, `#perlin`, `#voronoi`, `#rmf`), colours (`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor`), `#all`, `#linear2d`, `#surfacespread`, `#solidspread`, `#relative`, `#!x`, `#!y`, `#!z`, `#buffer` and `#buffer2d`. More masks: light (`#light`, `#skylight`, `#blocklight`, `#haslight`, `#nolight`), slope (`/[0d][45d]`), distance (`{[2][8]`), `#simplex`, `#wall`, `#clipboard`, `#xaxis`, `#yaxis` and `#zaxis`. `patterns.fixed-noise` decides whether noise has the same patches in every edit.
 - `docs/reference.md` lists all commands, permissions, patterns, masks and settings.
 - New settings reach an existing `config.toml`: SoulEdit adds them at the start with explanation and default. Your values, comments and order stay.
