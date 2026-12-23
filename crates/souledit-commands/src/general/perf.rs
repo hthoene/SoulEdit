@@ -5,7 +5,7 @@ use soulkit::command::{Optional, Switch};
 use soulkit::command::kind::{Choice, SWITCH};
 use soulkit::message::{Click, Message, Tone};
 
-use crate::{Call, Command, Outcome, SoulEdit};
+use crate::{Command, Outcome, SoulEdit};
 
 /// Something the server does because blocks have changed.
 #[derive(Clone, Copy, Debug)]
@@ -33,20 +33,22 @@ pub const COMMAND: Command = Command::with(&["/perf"], "souledit.perf", |given, 
                 session.neighbors = Some(input.on.unwrap_or(!now));
             });
         }
-        let state = state(call);
-        Ok(Outcome::Reply(if input.boxed {
-            vec![Message::new("general.perf.title").tone(Tone::Neutral).heading(), state]
-        } else {
-            vec![state]
-        }))
+        let mut lines = Vec::new();
+        if input.boxed {
+            lines.push(Message::new("general.perf.title").tone(Tone::Neutral).heading());
+        }
+        let on = call.session.with(|session| session.neighbors).unwrap_or(default);
+        lines.push(state(on));
+        if on {
+            lines.push(Message::new("general.perf.not-yet").tone(Tone::Quiet));
+        }
+        Ok(Outcome::Reply(lines))
     })
 .text("general.perf")
 .takes(Input::PARAMS);
 
 /// Shows the side effect; a click switches it.
-fn state(call: &Call<'_>) -> Message {
-    let own = call.session.with(|session| session.neighbors);
-    let on = own.unwrap_or(call.settings.side_effects.neighbors);
+fn state(on: bool) -> Message {
     let switch = Message::new(if on { "general.perf.on" } else { "general.perf.off" })
         .tone(Tone::Neutral)
         .click(Click::Run(format!(
@@ -63,7 +65,8 @@ mod tests {
     #[test]
     fn a_session_deviates_from_the_settings_only_when_told() {
         let server = Server::new("perf");
-        let (on, off) = (["neighbors: on"], ["neighbors: off"]);
+        let not_yet = "This has no effect yet: it waits for a function of Soulshale.";
+        let (on, off) = (["neighbors: on", not_yet], ["neighbors: off"]);
         assert_eq!(server.type_line("//perf"), off);
         server.configure("side-effects.neighbors = true");
         assert_eq!(server.type_line("//perf"), on);

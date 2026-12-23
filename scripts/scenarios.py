@@ -287,7 +287,10 @@ def blocks_of_the_player(server, tester):
     # The block at the first position comes with its state and data.
     player.slowly("//pos1 18,-58,20")
     sets("//set pos1", "chest[facing=west]{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}")
-    player.slowly("/undo", "//pos1 19,-58,20")
+    player.slowly("/undo")
+    # The next command reads this block when it is typed.
+    expect(server, (19, -58, 20), "oak_log[axis=z]")
+    player.slowly("//pos1 19,-58,20")
     sets("//replace !pos1 dirt", "dirt")
     stays(server, (19, -58, 20), "oak_log[axis=z]")
     refuses("//replace slot9 dirt", "There is no block")

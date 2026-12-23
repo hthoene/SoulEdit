@@ -184,8 +184,9 @@ settings! {
 
 settings! {
     pub struct SideEffects {
-        /// Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes
-        /// edits much slower. Players switch it for themselves with //perf.
+        /// Whether the blocks around an edit react to it: sand falls, water flows, fences connect.
+        /// Makes edits much slower. Players switch it for themselves with //perf. Has no effect yet: it
+        /// waits for a function of Soulshale.
         neighbors: bool = false => Switch,
     }
 }

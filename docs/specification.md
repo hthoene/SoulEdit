@@ -1066,7 +1066,7 @@ On: edits write no history. They are faster and cannot be undone; every result m
 
 > **`//perf [-h] [side effect] [on|off]`** · `souledit.perf` · common · any · no undo
 
-Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) runs neighbour updates after the blocks are written, as `//update` does.
+Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) runs neighbour updates after the blocks are written, as `//update` does. **So far** it can be switched but has no effect, which the command says when it is on: Soulshale cannot run these updates for blocks that are there already.
 
 > **`//limit [blocks|-1]`** · `souledit.limit` · common · any · no undo
 
