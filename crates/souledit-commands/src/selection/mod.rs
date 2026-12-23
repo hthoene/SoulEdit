@@ -12,6 +12,6 @@ area! {
     size, toggleeditwand, wand,
 }
 
-pub use change::click;
+pub use change::{click, shown};
 /// The command whose permission lets the wand work.
 pub static WAND: crate::Command = wand::COMMAND;

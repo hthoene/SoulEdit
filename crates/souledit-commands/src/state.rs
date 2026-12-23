@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
+use souledit_core::engine::Memory;
+
 use crate::common::config::Problem;
 use crate::common::spec::{Familiar, Root, roots};
 use crate::session::{Sender, Sessions, Slot};
@@ -18,14 +20,21 @@ pub struct State {
     settings: RwLock<Arc<Settings>>,
     /// The sessions of all senders.
     pub sessions: Sessions,
+    /// The memory of all clipboards.
+    pub clipboards: Arc<Memory>,
 }
 
 impl State {
     /// Reads the settings from the plugin's folder. Wrong values keep their defaults. Touches
-    /// files.
-    pub fn open(folder: PathBuf) -> (Self, Vec<Problem>) {
+    /// files. `clipboard_bytes` is the memory for all clipboards unless the settings name one.
+    pub fn open(folder: PathBuf, clipboard_bytes: usize) -> (Self, Vec<Problem>) {
         let (settings, problems) = Settings::load(&folder);
+        let clipboard_bytes = match settings.clipboard_mb {
+            0 => clipboard_bytes,
+            mb => (mb as usize).saturating_mul(1 << 20),
+        };
         let state = Self {
+            clipboards: Arc::new(Memory::new(clipboard_bytes)),
             settings: RwLock::new(Arc::new(settings)),
             sessions: Sessions::new(folder.join("sessions")),
             folder,
@@ -48,6 +57,13 @@ impl State {
                 .unwrap_or_else(PoisonError::into_inner) = Arc::new(settings);
         }
         problems
+    }
+
+    /// Lets go of the clipboards of absent players once the clipboards take half of their memory.
+    pub fn make_room_for_clipboard(&self) {
+        if self.clipboards.used() > self.clipboards.limit() / 2 {
+            self.sessions.drop_absent_clipboards();
+        }
     }
 
     /// The folder with the texts an admin has changed.

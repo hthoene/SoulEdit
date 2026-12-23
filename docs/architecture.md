@@ -340,7 +340,7 @@ flowchart LR
 | Placement | block lists of the open chunks, 12 bytes per block | the open chunks |
 | History | the record being written | pool, flushed at the latest every 16 MiB |
 | Undo and redo | records on their way from file to world | pool |
-| Clipboard | packed sections; larger ones on disk with a cache | 64 MiB for all players together (WASM 16), 4.4 |
+| Clipboard | packed sections; later larger ones on disk with a cache | 64 MiB for all players together (WASM 16), 4.4 |
 | Schematics | streams, never the whole file | 1 MiB per running load or save |
 | Brush | its box, at most 32,768 positions plus reach | below 1 MiB, pool, always guaranteed |
 | Block tables | facts, names and properties of all states | 4 MiB **[A]**, once |
@@ -452,11 +452,13 @@ Since Minecraft 26.4 the server keeps biomes **per block**. `chunks::write` acce
 
 ### 4.4 Clipboard
 
-- Sections as above with positions relative to the lowest corner, "nothing" for blocks outside the copied shape, plus block entities without position, entities relative to the origin, optional biomes.
+- Sections as above, on the section grid of the place they were copied from, so that a copy only packs what it reads; "nothing" for blocks outside the copied shape, plus block entities without position. Later entities relative to the origin and optional biomes. `ContentBuilder` takes sections in any order, from a copy as from a file.
+- Place and origin are known when the command is accepted, the content is filled once when the copy has run. What refers to it before waits in the queue behind the copy.
 - **Immutable and shared.** `//copy` during a running paste creates a new one; the paste keeps the old.
 - `//rotate` and `//flip` change only a small transform, which is applied while pasting. Repeating them loses nothing and costs nothing.
-- A paste rarely meets the section grid. Each target section collects rows from up to eight source sections.
-- Every clipboard is written to its file. The memory, `clipboard.memory-mb` for all players together (64, WASM 16), is a cache over these files: the ones unused longest leave first, and a clipboard larger than the cache is read section by section.
+- A paste rarely meets the section grid. Each target section collects rows from up to eight source sections. A paste reads from a `Tile`, not from the clipboard type; the pattern `#clipboard` uses the same one.
+- 1 million mixed blocks: copied in 0.1 to 0.3 s, pasted in 0.6 to 2.7 s on a busy machine **[M]**.
+- Planned with large clipboards (11b); until then a clipboard has to fit into the memory, and those of absent players leave when half of it is used: every clipboard is written to its file. The memory, `clipboard.memory-mb` for all players together (64, WASM 16), is a cache over these files: the ones unused longest leave first, and a clipboard larger than the cache is read section by section.
 - The access goes through `session.clipboard()` only, the seam for several clipboards later.
 
 ### 4.5 Schematics

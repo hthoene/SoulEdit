@@ -63,21 +63,20 @@ impl Tile for Small {
         Self::SIZE.map(i32::unsigned_abs)
     }
 
-    fn read(&self, at: SectionPos, into: &mut SectionContent) {
-        let [x, y, z] = Self::SIZE;
-        let all = BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(x - 1, y - 1, z - 1));
-        into.blocks
-            .fill_set(&BlockSet::from_box(at, &all), self.stone);
-        if at == Self::CHEST.section() {
-            let block = Self::CHEST.index();
-            into.blocks.set(block, self.chest.state);
-            into.block_entities.push(BlockEntity {
-                block,
-                data: self.chest.data.clone().unwrap(),
-            });
-        }
-        if at == Self::GAP.section() {
-            into.blocks.set(Self::GAP.index(), StateId::KEEP);
+    fn fill(&self, from: &[[i32; 16]; 3], set: &BlockSet, new: &mut SectionContent) {
+        for block in set.iter() {
+            let BlockPos { x, y, z } = SectionPos::new(0, 0, 0).block(block);
+            let at = |axis: usize, own: i32| from[axis][usize::try_from(own).unwrap()];
+            let at = BlockPos::new(at(0, x), at(1, y), at(2, z));
+            if at == Self::CHEST {
+                new.blocks.set(block, self.chest.state);
+                new.block_entities.push(BlockEntity {
+                    block,
+                    data: self.chest.data.clone().unwrap(),
+                });
+            } else if at != Self::GAP {
+                new.blocks.set(block, self.stone);
+            }
         }
     }
 }

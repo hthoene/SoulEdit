@@ -3,8 +3,8 @@
 use super::Pattern;
 use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockIndex, SECTION_BLOCKS, SectionPos};
-use crate::common::section::{BlockSet, SectionContent};
-use crate::common::state::StateId;
+use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
+use crate::common::state::{Axis, StateId};
 use crate::world::OldWorld;
 
 /// Gives each block of `set` what `source` has at the place `from` answers.
@@ -15,36 +15,46 @@ pub fn copy(
     new: &mut SectionContent,
 ) {
     let known = |state| (state != StateId::KEEP).then_some(state);
-    new.blocks.fill_from(set, &source.blocks, &from, known);
+    let blocks = (&source.blocks, &source.block_entities[..]);
+    copy_blocks(blocks, set, &from, known, new);
     if let Some(biomes) = &source.biomes
         && biomes.as_uniform() != Some(BiomeId::KEEP)
     {
         let known = |biome| (biome != BiomeId::KEEP).then_some(biome);
         new.biomes_mut().fill_from(set, biomes, &from, known);
     }
-    copy_entities(source, set, from, new);
+}
+
+/// Gives each block of `set` the block at the place `from` answers, as changed by `state`, and
+/// its block entity. Blocks for which `state` answers `None` have none.
+pub fn copy_blocks(
+    (blocks, entities): (&Section, &[BlockEntity]),
+    set: &BlockSet,
+    from: impl Fn(BlockIndex) -> BlockIndex,
+    state: impl FnMut(StateId) -> Option<StateId>,
+    new: &mut SectionContent,
+) {
+    new.blocks.fill_from(set, blocks, &from, state);
+    copy_entities(entities, set, from, new);
 }
 
 fn copy_entities(
-    source: &SectionContent,
+    entities: &[BlockEntity],
     set: &BlockSet,
     from: impl Fn(BlockIndex) -> BlockIndex,
     new: &mut SectionContent,
 ) {
-    if source.block_entities.is_empty() {
+    if entities.is_empty() {
         return;
     }
     // One more than the place of each block's entity.
     let mut places = [0_u16; SECTION_BLOCKS];
-    for (number, entity) in (1..).zip(&source.block_entities) {
+    for (number, entity) in (1..).zip(entities) {
         places[entity.block.get()] = number;
     }
     for block in set.iter() {
         let place = usize::from(places[from(block).get()]);
-        if let Some(entity) = place
-            .checked_sub(1)
-            .and_then(|p| source.block_entities.get(p))
-        {
+        if let Some(entity) = place.checked_sub(1).and_then(|p| entities.get(p)) {
             let mut entity = entity.clone();
             entity.block = block;
             new.block_entities.push(entity);
@@ -73,7 +83,7 @@ pub fn copy_pattern(
     let content = old.section(there);
     if let (Some(content), Some(_), None) = (content, buffer.blocks.as_uniform(), &buffer.biomes) {
         new.blocks.fill_from(set, &content.blocks, &from, Some);
-        copy_entities(content, set, from, new);
+        copy_entities(&content.block_entities, set, from, new);
         return;
     }
     let mut kept = buffer.blocks.blocks_of(StateId::KEEP);
@@ -88,30 +98,51 @@ pub fn copy_pattern(
     let kept: BlockSet = set.iter().filter(|&b| kept.contains(from(b))).collect();
     let states = &content.blocks;
     new.blocks.fill_from(&kept, states, &from, Some);
-    copy_entities(content, &kept, from, new);
+    copy_entities(&content.block_entities, &kept, from, new);
+}
+
+/// Asks a rule for each of the 16 coordinates along one side of a section.
+pub fn coordinates(rule: impl Fn(i32) -> i32) -> [i32; 16] {
+    let mut from = [0; 16];
+    for (from, own) in from.iter_mut().zip(0..) {
+        *from = rule(own);
+    }
+    from
 }
 
 /// Where the 16 coordinates of a section along one axis come from.
 #[derive(Clone, Copy, Debug)]
 pub struct Source {
+    /// The axis they lie on there.
+    axis: Axis,
     sections: [i32; 16],
+    /// Their share of the index in the section.
     blocks: [u16; 16],
 }
 
 impl Source {
-    /// The source for a rule from the coordinate in the target's section to a coordinate in the
-    /// world the blocks come from.
-    pub fn new(rule: impl Fn(i32) -> i32) -> Self {
-        let mut source = Self {
-            sections: [0; 16],
-            blocks: [0; 16],
+    /// The source for coordinates along an axis of the world the blocks come from.
+    pub fn new(axis: Axis, from: [i32; 16]) -> Self {
+        let shift = match axis {
+            Axis::X => 0,
+            Axis::Y => 8,
+            Axis::Z => 4,
         };
-        for (at, own) in (0..16).zip(0..) {
-            let from: i32 = rule(own);
-            source.sections[at] = from >> 4;
-            source.blocks[at] = u16::try_from(from & 15).unwrap_or(0);
+        Self {
+            axis,
+            sections: from.map(|from| from >> 4),
+            blocks: from.map(|from| u16::try_from(from & 15).unwrap_or(0) << shift),
         }
-        source
+    }
+
+    /// The sources for coordinates along x, y and z.
+    pub fn straight(from: [[i32; 16]; 3]) -> [Self; 3] {
+        let [x, y, z] = from;
+        [
+            Self::new(Axis::X, x),
+            Self::new(Axis::Y, y),
+            Self::new(Axis::Z, z),
+        ]
     }
 
     /// The sections the coordinates come from, each once with the bits of its coordinates.
@@ -130,15 +161,13 @@ impl Source {
 pub fn place(sources: &[Source; 3], block: BlockIndex) -> BlockIndex {
     let at = block.get();
     let [x, y, z] = sources;
-    let index = y.blocks[at >> 8] << 8 | z.blocks[at >> 4 & 15] << 4 | x.blocks[at & 15];
-    BlockIndex::at(
-        i32::from(index & 15),
-        i32::from(index >> 8),
-        i32::from(index >> 4 & 15),
-    )
+    let index = y.blocks[at >> 8] | z.blocks[at >> 4 & 15] | x.blocks[at & 15];
+    // The three shares together are always below 4096.
+    BlockIndex::new(usize::from(index)).unwrap_or(block)
 }
 
-/// Calls `each` with every section that blocks of `set` come from, and these blocks.
+/// Calls `each` with every section that blocks of `set` come from, and these blocks. The sources
+/// lie on three different axes.
 pub fn for_sources(
     sources: &[Source; 3],
     set: &BlockSet,
@@ -155,9 +184,18 @@ pub fn for_sources(
                         part.set_row(row, set.row(row) & x_bits);
                     }
                 }
-                if !part.is_empty() {
-                    each(SectionPos::new(x, y, z), &part);
+                if part.is_empty() {
+                    continue;
                 }
+                let mut there = SectionPos::new(0, 0, 0);
+                for (source, section) in [(xs, x), (ys, y), (zs, z)] {
+                    match source.axis {
+                        Axis::X => there.x = section,
+                        Axis::Y => there.y = section,
+                        Axis::Z => there.z = section,
+                    }
+                }
+                each(there, &part);
             }
         }
     }

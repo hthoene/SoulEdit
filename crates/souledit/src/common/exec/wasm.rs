@@ -3,6 +3,9 @@
 // Links the plugin interface into the component.
 use soulshale_wasm_guest as _;
 
+/// The memory for all clipboards together, in bytes, unless configured.
+pub const DEFAULT_CLIPBOARDS: usize = 16 << 20;
+
 /// The memory for all running edits together, in bytes, unless configured.
 pub const DEFAULT_MEMORY: usize = 32 << 20;
 

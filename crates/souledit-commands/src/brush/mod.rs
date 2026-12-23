@@ -5,7 +5,8 @@ mod held;
 #[cfg(test)]
 mod tests;
 
-use souledit_core::common::context::Context;
+use souledit_core::clipboard::HeldClipboard;
+use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::op::Operation;
 
@@ -34,6 +35,8 @@ const TRACE_MASK: &str = "#existing";
 pub struct Brush {
     /// The command that binds it.
     pub command: Command,
+    /// Whether it pastes the clipboard. What is in it when the brush is bound counts.
+    uses_clipboard: bool,
     /// What a click with it does.
     stroke: Stroke,
 }
@@ -49,6 +52,8 @@ struct Target<'a> {
     world: String,
     /// What patterns and masks refer to at this click.
     context: &'a Context,
+    /// What a brush that pastes has to paste.
+    clipboard: Option<HeldClipboard>,
 }
 
 /// Declares the modules of this area and lists its commands: brushes, settings of the held brush,
@@ -72,7 +77,7 @@ macro_rules! brushes {
 }
 
 brushes! {
-    cylinder, smooth, sphere;
+    clipboard, cylinder, smooth, sphere;
     mask, material, range, size, tracemask;
     none
 }
@@ -112,10 +117,19 @@ pub fn named(name: &str) -> Option<&'static Brush> {
 fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
     let brush = call.command.names.first().copied().unwrap_or_default();
     let item = held::free(call)?;
+    let pastes = named(brush).is_some_and(|brush| brush.uses_clipboard);
+    let clipboard = || call.session.with(|session| session.clipboard().cloned());
+    let captured = &call.context()?.captured;
+    // A clipboard may be large, so only brushes that need it keep it.
+    let tile = captured.clipboard.clone();
     let binding = Binding {
         brush: brush.to_owned(),
         line: call.line.to_owned(),
-        captured: Some(call.context()?.captured.clone()),
+        captured: Some(Captured {
+            clipboard: tile.filter(|_| names_clipboard(call.line)),
+            ..captured.clone()
+        }),
+        clipboard: pastes.then(clipboard).flatten(),
         ..Binding::default()
     };
     try_out(call, &binding)?;
@@ -123,6 +137,12 @@ fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
     call.session
         .change(|session| session.bindings.insert(item, binding));
     Ok(Outcome::reply(done))
+}
+
+/// Whether a pattern or mask in a text can refer to the clipboard.
+fn names_clipboard(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    text.contains("#clipboard") || text.contains("#copy")
 }
 
 /// Finds out whether a brush works: does everything a click does but the edit.
@@ -189,7 +209,16 @@ fn paint(
     };
     let context = &caller.context;
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
-    let target = Target { at, world, context };
+    let clipboard = brush.uses_clipboard.then(|| {
+        let bound = binding.clipboard.clone();
+        bound.or_else(|| call.session.with(|session| session.clipboard().cloned()))
+    });
+    let target = Target {
+        at,
+        world,
+        context,
+        clipboard: clipboard.flatten(),
+    };
     let (region, operation) = (brush.stroke)(&mut given, call, &target)?;
     let operation = match &binding.mask {
         None => operation,

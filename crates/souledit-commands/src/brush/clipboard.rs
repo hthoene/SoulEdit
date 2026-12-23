@@ -1,0 +1,72 @@
+//! `/brush clipboard`: pastes what was copied when the brush was bound.
+
+use souledit_core::common::pos::BlockPos;
+use souledit_core::common::state::{Axis, Turn};
+use souledit_core::mask::MaskPlan;
+
+use super::{Brush, binds, checked_size};
+use crate::blocks::BlockMask;
+use crate::clipboard::pasting::{Parts, paste};
+use crate::clipboard::not_yet;
+use crate::common::args::{Setting, Switch, arguments};
+use crate::common::message::Message;
+use crate::limits::DEFAULT_BRUSH_RADIUS;
+
+arguments! {
+    #[allow(clippy::struct_excessive_bools, reason = "independent flags of a command")]
+    struct Input {
+        no_air: bool = Switch('a'),
+        entities: bool = Switch('e'),
+        biomes: bool = Switch('b'),
+        from_origin: bool = Switch('o'),
+        void: bool = Switch('v'),
+        turned: bool = Switch('r'),
+        mask: Option<MaskPlan> = Setting('m', BlockMask),
+    }
+}
+
+pub const BRUSH: Brush = Brush {
+    command: binds(
+        &["clipboard", "copy"],
+        "souledit.brush.clipboard",
+        "brush.clipboard",
+        Input::PARAMS,
+    ),
+    uses_clipboard: true,
+    stroke: |given, call, target| {
+        let input = Input::read(given)?;
+        if let Some(flag) = not_yet(input.entities, input.biomes).next() {
+            return Err(flag.into());
+        }
+        let held = target.clipboard.as_ref();
+        let mut held = held
+            .ok_or_else(|| Message::new("clipboard.empty"))?
+            .clone();
+        if input.turned {
+            // Each click has a seed of its own.
+            let quarters = target.context.random().at(target.at) >> 62;
+            let quarters = i32::try_from(quarters).unwrap_or(0);
+            held = held.turned(Turn::around(Axis::Y, quarters));
+        }
+        let around = held.bounds_at(BlockPos::new(0, 0, 0));
+        let largest = around.size().into_iter().max().unwrap_or(1);
+        checked_size(call, f64::from(largest - 1) / 2.0, DEFAULT_BRUSH_RADIUS)?;
+        let at = if input.from_origin {
+            target.at
+        } else {
+            let (min, max) = (around.min(), around.max());
+            // The middle on the target, the lowest layer on top of it.
+            target.at.offset([
+                -i32::midpoint(min.x, max.x),
+                1 - min.y,
+                -i32::midpoint(min.z, max.z),
+            ])
+        };
+        let parts = Parts {
+            air: !input.no_air,
+            void: input.void,
+            mask: input.mask,
+        };
+        paste(call, &held, (at, target.world.clone()), parts, target.context)
+    },
+};

@@ -1,13 +1,23 @@
-//! `//size`: tells how large the selection is.
+//! `//size`: tells how large the selection or the clipboard is.
+
+use souledit_core::common::pos::BlockPos;
 
 use super::change::shown;
+use crate::clipboard::held;
+use crate::common::args::{Switch, arguments};
 use crate::common::message::Message;
 use crate::edit::grouped;
 use crate::session::explain_selection;
-use crate::{Command, Outcome, SenderKind};
+use crate::{Answer, Call, Command, Outcome, SenderKind};
 
 /// Points told at most; an unlimited selection may have any number.
 const MAX_POINTS: usize = 20;
+
+arguments! {
+    struct Input {
+        clipboard: bool = Switch('c'),
+    }
+}
 
 pub const COMMAND: Command = Command {
     group: None,
@@ -16,8 +26,11 @@ pub const COMMAND: Command = Command {
     permission: "souledit.selection.size",
     sender: SenderKind::Any,
     text: "selection.size",
-    params: &[],
-    run: |_, call| {
+    params: Input::PARAMS,
+    run: |given, call| {
+        if Input::read(given)?.clipboard {
+            return clipboard(call);
+        }
         let world = call.world()?;
         let selection = call
             .session
@@ -32,9 +45,7 @@ pub const COMMAND: Command = Command {
                 let line = Message::new("selection.size.point").arg(index + 1);
                 lines.push(line.arg(shown(at)));
             }
-            let size = region.bounds().size();
-            let line = Message::new("selection.size.size");
-            lines.push(size.into_iter().fold(line, Message::arg));
+            lines.push(size(region.bounds().size()));
             if let [a, b, ..] = points[..] {
                 let square = [(a.x, b.x), (a.y, b.y), (a.z, b.z)]
                     .map(|(a, b)| (f64::from(a) - f64::from(b)).powi(2));
@@ -47,3 +58,27 @@ pub const COMMAND: Command = Command {
         })))
     },
 };
+
+fn size(size: [u32; 3]) -> Message {
+    size.into_iter()
+        .fold(Message::new("selection.size.size"), Message::arg)
+}
+
+/// Describes the clipboard as it would be pasted now.
+fn clipboard(call: &Call<'_>) -> Answer {
+    let held = held(call)?;
+    let bounds = held.bounds_at(BlockPos::new(0, 0, 0));
+    let [x, y, z] = [bounds.min().x, bounds.min().y, bounds.min().z];
+    let mut lines = vec![
+        size(bounds.size()),
+        Message::new("selection.size.origin").arg(shown(BlockPos::new(-x, -y, -z))),
+    ];
+    match held.clipboard.content() {
+        Ok(content) => lines.extend([
+            Message::new("selection.size.blocks").arg(grouped(content.blocks())),
+            Message::new("selection.size.block-entities").arg(grouped(content.block_entities())),
+        ]),
+        Err(_) => lines.push(Message::new("selection.size.pending")),
+    }
+    Ok(Outcome::Reply(lines))
+}

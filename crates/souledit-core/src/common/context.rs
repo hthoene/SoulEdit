@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use crate::common::biome::BiomeTable;
 use crate::common::nbt::EncodedCompound;
-use crate::common::pos::{BlockBox, SectionPos};
+use crate::common::pos::BlockBox;
 use crate::common::random::PositionRandom;
-use crate::common::section::SectionContent;
+use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::Shared;
 use crate::common::state::{OldNumbers, StateId, StateSet, StateTable};
@@ -83,15 +83,16 @@ pub enum Held {
     FirstPosition,
 }
 
-/// Blocks in a box that a pattern repeats, such as a clipboard.
+/// A box of blocks that is not in the world, such as a clipboard: to be pasted or repeated.
 pub trait Tile: Debug + Send + Sync {
     /// Blocks along x, y and z, each at least 1.
     fn size(&self) -> [u32; 3];
 
-    /// Puts the blocks and block entities of a section into `into`, which holds
-    /// [`SectionContent::keep`]. Sections count from the lowest corner of the box. What is not
-    /// part of the tile stays "keep".
-    fn read(&self, at: SectionPos, into: &mut SectionContent);
+    /// Puts blocks and block entities into `new` for the blocks of `set`. `from` tells for each
+    /// axis which coordinate in the box, counted from its lowest corner, the 16 coordinates of the
+    /// section stand for; those of blocks in `set` lie inside. What is not part of the tile
+    /// stays as it is.
+    fn fill(&self, from: &[[i32; 16]; 3], set: &BlockSet, new: &mut SectionContent);
 }
 
 impl Context {

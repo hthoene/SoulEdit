@@ -37,6 +37,9 @@ pub struct Settings {
     pub region_restrictions: bool,
     /// `engine`: the time and memory of edits.
     pub engine: Engine,
+    /// `clipboard.memory-mb`: the most memory of all clipboards together; 0 for the default of the
+    /// build. Changes take effect after a restart.
+    pub clipboard_mb: u32,
     /// `wand` and `selection`: how areas are selected.
     pub selection: Selecting,
     /// `trace.max-range`: how far away a block may be that a player looks at.
@@ -136,6 +139,7 @@ impl Default for Settings {
             fast_mode: FastMode::NoHistory,
             region_restrictions: true,
             engine: Engine::default(),
+            clipboard_mb: 0,
             selection: Selecting::default(),
             trace_range: 300,
             brush_blocks: true,
@@ -170,6 +174,7 @@ impl Settings {
             &mut self.region_restrictions,
         );
         self.engine.read(reader);
+        reader.whole("clipboard.memory-mb", &mut self.clipboard_mb, 0..=65_536);
         self.selection.read(reader);
         reader.whole("trace.max-range", &mut self.trace_range, 1..=1000);
         reader.switch("brush.allow-blocks", &mut self.brush_blocks);
@@ -224,8 +229,8 @@ mod tests {
             .join("\n");
         let (settings, problems) = Settings::parse(&broken);
         assert_eq!(settings, Settings::default());
-        // Version, seventeen settings and fourteen limits.
-        assert_eq!(problems.len(), 32);
+        // Version, eighteen settings and fourteen limits.
+        assert_eq!(problems.len(), 33);
         let unknown = Message::new("common.config.unknown-key");
         assert!(problems.iter().all(|problem| problem.what != unknown));
 

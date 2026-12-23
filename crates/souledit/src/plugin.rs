@@ -48,7 +48,7 @@ fn config(engine: &Engine) -> Config {
 
 impl ConcurrentPlugin for SoulEdit {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
-        let (state, problems) = State::open(data_dir()?);
+        let (state, problems) = State::open(data_dir()?, exec::DEFAULT_CLIPBOARDS);
         let shared = Shared {
             state: Arc::new(state),
             texts: Texts::new("souledit"),
