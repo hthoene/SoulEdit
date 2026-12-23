@@ -1,11 +1,15 @@
 //! Masks while they are put together. What only looks at states is merged into one set of states,
 //! so a section is asked for it once and by its palette.
 
+use std::sync::Arc;
+
 use super::moved::Moved;
+use super::named::Inside;
 use super::neighbors::Neighbors;
 use super::{Mask, States};
 use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
+use crate::common::shape::Shape;
 use crate::common::state::{Direction, StateSet, StateTable};
 use crate::op::Reach;
 use crate::world::OldWorld;
@@ -36,6 +40,11 @@ impl MaskPlan {
     /// Any other mask.
     pub fn other(mask: impl Mask + 'static) -> Self {
         Self::looking(Box::new(mask), 1)
+    }
+
+    /// The blocks inside a shape.
+    pub fn inside(shape: Arc<dyn Shape>) -> Self {
+        Self::other(Inside(shape))
     }
 
     fn looking(mask: Box<dyn Mask>, looks: u64) -> Self {
