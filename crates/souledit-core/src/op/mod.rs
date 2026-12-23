@@ -1,10 +1,15 @@
 //! Operations: what an edit computes. The engine decides when and where.
 
+mod fall;
 mod fill;
+mod masked;
 mod reach;
+mod smooth;
 
+pub use fall::FallingFill;
 pub use fill::Fill;
 pub use reach::Reach;
+pub use smooth::{Smooth, natural_ground};
 
 use std::fmt::Debug;
 

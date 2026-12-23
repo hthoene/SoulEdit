@@ -74,6 +74,20 @@ impl Edits {
         }
     }
 
+    /// The same in an event on the owner of the edit's world: a small edit that somebody waits for
+    /// is read at once, and written in the next slice.
+    pub fn submit_here(&self, order: Order, ctx: &Ctx<'_>) {
+        let world = match &order.work {
+            Work::Ready(start) => Some(key(start.world)),
+            Work::Prepare(_) => None,
+        };
+        self.submit(order);
+        let edits = world.and_then(|world| lock(&self.0.worlds).get(&world).cloned());
+        if let Some(edits) = edits {
+            edits.read_now(ctx, &self.0.with_data);
+        }
+    }
+
     /// How many edits of a session wait behind the running one.
     pub fn waiting(&self, session: SessionId) -> usize {
         lock(&self.0.sessions).waiting(session)
@@ -174,12 +188,12 @@ impl Edits {
     fn start(&self, session: SessionId, start: Start, listener: Box<dyn Listener>) {
         let world = start.world;
         let world = Arc::clone(lock(&self.0.worlds).entry(key(world)).or_insert_with(|| {
-            Arc::new(WorldEdits::new(
+            WorldEdits::new(
                 world,
                 self.0.background.clone(),
                 Arc::clone(&self.0.memory),
                 self.0.settings,
-            ))
+            )
         }));
         self.tell(&world, Message::Start(session, start, listener));
     }

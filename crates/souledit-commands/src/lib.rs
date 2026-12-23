@@ -19,6 +19,7 @@ mod state;
 #[cfg(test)]
 mod testing;
 
+mod brush;
 mod expression;
 mod general;
 pub mod history;
@@ -30,7 +31,7 @@ pub use common::spec::{CommandSpec, Group, Root, SenderKind};
 pub use host::{
     About, Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry,
 };
-pub use run::{Call, click, is_wand_on, run, run_group, suggest};
+pub use run::{Call, click, is_bound, is_wand_on, run, run_group, suggest, use_brush};
 pub use state::State;
 
 /// What a command runs: it reads its arguments and answers.
@@ -41,6 +42,7 @@ pub type Command = CommandSpec<Handler>;
 
 /// The commands of each area, by the name of its folder here and in `lang/`.
 pub const AREAS: &[(&str, &[&Command])] = &[
+    ("brush", brush::COMMANDS),
     ("general", general::COMMANDS),
     ("history", history::COMMANDS),
     ("region", region::COMMANDS),

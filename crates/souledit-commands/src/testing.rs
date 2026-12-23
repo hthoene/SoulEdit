@@ -11,8 +11,11 @@ use std::time::SystemTime;
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::testing::Rng;
+use souledit_core::mask::Mask;
+use souledit_core::op::Reach;
 use souledit_core::parse::Context;
 use souledit_core::sim::states;
+use souledit_core::trace::Sight;
 
 use crate::common::args::{Reader, Role};
 use crate::common::caller::{Caller, Tables, View, WorldName};
@@ -22,7 +25,7 @@ use crate::common::testing::{Somebody, folder, pick};
 use crate::session::Sender;
 use crate::{
     AREAS, About, Command, Host, NewEdit, NewReplay, Outcome, Registry, Root, State, commands, run,
-    run_group,
+    run_group, use_brush,
 };
 
 /// A few blocks and biomes.
@@ -45,6 +48,12 @@ pub struct Server {
     pub waiting: usize,
     /// Whose edits were cancelled.
     pub cancelled: Cell<Option<Sender>>,
+    /// The item in the hand.
+    pub held: Option<&'static str>,
+    /// Where the view ends.
+    pub sight: Option<Sight>,
+    /// How far the player looked last, and through a mask that reads so far.
+    pub looked: Cell<Option<(u32, Reach)>>,
     /// The edits that commands have asked for.
     pub edits: RefCell<Vec<NewEdit>>,
     /// What commands wanted to take back or repeat.
@@ -67,6 +76,9 @@ impl Server {
             denied: Vec::new(),
             waiting: 0,
             cancelled: Cell::new(None),
+            held: None,
+            sight: None,
+            looked: Cell::new(None),
             edits: RefCell::default(),
             replays: RefCell::default(),
             cleared: Cell::new(None),
@@ -110,9 +122,15 @@ impl Server {
         }
     }
 
+    /// What a player gets who clicks with an item.
+    pub fn click(&self, item: &str) -> Vec<String> {
+        self.lines(use_brush(item, self.sender, &self.state, self))
+    }
+
     fn lines(&self, outcome: Outcome) -> Vec<String> {
         let messages = match outcome {
             Outcome::Reply(messages) => messages,
+            Outcome::Hint(message) => vec![message],
             Outcome::Later(job) => job(self),
             Outcome::Give { item, done, full } => vec![Message::text(item), done, full],
             Outcome::Edit(edit) => {
@@ -195,6 +213,15 @@ impl Host for Server {
 
     fn target(&self, range: u32) -> Option<BlockPos> {
         (range == 300).then(|| BlockPos::new(20, 70, 5))
+    }
+
+    fn sight(&self, range: u32, mask: &dyn Mask) -> Option<Sight> {
+        self.looked.set(Some((range, mask.reach())));
+        self.sight
+    }
+
+    fn held(&self) -> Option<String> {
+        self.held.map(str::to_owned)
     }
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {
@@ -343,7 +370,6 @@ fn names_of_commands_are_unique() {
     for command in commands() {
         assert_ne!(command.names, [""; 0]);
         let mut add = |group: &str, name: &str| {
-            let name = name.trim_start_matches(|c: char| c == '/' && group.is_empty());
             let name = (group.to_owned(), name.to_owned());
             assert!(names.insert(name.clone()), "{name:?} is taken");
         };

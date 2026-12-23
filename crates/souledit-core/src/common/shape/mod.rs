@@ -10,6 +10,7 @@ mod outline;
 mod round;
 mod rows;
 mod selection;
+mod shell;
 mod sides;
 
 use std::fmt::Debug;
@@ -27,6 +28,7 @@ pub use hull::Hull;
 pub use outline::Line;
 pub use polygon::{Polygon, PolygonSelection};
 pub use selection::{Click, SelectionError};
+pub use shell::Shell;
 pub use sides::{Along, Sides};
 pub use sphere::SphereSelection;
 

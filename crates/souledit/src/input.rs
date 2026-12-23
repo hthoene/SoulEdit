@@ -6,12 +6,13 @@ use std::sync::Arc;
 
 use souledit_commands::session::{Sender, Which};
 use souledit_commands::{
-    Command, Group, Handler, Outcome, Root, click, commands, is_wand_on, run, run_group, suggest,
+    Command, Group, Handler, Outcome, Root, click, commands, is_bound, is_wand_on, run, run_group,
+    suggest, use_brush,
 };
 use souledit_core::common::pos::BlockPos;
 use soulshale_plugin::abi::{events::interact, hand};
 use soulshale_plugin::prelude::*;
-use soulshale_plugin::{Command as Node, Concurrent, Invocation, event, raw, scheduler};
+use soulshale_plugin::{Command as Node, Concurrent, Invocation, event, raw, scheduler, server};
 
 use crate::common::exec;
 use crate::plugin::SoulEdit;
@@ -141,16 +142,23 @@ fn execute(
     Ok(1)
 }
 
-/// A click with the wand sets a point and does nothing else.
+/// A click with a brush or the wand does what these do and nothing else.
 fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'_>) -> Result<()> {
-    let which = match event.action() {
-        interact::LEFT_CLICK_BLOCK => Which::First,
-        interact::USE_ON_BLOCK => Which::Second,
+    let action = event.action();
+    let which = match action {
+        interact::LEFT_CLICK_BLOCK => Some(Which::First),
+        interact::USE_ON_BLOCK => Some(Which::Second),
+        interact::LEFT_CLICK_AIR | interact::USE_ITEM => None,
         _ => return Ok(()),
     };
     let state = &plugin.shared.state;
-    let wand = Key::of(&state.settings().selection.wand)?;
-    // The client may use the other hand after the one with the wand; that is the same click.
+    let sender = Sender::Player(event.player().to_u128());
+    let slot = state.sessions.get(sender);
+    let has_brushes = slot.with(|session| !session.bindings.is_empty());
+    if which.is_none() && !has_brushes {
+        return Ok(());
+    }
+    // The client may use the other hand after the main one; that is the same click.
     let is_other_hand = event.hand() != hand::MAIN;
     let held = if is_other_hand {
         ctx.player(event.player()).slot("weapon.mainhand")?.kind()
@@ -158,10 +166,29 @@ fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'
         event.item().kind()
     };
     // An empty hand has no kind.
-    if held.ok() != Some(wand) {
+    let Ok(held) = held else {
+        return Ok(());
+    };
+    if has_brushes {
+        let item = held.name()?;
+        if is_bound(&item, sender, state) {
+            event.cancel();
+            let is_use = matches!(action, interact::USE_ON_BLOCK | interact::USE_ITEM);
+            // A use on a block may be followed by one in the air for the same click.
+            if is_use && !is_other_hand && slot.is_new_click(server::stats()?.tick) {
+                let server = plugin.server_at(sender, ctx);
+                carry_out(&server, use_brush(&item, sender, state, &server))?;
+            }
+            return Ok(());
+        }
+    }
+    let Some(which) = which else {
+        return Ok(());
+    };
+    if held != Key::of(&state.settings().selection.wand)? {
         return Ok(());
     }
-    let server = plugin.server_at(Sender::Player(event.player().to_u128()), ctx);
+    let server = plugin.server_at(sender, ctx);
     if !is_wand_on(server.sender, state, &server) {
         return Ok(());
     }
@@ -172,12 +199,13 @@ fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'
     let at = event.pos();
     let at = BlockPos::new(at.x, at.y, at.z);
     carry_out(&server, click(which, at, server.sender, state, &server))?;
-    players::save_later(&plugin.shared, state.sessions.get(server.sender))
+    players::save_later(&plugin.shared, slot)
 }
 
 fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
     match outcome {
         Outcome::Reply(lines) => server.send(lines),
+        Outcome::Hint(line) => server.hint(line),
         Outcome::Edit(edit) => server.start(edit),
         Outcome::Replay(replay) => server.replay(replay),
         Outcome::ClearHistory(whose) => server.clear_history(whose),

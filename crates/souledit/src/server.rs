@@ -14,10 +14,12 @@ use souledit_commands::history::{self, NotLoaded, Steps};
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, edit};
 use souledit_core::common::pos::BlockPos;
+use souledit_core::common::state::StateSet;
 use souledit_core::engine::{Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::parse::Context;
+use souledit_core::trace::{Ray, Sight, trace};
 use soulshale_plugin::abi::worlds::{ray_hit, raytrace_flag};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{WorldHandle, info, raw, registry_entries, server, warn};
@@ -26,7 +28,7 @@ use crate::common::exec;
 use crate::common::texts::Texts;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
-use crate::world::Allowed;
+use crate::world::{Allowed, Buffers, LiveWorld};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -114,6 +116,8 @@ struct Report {
     server: Server,
     outside: bool,
     is_recorded: bool,
+    /// Only what went wrong is told, above the hotbar.
+    is_quiet: bool,
 }
 
 /// An undo or redo of one or more edits. Each step has a copy.
@@ -142,6 +146,12 @@ impl Listener for Report {
     }
 
     fn finished(&mut self, summary: &Summary) {
+        if self.is_quiet {
+            if let Some(line) = edit::finished_quietly(summary) {
+                self.server.hint(line);
+            }
+            return;
+        }
         let lines = edit::finished(summary, self.outside, self.is_recorded);
         self.server.send(lines);
     }
@@ -259,7 +269,7 @@ impl<P: Place> Server<P> {
         let is_recorded = edit.recording.is_some();
         let start = Start {
             world,
-            urgency: Urgency::Bulk,
+            urgency: edit.urgency,
             operation: edit.operation,
             limit: edit.limit,
             recorder: None,
@@ -268,15 +278,23 @@ impl<P: Place> Server<P> {
             None => Work::Ready(start),
             Some(recording) => self.recorded(start, edit.world, recording, running.names()),
         };
-        running.edits.submit(Order {
+        let order = Order {
             session: session(self.sender),
             work,
             listener: Box::new(Report {
                 server: self.anywhere(),
                 outside: edit.outside,
                 is_recorded,
+                is_quiet: edit.is_quiet,
             }),
-        });
+        };
+        // Only clicks are interactive, and they come from the owner of the player's world.
+        match self.place.owner() {
+            Some(ctx) if edit.urgency == Urgency::Interactive => {
+                running.edits.submit_here(order, ctx);
+            }
+            _ => running.edits.submit(order),
+        }
     }
 
     /// The edit with a recorder. The first one of a session opens the history in the background.
@@ -353,10 +371,14 @@ impl<P: Place> Server<P> {
     }
 
     fn show_progress(&self, progress: &Progress, waiting: usize) {
+        self.hint(edit::progress(progress, waiting));
+    }
+
+    /// Shows a player a line above the hotbar.
+    pub fn hint(&self, line: Message) {
         if let Some(player) = self.player() {
-            let text = self.shared.texts.text(edit::progress(progress, waiting));
             // Fails only when the player has left.
-            let _ = player.action_bar(text);
+            let _ = player.action_bar(self.shared.texts.text(line));
         }
     }
 
@@ -542,6 +564,31 @@ impl<P: Place> Host for Server<P> {
         let world = ctx.world(at.world);
         let hit = world.raytrace(at.eye, to, flags, player.uuid()).ok()?;
         (hit.kind == ray_hit::BLOCK).then(|| BlockPos::new(hit.block.x, hit.block.y, hit.block.z))
+    }
+
+    fn sight(&self, range: u32, mask: &dyn Mask) -> Option<Sight> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let at = player.position().ok()?;
+        let view = View {
+            yaw: at.yaw,
+            pitch: at.pitch,
+        };
+        let ray = Ray {
+            eye: [at.eye.x, at.eye.y, at.eye.z],
+            direction: view.vector(),
+            range: f64::from(range),
+        };
+        // No mask of a view looks at block entities.
+        let (without_data, mut buffers) = (StateSet::new(), Buffers::default());
+        let mut world = LiveWorld::new(ctx, at.world, &without_data, &mut buffers).ok()?;
+        trace(&ray, mask, &mut world).ok()?
+    }
+
+    fn held(&self) -> Option<String> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let held = ctx.player(player.uuid()).slot("weapon.mainhand").ok()?;
+        // An empty hand has no kind.
+        held.kind().ok()?.name().ok()
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {
