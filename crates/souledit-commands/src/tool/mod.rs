@@ -192,9 +192,7 @@ pub fn apply(call: &Call<'_>, tool: &Tool, binding: &Binding, item: &str, click:
         return Ok(Outcome::nothing());
     };
     let mut context = call.context()?.clone();
-    if let Some(captured) = &binding.captured {
-        context.captured = captured.clone();
-    }
+    context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
     context.clicked = Some(state);
     context.area = BlockBox::new(at, at);
     let caller = WithOwn {

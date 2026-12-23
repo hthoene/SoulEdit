@@ -221,8 +221,8 @@ Ids without a namespace mean `minecraft:`. Input is not case-sensitive, except i
 | `spruce_stairs[facing=west,half=top]` | With these states. An unknown state or value is an error that lists the valid ones. |
 | `chest{…}` | With this block entity data (SNBT), merged over the fresh data. Needs `souledit.nbt`. Blocks without a block entity refuse it. |
 | `oak_sign\|Line 1\|\|Line 3` | Sign text, front side, up to four lines. `player_head\|Name` sets the skin, `spawner\|squid` the mob. No `souledit.nbt` needed: only plain text, never click actions. A line ends at `\|`, `,` or `]`; a backslash before one of them makes it part of the text. |
-| `hand`, `offhand`, `slot5` | The block of the held item or of hotbar slot 1 to 9, default states. States and data in the pattern go on top. No block in the hand: error. |
-| `pos1` | The block at the first position, with states and data. |
+| `hand`, `offhand`, `slot5` | The block of the held item or of hotbar slot 1 to 9, in its default state with the values the item itself names (`minecraft:block_state`). States and data in the pattern go on top. No block in the hand, or no player: error. |
+| `pos1` | The block at the first position of the selection in the world of the edit, with states and data. No first position, or a block that cannot be read now, because its chunk is not loaded or belongs to a world out of reach: error. |
 | `stone,dirt,andesite` | Random with equal shares. |
 | `70%stone,30%dirt` | Weighted; weights are shares of their sum, whatever it is. Without a weight, a choice counts 1. A single weighted choice (`5%dirt`) is not valid, as in WorldEdit; the error points to the mask `%5`. |
 | `*oak_log` | A random state of the block for each position. Fixed states are kept: `*oak_stairs[half=top]`. |
@@ -271,7 +271,7 @@ and     = " " , { " " } | "&" ;
 term    = prefix , ( args , [ "," , term ] | term ) | atom , [ "," , term ] ;
 prefix  = "!" | ">" | "<" | "~" | "|" ;
 args    = group , { "[" , number , "]" } ;
-atom    = block-id , [ states ] | "##" , tag-id | "^" , [ "=" ] , states
+atom    = ( block-id | "hand" | "offhand" | "pos1" | "slot" , digits ) , [ states ] | "##" , tag-id | "^" , [ "=" ] , states
         | "%" , number | "$" , biome-id | "=" , expression
         | "#" , name , { "[" , argument , "]" }
         | "/" , "[" , bound , "]" , "[" , bound , "]"
@@ -292,6 +292,8 @@ group   = "[" , mask , "]" ;
 |---|---|---|
 | `oak_fence` | The block in any state. | core |
 | `oak_fence[east=true]` | Only with these states; others may be anything. | core |
+| `hand`, `offhand`, `slot5` | The kind of block of the item (3.2), in any state unless states are named. | common |
+| `pos1` | The block at the first position in exactly its state; states named here go on top. | common |
 | `##planks` | Any block of the tag. | core |
 | `!m` | What `m` does not match. | core |
 | `>m`, `<m` | The block directly above (below) a block that matches `m`. | core |
@@ -761,7 +763,7 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 
 ### 11.1 How brushes work
 
-- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none. They outlast a restart; what a brush took over from the session when it was bound (the selection, the clipboard) does not. The wands cannot become brushes.
+- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none. They outlast a restart; what a brush took over from the player when it was bound (the selection, the clipboard, the blocks of `hand`, `offhand`, `slot5` and `pos1`) does not: after a restart, what is there at the click counts. `/material`, `/size`, `/mask` and `/tracemask` take over only what their own text names. The wands cannot become brushes.
 - **Right click** (block or air) finds the target and applies the brush. **Left click** runs the brush's second action, where the entry names one, otherwise nothing; with a separate brush on left click (`/secondary`) it applies that one. The click itself never breaks, places or uses anything.
 - The **target** is the first block in the view direction that the trace mask matches, up to `range`. No hit within `range`: if the player has set a range themselves, the point at that distance, otherwise the message that no block is in sight.
 - One click is one edit and one history entry. While a click is still computed, further clicks wait (up to 10, then they are dropped).
@@ -1166,6 +1168,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |
+| **`pos1` needs a block that can be read at once** (3.2): in a loaded chunk that the player's surroundings reach. The originals load the chunk. | Tick time: loading a chunk for one word of a command would hold up the server. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |

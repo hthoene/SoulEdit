@@ -6,6 +6,7 @@ use soulkit::command::{Kind, Optional};
 use soulkit::command::caller::WithOwn;
 use soulkit::message::Message;
 
+use super::capture;
 use super::held::change;
 use crate::blocks::{BlockMask, Later, before_click};
 use crate::{Command, SoulEdit};
@@ -32,6 +33,7 @@ pub const COMMAND: Command = Command::with(&["tracemask", "targetmask"], "souled
             None => Message::new("brush.tracemask.removed"),
         };
         change(call, done, |binding| {
+            binding.trace_captured = mask.as_deref().map(|mask| capture(call, mask)).transpose()?;
             binding.trace_mask = mask;
             Ok(())
         })

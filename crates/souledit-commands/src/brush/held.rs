@@ -6,7 +6,7 @@ use soulkit::message::Message;
 use crate::session::{Binding, Session};
 use crate::{Answer, Call, Failure, Outcome, Registry, tool};
 
-use super::{names_clipboard, try_out};
+use super::{capture, names_clipboard, try_out};
 
 /// The item in the hand.
 pub fn item(call: &Call<'_>) -> Result<String, Message> {
@@ -72,13 +72,15 @@ pub fn change_argument(
         let changed = command::args::with_value(params, &binding.line, (name, value), call.host);
         binding.line = changed.ok_or_else(missing)?;
         // What a text refers to counts from the moment the text is given.
-        let now = call.context()?.captured.clipboard.clone();
-        let captured = binding.captured.get_or_insert_default();
+        let now = capture(call, value)?;
+        let mut captured = call.captured(binding.captured.as_ref(), &binding.line)?;
+        captured.blocks.renew(value, &now.blocks, &binding.line);
         if names_clipboard(value) {
-            captured.clipboard = now;
+            captured.clipboard = now.clipboard;
         } else if !names_clipboard(&binding.line) {
             captured.clipboard = None;
         }
+        binding.captured = Some(captured);
         Ok(())
     })
 }

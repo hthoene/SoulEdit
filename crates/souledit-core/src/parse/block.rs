@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::reader::offered;
-use super::{ParseError, ParseErrorKind, Reader, Word};
+use super::{BlockContent, Held, NoBlock, ParseError, ParseErrorKind, Reader, Word};
 use crate::common::biome::BiomeId;
 use crate::common::state::{Block, BlockId, Property, StateId, StateTable};
 
@@ -74,6 +74,38 @@ fn property_values(blocks: &[Block], name: &str) -> Vec<String> {
 }
 
 impl Reader<'_> {
+    /// The block at the place a word names, if it names one instead of a block.
+    pub(crate) fn find_held(
+        &self,
+        word: &Word<'_>,
+    ) -> Result<Option<(Held, BlockContent)>, ParseError> {
+        let Some(held) = Held::named(word.text) else {
+            return Ok(None);
+        };
+        let context = self.context();
+        match context.held(held) {
+            Ok(content) => Ok(Some((held, content))),
+            // What comes behind it does not depend on it.
+            Err(_) if self.is_asked() => {
+                let state = context.states.states().next();
+                Ok(state.map(|state| (held, BlockContent { state, data: None })))
+            }
+            Err(why) => Err(word.error(match why {
+                NoBlock::Empty => ParseErrorKind::NothingHeld(held),
+                NoBlock::NoPlayer => ParseErrorKind::NoHands,
+                NoBlock::OutOfReach => ParseErrorKind::FirstPositionAway,
+            })),
+        }
+    }
+
+    /// Offers the names of the places for the word.
+    pub(crate) fn offer_held(&mut self, word: &Word<'_>) {
+        self.offer(word.at.start, |_, texts| {
+            texts.extend(["hand", "offhand", "pos1"].map(str::to_owned));
+            texts.extend((1..=9).map(|slot| format!("slot{slot}")));
+        });
+    }
+
     /// The block of a word.
     pub(crate) fn find_block(&self, word: &Word<'_>) -> Result<BlockId, ParseError> {
         let name = word.lower();

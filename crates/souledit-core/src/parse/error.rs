@@ -107,6 +107,10 @@ pub enum ParseErrorKind {
     TooManyLines(usize),
     /// There is no block at the named place.
     NothingHeld(Held),
+    /// Only players hold items.
+    NoHands,
+    /// The block at the first position cannot be read from where the sender is.
+    FirstPositionAway,
     /// There is no clipboard.
     NoClipboard,
     /// There is no selection.
@@ -191,6 +195,8 @@ impl ParseErrorKind {
             Self::NothingHeld(Held::FirstPosition) => {
                 ("pattern-mask.error.no-first-position", vec![])
             }
+            Self::NoHands => ("pattern-mask.error.no-hands", vec![]),
+            Self::FirstPositionAway => ("pattern-mask.error.first-position-away", vec![]),
             Self::NoClipboard => ("pattern-mask.error.no-clipboard", vec![]),
             Self::NoSelection => ("pattern-mask.error.no-selection", vec![]),
             Self::NoClickedBlock => ("pattern-mask.error.no-clicked-block", vec![]),

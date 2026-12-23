@@ -4,6 +4,7 @@
 
 mod exchange;
 mod input;
+mod items;
 mod outline;
 mod players;
 mod plugin;

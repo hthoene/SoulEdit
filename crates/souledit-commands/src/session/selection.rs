@@ -78,6 +78,14 @@ impl Selections {
         self.version
     }
 
+    /// The first position in a world.
+    pub fn first(&self, world: &str) -> Option<BlockPos> {
+        match self.get(world)? {
+            Selection::Cuboid(corners) => corners.first,
+            other => other.points().first().copied(),
+        }
+    }
+
     /// The selected blocks of a world. The error says what is missing.
     pub fn shape(&self, world: &str) -> Result<Arc<dyn Shape>, Message> {
         let selection = self.get(world);

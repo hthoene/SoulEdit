@@ -1,6 +1,6 @@
 //! What an edit knows besides the text of a pattern or mask.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt::Debug;
 use std::io;
 use std::sync::Arc;
@@ -48,14 +48,8 @@ pub struct Context {
 /// global mask or the settings of a brush the moment they are given.
 #[derive(Clone, Debug, Default)]
 pub struct Captured {
-    /// The block of the item in the main hand.
-    pub hand: Option<BlockContent>,
-    /// The block of the item in the off hand.
-    pub off_hand: Option<BlockContent>,
-    /// The blocks of the items in the hotbar.
-    pub slots: [Option<BlockContent>; 9],
-    /// The block at the first position of the selection.
-    pub first_position: Option<BlockContent>,
+    /// The blocks the player holds and the one at the first position.
+    pub blocks: HeldBlocks,
     /// The selection.
     pub selection: Option<Arc<dyn Shape>>,
     /// The clipboard.
@@ -82,6 +76,73 @@ pub enum Held {
     Slot(u8),
     /// The first position of the selection.
     FirstPosition,
+}
+
+impl Held {
+    /// The place with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match &*name.to_ascii_lowercase() {
+            "hand" => Self::Hand,
+            "offhand" => Self::OffHand,
+            "pos1" => Self::FirstPosition,
+            name => {
+                let slot = name.strip_prefix("slot")?.parse().ok()?;
+                (1..=9).contains(&slot).then_some(Self::Slot(slot))?
+            }
+        })
+    }
+
+    /// All places a pattern or mask may name. The text can also mean something else by the word.
+    pub fn named_in(text: &str) -> impl Iterator<Item = Self> + '_ {
+        let words = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        words.filter_map(Self::named)
+    }
+}
+
+/// Why there is no block at a named place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoBlock {
+    /// Nothing is there, or an item that places no block.
+    Empty,
+    /// Who gives the text has no hands.
+    NoPlayer,
+    /// The world there cannot be read now.
+    OutOfReach,
+}
+
+/// The blocks at the places a text names. Whoever reads a text looks them up before, so that
+/// nothing is asked for that no text names.
+#[derive(Clone, Debug, Default)]
+pub struct HeldBlocks(RefCell<Vec<(Held, Result<BlockContent, NoBlock>)>>);
+
+impl HeldBlocks {
+    /// The block at a place.
+    pub fn get(&self, held: Held) -> Result<BlockContent, NoBlock> {
+        let blocks = self.0.borrow();
+        let found = blocks.iter().find(|(place, _)| *place == held);
+        found.map_or(Err(NoBlock::Empty), |(_, block)| block.clone())
+    }
+
+    /// Notes the block at a place, unless it is known already.
+    pub fn look_up(&self, held: Held, find: impl FnOnce() -> Result<BlockContent, NoBlock>) {
+        let is_known = self.0.borrow().iter().any(|(place, _)| *place == held);
+        if !is_known {
+            let found = find();
+            self.0.borrow_mut().push((held, found));
+        }
+    }
+
+    /// Takes the blocks `text` names from `now` and drops those that `all` does not name.
+    pub fn renew(&mut self, text: &str, now: &Self, all: &str) {
+        let blocks = self.0.get_mut();
+        blocks.retain(|(held, _)| {
+            Held::named_in(all).any(|named| named == *held)
+                && Held::named_in(text).all(|named| named != *held)
+        });
+        for held in Held::named_in(text) {
+            self.look_up(held, || now.get(held));
+        }
+    }
 }
 
 /// A box of blocks that is not in the world, such as a clipboard: to be pasted or repeated.
@@ -144,16 +205,7 @@ impl Context {
     }
 
     /// The block at a named place.
-    pub fn held(&self, held: Held) -> Option<&BlockContent> {
-        let captured = &self.captured;
-        match held {
-            Held::Hand => captured.hand.as_ref(),
-            Held::OffHand => captured.off_hand.as_ref(),
-            Held::Slot(number) => {
-                let slot = usize::from(number).checked_sub(1)?;
-                captured.slots.get(slot)?.as_ref()
-            }
-            Held::FirstPosition => captured.first_position.as_ref(),
-        }
+    pub fn held(&self, held: Held) -> Result<BlockContent, NoBlock> {
+        self.captured.blocks.get(held)
     }
 }
