@@ -198,24 +198,30 @@ def chests(server, tester):
     player.leave()
 
 
-def minecarts(server, tester):
-    """A chest on wheels that is cut, pasted and moved: what is in it is there once, always."""
+def container_vehicles(server, tester):
+    """Vehicles with a container that are cut, pasted and moved: what is in them is there once, always."""
     player = builder(server, tester, name="Driver")
-    kinds = "type=chest_minecart,x=-20,y=-64,z=-20,dx=40,dy=40,dz=40"
+    for kind in ("chest_minecart", "hopper_minecart", "oak_chest_boat"):
+        container_vehicle(server, player, kind)
+    player.leave()
+
+
+def container_vehicle(server, player, kind):
+    kinds = f"type={kind},x=-20,y=-64,z=-20,dx=40,dy=40,dz=40"
 
     def holds(expected):
-        """Fails unless there are so many minecarts soon, all of them full, and no item lies around."""
+        """Fails unless there are so many vehicles soon, all of them full, and no item lies around."""
         until = time.monotonic() + 5
-        carts = f"execute store result storage t n int 1 if entity @e[{kinds},nbt={{Items:[{{count:63}}]}}]"
+        vehicles = f"execute store result storage t n int 1 if entity @e[{kinds},nbt={{Items:[{{count:63}}]}}]"
         while True:
-            server.say(carts)
+            server.say(vehicles)
             told = server.ask("data get storage t n", "contents: ")
             if told.endswith(f": {expected}"):
                 break
-            assert time.monotonic() < until, f"{told}, not {expected}"
+            assert time.monotonic() < until, f"{kind}: {told}, not {expected}"
         server.ask("execute unless entity @e[type=item]", "Test passed")
 
-    server.say('summon chest_minecart 4.5 -60 0.5 {Items:[{Slot:3b,id:"minecraft:diamond",count:63}]}')
+    server.say(f'summon {kind} 4.5 -60 0.5 {{Items:[{{Slot:3b,id:"minecraft:diamond",count:63}}]}}')
     holds(1)
     player.slowly("//pos1 4,-60,0", "//pos2 4,-59,0", "//cut -e")
     holds(0)
@@ -230,7 +236,6 @@ def minecarts(server, tester):
         holds(1)
     server.say(f"kill @e[{kinds}]")
     server.say("kill @e[type=item]")
-    player.leave()
 
 
 def clipboard_brush(server, tester):
@@ -709,7 +714,7 @@ CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
     ("copy, turn, paste, cut and undo of a full chest", chests),
-    ("cut, paste, move and undo of a full chest minecart", minecarts),
+    ("cut, paste, move and undo of full chest and hopper minecarts and chest boats", container_vehicles),
     ("the clipboard brush", clipboard_brush),
     ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
     ("biomes and chunks from the console", biomes),
