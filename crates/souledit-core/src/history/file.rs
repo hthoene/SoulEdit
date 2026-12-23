@@ -2,15 +2,15 @@
 
 use std::io;
 
-use super::bytes::{Bytes, put_block};
 use super::content::{Meaning, Writer};
 use super::frame::{Head, Kind, PREFACE, Packer, Place, Records};
 use super::recorder::height;
-use super::storage::StoredFile;
 use super::{EditInfo, HistoryError, Tables};
+use crate::common::bytes::{Bytes, put_block};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::DataVersion;
+use crate::common::storage::StoredFile;
 use crate::engine::RecordError;
 
 /// The file of an edit while something is added to it.

@@ -10,6 +10,7 @@ mod budget;
 mod compute;
 mod edit;
 mod executor;
+mod loading;
 mod memory;
 mod plan;
 mod recorder;
@@ -20,6 +21,7 @@ mod slice;
 #[cfg(test)]
 mod tests;
 mod view;
+mod waiting;
 
 pub use allowed::Allowed;
 pub use budget::Settings;

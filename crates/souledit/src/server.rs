@@ -201,6 +201,7 @@ impl Replaying {
             urgency: Urgency::Bulk,
             operation: replay.operation,
             limit: None,
+            generate: self.shared.state.settings().generate_missing,
             // Of the one who has typed it, not of the one whose edits they are.
             allowed: self.server().allowed(world),
             recorder: Some(replay.recorder),
@@ -281,6 +282,7 @@ impl<P: Place> Server<P> {
             urgency: edit.urgency,
             operation: edit.operation,
             limit: edit.limit,
+            generate: edit.generate,
             allowed: self.allowed(world),
             recorder: None,
         };
@@ -590,7 +592,10 @@ impl<P: Place> Host for Server<P> {
         };
         // No mask of a view looks at block entities.
         let (without_data, mut buffers) = (StateSet::new(), Buffers::default());
-        let mut world = LiveWorld::new(ctx, at.world, &without_data, &mut buffers).ok()?;
+        // And a chunk that is not loaded ends it.
+        let arrivals = Arc::default();
+        let mut world =
+            LiveWorld::new(ctx, at.world, &without_data, &mut buffers, &arrivals).ok()?;
         trace(&ray, mask, &mut world).ok()?
     }
 

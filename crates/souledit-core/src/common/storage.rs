@@ -1,4 +1,4 @@
-//! Where history files lie. Tests put a disk in memory here that fills up or loses power.
+//! Where files lie. Tests put a disk in memory here that fills up or loses power.
 
 use std::fmt::Debug;
 use std::fs::{self, File, OpenOptions};

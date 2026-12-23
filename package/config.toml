@@ -25,6 +25,11 @@ keep-days = 14
 # edits much slower. Players switch it for themselves with //perf.
 neighbors = false
 
+[chunks]
+# Whether edits generate chunks that nobody has ever been to. With false they leave them out and
+# tell their number. Commands that only read never generate any.
+generate-missing = true
+
 [fast]
 # What //fast on does: "no-history" writes edits without a history, so that they cannot be undone;
 # "side-effects" keeps the history and leaves out all side effects of //perf.

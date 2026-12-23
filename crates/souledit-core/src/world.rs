@@ -22,6 +22,21 @@ pub trait WorldAccess {
     /// Writes sections of a loaded chunk, all or, on an error, none, and answers how many blocks
     /// changed. Neighbours are not updated and nothing drops.
     fn write(&mut self, chunk: ChunkPos, sections: &[SectionContent]) -> Result<u32, WorldError>;
+
+    /// Whether a chunk can be read and written now.
+    fn is_loaded(&self, chunk: ChunkPos) -> bool;
+
+    /// Asks for a chunk without waiting, and has it generated if `generate` and it never was. The
+    /// request ends in [`arrived`](Self::arrived), also one that the server refuses. The world
+    /// keeps the chunk for a while after that, not forever.
+    fn request(&mut self, chunk: ChunkPos, generate: bool);
+
+    /// The requests that have ended since the last call, and whether the chunk was there then.
+    fn arrived(&mut self) -> Vec<(ChunkPos, bool)>;
+
+    /// A requested chunk is no longer needed: the world saves and unloads it soon, unless
+    /// something else keeps it.
+    fn release(&mut self, chunk: ChunkPos);
 }
 
 /// Why the world could not be read or written.

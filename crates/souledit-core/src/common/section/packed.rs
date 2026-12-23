@@ -1,6 +1,7 @@
 //! The form of a section that waits: as small as possible, unpacked before use.
 
 use super::Section;
+use crate::common::bytes::Bytes;
 use crate::common::pos::{BlockIndex, SECTION_BLOCKS};
 use crate::common::state::StateId;
 
@@ -82,6 +83,67 @@ impl<T: Copy + Eq> PackedSection<T> {
         }
     }
 
+    /// Appends the content for [`read`](Self::read), with the numbers of this run of the server.
+    pub(crate) fn write(&self, number: impl Fn(T) -> u16, out: &mut Vec<u8>) {
+        let mut start = |palette: &[T]| {
+            // One more than 4096 does not come up, there are no more blocks.
+            let count = u16::try_from(palette.len()).unwrap_or(u16::MAX);
+            out.extend_from_slice(&count.to_le_bytes());
+            out.extend(palette.iter().flat_map(|&v| number(v).to_le_bytes()));
+        };
+        match &self.0 {
+            Form::Uniform(value) => start(&[*value]),
+            Form::Half(palette, packed) => {
+                start(palette);
+                out.extend_from_slice(&**packed);
+            }
+            Form::Byte(palette, packed) => {
+                start(palette);
+                out.extend_from_slice(&**packed);
+            }
+            Form::Full(palette, packed) => {
+                start(palette);
+                out.extend(packed.iter().flat_map(|index| index.to_le_bytes()));
+            }
+        }
+    }
+
+    /// Reads what [`write`](Self::write) has written. `None` if it makes no sense.
+    pub(crate) fn read(bytes: &mut Bytes<'_>, value: impl Fn(u16) -> Option<T>) -> Option<Self> {
+        let count = usize::from(bytes.u16()?);
+        let palette: Box<[T]> = (0..count)
+            .map(|_| value(bytes.u16()?))
+            .collect::<Option<_>>()?;
+        Some(Self(match count {
+            0 => return None,
+            1 => Form::Uniform(palette[0]),
+            2..=16 => {
+                let packed = Box::new(bytes.array()?);
+                let fits =
+                    |&byte: &u8| usize::from(byte & 15) < count && usize::from(byte >> 4) < count;
+                packed
+                    .iter()
+                    .all(fits)
+                    .then_some(Form::Half(palette, packed))?
+            }
+            17..=256 => {
+                let packed = Box::new(bytes.array()?);
+                let fits = |&byte: &u8| usize::from(byte) < count;
+                packed
+                    .iter()
+                    .all(fits)
+                    .then_some(Form::Byte(palette, packed))?
+            }
+            _ => {
+                let mut packed = Box::new([0; SECTION_BLOCKS]);
+                for index in &mut *packed {
+                    *index = bytes.u16().filter(|&index| usize::from(index) < count)?;
+                }
+                Form::Full(palette, packed)
+            }
+        }))
+    }
+
     /// The memory it takes, for the engine's bound.
     pub fn bytes(&self) -> usize {
         size_of::<Self>()
@@ -112,6 +174,14 @@ mod tests {
             packed.unpack(&mut unpacked);
             assert_eq!(unpacked, section);
             assert!(BlockIndex::all().all(|i| packed.get(i) == section.get(i)));
+
+            let mut bytes = Vec::new();
+            packed.write(StateId::get, &mut bytes);
+            let read =
+                |bytes: &[u8]| PackedSection::read(&mut Bytes(bytes), |id| StateId::new(id.into()));
+            read(&bytes).unwrap().unpack(&mut unpacked);
+            assert_eq!(unpacked, section);
+            assert!(read(&bytes[..bytes.len() - 1]).is_none());
         }
     }
 

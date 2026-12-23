@@ -91,6 +91,7 @@ impl Running {
             urgency: Urgency::Bulk,
             operation,
             limit: None,
+            generate: true,
             allowed: None,
             recorder: Some(recorder),
         });

@@ -201,6 +201,7 @@ impl Call<'_> {
         NewEdit {
             operation,
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),
+            generate: self.settings.generate_missing,
             outside: region.outside,
             urgency: Urgency::Bulk,
             is_quiet: false,

@@ -252,6 +252,7 @@ impl Sim {
             urgency: Urgency::Bulk,
             operation,
             limit: None,
+            generate: true,
             allowed,
             recorder: Some(recorder),
         });
