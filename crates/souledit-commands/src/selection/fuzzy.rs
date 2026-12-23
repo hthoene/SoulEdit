@@ -80,7 +80,7 @@ pub fn search(call: &Call<'_>, world: String, which: Which, at: BlockPos) -> Ans
                     .arg(mask),
                 None => Message::new("selection.fuzzy.nothing").arg(shown(at)),
             };
-            let missing = edit::not_loaded(summary.not_loaded);
+            let missing = edit::missing(summary);
             return [nothing.tone(Tone::Error)]
                 .into_iter()
                 .chain(missing)
@@ -94,7 +94,7 @@ pub fn search(call: &Call<'_>, world: String, which: Which, at: BlockPos) -> Ans
             let cut = Message::new("selection.fuzzy.cut").arg(grouped(most));
             lines.push(cut.tone(Tone::Error));
         }
-        lines.extend(edit::not_loaded(summary.not_loaded));
+        lines.extend(edit::missing(summary));
         lines
     });
     Ok(Outcome::Edit(NewEdit {
