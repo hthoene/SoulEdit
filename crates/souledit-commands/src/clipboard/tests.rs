@@ -1,7 +1,5 @@
 //! The commands and the brush of the clipboard, with their edits carried out in a simulated world.
 
-use std::sync::Arc;
-
 use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
 use souledit_core::common::section::BlockEntity;
 use souledit_core::engine::End;
@@ -12,7 +10,9 @@ use souledit_core::world::OldWorld;
 
 use crate::limits::UNRESTRICTED;
 use crate::session::Sender;
-use crate::testing::world::{WORLD, at, block, carry_out, empty, put, run, select, tell};
+use crate::testing::world::{
+    WORLD, at, block, carry_out, empty, entity, ids, put, run, select, tell,
+};
 use crate::testing::{Server, tables};
 
 #[test]
@@ -40,6 +40,7 @@ fn a_copy_is_pasted_turned_and_mirrored_from_where_the_player_stands() {
             "Origin, counted from the lowest corner: -2, 0, 0",
             "Blocks: 3",
             "Chests, signs and other blocks with data: 1",
+            "Entities: 0",
         ]
     );
     put(&mut world, [8, 66, -5], "stone");
@@ -76,16 +77,62 @@ fn a_cut_leaves_air_or_a_pattern() {
         put(&mut world, [x, 0, 0], if x == 1 { "dirt" } else { "stone" });
     }
     select(&server, [0, 0, 0], [3, 0, 0]);
-    let told = run(&server, &mut world, "//cut sand -e -m stone");
+    let told = run(&server, &mut world, "//cut sand -m stone");
     assert_eq!(told[0], "4 blocks are in your clipboard.");
     assert!(told[1].starts_with("3 blocks changed"), "{told:?}");
-    assert_eq!(told[2], "-e has no effect yet.");
     let row = |world: &SimWorld| [0, 1, 2, 3].map(|x| at(world, [x, 0, 0]));
     assert_eq!(row(&world), ["sand", "dirt", "sand", "sand"]);
     run(&server, &mut world, "//paste -o");
     assert_eq!(row(&world), ["stone", "air", "stone", "stone"]);
     run(&server, &mut world, "//cut");
     assert_eq!(row(&world), ["air"; 4]);
+}
+
+#[test]
+fn entities_and_biomes_come_along_when_asked() {
+    let mut server = Server::new("clipboard-entities");
+    let mut world = empty();
+    select(&server, [12, 64, -5], [12, 66, -5]);
+    world.all_entities().extend([
+        entity(1, "pig", [12.5, 65.0, -4.5]),
+        entity(2, "item_frame", [12.5, 66.5, -4.5]),
+        entity(3, "pig", [14.5, 65.0, -4.5]),
+    ]);
+    run(&server, &mut world, "//copy");
+    let told = run(&server, &mut world, "//paste -eb");
+    assert!(told[1].contains("//copy -e"), "{told:?}");
+    assert!(told[2].contains("//copy -b"), "{told:?}");
+    assert_eq!(world.all_entities().len(), 3);
+
+    let told = run(&server, &mut world, "//cut -eb");
+    assert!(told[0].contains("2 entities"), "{told:?}");
+    assert_eq!(ids(&mut world), [3]);
+    assert_eq!(server.type_line("//size -c")[4], "Entities: 2");
+    server.type_line("//rotate 180");
+    let told = run(&server, &mut world, "//paste -eb");
+    assert_eq!(told[1..], ["Entities pasted: 2."]);
+    assert!(!ids(&mut world).contains(&1), "each paste gives new ids");
+    let places: Vec<_> = world.all_entities().iter().map(|e| e.pos).collect();
+    assert!(places.contains(&[8.5, 65.0, -4.5]), "{places:?}");
+    // Without -e there are none, whatever the clipboard has.
+    run(&server, &mut world, "//paste");
+    assert_eq!(world.all_entities().len(), 3);
+
+    server.denied.push(UNRESTRICTED);
+    server.configure("limits.default.max-entities = 1");
+    let told = run(&server, &mut world, "//paste -e");
+    assert!(told[1].contains("limit is 1"), "{told:?}");
+    server.type_line("/placement world");
+    let told = run(&server, &mut world, "//copy -e");
+    assert_eq!(world.all_entities().len(), 3);
+    assert!(
+        told[0].contains("0 entities") || told[0].contains("3 blocks are"),
+        "{told:?}"
+    );
+    select(&server, [0, 60, -9], [15, 70, 0]);
+    let told = run(&server, &mut world, "//cut -e");
+    assert!(told[0].contains("more than 1 entities"), "{told:?}");
+    assert_eq!(world.all_entities().len(), 3);
 }
 
 #[test]
@@ -201,27 +248,65 @@ fn what_cannot_be_done_is_explained() {
     assert_eq!(edit.operation.bounds().min(), block([0, 0, 0]));
 }
 
+/// Saves everything, step by step as the plugin does.
+fn save(server: &Server) {
+    while !server.state.save(std::time::SystemTime::now()).unwrap() {}
+}
+
+/// The files of clipboards of the player.
+fn files(server: &Server) -> usize {
+    let sessions = std::fs::read_dir(server.state.sessions.folder()).unwrap();
+    let files = sessions.flat_map(|session| {
+        let folder = session.unwrap().path().join("clipboard");
+        std::fs::read_dir(folder).into_iter().flatten()
+    });
+    files.count()
+}
+
 #[test]
-fn a_player_who_comes_back_finds_the_clipboard_unless_its_memory_is_needed() {
+fn a_player_who_comes_back_finds_the_clipboard_as_it_was() {
     let server = Server::new("absent");
-    let mut world = empty();
-    select(&server, [0, 0, 0], [1, 0, 0]);
-    run(&server, &mut world, "//copy");
     let sessions = &server.state.sessions;
-    let leave = || {
-        sessions.quit(server.sender);
+    let mut world = empty();
+    put(&mut world, [0, 0, 0], "stone");
+    select(&server, [0, 0, 0], [1, 0, 0]);
+    server.type_line("//copy");
+    save(&server);
+    assert_eq!(files(&server), 0, "it is not copied yet");
+    let edit = server.edits.borrow_mut().pop().unwrap();
+    // The player leaves while the copy waits.
+    sessions.quit(server.sender);
+    save(&server);
+    assert_eq!(sessions.count(), 1);
+    carry_out(edit, &mut world);
+    save(&server);
+    assert_eq!((sessions.count(), files(&server)), (0, 1));
+    assert_eq!(server.state.clipboards.used(), 0);
+
+    let come = || {
+        let slot = sessions.join(server.sender);
         let now = std::time::SystemTime::now();
-        sessions.leave(server.sender, now).unwrap();
-        sessions.count()
+        server.state.load_session(&slot, now).unwrap();
+        slot
     };
-    assert_eq!(leave(), 1);
-    let slot = sessions.join(server.sender);
-    assert!(slot.is_ready() && slot.with(|s| s.clipboard().is_some()));
-    leave();
-    let used = Arc::clone(&server.state.clipboards);
+    let slot = come();
+    assert!(!slot.is_unsaved());
+    server.type_line("//rotate 90");
+    sessions.quit(server.sender);
     drop(slot);
-    sessions.drop_absent_clipboards();
-    assert_eq!((sessions.count(), used.used()), (0, 0));
+    save(&server);
+    come();
+    run(&server, &mut world, "//paste -a");
+    // Ten blocks west and five south of the player: after the turn ten north and five west.
+    assert_eq!(at(&world, [5, 0, -15]), "stone");
+
+    // Only the last one stays.
+    run(&server, &mut world, "//copy");
+    save(&server);
+    assert_eq!(files(&server), 1);
+    server.type_line("//clearclipboard");
+    save(&server);
+    assert_eq!(files(&server), 0);
 }
 
 #[test]
@@ -241,7 +326,6 @@ fn the_brush_pastes_what_was_copied_when_it_was_bound() {
     assert!(server.type_line("/brush clipboard")[0].contains("//copy"));
     select(&server, [0, 0, 0], [2, 1, 2]);
     run(&server, &mut world, "//copy");
-    assert!(server.type_line("/brush clipboard -e")[0].contains("-e"));
     assert!(server.type_line("/brush clipboard -a")[0].contains(STICK));
     server.type_line("/clearclipboard");
     let click = |server: &Server, world: &mut SimWorld| {

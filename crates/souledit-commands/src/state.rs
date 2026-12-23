@@ -2,18 +2,30 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use souledit_core::clipboard::{Content, Room, Vault};
 use souledit_core::engine::Memory;
+use souledit_core::history::Folder;
 use soulkit::command::Sender;
 use soulkit::command::spec::{Familiar, Roots, Slashes, all, roots};
 use soulkit::config::Current;
 use soulkit::files::Problem;
 
-use crate::session::{Sessions, Slot};
+use crate::schematic::Schematics;
+use crate::session::{Saving, Sessions, Slot};
 use crate::settings::{FILE, Settings};
-use crate::{COMMANDS, Handler, SoulEdit};
+use crate::{COMMANDS, Handler, Shelf, SoulEdit};
+
+/// What clipboards take, unless the settings say otherwise.
+#[derive(Clone, Copy, Debug)]
+pub struct ClipboardRoom {
+    /// Bytes of memory for all of them.
+    pub memory: usize,
+    /// Bytes on disk for each one.
+    pub file: u64,
+}
 
 /// Settings and sessions.
 #[derive(Debug)]
@@ -24,23 +36,47 @@ pub struct State {
     pub sessions: Sessions,
     /// The memory of all clipboards.
     pub clipboards: Arc<Memory>,
+    /// What clipboards take unless the settings say otherwise.
+    room: ClipboardRoom,
+    /// The blocks of edits such as `//move` that do not fit into the memory.
+    copies: Arc<Vault>,
+    saving: Mutex<SaveAll>,
+    /// Who is at work on which schematic.
+    pub(crate) schematics: Arc<Schematics>,
+}
+
+/// Sessions on their way to their files.
+#[derive(Debug, Default)]
+struct SaveAll {
+    now: Option<Saving>,
+    next: Vec<Arc<Slot>>,
+    is_begun: bool,
 }
 
 impl State {
     /// Reads the settings from the plugin's folder. Wrong values keep their defaults. Touches
-    /// files. `clipboard_bytes` is the memory for all clipboards unless the settings name one.
-    pub fn open(folder: PathBuf, clipboard_bytes: usize) -> (Self, Vec<Problem>) {
+    /// files. The clipboards take so much `room` unless the settings say otherwise.
+    pub fn open(folder: PathBuf, room: ClipboardRoom) -> (Self, Vec<Problem>) {
         let (settings, problems) = Current::<Settings>::open(folder.join(FILE));
         let clipboard_bytes = match settings.get().clipboard.memory_mb {
-            0 => clipboard_bytes,
+            0 => room.memory,
             mb => (mb as usize).saturating_mul(1 << 20),
         };
+        let clipboards = Arc::new(Memory::new(clipboard_bytes));
+        let copies = Vault::new(Folder::new(folder.join("temp/copies")));
+        // One that stays does no harm: nobody reads it.
+        let _ = copies.clear_but(None);
         let state = Self {
-            clipboards: Arc::new(Memory::new(clipboard_bytes)),
+            room,
+            copies,
+            saving: Mutex::default(),
+            schematics: Arc::default(),
             settings,
-            sessions: Sessions::new(folder.join("sessions")),
+            sessions: Sessions::new(folder.join("sessions"), Arc::clone(&clipboards)),
+            clipboards,
             folder,
         };
+        state.sessions.limit_clipboards(state.max_file());
         (state, problems)
     }
 
@@ -51,14 +87,73 @@ impl State {
 
     /// Reads the settings again. If anything is wrong, the old ones stay. Touches files.
     pub fn reload(&self) -> Vec<Problem> {
-        self.settings.reload()
+        let problems = self.settings.reload();
+        self.sessions.limit_clipboards(self.max_file());
+        problems
     }
 
-    /// Lets go of the clipboards of absent players once the clipboards take half of their memory.
-    pub fn make_room_for_clipboard(&self) {
-        if self.clipboards.used() > self.clipboards.limit() / 2 {
-            self.sessions.drop_absent_clipboards();
+    /// The most bytes of a clipboard on disk.
+    fn max_file(&self) -> u64 {
+        match self.settings.get().clipboard.max_file_mb {
+            0 => self.room.file,
+            mb => u64::from(mb) << 20,
         }
+    }
+
+    /// The room for the next clipboard of a session, which replaces the one it has.
+    pub fn room_for_clipboard(&self, slot: &Slot) -> Room {
+        let old = slot.with(|session| session.clipboard().cloned());
+        let old = old.as_ref().and_then(|old| old.clipboard.content().ok());
+        Room {
+            spare: old.map_or(0, Content::bytes),
+            vault: Some(Arc::clone(slot.vault())),
+            ..self.room_for_copies()
+        }
+    }
+
+    /// The room for blocks that an edit takes along.
+    pub fn room_for_copies(&self) -> Room {
+        Room {
+            memory: Arc::clone(&self.clipboards),
+            spare: 0,
+            vault: Some(Arc::clone(&self.copies)),
+            max_file: self.max_file(),
+        }
+    }
+
+    /// Whether [`save`](Self::save) has something to do.
+    pub fn is_unsaved(&self, slot: &Slot) -> bool {
+        slot.is_unsaved() || slot.vault().is_untidy() || self.copies.is_untidy()
+    }
+
+    /// Saves the sessions that have changed and deletes files that nobody uses any more. Goes on for
+    /// a millisecond or two; `true` once all is done. After an error it goes on with the next session.
+    /// Whoever calls it next goes on where the last one stopped. Touches files.
+    pub fn save(&self, now: SystemTime) -> io::Result<bool> {
+        let mut saving = self.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(one) = &mut saving.now {
+            let saved = self.sessions.go_on(one);
+            if !matches!(saved, Ok(false)) {
+                saving.now = None;
+            }
+            return saved.map(|_| false);
+        }
+        if saving.next.is_empty() && !saving.is_begun {
+            saving.next = self.sessions.unsaved();
+        }
+        let next = saving.next.pop();
+        saving.is_begun = next.is_some();
+        saving.now = next.map(|slot| Sessions::saving(&slot, now));
+        if saving.is_begun {
+            return Ok(false);
+        }
+        self.copies.tidy();
+        Ok(true)
+    }
+
+    /// The schematics as a sender with these permissions sees them.
+    pub fn shelf(&self, sender: Sender, may: impl Fn(&str) -> bool) -> Shelf {
+        Shelf::new(&self.folder, &self.settings().schematics, sender, may)
     }
 
     /// The folder with the texts an admin has changed.

@@ -110,6 +110,11 @@ impl<'a> Reader<'a> {
         self.context
     }
 
+    /// Whether somebody only asks what can be typed.
+    pub(crate) const fn is_asked(&self) -> bool {
+        self.offers.is_some()
+    }
+
     /// The next byte.
     pub const fn at(&self) -> usize {
         self.at

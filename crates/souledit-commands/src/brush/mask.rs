@@ -4,6 +4,7 @@ use soulkit::arguments;
 use soulkit::command::Optional;
 use soulkit::message::Message;
 
+use super::capture;
 use super::held::change;
 use crate::blocks::{BlockMask, Later};
 use crate::{Command, SoulEdit};
@@ -21,6 +22,7 @@ pub const COMMAND: Command = Command::with(&["mask"], "souledit.brush.options.ma
             None => Message::new("brush.mask.removed"),
         };
         change(call, done, |binding| {
+            binding.mask_captured = mask.as_deref().map(|mask| capture(call, mask)).transpose()?;
             binding.mask = mask;
             Ok(())
         })

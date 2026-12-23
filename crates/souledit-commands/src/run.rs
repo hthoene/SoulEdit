@@ -3,7 +3,7 @@
 use std::cell::OnceCell;
 use std::sync::Arc;
 
-use souledit_core::common::context::Context;
+use souledit_core::common::context::{BlockContent, Captured, Context, Held, NoBlock};
 use soulkit::command::caller::OnlinePlayer;
 use soulkit::command::spec::SenderKind;
 use soulkit::command::{self, Caller, Sender};
@@ -12,7 +12,7 @@ use soulkit::message::{Click, Message, Tone};
 use crate::limits::{Limit, Limits};
 use crate::session::{Slot, Waiting};
 use crate::settings::Settings;
-use crate::{Command, Failure, Host, Outcome, Reader, SoulEdit, State};
+use crate::{Command, Failure, Host, Outcome, Reader, Shelf, SoulEdit, State};
 
 /// What a command gets besides its arguments.
 #[derive(Clone)]
@@ -108,6 +108,47 @@ impl<'a> Call<'a> {
         context_of(self.host)
     }
 
+    /// Reads the blocks a text names by their places, such as `hand` or `pos1`, before a pattern or
+    /// mask in it is read. Asks the server for nothing else.
+    pub fn look_up(&self, text: &str) -> Result<(), Message> {
+        for held in Held::named_in(text) {
+            let blocks = &self.context()?.captured.blocks;
+            blocks.look_up(held, || self.held_block(held));
+        }
+        Ok(())
+    }
+
+    fn held_block(&self, held: Held) -> Result<BlockContent, NoBlock> {
+        match held {
+            Held::Hand => self.host.item_block("weapon.mainhand"),
+            Held::OffHand => self.host.item_block("weapon.offhand"),
+            Held::Slot(slot) => self.host.item_block(&format!("hotbar.{}", slot - 1)),
+            Held::FirstPosition => {
+                let world = self.world().map_err(|_| NoBlock::Empty)?;
+                let first = self
+                    .session
+                    .with(|session| session.selections.first(&world));
+                let at = first.ok_or(NoBlock::Empty)?;
+                self.host.block_in(&world, at).ok_or(NoBlock::OutOfReach)
+            }
+        }
+    }
+
+    /// What a text of a brush or tool refers to: what was `kept` when it was given or, after a
+    /// restart of the server, what is there now.
+    pub fn captured(&self, kept: Option<&Captured>, text: &str) -> Result<Captured, Message> {
+        if let Some(kept) = kept {
+            return Ok(kept.clone());
+        }
+        self.look_up(text)?;
+        Ok(self.context()?.captured.clone())
+    }
+
+    /// The schematics as the sender sees them.
+    pub fn shelf(&self) -> Shelf {
+        self.state.shelf(self.sender, |node| self.host.may(node))
+    }
+
     /// Lets a command go on only after `//confirm`. `why` says what is about to happen.
     pub fn confirm(&self, why: impl FnOnce() -> Message) -> Result<(), Failure> {
         if self.confirmed {
@@ -123,7 +164,7 @@ impl<'a> Call<'a> {
 
 /// What the patterns and masks of a caller refer to.
 pub fn context_of(caller: &dyn Caller<SoulEdit>) -> Result<&Context, Message> {
-    let context = caller.own().as_ref();
+    let context = caller.own().context.as_ref();
     context.ok_or_else(|| Message::new("common.starting"))
 }
 
@@ -186,6 +227,7 @@ fn attempt(
 ) -> Result<Outcome, Failure> {
     let mut call = prepare(command, line, sender, state, host)?;
     call.confirmed = confirmed;
+    call.look_up(line)?;
     let mut reader = Reader::new(command.params, line, host)?;
     let answer = (command.run)(&mut reader, &call);
     if let Err(Failure::Confirm { seconds, .. }) = &answer {

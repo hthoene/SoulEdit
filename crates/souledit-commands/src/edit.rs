@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use souledit_core::common::section::BlockSet;
-use souledit_core::common::shape::{Selection, Shape};
+use souledit_core::common::shape::Shape;
 use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary, Urgency};
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
@@ -192,12 +192,11 @@ impl Call<'_> {
                 position.ok_or_else(|| Message::new("common.needs-placement"))?
             }
             Anchor::Pos1 => self.session.with(|session| {
-                let selection = session.selections.get(world);
-                let selection = selection.ok_or_else(|| Message::new("common.selection.none"))?;
-                let first = match selection {
-                    Selection::Cuboid(corners) => corners.first,
-                    other => other.points().first().copied(),
-                };
+                let selections = &session.selections;
+                if selections.get(world).is_none() {
+                    return Err(Message::new("common.selection.none"));
+                }
+                let first = selections.first(world);
                 first.ok_or_else(|| Message::new("common.selection.no-first"))
             })?,
             Anchor::Min => bounds()?.min(),
@@ -348,6 +347,7 @@ fn why(failure: &Broken) -> Message {
         Broken::World(error) => Message::new("common.edit.why.refused").arg(error.to_string()),
         Broken::Record(RecordError::DiskFull) => Message::new("common.edit.why.disk-full"),
         Broken::Record(error) => Message::new("common.edit.why.no-history").arg(error.to_string()),
+        Broken::Clipboard(reason) => Message::new("common.edit.why.clipboard").arg(reason.clone()),
         Broken::Formula(failure) => {
             Message::new("common.edit.why.formula").arg(failure.what.clone())
         }
@@ -445,7 +445,7 @@ mod tests {
             Broken::World(WorldError::Refused("x".to_owned())),
             Broken::Record(RecordError::DiskFull),
             Broken::Record(RecordError::TooLarge),
-            Broken::Formula(shared::Failure {
+            Broken::Formula(shared::Mistake {
                 text: "queryRel(200*y,0,0,0,0)".to_owned(),
                 at: 0..23,
                 what: ExprErrorKind::TooFar.text(),

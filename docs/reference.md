@@ -374,8 +374,8 @@ Moves the blocks of the selection and puts air or another pattern in their place
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - `-s` – Moves the selection along.
 - `-a` – Does not move air.
-- `-e` – Also moves entities; has no effect yet.
-- `-b` – Also copies the biomes; has no effect yet.
+- `-e` – Also moves entities.
+- `-b` – Also copies the biomes; they stay at the old place too.
 - `-m` – Only moves blocks that match this mask. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.region.move`
 
@@ -407,8 +407,8 @@ Repeats the selection around you or your /placement: 1 copy opposite or 3 in all
 
 - `count` – a whole number from 1 to 1000
 - `-r` – Goes counter-clockwise.
-- `-e` – Also copies entities; has no effect yet.
-- `-b` – Also copies the biomes; has no effect yet.
+- `-e` – Also copies entities.
+- `-b` – Also copies the biomes.
 - `-m` – Only copies blocks that match this mask. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.region.revolve`
 
@@ -444,8 +444,8 @@ Repeats the selection, each copy next to the one before.
 - `offset` – a direction, x,y,z or ^left,up,forward
 - `-s` – Selects the last copy.
 - `-a` – Does not copy air.
-- `-e` – Also copies entities; has no effect yet.
-- `-b` – Also copies the biomes; has no effect yet.
+- `-e` – Also copies entities.
+- `-b` – Also copies the biomes.
 - `-r` – Counts the offset in blocks instead of sizes of the selection.
 - `-m` – Only copies blocks that match this mask. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.region.stack`
@@ -469,8 +469,8 @@ Empties your clipboard and frees its memory.
 
 Copies the selection, seen from where you stand.
 
-- `-e` – Also copies entities; has no effect yet.
-- `-b` – Also copies the biomes; has no effect yet.
+- `-e` – Also copies entities.
+- `-b` – Also copies the biomes.
 - `-m` – Blocks that do not match this mask become air in the clipboard. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.clipboard.copy`
 
@@ -479,8 +479,8 @@ Copies the selection, seen from where you stand.
 Copies the selection and puts air or another pattern in its place.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `-e` – Also cuts entities; has no effect yet.
-- `-b` – Also copies the biomes; has no effect yet.
+- `-e` – Also cuts entities.
+- `-b` – Also copies the biomes; they stay in the world.
 - `-m` – Only cuts blocks that match this mask. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.clipboard.cut`
 
@@ -497,8 +497,8 @@ Mirrors the clipboard in a direction, without one where you look.
 Pastes the clipboard, as far away from you as it was when you copied it.
 
 - `-a` – Leaves out air.
-- `-e` – Also pastes entities; has no effect yet.
-- `-b` – Also pastes the biomes; has no effect yet.
+- `-e` – Also pastes entities.
+- `-b` – Also pastes the biomes.
 - `-n` – Only selects the box and pastes nothing.
 - `-o` – Pastes where the blocks were copied.
 - `-s` – Also selects the pasted box.
@@ -514,6 +514,60 @@ Turns the clipboard around the place you copied it from: clockwise seen from abo
 - `x` – degrees in steps of 90, clockwise
 - `z` – degrees in steps of 90, clockwise
 - Permission: `souledit.clipboard.rotate`
+
+## Schematics
+
+`/schem` can also be typed as `/schematic`.
+
+### `/schem delete <name>`
+
+Deletes a schematic. There is no way back.
+
+- Also: `/schem d`
+- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- Permission: `souledit.schematic.delete`
+
+### `/schem formats`
+
+Lists the formats of schematics and what each has room for.
+
+- Also: `/schem listformats`, `/schem f`
+- Permission: `souledit.schematic.formats`
+
+### `/schem list [folder] [-d] [-n] [-p <page>]`
+
+Lists schematics: all of a folder, or those with a text in their name.
+
+- Also: `/schem all`, `/schem ls`
+- `folder` – a folder, or a part of the names
+- `-d` – Oldest first.
+- `-n` – Newest first.
+- `-p` – Shows this page. (a whole number from 1 to 100000)
+- Permission: `souledit.schematic.list`
+
+### `/schem load <name> [format]`
+
+Loads a schematic as your clipboard. The format is found by itself.
+
+- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure
+- Permission: `souledit.schematic.load`
+
+### `/schem move <folder>`
+
+Moves the file your clipboard was loaded from to another folder.
+
+- `folder` – a folder, or . for the outermost one
+- Permission: `souledit.schematic.move`
+
+### `/schem save <name> [format=sponge.3] [-f]`
+
+Saves your clipboard as a file, turned and mirrored as it is.
+
+- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure
+- `-f` – Replaces the file if there is one.
+- Permission: `souledit.schematic.save`
 
 ## History
 
@@ -719,8 +773,8 @@ Binds a brush that puts what you have copied on the block you look at.
 
 - Also: `/brush copy`
 - `-a` – Leaves out air.
-- `-e` – Also pastes entities; not possible yet.
-- `-b` – Also pastes the biomes; not possible yet.
+- `-e` – Also pastes entities.
+- `-b` – Also pastes the biomes.
 - `-o` – Keeps the distance it was copied at instead of centring it.
 - `-v` – Also pastes structure voids.
 - `-r` – Turns it by a random number of quarters at every click.
@@ -1540,6 +1594,14 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.region.stack` | operators | `//stack` |
 | `souledit.region.walls` | operators | `//walls` |
 | `souledit.reload` | operators | `/souledit reload` |
+| `souledit.schematic.delete` | operators | `/schem delete` |
+| `souledit.schematic.formats` | operators | `/schem formats` |
+| `souledit.schematic.list` | operators | `/schem list` |
+| `souledit.schematic.load` | operators | `/schem load` |
+| `souledit.schematic.move` | operators | `/schem move` |
+| `souledit.schematic.others` | operators | Schematics in the folders of others with `schematics.per-player`. |
+| `souledit.schematic.overwrite` | operators | Overwriting, moving and deleting the schematics of others. |
+| `souledit.schematic.save` | operators | `/schem save` |
 | `souledit.search` | operators | `/searchitem` |
 | `souledit.selection.chunk` | operators | `//chunk` |
 | `souledit.selection.contract` | operators | `//contract` |
@@ -1711,7 +1773,16 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 
 | Setting | Default | What it does |
 |---|---|---|
-| `memory-mb` | `0` | Megabytes that the clipboards of all players and the blocks of running //move and //stack take together at most. Players who have left keep theirs until half of it is used or the server restarts. 0 means 64, in the WASM build 16. Takes effect after a restart. |
+| `memory-mb` | `0` | Megabytes of memory that the clipboards of all players and the blocks of running //move and //stack take together at most. What does not fit goes to disk. 0 means 64, in the WASM build 16. Takes effect after a restart. |
+| `max-file-mb` | `0` | Megabytes of disk that a clipboard takes at most. Every player's clipboard is kept there for the next visit. 0 means 1024, in the WASM build 256. |
+
+### `[schematics]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `folder` | `"schematics"` | The folder of the schematics, from the folder of this file. |
+| `per-player` | `false` | Whether every player has a folder of their own in it, named by their UUID. Those with souledit.schematic.others also reach the folders of others, with the UUID before the name. |
+| `allow-symlinks` | `false` | Whether links in the folder are followed, wherever they lead. |
 
 ### `[wand]`
 

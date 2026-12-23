@@ -16,7 +16,16 @@ pub struct Shared {
 
 /// Why computing an edit could not go on.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Failure {
+pub enum Failure {
+    /// A formula in a mask or pattern.
+    Formula(Mistake),
+    /// The part of the clipboard that lies on disk could not be read; the reason.
+    Clipboard(String),
+}
+
+/// What is wrong in a formula.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mistake {
     /// What was typed.
     pub text: String,
     /// The faulty bytes of it.

@@ -15,7 +15,7 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::Urgency;
-use souledit_core::op::{EntityOperation, Operation};
+use souledit_core::op::{EntityOperation, Operation, Within};
 use soulkit::command::Kind;
 use soulkit::command::caller::WithOwn;
 use soulkit::message::Message;
@@ -174,18 +174,20 @@ fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
 
 /// What was typed, bound to the brush or tool `name`, with what it refers to.
 pub fn binding(call: &Call<'_>, name: &str) -> Result<Binding, Message> {
-    let captured = &call.context()?.captured;
-    // A clipboard may be large, so only what needs it keeps it.
-    let tile = captured.clipboard.clone();
     Ok(Binding {
         brush: name.to_owned(),
         line: call.line.to_owned(),
-        captured: Some(Captured {
-            clipboard: tile.filter(|_| names_clipboard(call.line)),
-            ..captured.clone()
-        }),
+        captured: Some(capture(call, call.line)?),
         ..Binding::default()
     })
+}
+
+/// What a text refers to now, to be kept with it.
+fn capture(call: &Call<'_>, text: &str) -> Result<Captured, Message> {
+    let mut captured = call.captured(None, text)?;
+    // A clipboard may be large, so only what needs it keeps it.
+    captured.clipboard = captured.clipboard.filter(|_| names_clipboard(text));
+    Ok(captured)
 }
 
 /// Whether so many clicks wait for the edit of an earlier one that more are dropped.
@@ -230,16 +232,14 @@ pub fn stroke(
     }
     let world = call.host.world();
     let world = world.ok_or_else(|| Message::new("common.players-only"))?;
+    let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
     let mut context = before_click(call.context()?);
-    if let Some(captured) = &binding.captured {
-        context.captured = captured.clone();
-    }
+    context.captured = call.captured(binding.trace_captured.as_ref(), stops)?;
     let farthest = call.settings.trace.max_range;
     let range = binding.range.map_or(farthest, |range| range.min(farthest));
-    let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
     let caller = WithOwn {
         caller: call.host,
-        own: Some(context),
+        own: context.into(),
     };
     let stops = Kind::parse(&BlockMask, stops, &caller)?;
     let sight = call
@@ -247,7 +247,7 @@ pub fn stroke(
         .sight(range, &*stops.into_mask(&context_of(&caller)?.states))
         .filter(|sight| sight.is_hit || binding.range.is_some())
         .ok_or_else(|| Message::new("common.no-target").arg(range))?;
-    let Some(mut context) = caller.own else {
+    let Some(mut context) = caller.own.context else {
         return Ok(Outcome::nothing());
     };
     context.clicked = sight.state.or(context.clicked);
@@ -259,10 +259,12 @@ pub fn stroke(
     match (stroked.edit, stroked.told) {
         (Some((region, operation)), _) => {
             let edit = call.click_edit(region, operation);
-            let urgency = match stroked.entities {
+            let entities = stroked.entities.as_ref();
+            let urgency = if entities.is_some_and(|all| all.within() != Within::Nowhere) {
                 // Those of a few chunks, however high.
-                Some(_) => Urgency::Interactive,
-                None => edit.urgency,
+                Urgency::Interactive
+            } else {
+                edit.urgency
             };
             Ok(Outcome::Edit(NewEdit {
                 entities: stroked.entities,
@@ -284,9 +286,10 @@ fn paint(
     mut context: Context,
 ) -> Result<Stroked, Failure> {
     context.area = BlockBox::new(at, at);
-    let caller = WithOwn {
+    context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
+    let mut caller = WithOwn {
         caller: call.host,
-        own: Some(context),
+        own: context.into(),
     };
     let context = context_of(&caller)?;
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
@@ -304,10 +307,13 @@ fn paint(
     };
     let mut stroked = (brush.stroke)(&mut given, call, &target)?;
     if let Some(mask) = &binding.mask {
+        // The same context, so that its random choices are others than those of the arguments.
+        if let Some(context) = &mut caller.own.context {
+            context.captured = call.captured(binding.mask_captured.as_ref(), mask)?;
+        }
         let mask = Kind::parse(&BlockMask, mask, &caller).map_err(|fault| fault.what)?;
-        let limited = |(region, operation): (Region, Operation)| {
-            (region, operation.masked(mask.into_mask(&context.states)))
-        };
+        let mask = mask.into_mask(&context_of(&caller)?.states);
+        let limited = |(region, operation): (Region, Operation)| (region, operation.masked(mask));
         stroked.edit = stroked.edit.map(limited);
     }
     Ok(stroked)

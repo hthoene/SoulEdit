@@ -73,6 +73,7 @@
   "souledit.selection.size.block-entities": "Chests, signs and other blocks with data: %s",
   "souledit.selection.size.blocks": "Blocks: %s",
   "souledit.selection.size.distance": "Distance between the first two points: %s",
+  "souledit.selection.size.entities": "Entities: %s",
   "souledit.selection.size.flag-c": "Describes the clipboard instead.",
   "souledit.selection.size.help": "Tells how large the selection or the clipboard is.",
   "souledit.selection.size.origin": "Origin, counted from the lowest corner: %s",

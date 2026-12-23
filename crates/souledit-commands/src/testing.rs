@@ -10,11 +10,11 @@ use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 
 use souledit_core::common::biome::BiomeTable;
+use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::StateId;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
-use souledit_core::parse::Context;
 use souledit_core::sim::{SimWorld, states};
 use souledit_core::trace::Sight;
 use souledit_core::world::OldWorld as _;
@@ -30,8 +30,9 @@ use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
-    COMMANDS, ChunkFacts, ChunkState, Click, Command, Host, Look, NewEdit, NewReplay, Outcome,
-    RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run, taker,
+    COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, Host, Look, NewEdit,
+    NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run,
+    taker,
 };
 
 pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -83,6 +84,15 @@ impl MobKinds for Farm {
     }
 }
 
+/// The names of its blocks and biomes.
+fn names() -> souledit_core::history::Tables {
+    let tables = tables();
+    souledit_core::history::Tables {
+        states: tables.states,
+        biomes: tables.biomes,
+    }
+}
+
 /// A server with one sender: a player at 10, 64, -5 who looks south.
 pub struct Server {
     pub state: Arc<State>,
@@ -98,6 +108,10 @@ pub struct Server {
     pub cancelled: Cell<Option<Sender>>,
     /// The item in the hand.
     pub held: Option<&'static str>,
+    /// The blocks of the items in the slots.
+    pub items: Vec<(&'static str, &'static str)>,
+    /// Which slots and blocks were read.
+    pub read: RefCell<Vec<String>>,
     /// Where the view ends.
     pub sight: Option<Sight>,
     /// Whether the sneak key is held.
@@ -118,14 +132,22 @@ pub struct Server {
     pub replays: RefCell<Vec<NewReplay>>,
     /// Whose history was deleted.
     pub cleared: Cell<Option<Sender>>,
-    context: OnceCell<Option<Context>>,
+    /// Whether the last task had to wait for edits.
+    pub waited: Cell<bool>,
+    own: OnceCell<Own>,
     folder: PathBuf,
 }
 
 impl Server {
     pub fn new(name: &str) -> Self {
         let folder = folder(name);
-        let (state, problems) = State::open(folder.clone(), 64 << 20);
+        let (state, problems) = State::open(
+            folder.clone(),
+            ClipboardRoom {
+                memory: 64 << 20,
+                file: 1 << 30,
+            },
+        );
         assert_eq!(problems, []);
         let server = Self {
             state: Arc::new(state),
@@ -136,6 +158,8 @@ impl Server {
             waiting: 0,
             cancelled: Cell::new(None),
             held: None,
+            items: Vec::new(),
+            read: RefCell::default(),
             sight: None,
             sneaking: false,
             may_fly: false,
@@ -146,12 +170,23 @@ impl Server {
             edits: RefCell::default(),
             replays: RefCell::default(),
             cleared: Cell::new(None),
-            context: OnceCell::new(),
+            waited: Cell::new(false),
+            own: OnceCell::new(),
             folder,
         };
+        server.state.sessions.know(names());
         let slot = server.state.sessions.join(server.sender);
         server.state.load_session(&slot, SystemTime::now()).unwrap();
         server
+    }
+
+    /// The same server at a later command or click: what the texts refer to is asked again.
+    #[must_use]
+    pub fn again(self) -> Self {
+        Self {
+            own: OnceCell::new(),
+            ..self
+        }
     }
 
     /// Replaces `config.toml` and reloads it.
@@ -208,6 +243,17 @@ impl Server {
             Outcome::Reply(messages) => messages,
             Outcome::Hint(message) => vec![message],
             Outcome::Later(job) => job(self),
+            Outcome::Work {
+                mut task,
+                after_edits,
+            } => {
+                self.waited.set(after_edits);
+                loop {
+                    if let Some(lines) = task.step() {
+                        break lines;
+                    }
+                }
+            }
             Outcome::Give { item, done, full } => vec![Message::text(item), done, full],
             Outcome::Move(there) => {
                 self.flies.set(there.flies);
@@ -276,16 +322,19 @@ impl Caller<SoulEdit> for Server {
     }
 
     fn worlds(&self) -> Vec<WorldName> {
-        Somebody::<SoulEdit>::console(None).worlds()
+        Somebody::<SoulEdit>::console(Own::default()).worlds()
     }
 
-    fn own(&self) -> &Option<Context> {
-        self.context.get_or_init(|| {
+    fn own(&self) -> &Own {
+        self.own.get_or_init(|| {
             let session = self.state.sessions.get(self.sender);
             let context = |session: &Session| session.context(&tables(), "minecraft:overworld", 1);
             let mut context = session.with(context);
             narrow(&mut context, &self.state.settings(), |node| self.may(node));
-            Some(context)
+            Own {
+                context: Some(context),
+                shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
+            }
         })
     }
 }
@@ -342,6 +391,23 @@ impl Host for Server {
 
     fn held(&self) -> Option<String> {
         self.held.map(str::to_owned)
+    }
+
+    fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock> {
+        self.read.borrow_mut().push(slot.to_owned());
+        if !matches!(self.sender, Sender::Player(_)) {
+            return Err(NoBlock::NoPlayer);
+        }
+        let item = self.items.iter().find(|(place, _)| *place == slot);
+        let (_, block) = item.ok_or(NoBlock::Empty)?;
+        let state = states().parse(block).unwrap();
+        Ok(BlockContent { state, data: None })
+    }
+
+    fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent> {
+        self.read.borrow_mut().push(world.to_owned());
+        let state = self.world.state(at).filter(|_| world == world::WORLD)?;
+        Some(BlockContent { state, data: None })
     }
 
     fn may_fly(&self) -> bool {

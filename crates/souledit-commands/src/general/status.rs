@@ -52,7 +52,7 @@ mod tests {
             ["Sessions: 1 in memory, 0 KiB on disk", "Server: 3.2 ms per tick"]
         );
         server.type_line("//limit 5");
-        assert!(server.state.sessions.save_all().is_ok());
+        while !server.state.save(std::time::SystemTime::now()).unwrap() {}
         assert!(server.type_line("/souledit status")[1].contains(" 1 KiB"));
     }
 }

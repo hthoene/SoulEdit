@@ -6,6 +6,7 @@ use soulkit::command::{Kind, Optional};
 use soulkit::command::caller::WithOwn;
 use soulkit::message::Message;
 
+use super::capture;
 use super::held::change;
 use crate::blocks::{BlockMask, Later, before_click};
 use crate::{Command, SoulEdit};
@@ -21,7 +22,7 @@ pub const COMMAND: Command = Command::with(&["tracemask", "targetmask"], "souled
         if let Some(text) = &mask {
             let caller = WithOwn {
                 caller: call.host,
-                own: Some(before_click(call.context()?)),
+                own: before_click(call.context()?).into(),
             };
             if !can_stop_view(Kind::parse(&BlockMask, text, &caller)?.reach()) {
                 return Err(Message::new("brush.tracemask.too-far").into());
@@ -32,6 +33,7 @@ pub const COMMAND: Command = Command::with(&["tracemask", "targetmask"], "souled
             None => Message::new("brush.tracemask.removed"),
         };
         change(call, done, |binding| {
+            binding.trace_captured = mask.as_deref().map(|mask| capture(call, mask)).transpose()?;
             binding.trace_mask = mask;
             Ok(())
         })

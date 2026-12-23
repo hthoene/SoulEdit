@@ -12,16 +12,16 @@ use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::settings::Spot;
 use souledit_commands::{
-    ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Recording, Registry, SoulEdit, State, Tables,
-    Tell, edit,
+    ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State,
+    Tables, Task, Tell, edit,
 };
+use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
-use souledit_core::common::state::{StateId, StateSet};
+use souledit_core::common::state::{Fact, StateId, StateSet};
 use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
-use souledit_core::parse::Context;
 use souledit_core::trace::{Ray, Sight, trace};
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
@@ -31,6 +31,7 @@ use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{registry_entries, scheduler, server, warn};
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
+use crate::items;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
 use crate::world::{self, Buffers, LiveWorld, Mobs, Protection, Trees};
@@ -102,7 +103,7 @@ pub struct Server<P = Anywhere> {
     place: P,
     /// Of the random choices of its edit.
     seed: u64,
-    context: OnceCell<Option<Context>>,
+    own: OnceCell<Own>,
 }
 
 /// Tells the sender of an edit how it goes.
@@ -132,6 +133,10 @@ struct Replaying {
 #[derive(Debug)]
 struct StepReport(Arc<Replaying>);
 
+/// Tells nothing about what comes before a task: that speaks for itself.
+#[derive(Debug)]
+struct Silent;
+
 /// Tells that a history is deleted.
 #[derive(Debug)]
 struct ClearReport(Server);
@@ -159,6 +164,8 @@ impl Listener for Report {
             None => edit::finished(summary, self.outside, self.is_recorded),
         };
         self.server.send(lines);
+        // A new clipboard, or files that nobody uses any more.
+        self.server.shared.saving.ask();
     }
 }
 
@@ -180,6 +187,12 @@ impl Listener for ClearReport {
     fn finished(&mut self, summary: &Summary) {
         self.0.send(history::cleared(&summary.end));
     }
+}
+
+impl Listener for Silent {
+    fn progress(&mut self, _: &Progress, _: usize) {}
+
+    fn finished(&mut self, _: &Summary) {}
 }
 
 impl Replaying {
@@ -215,7 +228,7 @@ impl Replaying {
 
 impl Running {
     /// The names in the history.
-    fn names(&self) -> core::Tables {
+    pub fn names(&self) -> core::Tables {
         core::Tables {
             states: Arc::clone(&self.tables.states),
             biomes: Arc::clone(&self.tables.biomes),
@@ -246,7 +259,7 @@ impl<P: Place> Server<P> {
             sender,
             place,
             seed: random(),
-            context: OnceCell::new(),
+            own: OnceCell::new(),
         }
     }
 
@@ -455,6 +468,30 @@ impl<P: Place> Server<P> {
         });
     }
 
+    /// Works through a task in the background, now or after the sender's edits so far.
+    pub fn work(&self, task: Box<dyn Task>, after_edits: bool) {
+        let Some(running) = self.shared.running.get() else {
+            return;
+        };
+        let (edits, server) = (running.edits.clone(), self.anywhere());
+        let tell = move |lines| {
+            server.send(lines);
+            server.shared.saving.ask();
+        };
+        let begin = move || edits.work_through(task, tell);
+        if !after_edits {
+            return begin();
+        }
+        running.edits.submit(Order {
+            session: session(self.sender),
+            work: Work::Prepare(Box::new(move || {
+                begin();
+                Ok(None)
+            })),
+            listener: Box::new(Silent),
+        });
+    }
+
     fn show_progress(&self, progress: &Progress, waiting: usize) {
         let settings = &self.shared.state.settings().progress;
         let from_ns = u64::from(settings.after_seconds) * 1_000_000_000;
@@ -538,18 +575,24 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
         who::find(name)
     }
 
-    fn own(&self) -> &Option<Context> {
-        self.context.get_or_init(|| {
-            let tables = &self.shared.running.get()?.tables;
+    fn own(&self) -> &Own {
+        self.own.get_or_init(|| {
             let session = self.shared.state.sessions.get(self.sender);
-            let world = session.with(|session| session.world.clone());
-            let world = world.or_else(|| self.world()).unwrap_or_default();
-            let context = |session: &Session| session.context(tables, &world, self.seed);
-            let mut context = session.with(context);
-            narrow(&mut context, &self.shared.state.settings(), |node| {
-                self.may(node)
-            });
-            Some(context)
+            let context = |running: &Running| {
+                let world = session.with(|session| session.world.clone());
+                let world = world.or_else(|| self.world()).unwrap_or_default();
+                let context =
+                    |session: &Session| session.context(&running.tables, &world, self.seed);
+                let mut context = session.with(context);
+                narrow(&mut context, &self.shared.state.settings(), |node| {
+                    self.may(node)
+                });
+                context
+            };
+            Own {
+                context: self.shared.running.get().map(context),
+                shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
+            }
         })
     }
 
@@ -681,6 +724,30 @@ impl<P: Place> Host for Server<P> {
         let held = ctx.player(player.uuid()).slot("weapon.mainhand").ok()?;
         // An empty hand has no kind.
         held.kind().ok()?.name().ok()
+    }
+
+    fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock> {
+        let player = self.player().ok_or(NoBlock::NoPlayer)?;
+        let (ctx, running) = self
+            .place
+            .owner()
+            .zip(self.shared.running.get())
+            .ok_or(NoBlock::Empty)?;
+        let item = ctx.player(player.uuid()).slot(slot);
+        let block = item.and_then(|item| items::block_of(&item, &running.tables.states));
+        let state = block.inspect_err(|e| warn!("the item in {slot} tells nothing: {e}"));
+        let state = state.ok().flatten().ok_or(NoBlock::Empty)?;
+        Ok(BlockContent { state, data: None })
+    }
+
+    fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent> {
+        let world = self.place.owner()?.world(worlds::find(world)?.0);
+        let state = StateId::new(world.block(block_pos(at)).ok()?.0)?;
+        let states = &self.shared.running.get()?.tables.states;
+        let has_data = states.with_fact(Fact::BlockEntity).contains(state);
+        let data = has_data.then(|| world.block_entity(block_pos(at)).ok());
+        let data = data.flatten().and_then(|text| world::block_data(&text));
+        Some(BlockContent { state, data })
     }
 
     fn may_fly(&self) -> bool {

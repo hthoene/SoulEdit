@@ -45,6 +45,14 @@ pub const EXTRA: &[(&str, &str)] = &[
         "Data of block entities in patterns, and seeing it with `/tool info`.",
     ),
     (
+        "souledit.schematic.others",
+        "Schematics in the folders of others with `schematics.per-player`.",
+    ),
+    (
+        "souledit.schematic.overwrite",
+        "Overwriting, moving and deleting the schematics of others.",
+    ),
+    (
         "souledit.superpickaxe.bedrock",
         "Breaking bedrock with the super pickaxe.",
     ),

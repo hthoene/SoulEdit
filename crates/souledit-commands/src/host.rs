@@ -4,6 +4,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use souledit_core::common::biome::BiomeTable;
+use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
 use souledit_core::common::state::{StateId, StateTable};
 use souledit_core::engine::{Summary, Urgency};
@@ -49,6 +50,13 @@ pub trait Host: Caller<SoulEdit> {
 
     /// The id of the item in the player's main hand; `None` if it is empty.
     fn held(&self) -> Option<String>;
+
+    /// The block that the item in a slot of the player places, in the state the item says. The slot
+    /// is named as `/item` names it, `hotbar.0`.
+    fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock>;
+
+    /// A block of any world with its data; `None` where it cannot be read now.
+    fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent>;
 
     /// Whether the player may fly.
     fn may_fly(&self) -> bool;
@@ -151,6 +159,13 @@ pub enum Outcome {
     Hint(Message),
     /// Work off the tick and answer the sender then.
     Later(Job),
+    /// Work off the tick for as long as it takes, in small steps.
+    Work {
+        /// What there is to do.
+        task: Box<dyn Task>,
+        /// Whether it needs the result of the sender's edits so far.
+        after_edits: bool,
+    },
     /// Change the world. The result is told when the edit is over.
     Edit(NewEdit),
     /// Take edits back or repeat them. The result is told when the last one is over.
@@ -279,7 +294,21 @@ pub struct NewReplay {
 /// Work in the background: files, long computing.
 pub type Job = Box<dyn FnOnce(&dyn Host) -> Vec<Message> + Send>;
 
+/// Long work off the tick, such as a large file. Dropped half done when the server stops.
+pub trait Task: Send {
+    /// Goes on for some milliseconds at most. Answers what the sender is told once all is done.
+    fn step(&mut self) -> Option<Vec<Message>>;
+}
+
 impl Outcome {
+    /// Begins with a task at once.
+    pub fn now(task: impl Task + 'static) -> Self {
+        Self::Work {
+            task: Box::new(task),
+            after_edits: false,
+        }
+    }
+
     /// Answers with one line.
     pub fn reply(message: Message) -> Self {
         Self::Reply(vec![message])
@@ -297,6 +326,7 @@ impl std::fmt::Debug for Outcome {
             Self::Reply(lines) => f.debug_tuple("Reply").field(lines).finish(),
             Self::Hint(line) => f.debug_tuple("Hint").field(line).finish(),
             Self::Later(_) => f.write_str("Later"),
+            Self::Work { .. } => f.write_str("Work"),
             Self::Give { item, .. } => f.debug_tuple("Give").field(item).finish(),
             Self::Move(there) => there.fmt(f),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),

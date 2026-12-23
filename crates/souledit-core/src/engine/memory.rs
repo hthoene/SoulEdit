@@ -4,9 +4,8 @@ use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
-use super::waiting::Shelves;
 use crate::common::pos::SECTION_BLOCKS;
-use crate::common::storage::{Storage, StoredFile};
+use crate::common::storage::{Files, Storage, StoredFile};
 
 /// What a section takes in its working form, apart from its palette.
 pub(super) const SECTION_BYTES: usize = SECTION_BLOCKS * size_of::<u16>();
@@ -20,7 +19,7 @@ pub struct Memory {
     /// How many of them are old sections that nobody works with.
     waiting: AtomicUsize,
     /// Where such sections go that would take too much.
-    files: Option<Box<dyn Shelves>>,
+    files: Option<Box<dyn Files>>,
     next_file: AtomicU64,
 }
 
@@ -129,10 +128,28 @@ impl Permit {
         is_free
     }
 
+    /// The same, but if the memory is full, above its bound, unless these bytes alone are more than
+    /// all of it: for the little that cannot lie on disk.
+    pub(crate) fn insist(&mut self, bytes: usize, spare: usize) -> bool {
+        let is_possible = self.bytes.saturating_add(bytes) <= self.memory.limit;
+        self.grow(bytes, spare)
+            || is_possible && {
+                self.add(bytes);
+                true
+            }
+    }
+
     /// Takes more bytes even above the bound.
-    pub(super) fn add(&mut self, bytes: usize) {
+    pub(crate) fn add(&mut self, bytes: usize) {
         self.memory.used.fetch_add(bytes, Relaxed);
         self.bytes += bytes;
+    }
+
+    /// Gives some of them back.
+    pub(crate) fn shrink(&mut self, bytes: usize) {
+        let bytes = bytes.min(self.bytes);
+        self.memory.used.fetch_sub(bytes, Relaxed);
+        self.bytes -= bytes;
     }
 
     pub(crate) const fn bytes(&self) -> usize {

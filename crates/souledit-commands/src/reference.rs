@@ -9,14 +9,15 @@ use crate::permissions::EXTRA;
 use crate::settings::Settings;
 use crate::testing::ENGLISH;
 use crate::{COMMANDS, biome, brush, chunk, clipboard, general, generation, history, navigation};
-use crate::{Command, pickaxe, region, selection, tool, utility};
+use crate::{Command, pickaxe, region, schematic, selection, tool, utility};
 
 /// The areas of [`COMMANDS`] in the order of the page.
-const AREAS: [(&str, &[&Command]); 13] = [
+const AREAS: [(&str, &[&Command]); 14] = [
     ("General", general::COMMANDS),
     ("Selection", selection::COMMANDS),
     ("Region", region::COMMANDS),
     ("Clipboard", clipboard::COMMANDS),
+    ("Schematics", schematic::COMMANDS),
     ("History", history::COMMANDS),
     ("Generation", generation::COMMANDS),
     ("Brushes", brush::COMMANDS),

@@ -11,6 +11,7 @@ mod protection;
 mod trees;
 
 pub use access::{Arrivals, LiveWorld};
+pub use block_entities::data_of as block_data;
 pub use chunks::Buffers;
 pub use facts::of_chunk;
 pub use mobs::Mobs;

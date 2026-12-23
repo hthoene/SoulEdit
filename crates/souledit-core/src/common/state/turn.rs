@@ -196,6 +196,48 @@ impl Turn {
         to
     }
 
+    /// Where east, up and south end up, from which [`from_images`](Self::from_images) makes it
+    /// again.
+    pub const fn images(self) -> [Direction; 3] {
+        self.images
+    }
+
+    /// The one that brings east, up and south there. `None` if two of them share an axis.
+    pub fn from_images(images: [Direction; 3]) -> Option<Self> {
+        let [east, up, south] = images.map(Direction::axis);
+        (east != up && up != south && east != south).then_some(Self { images })
+    }
+
+    /// Where a point ends up that is so far (x, y, z) from the centre.
+    pub fn vector(self, from: [f64; 3]) -> [f64; 3] {
+        let mut to = [0.0; 3];
+        for (length, image) in from.into_iter().zip(self.images) {
+            for (sum, step) in to.iter_mut().zip(image.offset()) {
+                *sum += length * f64::from(step);
+            }
+        }
+        to
+    }
+
+    /// Where somebody looks after the turn who looked at yaw and pitch, in the game's degrees.
+    pub fn view(self, [yaw, pitch]: [f32; 2]) -> [f32; 2] {
+        let south = self.direction(Direction::South).quarters_from_south();
+        if let (Axis::Y, Some(quarters)) = (self.direction(Direction::Up).axis(), south) {
+            let yaw = if self.swaps_sides() { -yaw } else { yaw };
+            let pitch = if self.swaps_ends() { -pitch } else { pitch };
+            return [(f32::from(quarters) * 90.0 + yaw) % 360.0, pitch];
+        }
+        let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+        let from = [
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        ];
+        let [x, y, z] = self.vector(from);
+        #[allow(clippy::cast_possible_truncation, reason = "degrees of a circle")]
+        [(-x).atan2(z), -y.clamp(-1.0, 1.0).asin()].map(|angle| angle.to_degrees() as f32)
+    }
+
     /// Whether top and bottom change places.
     fn swaps_ends(self) -> bool {
         self.direction(Direction::Up) == Direction::Down

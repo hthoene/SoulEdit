@@ -318,11 +318,15 @@ impl Running {
         self.entities.as_ref().is_some_and(|work| work.holds(chunk))
     }
 
-    /// The work with entities, if it is its turn and not that of the blocks.
+    /// The work with entities, if it is its turn and not that of the search or the blocks.
     fn entities_first(&self) -> Option<&EntityWork> {
-        self.entities
-            .as_ref()
-            .filter(|work| !work.lets_blocks_change())
+        self.entities.as_ref().filter(|work| {
+            if self.search.is_some() {
+                !work.lets_search()
+            } else {
+                !work.lets_blocks_change()
+            }
+        })
     }
 
     /// Every chunk it reads or changes.
@@ -968,7 +972,7 @@ impl Running {
             && self.end.is_none()
             && let Some(failure) = self.operation.as_ref().and_then(|op| op.failure())
         {
-            let failure = Failure::Formula(failure.clone());
+            let failure = failure.into();
             self.end_early(tools, End::Failed(failure));
             return Ok(());
         }
@@ -1170,6 +1174,9 @@ impl Running {
         let Some(work) = &mut self.entities else {
             return;
         };
+        if self.search.is_none() {
+            work.search_is_done();
+        }
         if work.lets_blocks_change() && blocks_are_done {
             if self.limit_reached {
                 work.end();

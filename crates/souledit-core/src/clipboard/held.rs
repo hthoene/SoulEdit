@@ -1,10 +1,12 @@
 //! A clipboard as somebody holds it: turned and mirrored, without a change to its blocks.
 
 use std::cell::OnceCell;
+use std::io;
 use std::sync::{Arc, OnceLock};
 
 use super::Clipboard;
 use super::content::{Content, Grid};
+use crate::common::biome::BiomeId;
 use crate::common::buffers::Buffers;
 use crate::common::context::Tile;
 use crate::common::pos::{BlockBox, BlockPos, SectionPos};
@@ -32,6 +34,8 @@ pub struct Filter {
     /// Only those that match, asked where they were copied. The world around them is that of the
     /// clipboard.
     pub mask: Option<Box<dyn Mask>>,
+    /// Whether biomes come along, also those of blocks that do not count.
+    pub biomes: bool,
 }
 
 /// The blocks of a turned clipboard.
@@ -45,6 +49,7 @@ struct Turned {
     /// The blocks that match the mask of the filter, for each section that was needed so far.
     matching: OnceLock<Vec<OnceLock<Box<BlockSet>>>>,
     buffers: Buffers<Section>,
+    biomes: Buffers<Section<BiomeId>>,
 }
 
 impl HeldClipboard {
@@ -81,10 +86,24 @@ impl HeldClipboard {
 
     /// Its blocks as they are pasted, those that `filter` lets through.
     pub fn tile(&self, states: &Arc<StateTable>, filter: Filter) -> Box<dyn Tile> {
+        Box::new(Turned {
+            held: self.clone(),
+            axes: self.axes(),
+            states: Arc::clone(states),
+            filter,
+            matching: OnceLock::new(),
+            buffers: Buffers::default(),
+            biomes: Buffers::default(),
+        })
+    }
+
+    /// For x, y and z of the turned box: the axis of the clipboard it comes from, where it starts
+    /// there and which way it goes.
+    pub(crate) fn axes(&self) -> [(Axis, i32, i32); 3] {
         let bounds = self.clipboard.bounds();
         let (min, max) = (bounds.min(), bounds.max());
         let back = self.turn.inverse();
-        let axes = [Direction::East, Direction::Up, Direction::South].map(|to| {
+        [Direction::East, Direction::Up, Direction::South].map(|to| {
             let from = back.direction(to);
             let axis = from.axis();
             let (low, high) = match axis {
@@ -96,32 +115,37 @@ impl HeldClipboard {
                 Direction::East | Direction::Up | Direction::South => (axis, low, 1),
                 Direction::West | Direction::Down | Direction::North => (axis, high, -1),
             }
-        });
-        Box::new(Turned {
-            held: self.clone(),
-            axes,
-            states: Arc::clone(states),
-            filter,
-            matching: OnceLock::new(),
-            buffers: Buffers::default(),
         })
     }
 }
 
 impl Turned {
     /// The blocks of a section that match the mask, at their original place.
-    fn matching(&self, mask: &dyn Mask, content: &Content, at: SectionPos) -> Option<&BlockSet> {
+    fn matching(
+        &self,
+        mask: &dyn Mask,
+        content: &Content,
+        at: SectionPos,
+    ) -> io::Result<Option<&BlockSet>> {
         let all = self.matching.get_or_init(|| {
             let mut all = Vec::new();
             all.resize_with(content.grid().count().unwrap_or(0), OnceLock::new);
             all
         });
-        let matching = all.get(content.grid().number(at)?)?;
-        Some(matching.get_or_init(|| {
+        let number = content.grid().number(at);
+        let Some(matching) = number.and_then(|number| all.get(number)) else {
+            return Ok(None);
+        };
+        if matching.get().is_none() {
             let mut set = Box::new(BlockSet::FULL);
-            mask.retain(at, &Copied::around(content, at, mask), &mut set);
-            set
-        }))
+            let around = Copied::around(content, at, mask);
+            mask.retain(at, &around, &mut set);
+            if let Some(error) = around.failure.into_inner() {
+                return Err(error);
+            }
+            let _ = matching.set(set);
+        }
+        Ok(matching.get().map(|set| &**set))
     }
 }
 
@@ -135,9 +159,14 @@ impl Tile for Turned {
         })
     }
 
-    fn fill(&self, from: &[[i32; 16]; 3], set: &BlockSet, new: &mut SectionContent) {
+    fn fill(
+        &self,
+        from: &[[i32; 16]; 3],
+        set: &BlockSet,
+        new: &mut SectionContent,
+    ) -> io::Result<()> {
         let Ok(content) = self.held.clipboard.content() else {
-            return;
+            return Ok(());
         };
         let sources = std::array::from_fn(|to| {
             let (axis, start, step) = self.axes[to];
@@ -150,14 +179,26 @@ impl Tile for Turned {
             let is_part = state != StateId::KEEP && !self.filter.skipped.contains(state);
             is_part.then(|| self.states.turned(state, self.held.turn))
         };
-        for_sources(&sources, set, |there, part| {
-            let Some(packed) = content.section(there) else {
-                return;
+        let mut each = |there, part: &BlockSet| {
+            let Some(packed) = content.section(there)? else {
+                return Ok(());
             };
+            if let Some(biomes) = packed.biomes.as_ref().filter(|_| self.filter.biomes) {
+                let new = new.biomes_mut();
+                let mut open = new.blocks_of(BiomeId::KEEP);
+                open.intersect(part);
+                let make = || Section::uniform(BiomeId::KEEP);
+                self.biomes.lend(make, |buffer| {
+                    biomes.unpack(buffer);
+                    new.fill_from(&open, buffer, from, |biome| {
+                        (biome != BiomeId::KEEP).then_some(biome)
+                    });
+                });
+            }
             let mut chosen = part.clone();
             if let Some(mask) = &self.filter.mask {
-                let Some(matching) = self.matching(&**mask, content, there) else {
-                    return;
+                let Some(matching) = self.matching(&**mask, content, there)? else {
+                    return Ok(());
                 };
                 let left_out = part.iter().filter(|&block| !matching.contains(from(block)));
                 chosen.subtract(&left_out.collect());
@@ -168,7 +209,15 @@ impl Tile for Turned {
                 let blocks = (&*buffer, &*packed.entities);
                 copy_blocks(blocks, &chosen, from, state, new);
             });
+            Ok(())
+        };
+        let mut result = Ok(());
+        for_sources(&sources, set, |there, part| {
+            if result.is_ok() {
+                result = each(there, part);
+            }
         });
+        result
     }
 }
 
@@ -178,6 +227,8 @@ pub(super) struct Copied<'a> {
     /// Those that can be asked for.
     near: Grid,
     unpacked: Vec<OnceCell<Option<SectionContent>>>,
+    /// Why one of them could not be read.
+    pub failure: OnceCell<io::Error>,
 }
 
 impl<'a> Copied<'a> {
@@ -212,6 +263,7 @@ impl<'a> Copied<'a> {
             content,
             near,
             unpacked,
+            failure: OnceCell::new(),
         }
     }
 }
@@ -220,7 +272,10 @@ impl OldWorld for Copied<'_> {
     fn section(&self, at: SectionPos) -> Option<&SectionContent> {
         let section = self.unpacked.get(self.near.number(at)?)?;
         let unpack = || {
-            let packed = self.content.section(at)?;
+            let packed = self.content.section(at).unwrap_or_else(|error| {
+                let _ = self.failure.set(error);
+                None
+            })?;
             let mut content = SectionContent::keep(at.y);
             packed.blocks.unpack(&mut content.blocks);
             content.block_entities = packed.entities.to_vec();

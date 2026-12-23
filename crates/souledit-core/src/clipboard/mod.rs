@@ -4,18 +4,26 @@
 //! something else. [`HeldClipboard`] adds how the player has turned it. What reads its blocks goes
 //! through [`Tile`](crate::common::context::Tile), so a paste can also take them from elsewhere.
 
+mod carry;
 mod content;
 mod copies;
 mod copy;
+mod file;
 mod held;
 mod paste;
+mod store;
 mod survey;
 #[cfg(test)]
 mod tests;
 
-pub use content::{Clipboard, Content, ContentBuilder, Missing};
+pub use carry::PastedEntities;
+pub use content::{Clipboard, Content, ContentBuilder, Missing, Room};
+pub(crate) use content::{Grid, Packed};
 pub use copies::Copies;
 pub use copy::Copy;
+pub(crate) use file::Swap;
+pub use file::{ClipFile, Vault};
 pub use held::{Filter, HeldClipboard};
 pub use paste::Paste;
+pub use store::{Opening, Storing};
 pub use survey::ClipboardSurvey;

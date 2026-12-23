@@ -5,11 +5,12 @@ mod selection;
 mod store;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
-use souledit_core::clipboard::{Filter, HeldClipboard};
+use souledit_core::clipboard::{ClipFile, Clipboard, Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::state::{Direction, Turn};
 use souledit_core::parse::Context;
 
 use crate::selection::Distribution;
@@ -18,7 +19,7 @@ use crate::{Command, Tables};
 pub use binding::{Binding, Points};
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
-pub use store::{History, Sessions, Slot};
+pub use store::{History, Saving, Sessions, Slot, uuid};
 
 /// The state of one player or the console. A new part is a field here; what shall outlive the
 /// server is saved by itself, the rest gets `#[serde(skip)]`.
@@ -54,6 +55,12 @@ pub struct Session {
     /// What was copied last and how it is turned.
     #[serde(skip)]
     clipboard: Option<HeldClipboard>,
+    /// Where it lies on disk, as the file of the session says.
+    #[serde(rename = "clipboard", skip_serializing_if = "Option::is_none")]
+    stored: Option<StoredClipboard>,
+    /// The clipboard that came from a schematic, and where this is.
+    #[serde(skip)]
+    schematic: Option<(Weak<Clipboard>, String)>,
 }
 
 impl Session {
@@ -73,6 +80,62 @@ impl Session {
         self.clipboard = clipboard;
     }
 
+    /// Replaces the clipboard by the content of a schematic; `key` says of which.
+    pub fn load_clipboard(&mut self, held: HeldClipboard, key: String) {
+        self.schematic = Some((Arc::downgrade(&held.clipboard), key));
+        self.clipboard = Some(held);
+    }
+
+    /// Notes where the clipboard lies on disk, for the file of the session, and answers this file.
+    /// Nothing is noted if not all of it is there.
+    fn note_clipboard(&mut self) -> Option<Arc<ClipFile>> {
+        self.stored = None;
+        let held = self.clipboard.as_ref()?;
+        let file = Arc::clone(held.clipboard.content().ok()?.file()?);
+        self.stored = Some(StoredClipboard {
+            file: file.name().to_owned(),
+            turn: held.turn.images().map(|side| side.name().to_owned()),
+            schematic: self.schematic().map(str::to_owned),
+        });
+        Some(file)
+    }
+
+    /// Takes a clipboard that was read from disk, turned as the file of the session says.
+    fn take_stored(&mut self, clipboard: Clipboard, stored: &StoredClipboard) {
+        let mut images = [Direction::East; 3];
+        for (image, name) in images.iter_mut().zip(&stored.turn) {
+            let Some(side) = Direction::parse(name) else {
+                return;
+            };
+            *image = side;
+        }
+        let Some(turn) = Turn::from_images(images) else {
+            return;
+        };
+        let clipboard = Arc::new(clipboard);
+        let held = HeldClipboard { clipboard, turn };
+        match &stored.schematic {
+            Some(key) => self.load_clipboard(held, key.clone()),
+            None => self.clipboard = Some(held),
+        }
+    }
+
+    /// The key of the schematic that the clipboard comes from.
+    pub fn schematic(&self) -> Option<&str> {
+        let (loaded, key) = self.schematic.as_ref()?;
+        let now = Arc::as_ptr(&self.clipboard.as_ref()?.clipboard);
+        (loaded.as_ptr() == now).then_some(key)
+    }
+
+    /// The schematic with one key has got another one.
+    pub fn move_schematic(&mut self, from: &str, to: String) {
+        if let Some((_, key)) = &mut self.schematic
+            && key == from
+        {
+            *key = to;
+        }
+    }
+
     /// What the patterns and masks of an edit in `world` refer to.
     pub fn context(&self, tables: &Tables, world: &str, seed: u64) -> Context {
         let selection = self.selections.shape(world).ok();
@@ -90,6 +153,19 @@ impl Session {
         context.selection = selection;
         context
     }
+}
+
+/// A clipboard on disk.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct StoredClipboard {
+    /// The name of its file.
+    file: String,
+    /// Where east, up and south point to now.
+    turn: [String; 3],
+    /// The key of the schematic it comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    schematic: Option<String>,
 }
 
 /// Where commands build that build "where you are".

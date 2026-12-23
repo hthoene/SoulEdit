@@ -1,12 +1,12 @@
 //! Looking at all blocks of a clipboard: `//distr -c`.
 
-use std::fmt;
 use std::sync::Arc;
+use std::{fmt, io};
 
 use super::held::Copied;
-use super::{Clipboard, Missing};
-use crate::common::pos::{BlockBox, BlockPos, ChunkPos};
-use crate::common::section::Section;
+use super::{Clipboard, Content, Missing};
+use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
+use crate::common::section::{BlockSet, Section};
 use crate::common::shared::{Failure, Shared};
 use crate::common::state::StateId;
 use crate::mask::Mask;
@@ -60,7 +60,8 @@ impl<L: Look> ClipboardSurvey<L> {
 }
 
 impl<L: Look> Surveying<L> {
-    /// Looks at the next sections. Answers whether there are more.
+    /// Looks at the next sections. Answers whether there are more. A part on disk that cannot be read
+    /// is a failure of the whole edit.
     fn go_on(&mut self) -> Result<bool, Missing> {
         let survey = &mut self.survey;
         let content = survey.clipboard.content()?;
@@ -72,21 +73,41 @@ impl<L: Look> Surveying<L> {
         for chunk in self.chunks.by_ref().take(self.chunks_at_once) {
             is_over = false;
             for at in heights.clone().map(|y| chunk.section(y)) {
-                let Some(packed) = content.section(at) else {
-                    continue;
-                };
-                packed.blocks.unpack(&mut self.buffer);
-                let mut set = self.buffer.blocks_where(|state| state != StateId::KEEP);
-                if let Some(mask) = &survey.mask {
-                    mask.retain(at, &Copied::around(content, at, &**mask), &mut set);
-                }
-                if !set.is_empty() {
-                    look.take(at, &set, &self.buffer);
+                match matching(content, at, survey.mask.as_deref(), &mut self.buffer) {
+                    Ok(set) if set.is_empty() => {}
+                    Ok(set) => look.take(at, &set, &self.buffer),
+                    Err(error) => {
+                        let failure = Failure::Clipboard(error.to_string());
+                        survey.shared.fail(failure);
+                        return Ok(false);
+                    }
                 }
             }
         }
         Ok(!is_over)
     }
+}
+
+/// The blocks of a section that count; they are in the buffer then.
+fn matching(
+    content: &Content,
+    at: SectionPos,
+    mask: Option<&dyn Mask>,
+    buffer: &mut Section,
+) -> io::Result<BlockSet> {
+    let Some(packed) = content.section(at)? else {
+        return Ok(BlockSet::EMPTY);
+    };
+    packed.blocks.unpack(buffer);
+    let mut set = buffer.blocks_where(|state| state != StateId::KEEP);
+    if let Some(mask) = mask {
+        let around = Copied::around(content, at, mask);
+        mask.retain(at, &around, &mut set);
+        if let Some(error) = around.failure.into_inner() {
+            return Err(error);
+        }
+    }
+    Ok(set)
 }
 
 impl<L: Look> SearchOperation for Surveying<L> {
@@ -114,7 +135,7 @@ impl<L: Look> SearchOperation for Surveying<L> {
             Ok(false) => self.survey.look.take().map(Ok),
             Err(missing) => Some(Err(missing)),
         };
-        // What was seen after a formula has failed does not count.
+        // What was seen before a failure does not count.
         if let (Some(result), Some(then), None) = (result, self.then.take(), self.failure()) {
             then(result);
         }

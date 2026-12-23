@@ -2,20 +2,25 @@
 
 use std::sync::Arc;
 
-use souledit_core::clipboard::{Filter, HeldClipboard, Paste};
+use souledit_core::clipboard::{Content, Filter, HeldClipboard, Paste, PastedEntities};
 use souledit_core::common::context::Context;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::{Fact, StateSet};
 use souledit_core::engine::{End, Summary};
 use souledit_core::mask::MaskPlan;
-use souledit_core::op::Operation;
+use souledit_core::op::{EntityOperation, Operation};
 use soulkit::message::{Message, Tone};
 
-use crate::edit::{self, Region};
+use crate::edit::{self, Region, grouped};
+use crate::limits::Limit;
 use crate::{Call, Failure};
 
-/// Which blocks of the clipboard are pasted.
+/// What of the clipboard is pasted.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of a command"
+)]
 pub struct Parts {
     /// Whether air is.
     pub air: bool,
@@ -23,7 +28,14 @@ pub struct Parts {
     pub void: bool,
     /// Only those that match.
     pub mask: Option<MaskPlan>,
+    /// Whether biomes come along, those of the blocks that are left out too.
+    pub biomes: bool,
+    /// Whether entities come along.
+    pub entities: bool,
 }
+
+/// Where something is pasted, and what does it to blocks and to entities.
+pub type Pasted = (Region, Operation, Option<Box<dyn EntityOperation>>);
 
 /// What is told about an edit that takes its blocks from a clipboard.
 pub fn finished(
@@ -33,20 +45,49 @@ pub fn finished(
     is_recorded: bool,
 ) -> Vec<Message> {
     if held.clipboard.content().is_err() && summary.end == End::Done {
-        vec![Message::new("clipboard.unfinished").tone(Tone::Error)]
-    } else {
-        edit::finished(summary, outside, is_recorded)
+        return vec![Message::new("clipboard.unfinished").tone(Tone::Error)];
     }
+    let mut lines = edit::finished(summary, outside, is_recorded);
+    if summary.entities > 0 {
+        lines.push(Message::new("clipboard.pasted-entities").arg(grouped(summary.entities)));
+    }
+    lines
 }
 
-/// The operation that puts a clipboard into a world, its origin at a block, and where.
+/// What was meant to be pasted, but is not in the clipboard or is too much. Entities come with their
+/// limit.
+pub fn missing(
+    held: &HeldClipboard,
+    (entities, most): (bool, u64),
+    biomes: bool,
+) -> impl Iterator<Item = Message> {
+    let content = held.clipboard.content().ok();
+    let count = content.filter(|_| entities).map(Content::entity_count);
+    let entities = match count {
+        Some(0) => Some(Message::new("clipboard.no-entities")),
+        Some(count) if count > most => Some(too_many(count, most)),
+        _ => None,
+    };
+    let has_none = content.is_some_and(|content| biomes && !content.has_biomes());
+    let biomes = has_none.then(|| Message::new("clipboard.no-biomes"));
+    let lines = entities.into_iter().chain(biomes);
+    lines.map(|line| line.tone(Tone::Error))
+}
+
+/// The clipboard has more entities than an edit may create.
+pub fn too_many(count: u64, most: u64) -> Message {
+    let what = Message::new("clipboard.many-entities");
+    what.arg(grouped(count)).arg(grouped(most))
+}
+
+/// What puts a clipboard into a world, its origin at a block, and where.
 pub fn paste(
     call: &Call<'_>,
     held: &HeldClipboard,
     (at, world): (BlockPos, String),
     parts: Parts,
     context: &Context,
-) -> Result<(Region, Operation), Failure> {
+) -> Result<Pasted, Failure> {
     let states = &context.states;
     let mut skipped = StateSet::new();
     if !parts.air {
@@ -60,6 +101,7 @@ pub fn paste(
     let filter = Filter {
         skipped,
         mask: parts.mask.map(|mask| mask.into_mask(states)),
+        biomes: parts.biomes,
     };
     let bounds = held.bounds_at(at);
     let region = call.region_of(world, Arc::new(bounds))?;
@@ -67,7 +109,16 @@ pub fn paste(
         tile: held.tile(states, filter),
         corner: bounds.min(),
         bounds: region.shape.bounds(),
+        biomes: parts.biomes,
         shared: Arc::clone(&context.shared),
     };
-    Ok((region, Operation::Block(Box::new(paste))))
+    let entities = parts.entities.then(|| PastedEntities {
+        held: held.clone(),
+        at,
+        bounds: region.shape.bounds(),
+        most: call.limits().get(Limit::Entities),
+        seed: context.random().at(at),
+    });
+    let entities = entities.map(|entities| Box::new(entities) as _);
+    Ok((region, Operation::Block(Box::new(paste)), entities))
 }

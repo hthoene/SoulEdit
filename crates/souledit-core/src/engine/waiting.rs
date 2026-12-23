@@ -4,22 +4,16 @@
 //! by background jobs.
 
 use std::cell::{Cell, OnceCell};
-use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::memory::{Memory, Permit};
 use super::view::OldColumn;
 use super::{Failure, RecordError};
 use crate::common::biome::BiomeId;
-use crate::common::bytes::{Bytes, put_block};
-use crate::common::nbt::{EncodedCompound, Limits};
 use crate::common::pos::BlockIndex;
-use crate::common::section::{BlockEntity, PackedSection, Section, SectionContent};
+use crate::common::section::{PackedContent, SectionContent};
 use crate::common::state::StateId;
-use crate::common::storage::{Storage, StoredFile};
-
-/// More than the data of one block entity ever takes.
-const NBT_LIMITS: Limits = Limits::of_bytes(256 << 20);
+use crate::common::storage::StoredFile;
 
 /// The sections of a chunk while nobody works with them.
 #[derive(Debug)]
@@ -34,13 +28,6 @@ enum Form {
     Memory(Box<[PackedContent]>),
     /// Where each one starts in the file, and where the last one ends.
     Disk(Arc<Shelf>, Box<[u64]>),
-}
-
-#[derive(Debug)]
-struct PackedContent {
-    blocks: PackedSection,
-    block_entities: Vec<BlockEntity>,
-    biomes: Option<PackedSection<BiomeId>>,
 }
 
 /// The file of an edit for sections that wait. It is made with the first of them and deleted with
@@ -58,102 +45,6 @@ struct Open {
     end: u64,
 }
 
-/// A place for files, whatever its kind.
-pub(super) trait Shelves: std::fmt::Debug + Send + Sync {
-    fn create(&self, name: &str) -> io::Result<Box<dyn StoredFile>>;
-    fn remove(&self, name: &str) -> io::Result<()>;
-    fn clear(&self) -> io::Result<()>;
-}
-
-impl<S: Storage> Shelves for S {
-    fn create(&self, name: &str) -> io::Result<Box<dyn StoredFile>> {
-        Ok(Box::new(Storage::create(self, name)?))
-    }
-
-    fn remove(&self, name: &str) -> io::Result<()> {
-        Storage::remove(self, name)
-    }
-
-    fn clear(&self) -> io::Result<()> {
-        let names = self.names()?;
-        names
-            .iter()
-            .try_for_each(|name| Storage::remove(self, name))
-    }
-}
-
-impl PackedContent {
-    /// Packs a content without changing it; `buffer` is only for work.
-    fn new(content: &SectionContent, buffer: &mut SectionContent) -> Self {
-        buffer.blocks.copy_from(&content.blocks);
-        Self {
-            blocks: PackedSection::pack(&mut buffer.blocks),
-            block_entities: content.block_entities.clone(),
-            biomes: content.biomes.as_ref().map(|biomes| {
-                let buffer = buffer.biomes_mut();
-                buffer.copy_from(biomes);
-                PackedSection::pack(buffer)
-            }),
-        }
-    }
-
-    fn bytes(&self) -> usize {
-        let entities = self
-            .block_entities
-            .iter()
-            .map(|entity| size_of::<BlockEntity>() + entity.data.as_bytes().len());
-        self.blocks.bytes()
-            + self.biomes.as_ref().map_or(0, PackedSection::bytes)
-            + entities.sum::<usize>()
-    }
-
-    fn unpack(&self, y: i32) -> SectionContent {
-        let mut content = SectionContent::keep(y);
-        self.blocks.unpack(&mut content.blocks);
-        content.block_entities.clone_from(&self.block_entities);
-        content.biomes = self.biomes.as_ref().map(|packed| {
-            let mut biomes = Section::uniform(BiomeId::KEEP);
-            packed.unpack(&mut biomes);
-            biomes
-        });
-        content
-    }
-
-    fn write(&self, out: &mut Vec<u8>) {
-        self.blocks.write(StateId::get, out);
-        out.push(u8::from(self.biomes.is_some()));
-        if let Some(biomes) = &self.biomes {
-            biomes.write(BiomeId::get, out);
-        }
-        for entity in &self.block_entities {
-            let block = u16::try_from(entity.block.get()).unwrap_or(u16::MAX);
-            out.extend_from_slice(&block.to_le_bytes());
-            put_block(out, entity.data.as_bytes());
-        }
-    }
-
-    /// `None` if the bytes make no sense.
-    fn read(bytes: &[u8]) -> Option<Self> {
-        let bytes = &mut Bytes(bytes);
-        let blocks = PackedSection::read(bytes, |id| StateId::new(id.into()))?;
-        let biomes = match bytes.u8()? {
-            0 => None,
-            _ => Some(PackedSection::read(bytes, |id| BiomeId::new(id.into()))?),
-        };
-        let mut block_entities = Vec::new();
-        while !bytes.is_empty() {
-            let block = BlockIndex::new(bytes.u16()?.into())?;
-            let data = EncodedCompound::from_bytes(bytes.block()?, NBT_LIMITS).ok()?;
-            block_entities.push(BlockEntity { block, data });
-        }
-        Some(Self {
-            blocks,
-            block_entities,
-            biomes,
-        })
-    }
-}
-
 impl Packed {
     /// Packs the sections of a chunk, and writes them to the shelf if those in memory take enough
     /// already. Touches files then.
@@ -165,7 +56,7 @@ impl Packed {
         let mut buffer = SectionContent::keep(0);
         let packed: Box<[_]> = sections
             .iter()
-            .map(|section| PackedContent::new(section, &mut buffer))
+            .map(|section| PackedContent::copy_of(section, &mut buffer))
             .collect();
         let bytes = packed.iter().map(PackedContent::bytes).sum();
         let from = sections.first().map_or(0, |section| section.y);
@@ -177,7 +68,7 @@ impl Packed {
         let mut starts = Vec::with_capacity(packed.len() + 1);
         for section in &packed {
             starts.push(out.len() as u64);
-            section.write(&mut out);
+            section.write((StateId::get, BiomeId::get), &mut out);
         }
         starts.push(out.len() as u64);
         let at = shelf.append(&out)?;
@@ -220,7 +111,9 @@ impl Packed {
             Form::Disk(shelf, starts) => {
                 let bytes = shelf.read(starts[place], starts[place + 1])?;
                 let damaged = || RecordError::Failed("waiting blocks came back damaged".to_owned());
-                PackedContent::read(&bytes).ok_or_else(damaged)?.unpack(y)
+                PackedContent::read(&bytes, (StateId::known, BiomeId::known))
+                    .ok_or_else(damaged)?
+                    .unpack(y)
             }
         };
         Ok(Some(content))
