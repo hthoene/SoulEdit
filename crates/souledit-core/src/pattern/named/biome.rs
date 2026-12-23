@@ -22,12 +22,17 @@ pub const NAMED: Named<PatternPlan> = Named {
     },
 };
 
-#[derive(Debug)]
-struct SetBiome(BiomeId);
+/// Sets the biome of each block.
+#[derive(Clone, Copy, Debug)]
+pub struct SetBiome(pub BiomeId);
 
 impl Pattern for SetBiome {
     fn reach(&self) -> Reach {
-        Reach::NONE
+        // The old ones, for the history.
+        Reach {
+            biomes: true,
+            ..Reach::NONE
+        }
     }
 
     fn fill(&self, _: SectionPos, _: &dyn OldWorld, set: &BlockSet, new: &mut SectionContent) {

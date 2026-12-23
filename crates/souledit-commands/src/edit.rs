@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use souledit_core::common::pos::{BlockBox, BlockPos, SectionPos};
+use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::{Selection, Shape};
 use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary, Urgency};
@@ -30,6 +30,10 @@ const MB: u64 = 1 << 20;
 /// A larger edit is no interactive one, whoever orders it.
 const MOST_INTERACTIVE: u64 = 32_768;
 
+/// Unless it lists its chunks and touches at most so many sections, such as a long line: that is
+/// quickly read too.
+const MOST_SECTIONS: usize = 96;
+
 /// Where a command works.
 #[derive(Clone, Debug)]
 pub struct Region {
@@ -51,6 +55,10 @@ struct Cut {
 impl Shape for Cut {
     fn bounds(&self) -> BlockBox {
         self.bounds
+    }
+
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        self.shape.chunks()
     }
 
     fn blocks_in(&self, section: SectionPos) -> BlockSet {
@@ -203,7 +211,13 @@ impl Call<'_> {
 
     /// The edit of a click. It goes first if it is small, and says nothing when all is well.
     pub fn click_edit(&self, region: Region, operation: Operation) -> NewEdit {
-        let is_small = region.shape.bounds().volume() <= MOST_INTERACTIVE;
+        let bounds = region.shape.bounds();
+        let is_thin = || {
+            let chunks = operation.chunks().map(|chunks| chunks.len());
+            let heights = bounds.section_heights().count();
+            chunks.is_some_and(|chunks| chunks.saturating_mul(heights) <= MOST_SECTIONS)
+        };
+        let is_small = bounds.volume() <= MOST_INTERACTIVE || is_thin();
         NewEdit {
             urgency: if is_small {
                 Urgency::Interactive

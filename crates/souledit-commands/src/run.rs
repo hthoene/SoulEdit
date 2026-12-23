@@ -158,13 +158,13 @@ pub fn use_brush(item: &str, sender: Sender, state: &Arc<State>, host: &dyn Host
     if !host.may(brush.command.permission) {
         return hint(Message::new("brush.not-allowed"));
     }
-    let edit = prepare(&brush.command, &binding.line, sender, state, host)
-        .and_then(|call| brush::stroke(&call, brush, &binding));
-    match edit {
-        Ok(Some(edit)) => Outcome::Edit(edit),
+    let outcome = prepare(&brush.command, &binding.line, sender, state, host)
+        .and_then(|call| brush::stroke(&call, brush, &binding, item));
+    match outcome {
+        Ok(outcome) => outcome,
         Err(Failure::Typed(Fault { what, .. }) | Failure::Refused(what)) => hint(what),
         // A brush asks for no confirmation.
-        Ok(None) | Err(Failure::Confirm(_) | Failure::Confirmed(..)) => Outcome::Reply(Vec::new()),
+        Err(Failure::Confirm(_) | Failure::Confirmed(..)) => Outcome::Reply(Vec::new()),
     }
 }
 

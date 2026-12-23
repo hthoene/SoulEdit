@@ -15,7 +15,7 @@ use souledit_core::parse::Context;
 use crate::Command;
 use crate::common::caller::Tables;
 
-pub use binding::Binding;
+pub use binding::{Binding, Points};
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use store::{History, Sessions, Slot};
 

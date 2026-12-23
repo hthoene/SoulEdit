@@ -771,7 +771,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `butcher` (`kill`) | `[radius=5]`, flags of `/butcher` | `/butcher` in a cylinder over the full height. | common |
 | `forest` | `<shape> [radius=5] [density=20] <type>` | Trees on the ground in the shape. | common |
 | `biome` | `<shape> [radius=5] <biome> [-c]` | Sets the biome, `-c` over the full height. | common |
-| `raise`, `lower` | `<shape> [radius=5]` | Moves all blocks of the shape up or down by one. | common |
+| `raise`, `lower` | `<shape> [radius=5]` | Moves all blocks of the shape up or down by one. The lowest or highest layer takes the blocks from right outside; chests and the like come from there without their contents, because they also stay where they were. | common |
 | `deform` | `[-r] [-o] <shape> [radius=5] [expression=y-=1]` | `//deform` in the shape; by default the origin is the target, one unit per block. | rare |
 | `erode`, `dilate` | `[radius=5]` | Wears terrain away, or lets it grow: `morph` with (2, 1, 5, 1), or (5, 1, 2, 1). | common |
 | `morph` | `[radius=5] [minErode=3] [erodePasses=1] [minDilate=3] [dilatePasses=1]` | Erosion: a solid block with at least `minErode` of six non-solid neighbours becomes the most frequent of them. Dilation: a non-solid block with at least `minDilate` solid neighbours becomes the most frequent of them. Ties go to the lower state id. Each pass reads the result of the one before. | common |
@@ -787,7 +787,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `blendball` | `[radius=5] [difference=1] [-a] [-m <mask>]` | Each block becomes the most frequent among its 26 neighbours, if that leads by `difference`; `-a` only compares air with non-air. | common |
 | `recursive` | `<pattern> [radius=5]` | Replaces blocks connected to the target and of its kind, within the radius. | rare |
 | `line` | `<pattern> [radius=0] [-h] [-s] [-f]` | First click sets the start, second draws `//line`. `-s` goes on from there, `-f` keeps the height of the start. | common |
-| `spline` | `<pattern> [radius=0] [-h]` | Each click adds a point; clicking the last again draws the curve of `//curve`. | common |
+| `spline` | `<pattern> [radius=0] [-h]` | Each click adds a point; clicking the last again draws the curve of `//curve`. A click while sneaking forgets the points, here and with `line`. | common |
 | `surfacespline` (`sspl`) | `<pattern> [radius=0]` | As `spline`, each point of the curve moved to the ground below or above it. | rare |
 | `catenary` | `<pattern> [slack=1.2] [radius=0] [-h] [-s]` | Hanging rope between two clicks, `slack` times as long as the distance. At least 1. | rare |
 | `sweep` | `[copies=-1]` | Points as `spline`; pastes the clipboard along the curve, turned to its direction in quarter turns; -1 without gaps, otherwise evenly spaced copies. | rare |

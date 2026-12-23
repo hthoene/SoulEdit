@@ -18,6 +18,7 @@ use souledit_core::common::state::StateSet;
 use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
+use souledit_core::op::TreePlanner;
 use souledit_core::parse::Context;
 use souledit_core::trace::{Ray, Sight, trace};
 use soulshale_plugin::abi::worlds::{ray_hit, raytrace_flag};
@@ -28,7 +29,7 @@ use crate::common::exec;
 use crate::common::texts::Texts;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
-use crate::world::{Buffers, LiveWorld, Protection};
+use crate::world::{Buffers, LiveWorld, Protection, Trees};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -604,6 +605,17 @@ impl<P: Place> Host for Server<P> {
         let held = ctx.player(player.uuid()).slot("weapon.mainhand").ok()?;
         // An empty hand has no kind.
         held.kind().ok()?.name().ok()
+    }
+
+    fn is_sneaking(&self) -> bool {
+        let (Some(ctx), Some(player)) = (self.place.owner(), self.player()) else {
+            return false;
+        };
+        ctx.player(player.uuid()).sneaking().unwrap_or(false)
+    }
+
+    fn trees(&self) -> Option<Arc<dyn TreePlanner>> {
+        Some(Arc::new(Trees))
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {

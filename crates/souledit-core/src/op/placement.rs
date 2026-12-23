@@ -39,7 +39,16 @@ pub trait PlacementOperation: Debug + Send + Sync {
 
 /// The blocks of the things that start in a chunk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Placed(Vec<(BlockPos, StateId)>);
+pub struct Placed {
+    firm: Vec<(BlockPos, StateId)>,
+    /// Those that give way.
+    loose: Vec<(BlockPos, StateId)>,
+}
+
+/// Up to so many chunks in which things start everything around them is read at once. Otherwise
+/// each chunk they reach is computed from what lies around the starts it can see, which bounds
+/// the memory but reads far beyond a small edit.
+const FEW_STARTS: usize = 16;
 
 /// Brings the things of a [`PlacementOperation`] into the chunks they reach.
 struct Placement {
@@ -69,7 +78,13 @@ impl Operation {
 impl Placed {
     /// Puts a block. What is beyond the declared spread is lost.
     pub fn put(&mut self, at: BlockPos, state: StateId) {
-        self.0.push((at, state));
+        self.firm.push((at, state));
+    }
+
+    /// Puts a block that gives way to those of other things put with [`put`](Self::put), whatever
+    /// their order, such as leaves to a trunk.
+    pub fn put_loosely(&mut self, at: BlockPos, state: StateId) {
+        self.loose.push((at, state));
     }
 }
 
@@ -136,9 +151,16 @@ impl ColumnOperation for Placement {
     }
 
     fn reach(&self) -> Reach {
+        let (reach, starts) = (self.operation.reach(), self.operation.bounds());
+        if starts.chunks().take(FEW_STARTS + 1).count() <= FEW_STARTS {
+            let (min, max) = (starts.min().section(), starts.max().section());
+            let chunks = BlockBox::new(min.bounds().min(), max.bounds().max());
+            let around = Reach::area(chunks.grown(reach.blocks));
+            return around.and(Reach { blocks: 0, ..reach });
+        }
         // Asked from the chunk a thing reaches into, about the whole chunk it starts in.
         let away = self.chunks_reached().unsigned_abs().saturating_mul(16);
-        self.operation.reach().moved(away)
+        reach.moved(away)
     }
 
     fn failure(&self) -> Option<&Failure> {
@@ -154,10 +176,11 @@ impl ColumnOperation for Placement {
             .map(|chunk| (chunk, self.start(chunk)))
             .collect();
         // The blocks in this chunk, by the order of their starts.
-        let mut found = vec![Vec::new(); starts.len()];
-        let collect = |placed: &Placed, found: &mut Vec<(BlockPos, StateId)>| {
+        let mut found = vec![Placed::default(); starts.len()];
+        let collect = |placed: &Placed, found: &mut Placed| {
             let here = |(block, _): &&(BlockPos, StateId)| block.section().chunk() == at;
-            found.extend(placed.0.iter().filter(here));
+            found.firm.extend(placed.firm.iter().filter(here));
+            found.loose.extend(placed.loose.iter().filter(here));
         };
         // First those that no other worker is at, so that hardly anybody waits.
         let mut busy = Vec::new();
@@ -180,7 +203,9 @@ impl ColumnOperation for Placement {
         let Some(lowest) = new.first().map(|section| section.y) else {
             return;
         };
-        for (block, state) in found.into_iter().flatten() {
+        let loose = found.iter().flat_map(|placed| &placed.loose);
+        let firm = found.iter().flat_map(|placed| &placed.firm);
+        for &(block, state) in loose.chain(firm) {
             let height = usize::try_from(block.section().y - lowest).ok();
             if let Some(section) = height.and_then(|height| new.get_mut(height)) {
                 section.blocks.set(block.index(), state);

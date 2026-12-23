@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 use std::fmt::Debug;
+use std::sync::OnceLock;
 
-use super::{BlockOperation, Operation, Reach, SearchOperation, SearchStep};
-use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
+use super::{BlockOperation, Operation, Reach};
+use crate::common::pos::{BlockBox, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::shared::Failure;
 use crate::world::OldWorld;
@@ -15,7 +16,7 @@ pub trait BoxOperation: Debug + Send + Sync {
     /// The blocks it may change.
     fn bounds(&self) -> BlockBox;
 
-    /// What it reads besides the chunks its box touches.
+    /// What it reads around its box.
     fn reach(&self) -> Reach;
 
     /// What went wrong while it was computed. The engine then ends the edit.
@@ -24,28 +25,28 @@ pub trait BoxOperation: Debug + Send + Sync {
     }
 
     /// Computes everything. Chunks that could not be loaded have no sections in `old`.
-    fn compute(&mut self, old: &dyn OldWorld, new: &mut NewSections);
+    fn compute(&self, old: &dyn OldWorld, new: &mut NewSections);
 }
 
 /// New sections of any place, kept until they are written.
 #[derive(Debug, Default)]
 pub struct NewSections(HashMap<SectionPos, SectionContent>);
 
-/// A [`BoxOperation`] before it is computed.
+/// A [`BoxOperation`] as one that goes through the world: the first section that is asked for
+/// computes all of them. So the engine reads once and writes in the next tick.
 #[derive(Debug)]
-struct Whole(Box<dyn BoxOperation>);
-
-/// What is computed, on its way into the world.
-#[derive(Debug)]
-struct Prepared {
-    bounds: BlockBox,
-    sections: NewSections,
+struct Whole {
+    operation: Box<dyn BoxOperation>,
+    computed: OnceLock<NewSections>,
 }
 
 impl Operation {
     /// An operation that computes its whole box in one piece.
     pub fn whole(operation: impl BoxOperation + 'static) -> Self {
-        Self::Search(Box::new(Whole(Box::new(operation))))
+        Self::Block(Box::new(Whole {
+            operation: Box::new(operation),
+            computed: OnceLock::new(),
+        }))
     }
 }
 
@@ -57,44 +58,28 @@ impl NewSections {
     }
 }
 
-impl SearchOperation for Whole {
+impl BlockOperation for Whole {
     fn bounds(&self) -> BlockBox {
-        self.0.bounds()
+        self.operation.bounds()
     }
 
     fn reach(&self) -> Reach {
-        self.0.reach()
+        let reach = self.operation.reach();
+        let around = Reach::area(self.bounds().grown(reach.blocks));
+        around.and(Reach { blocks: 0, ..reach })
     }
 
     fn failure(&self) -> Option<&Failure> {
-        self.0.failure()
+        self.operation.failure()
     }
 
-    fn step(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> SearchStep {
-        let bounds = self.0.bounds();
-        if chunks.is_empty() {
-            return SearchStep::Read(bounds.chunks().collect());
-        }
-        let mut sections = NewSections::default();
-        self.0.compute(old, &mut sections);
-        if sections.0.is_empty() {
-            return SearchStep::Done;
-        }
-        SearchStep::Go(Operation::Block(Box::new(Prepared { bounds, sections })))
-    }
-}
-
-impl BlockOperation for Prepared {
-    fn bounds(&self) -> BlockBox {
-        self.bounds
-    }
-
-    fn reach(&self) -> Reach {
-        Reach::NONE
-    }
-
-    fn compute(&self, at: SectionPos, _: &dyn OldWorld, new: &mut SectionContent) {
-        if let Some(section) = self.sections.0.get(&at) {
+    fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
+        let computed = self.computed.get_or_init(|| {
+            let mut sections = NewSections::default();
+            self.operation.compute(old, &mut sections);
+            sections
+        });
+        if let Some(section) = computed.0.get(&at) {
             new.blocks.copy_from(&section.blocks);
             new.block_entities.clone_from(&section.block_entities);
             if let Some(biomes) = &section.biomes {

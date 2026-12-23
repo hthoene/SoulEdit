@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::Shape;
-use crate::common::pos::{BlockBox, SectionPos};
+use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::BlockSet;
 use crate::common::state::Direction;
 
@@ -46,6 +46,10 @@ impl Shell {
 impl Shape for Shell {
     fn bounds(&self) -> BlockBox {
         self.shape.bounds()
+    }
+
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        self.shape.chunks()
     }
 
     fn blocks_in(&self, section: SectionPos) -> BlockSet {

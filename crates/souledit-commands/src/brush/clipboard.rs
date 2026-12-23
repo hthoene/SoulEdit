@@ -25,15 +25,14 @@ arguments! {
     }
 }
 
-pub const BRUSH: Brush = Brush {
-    command: binds(
+pub const BRUSH: Brush = Brush::new(
+    binds(
         &["clipboard", "copy"],
         "souledit.brush.clipboard",
         "brush.clipboard",
         Input::PARAMS,
     ),
-    uses_clipboard: true,
-    stroke: |given, call, target| {
+    |given, call, target| {
         let input = Input::read(given)?;
         if let Some(flag) = not_yet(input.entities, input.biomes).next() {
             return Err(flag.into());
@@ -67,6 +66,7 @@ pub const BRUSH: Brush = Brush {
             void: input.void,
             mask: input.mask,
         };
-        paste(call, &held, (at, target.world.clone()), parts, target.context)
+        let at = (at, target.world.clone());
+        paste(call, &held, at, parts, target.context).map(Into::into)
     },
-};
+).with_clipboard();

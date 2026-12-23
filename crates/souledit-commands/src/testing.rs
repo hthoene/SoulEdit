@@ -12,9 +12,10 @@ use std::time::SystemTime;
 
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::BlockPos;
+use souledit_core::common::state::StateId;
 use souledit_core::common::testing::Rng;
 use souledit_core::mask::Mask;
-use souledit_core::op::Reach;
+use souledit_core::op::{Reach, TreePlanner, TreeSite};
 use souledit_core::parse::Context;
 use souledit_core::sim::states;
 use souledit_core::trace::Sight;
@@ -39,6 +40,19 @@ pub fn tables() -> Tables {
     }
 }
 
+/// Every tree is a log. There are oaks and the elms of a data pack.
+#[derive(Debug)]
+struct Poles;
+
+impl TreePlanner for Poles {
+    fn plan(&self, site: &TreeSite<'_>) -> Option<Vec<(BlockPos, StateId)>> {
+        let log = states().parse("oak_log").unwrap();
+        ["minecraft:oak", "mod:elm"]
+            .contains(&site.kind)
+            .then(|| vec![(site.at, log)])
+    }
+}
+
 /// A server with one sender: a player at 10, 64, -5 who looks south.
 pub struct Server {
     pub state: Arc<State>,
@@ -54,6 +68,8 @@ pub struct Server {
     pub held: Option<&'static str>,
     /// Where the view ends.
     pub sight: Option<Sight>,
+    /// Whether the sneak key is held.
+    pub sneaking: bool,
     /// How far the player looked last, and through a mask that reads so far.
     pub looked: Cell<Option<(u32, Reach)>>,
     /// The edits that commands have asked for.
@@ -80,6 +96,7 @@ impl Server {
             cancelled: Cell::new(None),
             held: None,
             sight: None,
+            sneaking: false,
             looked: Cell::new(None),
             edits: RefCell::default(),
             replays: RefCell::default(),
@@ -224,6 +241,14 @@ impl Host for Server {
 
     fn held(&self) -> Option<String> {
         self.held.map(str::to_owned)
+    }
+
+    fn is_sneaking(&self) -> bool {
+        self.sneaking
+    }
+
+    fn trees(&self) -> Option<Arc<dyn TreePlanner>> {
+        Some(Arc::new(Poles))
     }
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {

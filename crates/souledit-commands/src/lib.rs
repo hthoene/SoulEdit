@@ -18,6 +18,7 @@ pub mod settings;
 mod state;
 #[cfg(test)]
 mod testing;
+mod trees;
 
 mod brush;
 mod clipboard;

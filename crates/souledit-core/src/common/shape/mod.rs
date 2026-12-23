@@ -7,6 +7,7 @@
 
 mod hull;
 mod outline;
+mod path;
 mod round;
 mod rows;
 mod selection;
@@ -15,7 +16,7 @@ mod sides;
 
 use std::fmt::Debug;
 
-use super::pos::{BlockBox, SectionPos};
+use super::pos::{BlockBox, ChunkPos, SectionPos};
 use super::section::BlockSet;
 
 pub use convex::ConvexSelection;
@@ -26,6 +27,7 @@ pub use extend::ExtendSelection;
 pub use fuzzy::{FoundBlocks, FuzzySelection};
 pub use hull::Hull;
 pub use outline::Line;
+pub use path::Path;
 pub use polygon::{Polygon, PolygonSelection};
 pub use selection::{Click, SelectionError};
 pub use shell::Shell;
@@ -36,6 +38,11 @@ pub use sphere::SphereSelection;
 pub trait Shape: Debug + Send + Sync {
     /// A box around all its blocks, as small as is easy to tell.
     fn bounds(&self) -> BlockBox;
+
+    /// The chunks it touches, for a shape that may leave most of its box empty.
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        None
+    }
 
     /// The blocks of `section` inside the shape. Sections all inside or all outside are the most
     /// frequent ones and should be recognised first.

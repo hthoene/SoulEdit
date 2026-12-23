@@ -1,0 +1,49 @@
+//! `/brush splatter`: blots on the surface around the target, fewer towards the edge.
+
+use std::sync::Arc;
+
+use souledit_core::mask::Fading;
+use souledit_core::op::{Fill, Operation};
+use souledit_core::pattern::Pattern;
+
+use super::shape::BrushShape;
+use super::surface::exposed;
+use super::{Brush, binds};
+use crate::blocks::BlockPattern;
+use crate::common::args::{Or, Required, arguments};
+use crate::common::kind::{Decimal, SIZE};
+
+arguments! {
+    struct Input {
+        pattern: Box<dyn Pattern> = Required(BlockPattern),
+        radius: f64 = Or(SIZE, "5"),
+        decay: f64 = Or(Decimal(0.0, 10.0), "1"),
+    }
+}
+
+pub const BRUSH: Brush = Brush::new(
+    binds(
+        &["splatter", "splat"],
+        "souledit.brush.splatter",
+        "brush.splatter",
+        Input::PARAMS,
+    ),
+    |given, call, target| {
+        let input = Input::read(given)?;
+        let region = BrushShape::Sphere.region(call, target, input.radius)?;
+        let fill = Fill {
+            shape: Arc::clone(&region.shape),
+            mask: Some(exposed(target.context)?),
+            pattern: input.pattern,
+            shared: Arc::clone(&target.context.shared),
+        };
+        let fading = Fading {
+            center: target.at,
+            radius: input.radius,
+            decay: input.decay,
+            random: target.context.random(),
+        };
+        let operation = Operation::Block(Box::new(fill)).masked(Box::new(fading));
+        Ok((region, operation).into())
+    },
+);

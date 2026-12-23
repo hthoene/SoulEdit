@@ -214,7 +214,7 @@ impl BoxOperation for Mirrored {
     fn reach(&self) -> Reach {
         Reach::NONE
     }
-    fn compute(&mut self, old: &dyn OldWorld, new: &mut NewSections) {
+    fn compute(&self, old: &dyn OldWorld, new: &mut NewSections) {
         let (min, max) = (self.0.min(), self.0.max());
         for at in blocks(self.0) {
             let from = BlockPos::new(

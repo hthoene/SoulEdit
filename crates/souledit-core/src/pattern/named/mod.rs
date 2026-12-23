@@ -4,6 +4,8 @@
 
 use super::PatternPlan;
 
+pub use biome::SetBiome;
+
 crate::parse::named! {
     PatternPlan:
     existing,

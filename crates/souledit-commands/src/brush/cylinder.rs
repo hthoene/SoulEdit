@@ -24,15 +24,14 @@ arguments! {
     }
 }
 
-pub const BRUSH: Brush = Brush {
-    command: binds(
+pub const BRUSH: Brush = Brush::new(
+    binds(
         &["cylinder", "cyl", "c"],
         "souledit.brush.cylinder",
         "brush.cylinder",
         Input::PARAMS,
     ),
-    uses_clipboard: false,
-    stroke: |given, call, target| {
+    |given, call, target| {
         let input = Input::read(given)?;
         let radius = checked_size(call, input.radius, RADIUS)?;
         checked_size(call, f64::from(input.height.abs()), 1.0)?;
@@ -52,6 +51,6 @@ pub const BRUSH: Brush = Brush {
             pattern: input.pattern,
             shared: Arc::clone(&target.context.shared),
         };
-        Ok((region, Operation::Block(Box::new(fill))))
+        Ok((region, Operation::Block(Box::new(fill))).into())
     },
-};
+);

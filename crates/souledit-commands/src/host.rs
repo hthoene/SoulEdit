@@ -1,12 +1,13 @@
 //! What commands ask of the server and what they answer.
 
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
-use souledit_core::op::Operation;
+use souledit_core::op::{Operation, TreePlanner};
 use souledit_core::trace::Sight;
 
 use crate::Command;
@@ -46,6 +47,12 @@ pub trait Host: Caller {
 
     /// The id of the item in the player's main hand; `None` if it is empty.
     fn held(&self) -> Option<String>;
+
+    /// Whether the player holds the sneak key.
+    fn is_sneaking(&self) -> bool;
+
+    /// Who knows how trees grow on this server; `None` while it starts.
+    fn trees(&self) -> Option<Arc<dyn TreePlanner>>;
 
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;

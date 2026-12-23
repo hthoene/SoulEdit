@@ -22,15 +22,14 @@ arguments! {
     }
 }
 
-pub const BRUSH: Brush = Brush {
-    command: binds(
+pub const BRUSH: Brush = Brush::new(
+    binds(
         &["smooth"],
         "souledit.brush.smooth",
         "brush.smooth",
         Input::PARAMS,
     ),
-    uses_clipboard: false,
-    stroke: |given, call, target| {
+    |given, call, target| {
         let input = Input::read(given)?;
         let radius = checked_size(call, input.radius, RADIUS)?;
         let iterations = checked_iterations(call, input.iterations)?;
@@ -43,6 +42,6 @@ pub const BRUSH: Brush = Brush {
         let region = call.region_of(target.world.clone(), Arc::new(cube))?;
         let area = region.shape.bounds();
         let operation = smoothing(area, iterations, input.mask, target.context);
-        Ok((region, operation))
+        Ok((region, operation).into())
     },
-};
+);

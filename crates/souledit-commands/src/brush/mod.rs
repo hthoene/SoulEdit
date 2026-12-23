@@ -2,6 +2,10 @@
 //! its name in the first list below.
 
 mod held;
+mod points;
+mod shape;
+#[cfg(test)]
+mod terrain_tests;
 #[cfg(test)]
 mod tests;
 
@@ -17,8 +21,8 @@ use crate::common::kind::Kind;
 use crate::common::message::Message;
 use crate::edit::Region;
 use crate::limits::{Limit, UNLIMITED};
-use crate::session::Binding;
-use crate::{Answer, Call, Command, Failure, Group, NewEdit, Outcome, SenderKind};
+use crate::session::{Binding, Points};
+use crate::{Answer, Call, Command, Failure, Group, Outcome};
 
 /// `/brush …`
 static GROUP: Group = Group {
@@ -37,12 +41,58 @@ pub struct Brush {
     pub command: Command,
     /// Whether it pastes the clipboard. What is in it when the brush is bound counts.
     uses_clipboard: bool,
+    /// Whether it remembers where was clicked, until a click while sneaking.
+    uses_points: bool,
     /// What a click with it does.
     stroke: Stroke,
 }
 
 /// Reads the arguments a brush was bound with and answers what a click does and where.
-type Stroke = fn(&mut Reader<'_>, &Call<'_>, &Target<'_>) -> Result<(Region, Operation), Failure>;
+type Stroke = fn(&mut Reader<'_>, &Call<'_>, &Target<'_>) -> Result<Stroked, Failure>;
+
+/// What a click does.
+struct Stroked {
+    /// The edit, if there is one.
+    edit: Option<(Region, Operation)>,
+    /// What the brush remembers from then on.
+    points: Vec<BlockPos>,
+    /// What the player is told at once.
+    told: Option<Message>,
+}
+
+impl From<(Region, Operation)> for Stroked {
+    fn from(edit: (Region, Operation)) -> Self {
+        Self {
+            edit: Some(edit),
+            points: Vec::new(),
+            told: None,
+        }
+    }
+}
+
+impl Brush {
+    /// A brush that a command of the group binds.
+    const fn new(command: Command, stroke: Stroke) -> Self {
+        Self {
+            command,
+            uses_clipboard: false,
+            uses_points: false,
+            stroke,
+        }
+    }
+
+    /// The same, but it pastes the clipboard.
+    const fn with_clipboard(mut self) -> Self {
+        self.uses_clipboard = true;
+        self
+    }
+
+    /// The same, but it remembers where was clicked.
+    const fn with_points(mut self) -> Self {
+        self.uses_points = true;
+        self
+    }
+}
 
 /// What was clicked.
 struct Target<'a> {
@@ -54,6 +104,8 @@ struct Target<'a> {
     context: &'a Context,
     /// What a brush that pastes has to paste.
     clipboard: Option<HeldClipboard>,
+    /// Where was clicked before, for a brush that remembers it.
+    points: &'a [BlockPos],
 }
 
 /// Declares the modules of this area and lists its commands: brushes, settings of the held brush,
@@ -77,7 +129,8 @@ macro_rules! brushes {
 }
 
 brushes! {
-    clipboard, cylinder, smooth, sphere;
+    biome, blendball, clipboard, cylinder, dilate, erode, extinguish, forest, gravity, line, lower,
+    morph, raise, scatter, set, smooth, sphere, spline, splatter, surface;
     mask, material, range, size, tracemask;
     none
 }
@@ -89,16 +142,11 @@ const fn binds(
     text: &'static str,
     params: &'static [Param],
 ) -> Command {
-    Command {
-        group: Some(&GROUP),
-        names,
-        familiar: &[],
-        permission,
-        sender: SenderKind::Player,
-        text,
-        params,
-        run: bind,
-    }
+    Command::new(names, permission, bind)
+        .within(&GROUP)
+        .text(text)
+        .takes(params)
+        .player()
 }
 
 const fn in_group(command: &Command) -> Command {
@@ -159,15 +207,21 @@ fn try_out(call: &Call<'_>, binding: &Binding) -> Result<(), Failure> {
     paint(call, brush, binding, (at, world), context).map(|_| ())
 }
 
-/// The edit of a click; `None` if too many wait already.
+/// What a click with the brush on `item` does.
 pub fn stroke(
     call: &Call<'_>,
     brush: &Brush,
     binding: &Binding,
-) -> Result<Option<NewEdit>, Failure> {
+    item: &str,
+) -> Result<Outcome, Failure> {
+    let nothing = || Ok(Outcome::Reply(Vec::new()));
+    if brush.uses_points && call.host.is_sneaking() {
+        points::remember(call, item, Points::default());
+        return Ok(Outcome::Hint(Message::new("brush.points.forgotten")));
+    }
     let limit = usize::try_from(call.limits().get(Limit::Waiting)).unwrap_or(usize::MAX);
     if call.host.waiting(call.sender) >= limit.min(MOST_WAITING) {
-        return Ok(None);
+        return nothing();
     }
     let world = call.host.world();
     let world = world.ok_or_else(|| Message::new("common.players-only"))?;
@@ -190,8 +244,16 @@ pub fn stroke(
         .ok_or_else(|| Message::new("common.no-target").arg(range))?;
     let mut context = caller.context;
     context.clicked = sight.state.or(context.clicked);
-    let (region, operation) = paint(call, brush, binding, (sight.at, world), context)?;
-    Ok(Some(call.click_edit(region, operation)))
+    let stroked = paint(call, brush, binding, (sight.at, world.clone()), context)?;
+    if brush.uses_points {
+        let at = stroked.points;
+        points::remember(call, item, Points { world, at });
+    }
+    match (stroked.edit, stroked.told) {
+        (Some((region, operation)), _) => Ok(Outcome::Edit(call.click_edit(region, operation))),
+        (None, Some(told)) => Ok(Outcome::Hint(told)),
+        (None, None) => nothing(),
+    }
 }
 
 /// What a brush does at a block of a world.
@@ -201,7 +263,7 @@ fn paint(
     binding: &Binding,
     (at, world): (BlockPos, String),
     mut context: Context,
-) -> Result<(Region, Operation), Failure> {
+) -> Result<Stroked, Failure> {
     context.area = BlockBox::new(at, at);
     let caller = InContext {
         caller: call.host,
@@ -213,21 +275,23 @@ fn paint(
         let bound = binding.clipboard.clone();
         bound.or_else(|| call.session.with(|session| session.clipboard().cloned()))
     });
+    let points = binding.points.of(&world);
     let target = Target {
         at,
         world,
         context,
         clipboard: clipboard.flatten(),
+        points,
     };
-    let (region, operation) = (brush.stroke)(&mut given, call, &target)?;
-    let operation = match &binding.mask {
-        None => operation,
-        Some(mask) => {
-            let mask = Kind::parse(&BlockMask, mask, &caller).map_err(|fault| fault.what)?;
-            operation.masked(mask.into_mask(&context.states))
-        }
-    };
-    Ok((region, operation))
+    let mut stroked = (brush.stroke)(&mut given, call, &target)?;
+    if let Some(mask) = &binding.mask {
+        let mask = Kind::parse(&BlockMask, mask, &caller).map_err(|fault| fault.what)?;
+        let limited = |(region, operation): (Region, Operation)| {
+            (region, operation.masked(mask.into_mask(&context.states)))
+        };
+        stroked.edit = stroked.edit.map(limited);
+    }
+    Ok(stroked)
 }
 
 /// The radius if the player may have a brush of that size. That of the brush itself is always
