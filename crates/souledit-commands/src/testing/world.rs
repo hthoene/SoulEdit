@@ -1,8 +1,11 @@
 //! Edits of commands, carried out in a simulated world.
 
+use std::sync::LazyLock;
+
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::section::SectionContent;
 use souledit_core::common::shape::Selection;
+use souledit_core::common::state::StateTable;
 use souledit_core::engine::{End, Summary};
 use souledit_core::op::{Operation, SearchStep};
 use souledit_core::sim::{SimClock, SimWorld, states};
@@ -11,6 +14,9 @@ use souledit_core::world::{OldWorld, WorldAccess};
 use super::{Server, english};
 use crate::NewEdit;
 use crate::edit::finished;
+
+/// Made once: these tests ask for many single blocks.
+static STATES: LazyLock<StateTable> = LazyLock::new(states);
 
 /// The world the player is in.
 pub const WORLD: &str = "minecraft:overworld";
@@ -29,18 +35,18 @@ pub fn select(server: &Server, min: [i32; 3], max: [i32; 3]) {
 
 /// A world of air.
 pub fn empty() -> SimWorld {
-    let air = states().parse("air").unwrap();
+    let air = STATES.parse("air").unwrap();
     SimWorld::new(-4..=19, air, SimClock::default())
 }
 
 /// Sets a block.
 pub fn put(world: &mut SimWorld, at: [i32; 3], state: &str) {
-    world.set_state(block(at), states().parse(state).unwrap());
+    world.set_state(block(at), STATES.parse(state).unwrap());
 }
 
 /// The state of a block as text.
 pub fn at(world: &SimWorld, at: [i32; 3]) -> String {
-    states()
+    STATES
         .text(world.state(block(at)).unwrap())
         .to_string()
         .replace("minecraft:", "")

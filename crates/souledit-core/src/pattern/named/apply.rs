@@ -3,14 +3,10 @@
 
 use std::sync::Arc;
 
-use crate::common::pos::SectionPos;
-use crate::common::section::{BlockSet, SectionContent};
-use crate::common::state::{BlockId, Fact, StateId, StateTable};
-use crate::op::Reach;
+use crate::common::state::{BlockId, StateId, StateTable};
 use crate::parse::{Named, ParseErrorKind, StateFilter};
 use crate::pattern::block::check_allowed;
-use crate::pattern::{Pattern, PatternPlan};
-use crate::world::OldWorld;
+use crate::pattern::{Change, PatternPlan};
 
 pub const NAMED: Named<PatternPlan> = Named {
     names: &["^"],
@@ -42,7 +38,8 @@ pub const NAMED: Named<PatternPlan> = Named {
                 values: values.clone(),
                 table: table.clone(),
             };
-            (PatternPlan::other(apply), 1.0)
+            let change = Change::new(table.clone(), move |old| apply.change(old));
+            (PatternPlan::other(change), 1.0)
         };
         Ok(PatternPlan::mix(kinds.into_iter().map(plan).collect()))
     },
@@ -75,29 +72,5 @@ impl Apply {
             }
         };
         Some(self.values.put_into(block, state)).filter(|&new| new != old)
-    }
-}
-
-impl Pattern for Apply {
-    fn reach(&self) -> Reach {
-        Reach::NONE
-    }
-
-    fn fill(&self, at: SectionPos, old: &dyn OldWorld, set: &BlockSet, new: &mut SectionContent) {
-        let Some(old) = old.section(at) else {
-            return;
-        };
-        new.blocks
-            .fill_from(set, &old.blocks, |block| block, |state| self.change(state));
-        // A block that stays the same kind keeps its data.
-        let with_data = self.table.with_fact(Fact::BlockEntity);
-        for entity in &old.block_entities {
-            let states = [old, new].map(|content| content.blocks.get(entity.block));
-            let [before, after] = states.map(|state| self.table.block_of(state));
-            let same = before.zip(after).is_some_and(|(b, a)| std::ptr::eq(b, a));
-            if same && set.contains(entity.block) && with_data.contains(states[1]) {
-                new.block_entities.push(entity.clone());
-            }
-        }
     }
 }

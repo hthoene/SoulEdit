@@ -1,6 +1,7 @@
 //! Patterns: what an edit puts where.
 
 mod block;
+mod change;
 mod choices;
 pub(crate) mod gather;
 mod grammar;
@@ -15,6 +16,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::world::OldWorld;
 
+pub use change::Change;
 pub use grammar::{parse, suggest};
 pub(crate) use grammar::{pattern, shares};
 pub use plan::PatternPlan;
