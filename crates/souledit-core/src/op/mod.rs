@@ -2,12 +2,14 @@
 
 mod fill;
 mod flood;
+mod placement;
 mod reach;
 mod search;
 mod whole;
 
 pub use fill::Fill;
 pub use flood::{Flood, Reached, Steps, Through};
+pub use placement::{Placed, PlacementOperation};
 pub use reach::Reach;
 pub use search::{CHUNKS_AT_ONCE, SearchOperation, SearchStep};
 pub use whole::{BoxOperation, NewSections};
