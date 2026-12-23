@@ -95,6 +95,10 @@ pub struct Server {
     pub sight: Option<Sight>,
     /// Whether the sneak key is held.
     pub sneaking: bool,
+    /// Whether the player may fly.
+    pub may_fly: bool,
+    /// Whether the player flew when they were put somewhere last.
+    pub flies: Cell<bool>,
     /// The blocks of the world.
     pub world: SimWorld,
     /// Where the player was put last.
@@ -128,6 +132,8 @@ impl Server {
             held: None,
             sight: None,
             sneaking: false,
+            may_fly: false,
+            flies: Cell::new(false),
             world: world::empty(),
             moved: RefCell::default(),
             looked: Cell::new(None),
@@ -209,9 +215,10 @@ impl Server {
                 }
             }
             Outcome::Give { item, done, full } => vec![Message::text(item), done, full],
-            Outcome::Move { world, to } => {
-                self.moved.replace(Some((world, to)));
-                Vec::new()
+            Outcome::Move(there) => {
+                self.flies.set(there.flies);
+                self.moved.replace(Some((there.world, there.to)));
+                there.told.into_iter().collect()
             }
             Outcome::Edit(edit) => {
                 self.edits.borrow_mut().push(edit);
@@ -334,6 +341,10 @@ impl Host for Server {
 
     fn held(&self) -> Option<String> {
         self.held.map(str::to_owned)
+    }
+
+    fn may_fly(&self) -> bool {
+        self.may_fly
     }
 
     fn is_sneaking(&self) -> bool {

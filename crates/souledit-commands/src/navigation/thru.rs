@@ -4,7 +4,7 @@ use souledit_core::common::pos::BlockPos;
 use soulkit::message::Message;
 
 use super::room::Room;
-use crate::{Answer, Call, Command, Outcome};
+use crate::{Answer, Call, Command, Move, Outcome};
 
 /// So far below the player's feet the ground behind the wall may be.
 const DOWN: i32 = 2;
@@ -54,8 +54,5 @@ pub fn pass(call: &Call<'_>) -> Answer {
     let below = (0..=DOWN).map(|down| to.offset([0, -down, 0]));
     let mut reachable = below.take_while(|&at| room.is_free(at));
     let ground = reachable.find(|&at| room.has_ground(at));
-    Ok(Outcome::Move {
-        world: room.world,
-        to: ground.unwrap_or(to),
-    })
+    Ok(Outcome::Move(Move::to(room.world, ground.unwrap_or(to))))
 }

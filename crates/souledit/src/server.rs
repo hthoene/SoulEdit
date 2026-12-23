@@ -10,8 +10,8 @@ use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{
-    Host, Look, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State, Tables, Task, Tell,
-    edit,
+    Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State, Tables, Task,
+    Tell, edit,
 };
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::{StateId, StateSet};
@@ -25,7 +25,7 @@ use soulkit::files::Problem;
 use soulkit::message::Message;
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{registry_entries, server};
+use soulkit_server::sdk::{registry_entries, scheduler, server};
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
 use crate::outline::Drawn;
@@ -109,6 +109,7 @@ struct Report {
     /// Only what went wrong is told, above the hotbar.
     is_quiet: bool,
     tell: Option<Tell>,
+    then: Option<Move>,
 }
 
 /// An undo or redo of one or more edits. Each step has a copy.
@@ -140,6 +141,10 @@ impl Listener for Report {
     }
 
     fn finished(&mut self, summary: &Summary) {
+        let then = self.then.take();
+        if let Some(there) = then.filter(|_| edit::is_complete(summary)) {
+            self.server.go_later(there);
+        }
         if self.is_quiet {
             let told = edit::finished_quietly(summary);
             let tell = || self.tell.take()?.about(summary).pop();
@@ -223,6 +228,22 @@ impl Running {
     }
 }
 
+impl Server {
+    /// Takes the player where they shall go, as soon as their world has time for it.
+    fn go_later(&self, there: Move) {
+        let Some(player) = self.player() else {
+            return;
+        };
+        let (shared, sender) = (Arc::clone(&self.shared), self.sender);
+        // Fails only when the player has left.
+        let _ = scheduler::owner_of_entity(player.uuid()).and_then(|owner| {
+            scheduler::run_on(owner, 0, move |ctx| {
+                Server::new(shared, sender, ctx).go(there)
+            })
+        });
+    }
+}
+
 impl<P: Place> Server<P> {
     pub fn new(shared: Arc<Shared>, sender: Sender, place: P) -> Self {
         Self {
@@ -266,12 +287,18 @@ impl<P: Place> Server<P> {
         Ok(false)
     }
 
-    /// Puts the player into the middle of a block. They look where they looked before.
-    pub fn move_to(&self, world: &str, to: BlockPos) -> Result<()> {
+    /// Takes the player where they shall go.
+    pub fn go(&self, there: Move) -> Result<()> {
+        let Move {
+            world,
+            to,
+            flies,
+            told,
+        } = there;
         let (Some(ctx), Some(player)) = (self.place.owner(), self.player()) else {
             return Ok(());
         };
-        let Some(world) = worlds::find(world) else {
+        let Some(world) = worlds::find(&world) else {
             self.send(vec![Message::new("common.edit.world-gone").arg(world)]);
             return Ok(());
         };
@@ -290,7 +317,12 @@ impl<P: Place> Server<P> {
             yaw: from.yaw,
             pitch: from.pitch,
         };
-        player.move_to(&to)
+        player.move_to(&to)?;
+        if flies {
+            ctx.player(player.uuid()).set_flying(true)?;
+        }
+        self.send(told.into_iter().collect());
+        Ok(())
     }
 
     /// Where the sender may change something in a world; `None` for everywhere. Every edit asks.
@@ -335,9 +367,11 @@ impl<P: Place> Server<P> {
                 is_recorded,
                 is_quiet: edit.is_quiet,
                 tell: edit.tell,
+                then: edit.then,
             }),
         };
-        // Only clicks are interactive, and they come from the owner of the player's world.
+        // Only clicks and the glass of `/up` are interactive, and they come from the owner of the
+        // player's world.
         match self.place.owner() {
             Some(ctx) if edit.urgency == Urgency::Interactive => {
                 running.edits.submit_here(order, ctx);
@@ -636,6 +670,13 @@ impl<P: Place> Host for Server<P> {
         let held = ctx.player(player.uuid()).slot("weapon.mainhand").ok()?;
         // An empty hand has no kind.
         held.kind().ok()?.name().ok()
+    }
+
+    fn may_fly(&self) -> bool {
+        let (Some(ctx), Some(player)) = (self.place.owner(), self.player()) else {
+            return false;
+        };
+        ctx.player(player.uuid()).may_fly().unwrap_or(false)
     }
 
     fn is_sneaking(&self) -> bool {
