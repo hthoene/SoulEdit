@@ -571,7 +571,7 @@ A session is a value behind one lock per player. The lock is held only to copy s
 
 A small module `placeholders` in the plugin crate, both directions through Soulshale's `services`, no dependency on any plugin:
 
-- **Offer:** namespace `souledit`. A provider may be called from any thread and must not wait. Each player therefore has a small status record of atomic numbers that engine and session update: selection volume and size, progress, waiting edits, last change count, limit. The provider only reads it.
+- **Offer:** namespace `souledit`. `souledit_selection` and `souledit_world` are there (7.4). A provider may be called from any thread and must not wait. Each player therefore has a small status record of atomic numbers that engine and session update: selection volume and size, progress, waiting edits, last change count, limit. The provider only reads it.
 - **Resolve:** only in texts admins can change, once per message and never per block. In language files `%` already marks arguments, and a pattern with any other `%` is shown as it stands. So our files use the form with braces, `{luckperms_prefix}`. When loading, a text with such a placeholder is marked. Only these are resolved for the player and rendered by us; all others go the usual way. Arguments are inserted **after** resolving, so that a player's input cannot contain a placeholder.
 
 ### 6.7 Protection plugins and SoulGuard
@@ -666,12 +666,18 @@ The last column is all we do for them. Nothing is built ahead of need.
 
 ### 7.4 An interface for other plugins
 
-Other plugins could add patterns, masks and brushes of their own. It makes sense, but not yet:
+**Selections, now.** Another plugin on the server, such as SoulGuard, reads and sets the selection of a player at once, on its own thread. Texts carry it (specification 6.3), not a table of functions: that works in the WASM build too, needs no `unsafe` on either side and no common version of a structure, and a text takes some microseconds once per typed command.
+
+- **Reading:** the placeholders `souledit_selection` and `souledit_world`. They read the session and make nothing for players who have none.
+- **Setting:** the event `souledit:select`. Its handler sets the selection, starts the outline and the saving as a command does, and marks the event as cancelled, which here means "done".
+- **Where:** `soulkit::selection` reads and writes the texts, for both sides. `souledit-commands::exchange` translates them from and to a `Selection`, the module `exchange` of the plugin crate connects that to the server. Without a question nothing runs.
+
+**Patterns, masks and brushes** of other plugins make sense, but not yet:
 
 - **When:** after SoulEdit 1.0, once our own additions have shown that the internal traits stay stable, and once a plugin author asks. An interface that is published can hardly be changed.
 - **How:** through Soulshale's `provide_service` as a versioned C table that works on **sections** (4096 states in, 4096 out), never per block. It is called in the background and gets no world access.
 - **Limits:** native only, since WASM plugins cannot use service tables. A slow or faulty addition would slow or break our jobs, so it needs a time limit per section.
-- **Until then:** other plugins can use our commands, ask for placeholders and hear about edits **[S2]**.
+- **Until then:** other plugins can use our commands, read and set selections, ask for placeholders and hear about edits **[S2]**.
 
 ---
 

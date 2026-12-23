@@ -19,7 +19,7 @@ use crate::input::{self, Commands};
 use crate::outline::Drawn;
 use crate::runtime::{Config, Edits};
 use crate::server::{Running, Shared};
-use crate::{players, tables};
+use crate::{exchange, players, tables};
 
 /// The memory for all running edits together, in bytes, unless configured.
 const DEFAULT_MEMORY: usize = by_target(256 << 20, 32 << 20);
@@ -82,6 +82,7 @@ impl ConcurrentPlugin for SoulEdit {
         names.register(load, &Arc::new(Commands(Arc::clone(&shared))))?;
         input::register(load)?;
         players::register(load)?;
+        exchange::register(load, &shared)?;
         load.on::<event::WorldUnload>()
             .priority(Priority::MONITOR)
             .handle(|plugin, _, event| {

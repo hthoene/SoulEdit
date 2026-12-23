@@ -11,6 +11,7 @@ pub mod blocks;
 mod click;
 mod colors;
 pub mod edit;
+pub mod exchange;
 mod host;
 pub mod limits;
 pub mod mobs;
