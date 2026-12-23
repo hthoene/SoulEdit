@@ -92,7 +92,7 @@ impl Search {
         } = &mut self;
         let step = guarded(|| operation.step(asked, columns)).and_then(|step| {
             let failure = operation.failure();
-            failure.map_or(Ok(step), |failure| Err(Failure::Formula(failure.clone())))
+            failure.map_or(Ok(step), |failure| Err(failure.into()))
         });
         (self, step)
     }

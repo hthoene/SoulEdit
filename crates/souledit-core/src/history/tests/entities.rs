@@ -246,3 +246,83 @@ fn an_edit_of_entities_alone_is_kept_if_it_did_something() {
     let expected: Vec<_> = (2..102).map(entity).collect();
     assert_eq!(entities(&mut sim), expected);
 }
+
+/// A box with entities to move, and where to.
+const FROM: [[i32; 3]; 2] = [[3, 0, 3], [40, 20, 40]];
+const BY: [i32; 3] = [9, 0, -2];
+
+fn is_moved(entity: &Entity) -> bool {
+    let [min, max] = FROM;
+    area(min, max).contains(entity.block())
+}
+
+/// Moves the box, and changes what an entity holds as long as it stands there. Answers what it
+/// held at last.
+fn move_all(sim: &mut Sim, watched: u128, steps: usize) -> EncodedCompound {
+    let [min, max] = FROM;
+    let from = area(min, max);
+    let (operation, entities) = relocate_all(sim, from, BY, "air", Some(80));
+    let info = info(7, from);
+    let recorder = sim.history.recorder(info, sim.tables.clone(), ALL);
+    sim.submit_with(operation, entities, Box::new(recorder), None);
+    let old = self::entity(watched).pos;
+    let mut last = data(0);
+    for number in 0.. {
+        let mut all = sim.world.all_entities().iter_mut();
+        if let Some(entity) =
+            all.find(|e| e.uuid == watched && e.pos.map(f64::to_bits) == old.map(f64::to_bits))
+        {
+            last = data(5_000 + number);
+            entity.data = last.clone();
+        }
+        if number as usize == steps {
+            sim.engine.cancel(SessionId(1));
+        }
+        sim.engine.slice(&mut sim.world, 1_000_000);
+        sim.executor.run_one();
+        if sim.engine.take_finished().pop().is_some() {
+            break;
+        }
+    }
+    last
+}
+
+#[test]
+fn a_moved_entity_is_the_same_with_what_it_got_meanwhile() {
+    let mut sim = Sim::with_entities(5);
+    let start = entities(&mut sim);
+    let watched = start.iter().find(|entity| is_moved(entity)).unwrap().uuid;
+    let last = move_all(&mut sim, watched, usize::MAX);
+    assert_ne!(last, data(5_000), "it changed after it was copied");
+    let mut before = start;
+    before.iter_mut().find(|e| e.uuid == watched).unwrap().data = last;
+    let mut after = before.clone();
+    for entity in after.iter_mut().filter(|entity| is_moved(entity)) {
+        entity.pos = std::array::from_fn(|axis| entity.pos[axis] + f64::from(BY[axis]));
+    }
+    assert_ne!(before, after);
+    assert_eq!(entities(&mut sim), after);
+    for _ in 0..2 {
+        assert!(sim.done(Undo));
+        assert_eq!(entities(&mut sim), before);
+        assert!(sim.done(Redo));
+        assert_eq!(entities(&mut sim), after);
+    }
+}
+
+#[test]
+fn wherever_a_move_is_cancelled_its_undo_brings_all_entities_back() {
+    for steps in 0..60 {
+        let mut sim = Sim::with_entities(6);
+        let mut start = entities(&mut sim);
+        let watched = start.iter().find(|entity| is_moved(entity)).unwrap().uuid;
+        let last = move_all(&mut sim, watched, steps);
+        start.iter_mut().find(|e| e.uuid == watched).unwrap().data = last;
+        if sim.history.entries().is_empty() {
+            assert_eq!(entities(&mut sim), start);
+        } else {
+            assert!(sim.done(Undo));
+            assert_eq!(entities(&mut sim), start, "{steps}");
+        }
+    }
+}

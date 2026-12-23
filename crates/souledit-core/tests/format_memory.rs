@@ -5,7 +5,7 @@ use std::io::{Cursor, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use souledit_core::clipboard::{Clipboard, ContentBuilder, HeldClipboard};
+use souledit_core::clipboard::{Clipboard, ContentBuilder, HeldClipboard, Room};
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::{BlockBox, BlockIndex, BlockPos};
 use souledit_core::common::section::{BlockSet, Section};
@@ -44,7 +44,7 @@ fn hills(bounds: BlockBox, memory: &Arc<Memory>) -> HeldClipboard {
     let state = |text: &str| states.parse(text).unwrap();
     let ground = ["stone", "dirt", "sand", "grass_block"].map(state);
     let mut rng = Rng::new(1);
-    let mut builder = ContentBuilder::new(&bounds, memory, 0).unwrap();
+    let mut builder = ContentBuilder::new(&bounds, Room::of(Arc::clone(memory))).unwrap();
     for chunk in bounds.chunks() {
         for y in bounds.section_heights() {
             let at = chunk.section(y);
@@ -61,7 +61,7 @@ fn hills(bounds: BlockBox, memory: &Arc<Memory>) -> HeldClipboard {
         }
     }
     let clipboard = Clipboard::new(bounds, bounds.min());
-    clipboard.fill(Ok(builder.finish()));
+    clipboard.fill(Ok(builder.finish(Vec::new()).unwrap()));
     HeldClipboard::new(Arc::new(clipboard))
 }
 
@@ -103,10 +103,10 @@ fn a_large_file_streams() {
             format: None,
             states: Arc::clone(&states),
             biomes: Arc::clone(&biomes),
-            memory: Arc::clone(&memory),
-            spare: 0,
+            room: Room::of(Arc::clone(&memory)),
             max_volume: u64::MAX,
             max_block_entities: 0,
+            max_entities: 0,
         };
         let start = Instant::now();
         let mut longest = std::time::Duration::ZERO;

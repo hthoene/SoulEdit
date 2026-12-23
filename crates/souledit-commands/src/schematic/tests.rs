@@ -14,7 +14,7 @@ use crate::COMMANDS;
 use crate::limits::UNRESTRICTED;
 use crate::session::Sender;
 use crate::testing::Server;
-use crate::testing::world::{at, block, empty, put, run, select};
+use crate::testing::world::{at, block, empty, entity, put, run, select};
 
 const OTHER: Sender = Sender::Player(2);
 const OTHERS_FOLDER: &str = "00000000-0000-0000-0000-000000000002";
@@ -101,6 +101,27 @@ fn a_building_goes_into_a_file_and_back() {
     }
     let left: Vec<_> = fs::read_dir(file(&server, "houses")).unwrap().collect();
     assert_eq!(left.len(), 2, "{left:?}");
+}
+
+#[test]
+fn entities_go_into_files_that_have_room_for_them() {
+    let (mut server, mut world) = server("schem-entities");
+    world
+        .all_entities()
+        .extend([1, 2].map(|id| entity(id, "pig", [12.5, 66.0, -4.5])));
+    run(&server, &mut world, "//copy -e");
+    for format in ["sponge.3", "sponge.2", "structure"] {
+        told(&server, &format!("/schem save {format} {format}"));
+        server.type_line("/clearclipboard");
+        let loaded = told(&server, &format!("/schem load {format} {format}"));
+        assert!(loaded.contains("2 entities"), "{loaded}");
+    }
+    server.configure("limits.default.max-entities = 1");
+    let loaded = told(&server, "/schem load structure structure");
+    assert!(loaded.contains("limit is 1"), "{loaded}");
+    server.denied.clear();
+    let loaded = told(&server, "/schem load structure structure");
+    assert!(loaded.contains("It has 2 entities"), "{loaded}");
 }
 
 #[test]
@@ -372,6 +393,6 @@ fn files_are_listed_and_suggested() {
 fn formats_are_listed() {
     let server = Server::new("schem-formats");
     let lines = server.type_line("/schem formats");
-    assert_eq!(lines.len(), 6);
+    assert_eq!(lines.len(), 5);
     assert!(lines[1].starts_with("sponge.3"), "{lines:?}");
 }

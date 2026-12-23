@@ -1,8 +1,10 @@
 //! The commands up to what they ask for, and what is told in the end.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use souledit_core::common::nbt::{self, EncodedCompound, Limits, Tag};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateId;
 use souledit_core::engine::{
@@ -10,17 +12,22 @@ use souledit_core::engine::{
     Urgency,
 };
 use souledit_core::history::{Direction, EditInfo, KeepLimits, Tables};
-use souledit_core::op::Operation;
+use souledit_core::op::{EntityOperation, Operation};
 use souledit_core::sim::{SimClock, SimExecutor, SimWorld};
-use souledit_core::world::OldWorld as _;
+use souledit_core::world::{Entity, OldWorld as _};
 use soulkit::message::Message;
 
 use super::Steps;
 use crate::limits::UNRESTRICTED;
 use crate::session::{History, Sender};
+use crate::testing::world::ids;
 use crate::testing::{Server, english, tables};
 use crate::{NewReplay, Recording};
 
+const LIMITS: Limits = Limits {
+    depth: 16,
+    bytes: 1 << 16,
+};
 const OVERWORLD: &str = "minecraft:overworld";
 /// Of a step that had nothing to do.
 const NOTHING: Summary = Summary {
@@ -86,12 +93,16 @@ impl Running {
         }
     }
 
-    fn finish(&mut self, operation: Operation, recorder: Box<dyn Recorder>) -> Summary {
+    fn finish(
+        &mut self,
+        (operation, entities): (Operation, Option<Box<dyn EntityOperation>>),
+        recorder: Box<dyn Recorder>,
+    ) -> Summary {
         self.engine.submit(Edit {
             session: SessionId(1),
             urgency: Urgency::Bulk,
             operation,
-            entities: None,
+            entities,
             limit: None,
             generate: true,
             allowed: None,
@@ -134,7 +145,7 @@ impl Running {
             command,
         };
         let recorder = self.history.recorder(info, self.tables.clone(), keep);
-        self.finish(edit.operation, Box::new(recorder))
+        self.finish((edit.operation, edit.entities), Box::new(recorder))
     }
 
     /// Types an undo or redo, runs its steps and answers what is told.
@@ -147,7 +158,7 @@ impl Running {
             assert_eq!(told, None);
             let history = Ok(self.history.clone());
             let summary = match steps.prepare(history, &self.tables, |_| true) {
-                Some(replay) => self.finish(replay.operation, replay.recorder),
+                Some(replay) => self.finish((replay.operation, replay.entities), replay.recorder),
                 None => NOTHING,
             };
             told = steps.finished(&summary);
@@ -160,6 +171,75 @@ impl Running {
         let section = self.world.section(at.section()).unwrap();
         section.blocks.get(at.index())
     }
+}
+
+/// A minecart with a chest in it that holds so many diamonds.
+fn minecart(uuid: u128, pos: [f64; 3], count: i32) -> Entity {
+    let text = format!(
+        r#"{{id:"minecraft:chest_minecart",Items:[{{Slot:0b,id:"minecraft:diamond",count:{count}}}]}}"#
+    );
+    let Ok(Tag::Compound(data)) = nbt::parse(&text, LIMITS) else {
+        panic!("{text}");
+    };
+    Entity {
+        uuid,
+        pos,
+        data: EncodedCompound::new(&data).unwrap(),
+    }
+}
+
+/// The diamonds in the minecarts of a world, those of each one.
+fn diamonds(world: &mut SimWorld) -> Vec<i32> {
+    let count = |entity: &Entity| {
+        let data = entity.data.decode(LIMITS).unwrap();
+        let Some(Tag::List(items)) = data.get("Items") else {
+            return 0;
+        };
+        let count = |item: &Tag| match item {
+            Tag::Compound(item) => match item.get("count") {
+                Some(Tag::Int(count)) => *count,
+                _ => 0,
+            },
+            _ => 0,
+        };
+        items.iter().map(count).sum()
+    };
+    let mut all: Vec<_> = world.all_entities().iter().map(count).collect();
+    all.sort_unstable();
+    all
+}
+
+#[test]
+fn what_minecarts_hold_is_neither_lost_nor_doubled() {
+    let mut running = Running::new("items");
+    running.world.all_entities().extend([
+        minecart(1, [2.5, 3.0, 4.5], 7),
+        minecart(2, [6.5, 3.0, 4.5], 11),
+        minecart(3, [30.5, 3.0, 4.5], 13),
+    ]);
+    let expect = |running: &mut Running, line: &str, expected: &[i32]| {
+        match line {
+            "/undo" | "/redo" => drop(running.replay(line)),
+            _ => assert_eq!(running.run(line).end, End::Done, "{line}"),
+        }
+        assert_eq!(diamonds(&mut running.world), expected, "{line}");
+        let unique: HashSet<_> = ids(&mut running.world).into_iter().collect();
+        assert_eq!(unique.len(), expected.len(), "{line}");
+    };
+    expect(&mut running, "//move 5 east -e", &[7, 11, 13]);
+    let mut places: Vec<_> = running.world.all_entities().iter().map(|e| e.pos).collect();
+    places.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    assert_eq!(places[..2], [[7.5, 3.0, 4.5], [11.5, 3.0, 4.5]]);
+    for line in ["/undo", "/redo", "/undo"] {
+        expect(&mut running, line, &[7, 11, 13]);
+    }
+    expect(&mut running, "//cut -e", &[13]);
+    expect(&mut running, "/undo", &[7, 11, 13]);
+    expect(&mut running, "/redo", &[13]);
+    expect(&mut running, "/undo", &[7, 11, 13]);
+    // Copies hold as much as what they are copies of.
+    expect(&mut running, "//stack 1 up -e", &[7, 7, 11, 11, 13]);
+    expect(&mut running, "/undo", &[7, 11, 13]);
 }
 
 fn texts(lines: &[Message]) -> Vec<String> {

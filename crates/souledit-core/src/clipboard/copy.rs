@@ -3,16 +3,18 @@
 use std::fmt;
 use std::sync::Arc;
 
-use super::{Clipboard, ContentBuilder, Copies, Missing};
+use super::carry::{Carry, Found, Ways};
+use super::{Clipboard, ContentBuilder, Copies, Missing, Room};
+use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, Section};
 use crate::common::shape::Shape;
 use crate::common::shared::{Failure, Shared};
 use crate::common::state::StateId;
-use crate::engine::Memory;
 use crate::mask::Mask;
 use crate::op::{
-    BlockOperation, CHUNKS_AT_ONCE, Fill, Operation, Reach, SearchOperation, SearchStep,
+    BlockOperation, CHUNKS_AT_ONCE, EntityOperation, Fill, Operation, Reach, SearchOperation,
+    SearchStep,
 };
 use crate::pattern::Pattern;
 use crate::world::OldWorld;
@@ -20,7 +22,7 @@ use crate::world::OldWorld;
 /// As many sections as a step packs at most, so that it takes a few milliseconds.
 const SECTIONS_AT_ONCE: usize = 512;
 
-/// Fills a clipboard with the blocks of a shape. [`into_operation`](Self::into_operation) makes an
+/// Fills a clipboard with the content of a shape. [`into_operation`](Self::into_operation) makes an
 /// operation of it.
 #[derive(Debug)]
 pub struct Copy {
@@ -36,10 +38,13 @@ pub struct Copy {
     pub cut: Option<Box<dyn Pattern>>,
     /// Where to put the copied blocks in the same edit.
     pub copies: Option<Copies>,
-    /// The memory of all clipboards.
-    pub memory: Arc<Memory>,
-    /// Bytes that may be used beyond its bound, since a clipboard that is replaced frees them.
-    pub spare: usize,
+    /// Whether biomes are copied too. Those of the source stay.
+    pub biomes: bool,
+    /// Whether entities are copied too, and at most how many, those of all copies together. A cut
+    /// removes them.
+    pub entities: Option<u64>,
+    /// Where the content goes.
+    pub room: Room,
     /// The most block entities to copy.
     pub max_block_entities: u64,
     /// That of the context the mask and the pattern were read with.
@@ -54,20 +59,38 @@ struct Copying {
     chunks_at_once: usize,
     builder: Option<ContentBuilder>,
     buffer: Section,
+    biomes: Section<BiomeId>,
+    /// The entities, if they are copied.
+    found: Option<Found>,
 }
 
 impl Copy {
-    /// The edit. If it does not get to its end, the clipboard stays without content.
-    pub fn into_operation(self) -> Operation {
+    /// The edit: what it does to blocks, and to entities if they are copied. If it does not get to
+    /// its end, the clipboard stays without content.
+    pub fn into_operation(self) -> (Operation, Option<Box<dyn EntityOperation>>) {
         let bounds = self.shape.bounds();
         let heights = bounds.section_heights().count().max(1);
-        Operation::Search(Box::new(Copying {
+        let found = self.entities.map(|_| Found::default());
+        let is_cut = self.cut.is_some();
+        let copies = self.copies.as_ref();
+        let carry = found.clone().map(|found| Carry {
+            shape: Arc::clone(&self.shape),
+            clipboard: Arc::clone(&self.clipboard),
+            found,
+            is_cut,
+            ways: copies.map_or_else(Ways::default, |copies| copies.ways(is_cut)),
+            went: Vec::new(),
+        });
+        let search = Operation::Search(Box::new(Copying {
             chunks: Box::new(bounds.chunks()),
             chunks_at_once: (SECTIONS_AT_ONCE / heights).clamp(1, CHUNKS_AT_ONCE),
             builder: None,
             buffer: Section::uniform(StateId::KEEP),
+            biomes: Section::uniform(BiomeId::KEEP),
+            found,
             copy: self,
-        }))
+        }));
+        (search, carry.map(|carry| Box::new(carry) as _))
     }
 }
 
@@ -95,7 +118,17 @@ impl Copying {
         let entities = content.block_entities.iter();
         let entities = entities.filter(|entity| matching.contains(entity.block));
         let entities: Vec<BlockEntity> = entities.cloned().collect();
-        builder.put(at, buffer, entities, None)?;
+        let biomes = content.biomes.as_ref().filter(|_| self.copy.biomes);
+        let biomes = biomes.map(|biomes| {
+            if set.is_full() {
+                self.biomes.copy_from(biomes);
+            } else {
+                self.biomes.fill(BiomeId::KEEP);
+                self.biomes.fill_from(&set, biomes, |block| block, Some);
+            }
+            &mut self.biomes
+        });
+        builder.put(at, buffer, entities, biomes)?;
         if builder.block_entities() > self.copy.max_block_entities {
             return Err(Missing::TooManyBlockEntities);
         }
@@ -103,14 +136,16 @@ impl Copying {
     }
 
     fn go_on(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> Result<SearchStep, Missing> {
-        let Copy {
-            clipboard,
-            memory,
-            spare,
-            ..
-        } = &self.copy;
         if self.builder.is_none() {
-            let builder = ContentBuilder::new(&clipboard.bounds(), memory, *spare)?;
+            let copy = &self.copy;
+            let copies = copy.copies.as_ref().map_or(1, Copies::count);
+            let found = self.found.as_ref().and_then(|found| found.get());
+            let count = found.map_or(0, Vec::len) as u64;
+            let most = copy.entities.unwrap_or(0);
+            if count.saturating_mul(copies.into()) > most {
+                return Err(Missing::TooManyEntities);
+            }
+            let builder = ContentBuilder::new(&copy.clipboard.bounds(), copy.room.clone())?;
             self.builder = Some(builder);
         }
         let heights = self.copy.shape.bounds().section_heights();
@@ -128,7 +163,9 @@ impl Copying {
             return Ok(SearchStep::Read(next));
         }
         if let Some(builder) = self.builder.take() {
-            self.copy.clipboard.fill(Ok(builder.finish()));
+            let found = self.found.as_ref().and_then(|found| found.get());
+            let entities = found.cloned().unwrap_or_default();
+            self.copy.clipboard.fill(Ok(builder.finish(entities)?));
         }
         let mask = self.copy.mask.take();
         let left = self.copy.cut.take().map(|pattern| Fill {
@@ -161,7 +198,11 @@ impl SearchOperation for Copying {
 
     fn reach(&self) -> Reach {
         let mask = self.copy.mask.as_ref();
-        mask.map_or(Reach::NONE, |mask| mask.reach())
+        let mask = mask.map_or(Reach::NONE, |mask| mask.reach());
+        Reach {
+            biomes: mask.biomes || self.copy.biomes,
+            ..mask
+        }
     }
 
     fn failure(&self) -> Option<&Failure> {

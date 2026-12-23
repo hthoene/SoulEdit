@@ -16,6 +16,15 @@ impl BiomeId {
             .filter(|&b| b != Self::KEEP)
     }
 
+    /// The counterpart of [`get`](Self::get), also for [`KEEP`](Self::KEEP).
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "in the form that readers of files expect"
+    )]
+    pub(crate) const fn known(number: u16) -> Option<Self> {
+        Some(Self(number))
+    }
+
     /// The server's number.
     pub const fn get(self) -> u16 {
         self.0

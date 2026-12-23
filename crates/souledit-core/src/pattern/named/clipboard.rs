@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::common::pos::{BlockPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
+use crate::common::shared::{Failure, Shared};
 use crate::op::Reach;
 use crate::parse::{Named, ParseErrorKind, Tile};
 use crate::pattern::gather::coordinates;
@@ -40,6 +41,7 @@ pub const NAMED: Named<PatternPlan> = Named {
         Ok(PatternPlan::other(Repeat {
             start: context.area.min().offset(shift),
             tile,
+            shared: Arc::clone(&context.shared),
         }))
     },
 };
@@ -49,6 +51,7 @@ struct Repeat {
     tile: Arc<dyn Tile>,
     /// Where the lowest corner of one of the repetitions lies.
     start: BlockPos,
+    shared: Arc<Shared>,
 }
 
 impl Pattern for Repeat {
@@ -71,6 +74,8 @@ impl Pattern for Repeat {
             axis(corner.y, self.start.y, height),
             axis(corner.z, self.start.z, length),
         ];
-        self.tile.fill(&from, set, new);
+        if let Err(error) = self.tile.fill(&from, set, new) {
+            self.shared.fail(Failure::Clipboard(error.to_string()));
+        }
     }
 }

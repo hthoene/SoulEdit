@@ -241,7 +241,7 @@ impl fmt::Debug for Measuring {
 
 impl Fetching {
     /// A section of a clipboard as if it were in the world.
-    fn unpack(tile: &dyn Tile, area: &BlockBox, at: SectionPos) -> SectionContent {
+    fn unpack(&self, tile: &dyn Tile, area: &BlockBox, at: SectionPos) -> SectionContent {
         let mut content = SectionContent::keep(at.y);
         let set = BlockSet::from_box(at, area);
         if !set.is_empty() {
@@ -252,7 +252,12 @@ impl Fetching {
                 axis(start.y, corner.y),
                 axis(start.z, corner.z),
             ];
-            tile.fill(&from, &set, &mut content);
+            if let Err(error) = tile.fill(&from, &set, &mut content) {
+                self.deform
+                    .formula
+                    .shared()
+                    .fail(Failure::Clipboard(error.to_string()));
+            }
         }
         content
     }
@@ -335,7 +340,7 @@ impl BlockOperation for Fetching {
                     if sections.len() >= MOST_UNPACKED && !sections.contains_key(&there) {
                         sections.clear();
                     }
-                    let unpack = || Self::unpack(&**tile, area, there);
+                    let unpack = || self.unpack(&**tile, area, there);
                     let content = sections.entry(there).or_insert_with(unpack);
                     if content.blocks.get(from.index()) != StateId::KEEP {
                         copy_block((content, from.index()), block, new);

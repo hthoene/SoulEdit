@@ -28,8 +28,8 @@ use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
-    COMMANDS, Click, Command, Host, Look, NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader,
-    Registry, SoulEdit, State, Tables, click, run, taker,
+    COMMANDS, Click, ClipboardRoom, Command, Host, Look, NewEdit, NewReplay, Outcome, Own,
+    RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run, taker,
 };
 
 static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -78,6 +78,15 @@ impl MobKinds for Farm {
     }
 }
 
+/// The names of its blocks and biomes.
+fn names() -> souledit_core::history::Tables {
+    let tables = tables();
+    souledit_core::history::Tables {
+        states: tables.states,
+        biomes: tables.biomes,
+    }
+}
+
 /// A server with one sender: a player at 10, 64, -5 who looks south.
 pub struct Server {
     pub state: Arc<State>,
@@ -116,7 +125,13 @@ pub struct Server {
 impl Server {
     pub fn new(name: &str) -> Self {
         let folder = folder(name);
-        let (state, problems) = State::open(folder.clone(), 64 << 20);
+        let (state, problems) = State::open(
+            folder.clone(),
+            ClipboardRoom {
+                memory: 64 << 20,
+                file: 1 << 30,
+            },
+        );
         assert_eq!(problems, []);
         let server = Self {
             state: Arc::new(state),
@@ -138,6 +153,7 @@ impl Server {
             own: OnceCell::new(),
             folder,
         };
+        server.state.sessions.know(names());
         let slot = server.state.sessions.join(server.sender);
         server.state.load_session(&slot, SystemTime::now()).unwrap();
         server

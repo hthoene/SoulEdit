@@ -45,7 +45,7 @@ pub use host::{
 };
 pub use run::{Call, run};
 pub use schematic::Shelf;
-pub use state::State;
+pub use state::{ClipboardRoom, State};
 
 use souledit_core::common::context::Context;
 use soulkit::command::line::Brackets;

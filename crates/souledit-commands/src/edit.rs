@@ -332,6 +332,7 @@ fn why(failure: &Broken) -> Message {
         Broken::World(error) => Message::new("common.edit.why.refused").arg(error.to_string()),
         Broken::Record(RecordError::DiskFull) => Message::new("common.edit.why.disk-full"),
         Broken::Record(error) => Message::new("common.edit.why.no-history").arg(error.to_string()),
+        Broken::Clipboard(reason) => Message::new("common.edit.why.clipboard").arg(reason.clone()),
         Broken::Formula(failure) => {
             Message::new("common.edit.why.formula").arg(failure.what.clone())
         }
@@ -426,7 +427,7 @@ mod tests {
             Broken::World(WorldError::Refused("x".to_owned())),
             Broken::Record(RecordError::DiskFull),
             Broken::Record(RecordError::TooLarge),
-            Broken::Formula(shared::Failure {
+            Broken::Formula(shared::Mistake {
                 text: "queryRel(200*y,0,0,0,0)".to_owned(),
                 at: 0..23,
                 what: ExprErrorKind::TooFar.text(),

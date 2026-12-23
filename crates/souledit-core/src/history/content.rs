@@ -14,9 +14,10 @@ use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::engine::Change;
 use crate::engine::EntityChange;
+use crate::entity;
 use crate::world::Entity;
 
-/// More than the data of one block entity or entity ever takes in memory.
+/// More than the data of one block entity ever takes in memory.
 const NBT_LIMITS: Limits = Limits::of_bytes(256 << 20);
 
 /// How a set of positions is stored.
@@ -208,15 +209,7 @@ impl Writer {
             EntityChange::Removed => (&[][..], entities),
         };
         for entities in [added, removed] {
-            let count = u32::try_from(entities.len()).unwrap_or(u32::MAX);
-            out.extend_from_slice(&count.to_le_bytes());
-            for Entity { uuid, pos, data } in entities {
-                out.extend_from_slice(&uuid.to_le_bytes());
-                for coordinate in pos {
-                    out.extend_from_slice(&coordinate.to_le_bytes());
-                }
-                put_block(out, data.as_bytes());
-            }
+            entity::write(entities, out);
         }
     }
 }
@@ -371,18 +364,7 @@ impl Meaning {
 
 /// Reads the entities added and removed.
 pub(super) fn read_entities(mut bytes: Bytes<'_>) -> Option<[Vec<Entity>; 2]> {
-    let mut lists = [Vec::new(), Vec::new()];
-    for list in &mut lists {
-        for _ in 0..bytes.u32()? {
-            let uuid = bytes.u128()?;
-            let mut pos = [0.0; 3];
-            for coordinate in &mut pos {
-                *coordinate = bytes.array().map(f64::from_le_bytes)?;
-            }
-            let data = EncodedCompound::from_bytes(bytes.block()?, NBT_LIMITS).ok()?;
-            list.push(Entity { uuid, pos, data });
-        }
-    }
+    let lists = [entity::read(&mut bytes)?, entity::read(&mut bytes)?];
     bytes.is_empty().then_some(lists)
 }
 

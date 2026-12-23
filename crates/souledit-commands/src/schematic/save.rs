@@ -269,8 +269,13 @@ impl Save {
                 .arg(what.format.name())
                 .arg(super::list::size(bytes)),
         ];
-        if content.is_ok_and(souledit_core::clipboard::Content::has_biomes) && !what.format.keeps_biomes {
+        let has = content.map_or((false, 0), |c| (c.has_biomes(), c.entity_count()));
+        if has.0 && !what.format.keeps_biomes {
             lines.push(Message::new("schematic.save.no-biomes").tone(Tone::Marked));
+        }
+        if has.1 > 0 && !what.format.keeps_entities {
+            let left_out = Message::new("schematic.save.no-entities").arg(grouped(has.1));
+            lines.push(left_out.tone(Tone::Marked));
         }
         lines.extend(marked.err().map(|error| failed(&error)));
         Ok(lines)

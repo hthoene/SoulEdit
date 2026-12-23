@@ -7,16 +7,19 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 
-use super::{FORMATS, Format, FormatError, LoadOrder, Loaded, Loading, SaveOrder, Saving};
-use crate::clipboard::{Clipboard, ContentBuilder, HeldClipboard};
+use super::{FORMATS, Format, FormatError, LeftOut, LoadOrder, Loaded, Loading, SaveOrder, Saving};
+use crate::clipboard::{Clipboard, ContentBuilder, HeldClipboard, Room, Vault};
 use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{EncodedCompound, Limits, Tag, parse, read_named, write_named};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos};
 use crate::common::section::{BlockEntity, BlockSet, Section};
 use crate::common::state::{Axis, Fact, StateId, StateTable, Turn};
+use crate::common::storage::Storage as _;
 use crate::common::testing::Rng;
 use crate::engine::Memory;
-use crate::sim::states;
+use crate::entity::Way;
+use crate::sim::{SimDisk, states};
+use crate::world::Entity;
 
 const LIMITS: Limits = Limits::of_bytes(1 << 26);
 
@@ -24,6 +27,7 @@ const LIMITS: Limits = Limits::of_bytes(1 << 26);
 struct Server {
     states: Arc<StateTable>,
     biomes: Arc<BiomeTable>,
+    room: Room,
     memory: Arc<Memory>,
     max_volume: u64,
     max_block_entities: u64,
@@ -31,10 +35,12 @@ struct Server {
 
 impl Server {
     fn new() -> Self {
+        let memory = Arc::new(Memory::new(1 << 24));
         Self {
             states: Arc::new(states()),
             biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
-            memory: Arc::new(Memory::new(1 << 24)),
+            room: Room::of(Arc::clone(&memory)),
+            memory,
             max_volume: 1 << 20,
             max_block_entities: 1 << 12,
         }
@@ -54,10 +60,10 @@ impl Server {
             format,
             states: Arc::clone(&self.states),
             biomes: Arc::clone(&self.biomes),
-            memory: Arc::clone(&self.memory),
-            spare: 0,
+            room: self.room.clone(),
             max_volume: self.max_volume,
             max_block_entities: self.max_block_entities,
+            max_entities: 5,
         })?;
         loop {
             if let Some(loaded) = loading.step()? {
@@ -139,7 +145,7 @@ fn building(server: &Server, seed: u64) -> HeldClipboard {
     let mut rng = Rng::new(seed);
     let all: Vec<StateId> = server.states.states().collect();
     let with_data = server.states.with_fact(Fact::BlockEntity);
-    let mut builder = ContentBuilder::new(&bounds, &server.memory, 0).unwrap();
+    let mut builder = ContentBuilder::new(&bounds, server.room.clone()).unwrap();
     for chunk in bounds.chunks() {
         for y in bounds.section_heights() {
             let at = chunk.section(y);
@@ -164,8 +170,45 @@ fn building(server: &Server, seed: u64) -> HeldClipboard {
         }
     }
     let clipboard = Clipboard::new(bounds, BlockPos::new(3, 64, 50));
-    clipboard.fill(Ok(builder.finish()));
+    let entities = (1..=5).map(|uuid| {
+        let text = format!(
+            "{{id:'minecraft:cow',Rotation:[0f,0f],Motion:[0d,0d,1d],leash:{{UUID:[I;0,0,0,{}]}}}}",
+            uuid % 5 + 1
+        );
+        let Ok(Tag::Compound(data)) = parse(&text, LIMITS) else {
+            panic!("{text}")
+        };
+        Entity {
+            uuid,
+            pos: [
+                -6.5 + 6.0 * f64::from(u8::try_from(uuid).unwrap()),
+                61.0,
+                33.25,
+            ],
+            data: EncodedCompound::new(&data).unwrap(),
+        }
+    });
+    clipboard.fill(Ok(builder.finish(entities.collect()).unwrap()));
     HeldClipboard::new(Arc::new(clipboard))
+}
+
+/// The entities as they are pasted at 0 0 0, but with their old ids: place and data.
+fn standing(held: &HeldClipboard) -> Vec<(u128, [f64; 3], Vec<Option<Tag>>)> {
+    let way = Way {
+        turn: held.turn,
+        from: held.clipboard.origin(),
+        to: BlockPos::new(0, 0, 0),
+        area: held.clipboard.bounds(),
+        ids: None,
+    };
+    let entities = held.clipboard.content().unwrap().entities().unwrap();
+    let of = |entity: Entity| {
+        let data = entity.data.decode(LIMITS).unwrap();
+        let names = ["id", "Rotation", "Motion", "leash"];
+        let data = names.map(|name| data.get(name).cloned()).to_vec();
+        (entity.uuid, entity.pos, data)
+    };
+    way.take(&entities).unwrap().into_iter().map(of).collect()
 }
 
 type Cell = (StateId, Option<EncodedCompound>, BiomeId);
@@ -178,17 +221,19 @@ fn cells(held: &HeldClipboard, states: &StateTable) -> Vec<([i32; 3], Cell)> {
     for chunk in bounds.chunks() {
         for y in bounds.section_heights() {
             let at = chunk.section(y);
-            let section = content.section(at);
+            let section = content.section(at).unwrap();
             for block in BlockSet::from_box(at, &bounds).iter() {
                 let pos = at.block(block);
                 let from = [pos.x - origin.x, pos.y - origin.y, pos.z - origin.z];
-                let state = section.map_or(StateId::KEEP, |s| s.blocks.get(block));
+                let state = section
+                    .as_ref()
+                    .map_or(StateId::KEEP, |s| s.blocks.get(block));
                 let find = |b: BlockIndex| {
-                    let entities = section?.entities.iter();
+                    let entities = section.as_ref()?.entities.iter();
                     let mut found = entities.filter(|entity| entity.block == b);
                     found.next().map(|entity| entity.data.clone())
                 };
-                let biome = super::view::View::biome(section, block);
+                let biome = super::view::View::biome(section.as_deref(), block);
                 let cell = (states.turned(state, held.turn), find(block), biome);
                 cells.push((held.turn.offset(from), cell));
             }
@@ -212,14 +257,19 @@ fn what_is_saved_is_loaded_as_it_was_turned() {
             let name = format.name();
             let loaded = server.load(server.save(&held, format).unwrap()).unwrap();
             assert_eq!(loaded.format, *format);
-            assert_eq!((loaded.entities, loaded.is_newer), (0, false));
+            assert_eq!((loaded.left_out, loaded.is_newer), (None, false));
             assert_eq!(loaded.unknown, [""; 0]);
             let loaded = HeldClipboard::new(Arc::new(loaded.clipboard));
             let mut expected = cells(&held, &server.states);
             let mut found = cells(&loaded, &server.states);
+            let mut expected_entities = standing(&held);
             if name == "structure" {
                 // It does not say where it was copied, so it is pasted at its lowest corner.
                 let corner = held.bounds_at(BlockPos::new(0, 0, 0)).min();
+                for (_, pos, _) in &mut expected_entities {
+                    let corner = [corner.x, corner.y, corner.z].map(f64::from);
+                    *pos = std::array::from_fn(|axis| pos[axis] - corner[axis]);
+                }
                 for (at, cell) in &mut expected {
                     *at = [at[0] - corner.x, at[1] - corner.y, at[2] - corner.z];
                     cell.2 = BiomeId::KEEP;
@@ -233,6 +283,7 @@ fn what_is_saved_is_loaded_as_it_was_turned() {
                     }
                 }
             }
+            assert_eq!(standing(&loaded), expected_entities, "{name} {turn:?}");
             if name == "sponge.2" && turn != Turn::IDENTITY {
                 // A biome for each column only.
                 for (_, cell) in expected.iter_mut().chain(&mut found) {
@@ -246,6 +297,75 @@ fn what_is_saved_is_loaded_as_it_was_turned() {
         }
     }
     assert_eq!(server.memory.used(), 0);
+}
+
+#[test]
+fn a_file_larger_than_the_memory_goes_to_disk() {
+    let mut server = Server::new();
+    let held = building(&server, 4);
+    let expected = (cells(&held, &server.states), standing(&held));
+    let disk = SimDisk::default();
+    let memory = Arc::new(Memory::new(100_000));
+    let vault = Vault::new(disk.clone());
+    server.room = Room {
+        memory: Arc::clone(&memory),
+        spare: 0,
+        vault: Some(Arc::clone(&vault)),
+        max_file: 1 << 24,
+    };
+    for name in ["sponge.3", "structure"] {
+        let file = server.save(&held, Format::named(name).unwrap()).unwrap();
+        let loaded = server.load(file.clone()).unwrap();
+        // Data of blocks waits in the memory, sections do not.
+        assert!(memory.used() <= memory.limit(), "{}", memory.used());
+        let loaded = HeldClipboard::new(Arc::new(loaded.clipboard));
+        // What was read from disk is written as well.
+        let again = server.save(&loaded, Format::named("sponge.3").unwrap());
+        let again = Server::new().load(again.unwrap()).unwrap();
+        if name == "sponge.3" {
+            let again = HeldClipboard::new(Arc::new(again.clipboard));
+            let of = |held| (cells(held, &server.states), standing(held));
+            assert_eq!(of(&loaded), of(&again));
+            let blocks =
+                |cells: &[([i32; 3], Cell)]| cells.iter().filter(|c| c.1.1.is_some()).count();
+            assert_eq!(of(&loaded).0.len(), expected.0.len());
+            assert_eq!(blocks(&of(&loaded).0), blocks(&expected.0));
+            assert_eq!(of(&loaded).1, expected.1);
+        }
+        drop(loaded);
+        vault.tidy();
+        assert_eq!((memory.used(), disk.names().unwrap().len()), (0, 0));
+
+        assert!(disk.steps() > 40, "only {} writes", disk.steps());
+        server.room.max_file = 3_000;
+        let full = server.load(file).map(|_| ());
+        assert!(matches!(full, Err(FormatError::DiskFull)), "{full:?}");
+        server.room.max_file = 1 << 24;
+    }
+}
+
+#[test]
+fn entities_of_other_editors_stand_where_they_were() {
+    let server = Server::new();
+    let load = |version, pos: &str| {
+        let text = two_blocks(
+            version,
+            "stone",
+            "dirt",
+            &format!("Offset:[I;100,5,-40],Entities:[{{Pos:{pos},Id:'cow',Health:3f}}],"),
+        );
+        server.load_text("", &text).unwrap()
+    };
+    for pos in ["[0.5d,0d,0.5d]", "[100.5d,5d,-39.5d]"] {
+        let loaded = load(4000, pos);
+        let entities = loaded.clipboard.content().unwrap().entities().unwrap();
+        assert_eq!(entities[0].pos, [100.5, 5.0, -39.5]);
+        let data = entities[0].data.decode(LIMITS).unwrap();
+        assert_eq!(data.get("id"), Some(&Tag::String("cow".into())));
+        assert_eq!(data.get("Health"), Some(&Tag::Float(3.0)));
+    }
+    let old = load(3999, "[0d,0d,0d]");
+    assert_eq!(old.left_out, Some((1, LeftOut::Outdated)));
 }
 
 #[test]
@@ -339,18 +459,18 @@ fn files_of_older_versions_are_loaded_only_if_nothing_has_changed() {
 }
 
 #[test]
-fn names_nobody_knows_become_air_and_entities_are_counted() {
+fn names_nobody_knows_become_air_and_too_many_entities_stay_out() {
     let server = Server::new();
     let text = two_blocks(
         4000,
         "minecraft:new_thing",
         "stone[x=1]",
-        "Entities:[{},{}],",
+        "Entities:[{},{},{},{},{},{}],",
     );
     let loaded = server.load_text("", &text).unwrap();
     assert_eq!(loaded.unknown_count, 2);
     assert_eq!(loaded.unknown, ["minecraft:new_thing", "stone[x=1]"]);
-    assert_eq!(loaded.entities, 2);
+    assert_eq!(loaded.left_out, Some((6, LeftOut::TooMany { most: 5 })));
     let found = cells(
         &HeldClipboard::new(Arc::new(loaded.clipboard)),
         &server.states,
@@ -478,13 +598,13 @@ fn damaged_files_end_with_an_error_and_never_panic() {
             data: chest(3),
         }];
         let mut biomes = Section::uniform(BiomeId::new(1).unwrap());
-        let mut builder = ContentBuilder::new(&bounds, &server.memory, 0).unwrap();
+        let mut builder = ContentBuilder::new(&bounds, server.room.clone()).unwrap();
         let at = bounds.min().section();
         builder
             .put(at, &mut section, entities, Some(&mut biomes))
             .unwrap();
         let clipboard = Clipboard::new(bounds, bounds.min());
-        clipboard.fill(Ok(builder.finish()));
+        clipboard.fill(Ok(builder.finish(Vec::new()).unwrap()));
         HeldClipboard::new(Arc::new(clipboard))
     };
     for format in FORMATS.iter().filter(|format| format.is_written()) {

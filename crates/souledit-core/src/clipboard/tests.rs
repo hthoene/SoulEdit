@@ -1,22 +1,31 @@
 //! Copying, turning and pasting, compared with going block by block.
 
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::sync::Arc;
 
-use super::{Clipboard, ContentBuilder, Copies, Copy, Filter, HeldClipboard, Missing, Paste};
+use super::{
+    Clipboard, ContentBuilder, Copies, Copy, Filter, HeldClipboard, Missing, Opening, Paste, Room,
+    Storing, Vault,
+};
+use crate::common::biome::BiomeId;
 use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, SectionContent};
 use crate::common::shape::{Ellipsoid, Shape};
-use crate::common::state::{Axis, Block, Fact, StateId, StateSet, StateTable, Turn};
-use crate::common::testing::Rng;
+use crate::common::state::{
+    Axis, Block, DataVersion, Fact, StateId, StateSet, StateTable, StateTableBuilder, Turn,
+};
+use crate::common::storage::Storage as _;
+use crate::common::testing::{Rng, block_states};
 use crate::engine::Memory;
+use crate::history::Tables;
 use crate::mask;
 use crate::op::{BlockOperation, Operation, SearchStep};
 use crate::parse::Context;
 use crate::pattern::Single;
-use crate::sim::{SimClock, SimWorld, landscape, states};
-use crate::world::{OldWorld, WorldAccess};
+use crate::sim::{SimClock, SimDisk, SimWorld, landscape, states};
+use crate::world::{Entity, OldWorld, WorldAccess};
 
 fn area(min: [i32; 3], max: [i32; 3]) -> BlockBox {
     let [a, b] = [min, max].map(|[x, y, z]| BlockPos::new(x, y, z));
@@ -72,8 +81,9 @@ fn order(shape: impl Shape + 'static, origin: BlockPos, table: &StateTable) -> C
         air: table.parse("air").unwrap(),
         cut: None,
         copies: None,
-        memory: Arc::new(Memory::new(1 << 30)),
-        spare: 0,
+        biomes: false,
+        entities: None,
+        room: Room::of(Arc::new(Memory::new(1 << 30))),
         max_block_entities: u64::MAX,
         shared: Arc::default(),
     }
@@ -81,7 +91,7 @@ fn order(shape: impl Shape + 'static, origin: BlockPos, table: &StateTable) -> C
 
 /// Runs a copy to its end and answers what follows.
 fn run(copy: Copy, world: &SimWorld) -> Option<Operation> {
-    let Operation::Search(mut search) = copy.into_operation() else {
+    let Operation::Search(mut search) = copy.into_operation().0 else {
         unreachable!()
     };
     let mut chunks = Vec::new();
@@ -108,6 +118,7 @@ type Pasted = HashMap<BlockPos, (StateId, Option<EncodedCompound>)>;
 fn paste(held: &HeldClipboard, at: BlockPos, table: &Arc<StateTable>, filter: Filter) -> Pasted {
     let bounds = held.bounds_at(at);
     let paste = Paste {
+        biomes: false,
         tile: held.tile(table, filter),
         corner: bounds.min(),
         bounds,
@@ -317,6 +328,7 @@ fn a_filter_is_asked_where_the_blocks_were_copied() {
     let filter = || Filter {
         skipped: [state("air")].into_iter().collect(),
         mask: Some(mask::parse(">oak_stairs", &context).unwrap()),
+        biomes: false,
     };
     let pasted = paste(&held.turned(turn), at, &table, filter());
     let expected: Vec<_> = blocks(from)
@@ -354,7 +366,7 @@ fn too_large_a_copy_is_given_up() {
         let mut copy = order(from, from.min(), &table);
         change(&mut copy);
         copy.cut = Some(Box::new(Single(table.parse("air").unwrap())));
-        let (clipboard, memory) = (Arc::clone(&copy.clipboard), Arc::clone(&copy.memory));
+        let (clipboard, memory) = (Arc::clone(&copy.clipboard), Arc::clone(&copy.room.memory));
         let goes_on = run(copy, &world).is_some();
         let missing = clipboard.content().err();
         assert_eq!(goes_on, missing.is_none());
@@ -366,22 +378,22 @@ fn too_large_a_copy_is_given_up() {
     let many = Some(Missing::TooManyBlockEntities);
     assert_eq!(attempt(|copy| copy.max_block_entities = 5), many);
     assert_eq!(
-        attempt(|copy| copy.memory = Arc::new(Memory::new(10))),
+        attempt(|copy| copy.room.memory = Arc::new(Memory::new(10))),
         full
     );
     assert_eq!(
-        attempt(|copy| copy.memory = Arc::new(Memory::new(9_000))),
+        attempt(|copy| copy.room.memory = Arc::new(Memory::new(9_000))),
         full
     );
     let replaces = |copy: &mut Copy| {
-        copy.memory = Arc::new(Memory::new(10));
-        copy.spare = 1 << 20;
+        copy.room.memory = Arc::new(Memory::new(10));
+        copy.room.spare = 1 << 20;
     };
     assert_eq!(attempt(replaces), None);
     // More sections than there is memory for their list.
     let world = BlockPos::new(29_999_999, 319, 29_999_999);
     let all = BlockBox::new(BlockPos::new(-30_000_000, -64, -30_000_000), world);
-    let builder = ContentBuilder::new(&all, &Arc::new(Memory::new(1 << 26)), 0);
+    let builder = ContentBuilder::new(&all, Room::of(Arc::new(Memory::new(1 << 26))));
     assert_eq!(builder.err(), full);
 }
 
@@ -392,7 +404,7 @@ fn chunks_that_are_not_loaded_stay_out_of_the_clipboard() {
     let world = mixed(&table, from, 7);
     let copy = order(from, from.min(), &table);
     let clipboard = Arc::clone(&copy.clipboard);
-    let Operation::Search(mut search) = copy.into_operation() else {
+    let Operation::Search(mut search) = copy.into_operation().0 else {
         unreachable!()
     };
     let SearchStep::Read(chunks) = search.step(&[], &world) else {
@@ -538,8 +550,8 @@ fn copies_equal_those_made_block_by_block_from_the_world_before() {
             Arc::clone(&copy.clipboard),
             (step, count),
             bounds,
-            skipped,
-            (&table, Arc::default()),
+            (skipped, false),
+            (&table, Arc::default(), 1),
         ));
         let before = world.clone();
         let operation = run(copy, &world).unwrap();
@@ -568,11 +580,11 @@ fn nothing_is_taken_away_that_was_not_copied() {
         Arc::clone(&copy.clipboard),
         ([0, 20, 0], 1),
         to,
-        StateSet::new(),
-        (&table, Arc::default()),
+        (StateSet::new(), false),
+        (&table, Arc::default(), 1),
     );
     copy.copies = Some(copies);
-    let Operation::Search(mut search) = copy.into_operation() else {
+    let Operation::Search(mut search) = copy.into_operation().0 else {
         unreachable!()
     };
     assert_eq!(search.bounds(), from.union(&to));
@@ -597,4 +609,220 @@ fn nothing_is_taken_away_that_was_not_copied() {
         let copy = if is_copied { at } else { at.offset([0, 20, 0]) };
         assert_eq!(world.state(at.offset([0, 20, 0])), before.state(copy));
     }
+}
+
+/// Everything a paste puts somewhere, with biomes.
+fn paste_all(
+    held: &HeldClipboard,
+    at: BlockPos,
+    table: &Arc<StateTable>,
+    mask: Option<Box<dyn mask::Mask>>,
+) -> std::io::Result<Vec<SectionContent>> {
+    let filter = Filter {
+        mask,
+        biomes: true,
+        ..Filter::default()
+    };
+    let tile = held.tile(table, filter);
+    let bounds = held.bounds_at(at);
+    let mut all = Vec::new();
+    for chunk in bounds.chunks() {
+        for y in bounds.section_heights() {
+            let at = chunk.section(y);
+            let mut new = SectionContent::keep(y);
+            let set = BlockSet::from_box(at, &bounds);
+            super::paste::put(&*tile, bounds.min(), (at, &set), &mut new)?;
+            all.push(new);
+        }
+    }
+    Ok(all)
+}
+
+fn same(one: &[SectionContent], other: &[SectionContent]) -> bool {
+    let is_same = |one: &SectionContent, other: &SectionContent| {
+        let biome = |content: &SectionContent, block| {
+            let biomes = content.biomes.as_ref();
+            biomes.map_or(BiomeId::KEEP, |biomes| biomes.get(block))
+        };
+        let mut blocks = crate::common::pos::BlockIndex::all();
+        blocks.all(|block| {
+            one.blocks.get(block) == other.blocks.get(block)
+                && biome(one, block) == biome(other, block)
+        }) && one.block_entities == other.block_entities
+    };
+    one.len() == other.len()
+        && one
+            .iter()
+            .zip(other)
+            .all(|(one, other)| is_same(one, other))
+}
+
+fn tables(states: &Arc<StateTable>) -> Tables {
+    Tables {
+        states: Arc::clone(states),
+        biomes: landscape(1).1.biomes,
+    }
+}
+
+/// Writes a clipboard to disk and answers the name of its file, which stays.
+fn store(clipboard: &Arc<Clipboard>, vault: &Arc<Vault>, tables: Tables) -> String {
+    let storing = Storing::new(Arc::clone(clipboard), (vault, 1 << 30), tables);
+    let mut storing = storing.unwrap().expect("it is not there yet");
+    while !storing.step().unwrap() {}
+    let file = clipboard.content().unwrap().file().unwrap();
+    file.keep(true);
+    file.name().to_owned()
+}
+
+fn open(disk: SimDisk, name: &str, tables: Tables) -> std::io::Result<HeldClipboard> {
+    let memory = Arc::new(Memory::new(1 << 20));
+    let mut opening = Opening::new(Vault::new(disk), name.to_owned(), tables, memory);
+    loop {
+        if let Some(clipboard) = opening.step()? {
+            return Ok(HeldClipboard::new(Arc::new(clipboard)));
+        }
+    }
+}
+
+#[test]
+fn on_disk_and_after_a_restart_a_clipboard_is_what_it_was_in_memory() {
+    let table = Arc::new(states());
+    let from = area([-7, 13, 30], [12, 40, 41]);
+    let origin = BlockPos::new(-20, 14, 35);
+    let mut world = mixed(&table, from, 9);
+    for at in blocks(from) {
+        world.set_biome(
+            at,
+            BiomeId::new((at.x + at.y).rem_euclid(3).unsigned_abs()).unwrap(),
+        );
+    }
+    let entities: Vec<_> = (1..40)
+        .map(|uuid| Entity {
+            uuid,
+            pos: [-4.5, 13.0, 31.0 + f64::from(u8::try_from(uuid).unwrap())],
+            data: data(5),
+        })
+        .collect();
+    let inside = 10;
+    let copied = |room: Room| {
+        let mut copy = order(from, origin, &table);
+        copy.biomes = true;
+        copy.entities = Some(inside);
+        copy.room = room;
+        let clipboard = Arc::clone(&copy.clipboard);
+        let (Operation::Search(mut search), Some(mut carry)) = copy.into_operation() else {
+            unreachable!()
+        };
+        carry.found(entities.clone());
+        let mut chunks = Vec::new();
+        while let SearchStep::Read(next) = search.step(&chunks, &world) {
+            chunks = next;
+        }
+        HeldClipboard::new(clipboard)
+    };
+    let in_memory = copied(Room::of(Arc::new(Memory::new(1 << 30))));
+    let disk = SimDisk::default();
+    let vault = Vault::new(disk.clone());
+    let memory = Arc::new(Memory::new(30_000));
+    let room = Room {
+        memory: Arc::clone(&memory),
+        spare: 0,
+        vault: Some(Arc::clone(&vault)),
+        max_file: 1 << 30,
+    };
+    let on_disk = copied(room.clone());
+    assert!(memory.used() <= memory.limit());
+    assert_eq!(disk.names().unwrap().len(), 1);
+
+    let context = Context::new(Arc::clone(&table), landscape(1).1.biomes, from, 1);
+    let mask = || mask::parse(">oak_stairs", &context).ok();
+    let is_same = |other: &HeldClipboard| {
+        let of = |held: &HeldClipboard| {
+            let content = held.clipboard.content().unwrap();
+            let counts = (content.blocks(), content.block_entities());
+            (counts, content.entities().unwrap().into_owned())
+        };
+        assert_eq!(of(other), of(&in_memory));
+        assert_eq!(of(other).1.len() as u64, inside);
+        for turn in turns().into_iter().step_by(5) {
+            let paste = |held: &HeldClipboard, mask| {
+                paste_all(&held.turned(turn), origin, &table, mask).unwrap()
+            };
+            assert!(same(&paste(other, None), &paste(&in_memory, None)));
+            assert!(same(&paste(other, mask()), &paste(&in_memory, mask())));
+        }
+    };
+    is_same(&on_disk);
+
+    // One half lies there already, of the other one nothing.
+    let names = [&on_disk, &in_memory].map(|held| store(&held.clipboard, &vault, tables(&table)));
+    let after = disk.restarted(true);
+    for name in &names {
+        is_same(&open(after.clone(), name, tables(&table)).unwrap());
+    }
+
+    // Damage is found, wherever it is.
+    let whole = after.content(&names[0]).unwrap();
+    let expected = paste_all(&in_memory, origin, &table, None).unwrap();
+    for at in (0..whole.len()).step_by(whole.len() / 150) {
+        let mut bytes = whole.clone();
+        bytes[at] ^= 16;
+        after.set_content("clipboard-1", bytes);
+        let opened = open(after.clone(), "clipboard-1", tables(&table));
+        let pasted = opened.and_then(|held| paste_all(&held, origin, &table, None));
+        assert!(
+            pasted.is_err_and(|error| error.kind() != ErrorKind::NotFound) || {
+                // Only the entities are read later.
+                let held = open(after.clone(), "clipboard-1", tables(&table)).unwrap();
+                held.clipboard.content().unwrap().entities().is_err()
+                    && same(&paste_all(&held, origin, &table, None).unwrap(), &expected)
+            }
+        );
+    }
+
+    // Nothing stays that nobody needs.
+    let kept = names.len();
+    drop(copied(room.clone()));
+    assert_eq!(disk.names().unwrap().len(), kept + 1);
+    vault.tidy();
+    assert_eq!(disk.names().unwrap().len(), kept);
+    vault.clear_but(Some(&names[1])).unwrap();
+    assert_eq!(disk.names().unwrap(), [names[1].clone()]);
+
+    let too_much = Room {
+        max_file: 5_000,
+        ..room
+    };
+    let given_up = copied(too_much);
+    assert_eq!(given_up.clipboard.content().err(), Some(Missing::FileFull));
+}
+
+#[test]
+fn a_stored_clipboard_names_its_states() {
+    let table = |names: &[&str], version| {
+        let mut builder = StateTableBuilder::new(DataVersion(version));
+        for (id, name) in (0..).zip(names) {
+            let id = StateId::new(id).unwrap();
+            let states = block_states(name, &[Fact::Solid], &[]);
+            builder.add_block(name, id, id, states).unwrap();
+        }
+        Arc::new(builder.finish().unwrap())
+    };
+    let old = table(&["minecraft:air", "minecraft:stone", "minecraft:dirt"], 1);
+    let new = table(&["minecraft:dirt", "minecraft:air", "minecraft:stone"], 2);
+    let without = table(&["minecraft:dirt", "minecraft:air"], 2);
+    let from = area([0, 0, 0], [2, 0, 0]);
+    let mut world = SimWorld::new(0..=0, StateId::KEEP, SimClock::default());
+    for (x, id) in (0..3).zip(old.states()) {
+        world.set_state(BlockPos::new(x, 0, 0), id);
+    }
+    let held = copied(from, from.min(), &world, &old);
+    let disk = SimDisk::default();
+    let name = store(&held.clipboard, &Vault::new(disk.clone()), tables(&old));
+    let held = open(disk.clone(), &name, tables(&new)).unwrap();
+    let pasted = paste(&held, from.min(), &new, Filter::default());
+    for (x, name) in (0..3).zip(["air", "stone", "dirt"]) {
+        assert_eq!(pasted[&BlockPos::new(x, 0, 0)].0, new.parse(name).unwrap());
+    }
+    assert!(open(disk, &name, tables(&without)).is_err());
 }

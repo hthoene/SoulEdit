@@ -1,14 +1,17 @@
 //! Sections that a file fills piece by piece, as small as when they are done.
 //!
-//! They hold the file's own numbers, because the names of the numbers may stand behind them.
+//! They hold the file's own numbers, because the names of the numbers may stand behind them. If
+//! the memory has no room for all of them, some wait on disk until they are needed again.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::io;
 
 use super::FormatError;
-use crate::clipboard::Grid;
+use crate::clipboard::{Grid, Room, Swap};
+use crate::common::bytes::Bytes;
 use crate::common::pos::{BlockBox, BlockPos, SECTION_BLOCKS};
 use crate::common::section::{BlockSet, Section};
-use crate::engine::{Memory, Permit};
+use crate::engine::Permit;
 
 /// What stands for a block the file does not name. No number of a file is that large.
 pub const NOTHING: u16 = u16::MAX;
@@ -20,8 +23,14 @@ pub struct Filling {
     grid: Grid,
     sections: Vec<Part>,
     permit: Permit,
-    /// Bytes that may be used beyond the bound of the memory.
-    spare: usize,
+    room: Room,
+    /// Sections that take memory, those first that have been there longest. A file goes through a
+    /// box row by row, so these are not needed for a while.
+    here: VecDeque<usize>,
+    /// Made for the first one that does not fit into the memory.
+    swap: Option<Swap>,
+    /// Places in it that are free again, for each of the three wider forms.
+    free: [Vec<u64>; 3],
     /// How many blocks [`append`](Self::append) has got.
     appended: u64,
 }
@@ -39,15 +48,24 @@ enum Part {
     Byte(Vec<u16>, Box<[u8; SECTION_BLOCKS]>),
     /// The numbers themselves.
     Full(Box<[u16; SECTION_BLOCKS]>),
+    /// On disk, in the form with this number.
+    Away(usize, u64),
 }
 
+/// The bytes that each of the wider forms takes on disk.
+const ON_DISK: [usize; 3] = [
+    2 + 32 + SECTION_BLOCKS / 2,
+    2 + 512 + SECTION_BLOCKS,
+    SECTION_BLOCKS * 2,
+];
+
 impl Filling {
-    /// An empty box. Fails if the memory has no room for it.
-    pub fn new(bounds: BlockBox, memory: &Arc<Memory>, spare: usize) -> Result<Self, FormatError> {
+    /// An empty box. Fails if the memory has no room for the list of its sections.
+    pub fn new(bounds: BlockBox, room: Room) -> Result<Self, FormatError> {
         let grid = Grid::of(&bounds);
         let count = grid.count().ok_or(FormatError::MemoryFull)?;
-        let mut permit = memory.take(0);
-        if !permit.grow(count.saturating_mul(size_of::<Part>()), spare) {
+        let mut permit = room.memory.take(0);
+        if !room.take_list(&mut permit, count.saturating_mul(size_of::<Part>())) {
             return Err(FormatError::MemoryFull);
         }
         Ok(Self {
@@ -55,7 +73,10 @@ impl Filling {
             grid,
             sections: vec![Part::Empty; count],
             permit,
-            spare,
+            room,
+            here: VecDeque::new(),
+            swap: None,
+            free: Default::default(),
             appended: 0,
         })
     }
@@ -109,34 +130,97 @@ impl Filling {
     fn put(&mut self, at: BlockPos, run: &[u16], first: u16) -> Result<(), FormatError> {
         let place = self.grid.number(at.section());
         let place = place.ok_or(FormatError::Damaged)?;
-        let part = &mut self.sections[place];
-        if let Part::Empty = part {
-            *part = Part::Uniform(first);
+        match &mut self.sections[place] {
+            part @ Part::Empty => *part = Part::Uniform(first),
+            &mut Part::Away(form, at) => {
+                let part = self.fetch(form, at)?;
+                self.free[form].push(at);
+                self.reserve(part.bytes(), place)?;
+                self.here.push_back(place);
+                self.sections[place] = part;
+            }
+            _ => {}
         }
-        if let Part::Uniform(only) = part
+        if let Part::Uniform(only) = &self.sections[place]
             && run.iter().all(|number| number == only)
         {
             return Ok(());
         }
         let start = at.index().get();
         for (block, &number) in (start..).zip(run) {
-            while !part.set(block, number) {
+            while !self.sections[place].set(block, number) {
+                let part = &mut self.sections[place];
                 let before = part.bytes();
                 part.widen();
                 let more = part.bytes().saturating_sub(before);
-                if !self.permit.grow(more, self.spare) {
-                    return Err(FormatError::MemoryFull);
+                if before == 0 && more > 0 {
+                    self.here.push_back(place);
                 }
+                self.reserve(more, place)?;
             }
         }
         Ok(())
     }
 
+    /// Takes memory for a section, and puts others on disk if there is none.
+    fn reserve(&mut self, bytes: usize, place: usize) -> Result<(), FormatError> {
+        while !self.permit.grow(bytes, self.room.spare) {
+            if !self.put_away(Some(place))? {
+                if self.room.vault.is_none() {
+                    return Err(FormatError::MemoryFull);
+                }
+                // The only one here. Others may fill the memory, but this has to go on.
+                self.permit.add(bytes);
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the section on disk that has been in the memory longest. `false` if there is none but
+    /// the one at `in_use`, or no disk.
+    pub fn put_away(&mut self, in_use: Option<usize>) -> Result<bool, FormatError> {
+        let Some(vault) = &self.room.vault else {
+            return Ok(false);
+        };
+        for _ in 0..self.here.len() {
+            let Some(place) = self.here.pop_front() else {
+                break;
+            };
+            if Some(place) == in_use {
+                self.here.push_back(place);
+                continue;
+            }
+            let part = &self.sections[place];
+            let Some((form, bytes)) = part.to_disk() else {
+                // It was taken meanwhile.
+                continue;
+            };
+            let swap = match &mut self.swap {
+                Some(swap) => swap,
+                swap => swap.insert(Swap::new(vault, self.room.max_file)?),
+            };
+            let at = swap.write(self.free[form].pop(), &bytes)?;
+            self.permit.shrink(part.bytes());
+            self.sections[place] = Part::Away(form, at);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn fetch(&self, form: usize, at: u64) -> io::Result<Part> {
+        let mut bytes = vec![0; ON_DISK[form]];
+        let swap = self.swap.as_ref().ok_or(io::ErrorKind::NotFound)?;
+        swap.read(at, &mut bytes)?;
+        let part = Part::from_disk(form, &bytes);
+        part.ok_or_else(|| io::Error::other("sections came back damaged"))
+    }
+
     /// Unpacks a section and forgets it. Blocks outside of the box become [`NOTHING`]. `false` if
     /// nothing has arrived for it.
-    pub fn take(&mut self, number: usize, into: &mut Section<u16>) -> bool {
+    pub fn take(&mut self, number: usize, into: &mut Section<u16>) -> io::Result<bool> {
         let Some(part) = self.sections.get_mut(number) else {
-            return false;
+            return Ok(false);
         };
         let part = std::mem::replace(part, Part::Empty);
         self.permit.shrink(part.bytes());
@@ -144,14 +228,19 @@ impl Filling {
     }
 
     /// Unpacks a section.
-    pub fn copy(&self, number: usize, into: &mut Section<u16>) -> bool {
-        let part = self.sections.get(number);
-        part.is_some_and(|part| self.unpack(part, number, into))
+    pub fn copy(&self, number: usize, into: &mut Section<u16>) -> io::Result<bool> {
+        match self.sections.get(number) {
+            Some(part) => self.unpack(part, number, into),
+            None => Ok(false),
+        }
     }
 
-    fn unpack(&self, part: &Part, number: usize, into: &mut Section<u16>) -> bool {
+    fn unpack(&self, part: &Part, number: usize, into: &mut Section<u16>) -> io::Result<bool> {
         match part {
-            Part::Empty => return false,
+            Part::Empty => return Ok(false),
+            Part::Away(form, at) => {
+                return self.unpack(&self.fetch(*form, *at)?, number, into);
+            }
             Part::Uniform(number) => into.fill(*number),
             Part::Half(palette, packed) => {
                 into.replace(palette, |at| packed[at / 2] >> (at % 2 * 4) & 15);
@@ -169,7 +258,7 @@ impl Filling {
             outside.invert();
             into.fill_set(&outside, NOTHING);
         }
-        true
+        Ok(true)
     }
 }
 
@@ -190,7 +279,7 @@ impl Part {
             })
         };
         match self {
-            Self::Empty => return false,
+            Self::Empty | Self::Away(..) => return false,
             Self::Uniform(only) => return *only == number,
             Self::Half(palette, packed) => {
                 let Some(place) = entry(palette, 16) else {
@@ -228,14 +317,67 @@ impl Part {
                 let number = |at: usize| palette[usize::from(packed[at])];
                 Self::Full(Box::new(std::array::from_fn(number)))
             }
-            full @ Self::Full(_) => full,
+            widest @ (Self::Full(_) | Self::Away(..)) => widest,
         };
+    }
+
+    /// The number of a wider form and its bytes, as [`from_disk`](Self::from_disk) reads them.
+    fn to_disk(&self) -> Option<(usize, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut start = |palette: &Vec<u16>, most: usize| {
+            let count = u16::try_from(palette.len()).unwrap_or(u16::MAX);
+            out.extend_from_slice(&count.to_le_bytes());
+            out.extend(palette.iter().flat_map(|number| number.to_le_bytes()));
+            out.resize(2 + 2 * most, 0);
+        };
+        let form = match self {
+            Self::Empty | Self::Uniform(_) | Self::Away(..) => return None,
+            Self::Half(palette, packed) => {
+                start(palette, 16);
+                out.extend_from_slice(&**packed);
+                0
+            }
+            Self::Byte(palette, packed) => {
+                start(palette, 256);
+                out.extend_from_slice(&**packed);
+                1
+            }
+            Self::Full(numbers) => {
+                out.extend(numbers.iter().flat_map(|number| number.to_le_bytes()));
+                2
+            }
+        };
+        Some((form, out))
+    }
+
+    fn from_disk(form: usize, bytes: &[u8]) -> Option<Self> {
+        let mut bytes = Bytes(bytes);
+        let mut start = |most: usize| {
+            let count = usize::from(bytes.u16()?).min(most);
+            let mut palette = Vec::with_capacity(most);
+            let mut numbers = Bytes(bytes.take(2 * most)?);
+            for _ in 0..count {
+                palette.push(numbers.u16()?);
+            }
+            Some(palette)
+        };
+        Some(match form {
+            0 => Self::Half(start(16)?, Box::new(bytes.array()?)),
+            1 => Self::Byte(start(256)?, Box::new(bytes.array()?)),
+            _ => {
+                let mut numbers = Box::new([0; SECTION_BLOCKS]);
+                for number in &mut *numbers {
+                    *number = bytes.u16()?;
+                }
+                Self::Full(numbers)
+            }
+        })
     }
 
     /// The memory it takes besides its place in the list.
     const fn bytes(&self) -> usize {
         match self {
-            Self::Empty | Self::Uniform(_) => 0,
+            Self::Empty | Self::Uniform(_) | Self::Away(..) => 0,
             Self::Half(..) => SECTION_BLOCKS / 2 + 32,
             Self::Byte(..) => SECTION_BLOCKS + 512,
             Self::Full(_) => SECTION_BLOCKS * 2,
@@ -250,11 +392,14 @@ fn steps(count: u64) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::common::testing::Rng;
+    use crate::engine::Memory;
 
     fn filling(bounds: BlockBox) -> Filling {
-        Filling::new(bounds, &Arc::new(Memory::new(1 << 24)), 0).unwrap()
+        Filling::new(bounds, Room::of(Arc::new(Memory::new(1 << 24)))).unwrap()
     }
 
     fn all(filling: &mut Filling) -> impl FnMut(BlockPos) -> u16 {
@@ -262,7 +407,7 @@ mod tests {
         let sections: Vec<_> = (0..grid.count().unwrap())
             .map(|number| {
                 let mut section = Section::uniform(NOTHING);
-                let is_there = filling.take(number, &mut section);
+                let is_there = filling.take(number, &mut section).unwrap();
                 is_there.then_some(section)
             })
             .collect();
@@ -321,9 +466,10 @@ mod tests {
     fn a_box_that_does_not_fit_into_the_memory_is_refused() {
         let memory = Arc::new(Memory::new(1 << 16));
         let huge = BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(65534, 65534, 65534));
-        assert!(Filling::new(huge, &memory, 0).is_err());
+        let room = Room::of(Arc::clone(&memory));
+        assert!(Filling::new(huge, room.clone()).is_err());
         let wide = BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(2047, 15, 63));
-        let mut filling = Filling::new(wide, &memory, 0).unwrap();
+        let mut filling = Filling::new(wide, room).unwrap();
         let mixed: Vec<u16> = (0..2048).map(|x| x % 2).collect();
         let filled = (0..64).try_for_each(|_| filling.append(&mixed));
         assert!(matches!(filled, Err(FormatError::MemoryFull)));

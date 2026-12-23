@@ -9,7 +9,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 use std::{fs, io};
 
-use souledit_core::history::{self, Folder, HistoryError, WeakHistory};
+use souledit_core::clipboard::{
+    ClipFile, Content, HeldClipboard, Missing, Opening, Storing, Vault,
+};
+use souledit_core::engine::Memory;
+use souledit_core::history::{self, Folder, HistoryError, Tables, WeakHistory};
 use soulkit::files;
 
 use super::{Pickaxe, Sender, Session};
@@ -21,6 +25,8 @@ pub type History = history::History<Folder>;
 const FILE: &str = "session.json";
 /// The folder with its history, next to it.
 const HISTORY: &str = "history";
+/// The folder with the clipboard, next to it.
+const CLIPBOARD: &str = "clipboard";
 /// What the folders of command blocks and entities begin with.
 const OTHERS: [&str; 2] = ["block-", "entity-"];
 /// Sessions of command blocks and entities kept at the same time.
@@ -33,6 +39,30 @@ pub struct Sessions {
     slots: RwLock<HashMap<Sender, Arc<Slot>>>,
     /// All histories in use. That of a player who has left is among them as long as an edit runs.
     histories: Mutex<HashMap<Sender, WeakHistory<Folder>>>,
+    /// The memory of all clipboards.
+    memory: Arc<Memory>,
+    /// The names of blocks and biomes. Until they are known, clipboards are neither read nor
+    /// written.
+    tables: OnceLock<Tables>,
+    /// The most bytes of a clipboard on disk.
+    max_clipboard: AtomicU64,
+}
+
+/// A session on its way to its files, the clipboard first. [`Sessions::go_on`] does the work.
+#[derive(Debug)]
+pub struct Saving {
+    slot: Arc<Slot>,
+    now: SystemTime,
+    stage: Stage,
+    /// Why the clipboard is not on disk.
+    failed: Option<Missing>,
+}
+
+#[derive(Debug)]
+enum Stage {
+    Begin,
+    Clipboard(Box<Storing>),
+    Session,
 }
 
 /// The place of one session.
@@ -44,6 +74,8 @@ pub struct Slot {
     file: Mutex<()>,
     /// Opened for the first edit, undo or redo.
     history: OnceLock<History>,
+    /// The folder for clipboards.
+    vault: Arc<Vault>,
     /// The tick of the last click with a brush or tool.
     clicked: AtomicU64,
 }
@@ -52,6 +84,8 @@ pub struct Slot {
 struct State {
     session: Session,
     file: FileState,
+    /// The file of the clipboard that the file of the session names.
+    named: Option<Arc<ClipFile>>,
     /// Whether the player is in the game.
     online: bool,
 }
@@ -69,12 +103,15 @@ enum FileState {
 }
 
 impl Slot {
-    fn new(sender: Sender, file: FileState) -> Arc<Self> {
+    fn new(sender: Sender, file: FileState, folder: &Path) -> Arc<Self> {
+        let folder = folder.join(name_of(sender)).join(CLIPBOARD);
         Arc::new(Self {
             sender,
+            vault: Vault::new(Folder::new(folder)),
             state: Mutex::new(State {
                 session: Session::default(),
                 file,
+                named: None,
                 online: true,
             }),
             file: Mutex::new(()),
@@ -138,13 +175,23 @@ impl Slot {
 
     /// The name of its folder.
     fn name(&self) -> String {
-        let [block, entity] = OTHERS;
-        match self.sender {
-            Sender::Player(id) => uuid(id),
-            Sender::Console => "console".to_owned(),
-            Sender::Block(world, [x, y, z]) => format!("{block}{world:x}-{x}-{y}-{z}"),
-            Sender::Entity(uuid) => format!("{entity}{uuid:032x}"),
-        }
+        name_of(self.sender)
+    }
+
+    /// The folder for clipboards.
+    pub const fn vault(&self) -> &Arc<Vault> {
+        &self.vault
+    }
+}
+
+/// The name of the folder of a session.
+fn name_of(sender: Sender) -> String {
+    let [block, entity] = OTHERS;
+    match sender {
+        Sender::Player(id) => uuid(id),
+        Sender::Console => "console".to_owned(),
+        Sender::Block(world, [x, y, z]) => format!("{block}{world:x}-{x}-{y}-{z}"),
+        Sender::Entity(uuid) => format!("{entity}{uuid:032x}"),
     }
 }
 
@@ -162,13 +209,31 @@ pub fn uuid(id: u128) -> String {
 }
 
 impl Sessions {
-    /// No sessions yet; each has a folder in `folder`.
-    pub fn new(folder: PathBuf) -> Self {
+    /// No sessions yet; each has a folder in `folder`. All clipboards share the memory.
+    pub fn new(folder: PathBuf, memory: Arc<Memory>) -> Self {
         Self {
             folder,
             slots: RwLock::default(),
             histories: Mutex::default(),
+            memory,
+            tables: OnceLock::new(),
+            max_clipboard: AtomicU64::new(u64::MAX),
         }
+    }
+
+    /// The names of blocks and biomes are known. Clipboards can be read and written from now on.
+    pub fn know(&self, tables: Tables) {
+        let _ = self.tables.set(tables);
+    }
+
+    /// Bounds the bytes of a clipboard on disk.
+    pub fn limit_clipboards(&self, bytes: u64) {
+        self.max_clipboard.store(bytes, Relaxed);
+    }
+
+    /// The most bytes of a clipboard on disk.
+    pub fn max_clipboard(&self) -> u64 {
+        self.max_clipboard.load(Relaxed)
     }
 
     /// The history of a session. Touches files if [`Slot::history`] does not know it yet.
@@ -229,7 +294,7 @@ impl Sessions {
             } else {
                 FileState::Unread
             };
-            Slot::new(sender, file)
+            Slot::new(sender, file, &self.folder)
         }))
     }
 
@@ -240,9 +305,9 @@ impl Sessions {
         slot
     }
 
-    /// Reads the file of a session if that has not happened yet. A session unused for `keep` before
-    /// `now` is deleted with its history. A damaged file is put aside and the session is new; the error
-    /// says so.
+    /// Reads the file of a session if that has not happened yet, and where the parts of its clipboard
+    /// lie. A session unused for `keep` before `now` is deleted with its history. A damaged file is put
+    /// aside and the session is new; the error says so. A clipboard that cannot be used is gone.
     pub fn load(&self, slot: &Slot, now: SystemTime, keep: Duration) -> io::Result<()> {
         let _file = slot.file.lock().unwrap_or_else(PoisonError::into_inner);
         if slot.is_ready() {
@@ -251,12 +316,21 @@ impl Sessions {
         let folder = self.folder.join(slot.name());
         let path = folder.join(FILE);
         let read = delete_old(&folder, now, keep).and_then(|()| read(&path));
+        let mut opened = Ok(());
+        let read = read.map(|session| {
+            let mut session = session.unwrap_or_default();
+            opened = self.open_clipboard(&mut session, &slot.vault);
+            session
+        });
         let mut state = slot.state();
         state.file = FileState::Same;
         match read {
             Ok(session) => {
-                state.session = session.unwrap_or_default();
-                Ok(())
+                let held = session.clipboard();
+                let content = held.and_then(|held| held.clipboard.content().ok());
+                state.named = content.and_then(|content| content.file().cloned());
+                state.session = session;
+                opened
             }
             Err(error) => {
                 drop(state);
@@ -268,39 +342,153 @@ impl Sessions {
         }
     }
 
-    /// Writes a session to its file if it has changed.
-    pub fn save(&self, slot: &Slot) -> io::Result<()> {
+    /// Reads where the parts of the clipboard lie that the file of a session names, and deletes all
+    /// others.
+    fn open_clipboard(&self, session: &mut Session, vault: &Arc<Vault>) -> io::Result<()> {
+        let Some(tables) = self.tables.get() else {
+            return Ok(());
+        };
+        let stored = session.stored.take();
+        let mut opened = Ok(());
+        if let Some(stored) = &stored {
+            let (vault, memory) = (Arc::clone(vault), Arc::clone(&self.memory));
+            let mut opening = Opening::new(vault, stored.file.clone(), tables.clone(), memory);
+            let clipboard = loop {
+                match opening.step() {
+                    Ok(None) => {}
+                    Ok(Some(clipboard)) => break Some(clipboard),
+                    Err(error) => {
+                        opened = Err(error);
+                        break None;
+                    }
+                }
+            };
+            if let Some(clipboard) = clipboard {
+                session.take_stored(clipboard, stored);
+            }
+        }
+        let name = stored.filter(|_| session.clipboard().is_some());
+        let cleared = vault.clear_but(name.as_ref().map(|stored| &*stored.file));
+        opened.and(cleared)
+    }
+
+    /// Writes a session to its file if it has changed. It names the clipboard only if this is on disk
+    /// as a whole.
+    fn save(&self, slot: &Slot) -> io::Result<()> {
         let _file = slot.file.lock().unwrap_or_else(PoisonError::into_inner);
-        let json = {
+        let (json, file) = {
             let mut state = slot.state();
             if state.file != FileState::Changed || !slot.is_stored() {
+                drop(state);
+                slot.vault.tidy();
                 return Ok(());
             }
             state.file = FileState::Same;
-            serde_json::to_vec(&state.session)
+            let file = state.session.note_clipboard();
+            (serde_json::to_vec(&state.session), file)
         };
         let path = self.folder.join(slot.name()).join(FILE);
         let written = json.map_err(io::Error::from);
         let written = written.and_then(|json| files::write(&path, &json));
+        let mut state = slot.state();
         if written.is_err() {
-            slot.state().file = FileState::Changed;
+            state.file = FileState::Changed;
+            return written;
         }
-        written
+        if let Some(file) = &file {
+            file.keep(true);
+        }
+        let before = std::mem::replace(&mut state.named, file);
+        let is_same =
+            |before: &Arc<ClipFile>| state.named.as_ref().is_some_and(|n| Arc::ptr_eq(n, before));
+        if let Some(before) = before.filter(|before| !is_same(before)) {
+            before.keep(false);
+        }
+        drop(state);
+        slot.vault.tidy();
+        Ok(())
     }
 
-    /// Saves the session of a player who has left and forgets it, unless the player is back.
-    /// Session and history count as used today.
-    pub fn leave(&self, sender: Sender, now: SystemTime) -> io::Result<()> {
-        let Some(slot) = self.read().get(&sender).cloned() else {
-            return Ok(());
+    /// Begins to save a session. That of a player who has left is forgotten afterwards; session and
+    /// history count as used `now`.
+    pub fn saving(slot: &Arc<Slot>, now: SystemTime) -> Saving {
+        Saving {
+            slot: Arc::clone(slot),
+            now,
+            stage: Stage::Begin,
+            failed: None,
+        }
+    }
+
+    /// Goes on for a millisecond or two; `true` once all is saved. After that, and after an error,
+    /// there is nothing more to do. If only the clipboard could not be written, the rest is saved
+    /// before the error comes.
+    pub fn go_on(&self, saving: &mut Saving) -> io::Result<bool> {
+        let slot = &saving.slot;
+        match &mut saving.stage {
+            Stage::Begin => {
+                saving.stage = Stage::Session;
+                match self.storing(slot) {
+                    Ok(None) => {}
+                    Ok(Some(storing)) => saving.stage = Stage::Clipboard(Box::new(storing)),
+                    Err(missing) => saving.failed = Some(missing),
+                }
+                Ok(false)
+            }
+            Stage::Clipboard(storing) => {
+                match storing.step() {
+                    Ok(false) => return Ok(false),
+                    // The file of the session has to name it.
+                    Ok(true) => slot.change(|_| ()),
+                    Err(missing) => saving.failed = Some(missing),
+                }
+                saving.stage = Stage::Session;
+                Ok(false)
+            }
+            Stage::Session => {
+                let is_online = slot.state().online || !slot.is_stored();
+                if is_online {
+                    self.save(slot)?;
+                } else {
+                    self.forget(slot, saving.now)?;
+                }
+                let Some(missing) = saving.failed else {
+                    return Ok(true);
+                };
+                Err(match missing {
+                    Missing::Disk(kind) => kind.into(),
+                    Missing::FileFull => io::Error::other(
+                        "a clipboard is larger than clipboard.max-file-mb in config.toml",
+                    ),
+                    missing => io::Error::other(format!("a clipboard cannot be kept: {missing:?}")),
+                })
+            }
+        }
+    }
+
+    /// Begins to write the clipboard of a session to disk, if it has one that is not there.
+    fn storing(&self, slot: &Slot) -> Result<Option<Storing>, Missing> {
+        let Some(tables) = self.tables.get().filter(|_| slot.is_stored()) else {
+            return Ok(None);
         };
+        let held = slot.with(|session| session.clipboard().cloned());
+        let Some(held) = held.filter(|held| held.clipboard.content().is_ok()) else {
+            return Ok(None);
+        };
+        let place = (&slot.vault, self.max_clipboard());
+        Storing::new(held.clipboard, place, tables.clone())
+    }
+
+    /// Saves the session of a player who has left and forgets it, unless the player is back or the
+    /// clipboard is not on disk.
+    fn forget(&self, slot: &Slot, now: SystemTime) -> io::Result<()> {
         let folder = self.folder.join(slot.name());
         let path = folder.join(FILE);
         if folder.exists() && !path.exists() {
             // The history needs somebody who says when it was used.
             slot.change(|_| ());
         }
-        self.save(&slot)?;
+        self.save(slot)?;
         match fs::File::options().append(true).open(path) {
             Ok(file) => file.set_modified(now)?,
             Err(error) if error.kind() == ErrorKind::NotFound => {}
@@ -308,29 +496,22 @@ impl Sessions {
         }
         let mut slots = self.write();
         let state = slot.state();
-        let has_clipboard = state.session.clipboard().is_some();
-        if !state.online && state.file != FileState::Changed && !has_clipboard {
+        let is_lost = |held: &HeldClipboard| {
+            let content = held.clipboard.content();
+            content.map_or_else(
+                |missing| missing == Missing::Pending,
+                Content::waits_for_disk,
+            )
+        };
+        let is_lost = state.session.clipboard().is_some_and(is_lost);
+        if !state.online && state.file != FileState::Changed && !is_lost {
             drop(state);
-            slots.remove(&sender);
+            slots.remove(&slot.sender);
         }
         Ok(())
     }
 
-    /// Empties the clipboards of players who have left; until then they find them again when they
-    /// come back.
-    pub fn drop_absent_clipboards(&self) {
-        self.write().retain(|_, slot| {
-            let mut state = slot.state();
-            if state.online {
-                return true;
-            }
-            state.session.set_clipboard(None);
-            // Whoever saves it forgets it then.
-            state.file == FileState::Changed
-        });
-    }
-
-    /// Notes that a player has left; [`leave`](Self::leave) has to follow.
+    /// Notes that a player has left; [`saving`](Self::saving) has to follow.
     pub fn quit(&self, sender: Sender) {
         if let Some(slot) = self.read().get(&sender) {
             let mut state = slot.state();
@@ -341,17 +522,15 @@ impl Sessions {
         }
     }
 
-    /// Saves all sessions that have changed; answers with the last error.
-    pub fn save_all(&self) -> io::Result<()> {
-        let slots: Vec<_> = self.read().values().cloned().collect();
-        let mut result = Ok(());
-        for slot in slots {
-            // One that fails keeps none of the others from being saved.
-            if let Err(error) = self.save(&slot) {
-                result = Err(error);
-            }
-        }
-        result
+    /// The sessions that have to be saved, and those of players who have left. Files of clipboards
+    /// that nobody uses any more count too.
+    pub fn unsaved(&self) -> Vec<Arc<Slot>> {
+        let slots = self.read();
+        let is_unsaved = |slot: &&Arc<Slot>| {
+            let is_absent = slot.is_stored() && !slot.state().online;
+            slot.is_unsaved() || is_absent || slot.vault.is_untidy()
+        };
+        slots.values().filter(is_unsaved).cloned().collect()
     }
 
     /// Deletes what nobody has used for `keep` before `now`, and what command blocks and entities
@@ -424,7 +603,10 @@ mod tests {
     const KEEP: Duration = Duration::from_hours(14 * 24);
 
     fn sessions(name: &str) -> Sessions {
-        Sessions::new(soulkit::testing::folder(name).join("sessions"))
+        Sessions::new(
+            soulkit::testing::folder(name).join("sessions"),
+            Arc::new(Memory::new(1 << 24)),
+        )
     }
 
     fn join(sessions: &Sessions, now: SystemTime) -> Arc<Slot> {
@@ -433,9 +615,16 @@ mod tests {
         slot
     }
 
+    fn save_all(sessions: &Sessions, now: SystemTime) {
+        for slot in sessions.unsaved() {
+            let mut saving = Sessions::saving(&slot, now);
+            while !sessions.go_on(&mut saving).unwrap() {}
+        }
+    }
+
     fn leave(sessions: &Sessions, now: SystemTime) {
         sessions.quit(ANNA);
-        sessions.leave(ANNA, now).unwrap();
+        save_all(sessions, now);
     }
 
     #[test]
@@ -469,7 +658,7 @@ mod tests {
         slot.change(|session| session.change_limit = Some(5));
         sessions.quit(ANNA);
         let again = sessions.join(ANNA);
-        sessions.leave(ANNA, SystemTime::now()).unwrap();
+        save_all(&sessions, SystemTime::now());
         assert_eq!(sessions.count(), 1);
         assert_eq!(again.with(|session| session.change_limit), Some(5));
     }
@@ -577,7 +766,7 @@ mod tests {
         edit(&sessions, &block);
         sessions.sweep(now, KEEP).unwrap();
         assert_eq!(count(&block), 1);
-        let later = Sessions::new(sessions.folder().to_owned());
+        let later = Sessions::new(sessions.folder().to_owned(), Arc::new(Memory::new(0)));
         later.sweep(now, KEEP).unwrap();
         assert!(!sessions.folder().join("block-0-1--2-3").exists());
     }
@@ -609,7 +798,7 @@ mod tests {
             assert!(!slot.is_unsaved());
         }
         assert!(sessions.count() <= MAX_OTHERS);
-        assert!(sessions.save_all().is_ok());
+        save_all(&sessions, SystemTime::now());
         assert!(!sessions.folder().exists());
     }
 }

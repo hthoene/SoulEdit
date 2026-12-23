@@ -9,7 +9,7 @@ use crate::common::buffers::Buffers;
 use crate::common::pos::{BlockIndex, SectionPos};
 use crate::common::random::PositionRandom;
 use crate::common::section::BlockSet;
-use crate::common::shared::{Failure, Shared};
+use crate::common::shared::{Failure, Mistake, Shared};
 use crate::common::state::OldNumbers;
 use crate::op::Reach;
 use crate::parse::{Context, ParseError, ParseErrorKind, Reader};
@@ -182,13 +182,18 @@ impl Formula {
         false
     }
 
+    /// What the edit shares.
+    pub(crate) fn shared(&self) -> &Shared {
+        &self.shared
+    }
+
     /// Ends the edit because of this expression.
     pub(crate) fn fail(&self, error: ExprError) {
-        self.shared.fail(Failure {
+        self.shared.fail(Failure::Formula(Mistake {
             text: self.text.clone(),
             what: error.kind.text(),
             at: error.at,
-        });
+        }));
     }
 
     /// The whole expression, to be marked as wrong.

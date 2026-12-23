@@ -14,7 +14,10 @@ use super::{Format, FormatError, Outline, PIECE, Reads, Writer, Writes};
 use crate::common::biome::BiomeId;
 use crate::common::nbt::{Compound, Event, Limits, Tag};
 use crate::common::pos::BlockIndex;
+use crate::common::section::PackedContent;
 use crate::common::state::{DataVersion, StateId};
+use crate::entity::{doubles, three};
+use crate::world::Entity;
 
 /// Version 3: biomes for each block.
 pub const V3: Format = Format {
@@ -74,7 +77,8 @@ struct Paths {
     palette: &'static str,
     data: &'static str,
     /// The lists of block entities; version 1 has another name for them.
-    entities: [&'static str; 2],
+    block_entities: [&'static str; 2],
+    entities: &'static str,
     biome_palette: &'static str,
     biome_data: &'static str,
     /// Whether there is one biome for each column.
@@ -84,7 +88,8 @@ struct Paths {
 const PATHS_3: Paths = Paths {
     palette: "Schematic/Blocks/Palette",
     data: "Schematic/Blocks/Data",
-    entities: ["Schematic/Blocks/BlockEntities", "-"],
+    block_entities: ["Schematic/Blocks/BlockEntities", "-"],
+    entities: "Schematic/Entities",
     biome_palette: "Schematic/Biomes/Palette",
     biome_data: "Schematic/Biomes/Data",
     flat_biomes: false,
@@ -93,7 +98,8 @@ const PATHS_3: Paths = Paths {
 const PATHS_2: Paths = Paths {
     palette: "Palette",
     data: "BlockData",
-    entities: ["BlockEntities", "TileEntities"],
+    block_entities: ["BlockEntities", "TileEntities"],
+    entities: "Entities",
     biome_palette: "BiomePalette",
     biome_data: "BiomeData",
     flat_biomes: true,
@@ -139,6 +145,7 @@ fn header(
         offset,
         version: DataVersion(version.unwrap_or(UNNAMED_VERSION)),
         entities: outline.length(&format!("{within}Entities")),
+        is_relative: false,
         content: Box::new(Reading {
             paths,
             data: None,
@@ -249,10 +256,16 @@ impl Reads for Reading {
                 Event::Compound(_)
                     if path
                         .get(..outside)
-                        .is_some_and(|p| self.paths.entities.contains(&p)) =>
+                        .is_some_and(|p| self.paths.block_entities.contains(&p)) =>
                 {
                     let entity = stream.compound(ENTITY)?;
-                    take_entity(entity, parts)?;
+                    take_block_entity(entity, parts)?;
+                }
+                Event::Compound(_) if path.get(..outside) == Some(self.paths.entities) => {
+                    let mut entity = stream.compound(ENTITY)?;
+                    let pos = entity.remove("Pos").as_ref().and_then(three);
+                    let (id, data) = id_and_data(entity);
+                    parts.entity(pos, id, data)?;
                 }
                 _ => {}
             }
@@ -261,13 +274,19 @@ impl Reads for Reading {
     }
 }
 
-/// Takes an entry of the list of block entities. In version 3 the data stands in a compound of
-/// its own, before that next to the place and the type.
-fn take_entity(mut entity: Compound, parts: &mut Parts) -> Result<(), FormatError> {
+/// Takes an entry of the list of block entities.
+fn take_block_entity(mut entity: Compound, parts: &mut Parts) -> Result<(), FormatError> {
     let at = match entity.remove("Pos") {
         Some(Tag::IntArray(at)) => <[i32; 3]>::try_from(at).ok(),
         _ => None,
     };
+    let (id, data) = id_and_data(entity);
+    parts.block_entity(at.ok_or(FormatError::Damaged)?, id, data)
+}
+
+/// The type and the data of an entity or block entity without its place. In version 3 the data
+/// stands in a compound of its own, before that next to the type.
+fn id_and_data(mut entity: Compound) -> (Option<Tag>, Compound) {
     let id = entity.remove("Id");
     entity.remove("ContentVersion");
     let data = match entity.remove("Data") {
@@ -278,7 +297,7 @@ fn take_entity(mut entity: Compound, parts: &mut Parts) -> Result<(), FormatErro
         }
         None => entity,
     };
-    parts.block_entity(at.ok_or(FormatError::Damaged)?, id, data)
+    (id, data)
 }
 
 /// Writes the content of a file.
@@ -290,6 +309,8 @@ struct Writing {
     biome_counts: Vec<u64>,
     biomes: Option<Numbering>,
     stage: Stage,
+    /// Those still to be written, the next one last.
+    entities: Vec<Entity>,
     /// The block or section to go on with.
     next: u64,
     bytes: Vec<u8>,
@@ -300,10 +321,12 @@ enum Stage {
     CountBiomes,
     Head,
     Blocks,
-    EntitiesHead,
-    Entities,
+    BlockEntitiesHead,
+    BlockEntities,
     BiomesHead,
     Biomes,
+    EntitiesHead,
+    Entities,
     End,
 }
 
@@ -329,6 +352,7 @@ impl Writing {
             } else {
                 Stage::Head
             },
+            entities: Vec::new(),
             next: 0,
             bytes: Vec::new(),
         })
@@ -339,7 +363,7 @@ impl Writing {
         next: &mut u64,
         view: &View,
         height: u32,
-        mut see: impl FnMut(Option<&crate::clipboard::PackedContent>, BlockIndex),
+        mut see: impl FnMut(Option<&PackedContent>, BlockIndex),
     ) -> Result<bool, FormatError> {
         let [width, _, length] = view.size.map(u64::from);
         let volume = width * length * u64::from(height);
@@ -425,12 +449,12 @@ impl Writing {
 
     fn entity(
         &self,
-        at: [i32; 3],
+        at: &Tag,
         data: &crate::common::nbt::EncodedCompound,
         out: &mut Out,
     ) -> Result<(), FormatError> {
         let mut data = data.decode(ENTITY)?;
-        out.value("Pos", &Tag::IntArray(at.to_vec()))?;
+        out.value("Pos", at)?;
         if let Some(id) = data.remove("id") {
             out.value("Id", &id)?;
         }
@@ -491,15 +515,15 @@ impl Writes for Writing {
                     return Ok(false);
                 }
                 self.next = 0;
-                Stage::EntitiesHead
+                Stage::BlockEntitiesHead
             }
-            Stage::EntitiesHead => {
+            Stage::BlockEntitiesHead => {
                 let count = view.content()?.block_entities();
                 let count = usize::try_from(count).map_err(|_| FormatError::NoRoom)?;
                 out.compounds("BlockEntities", count)?;
-                Stage::Entities
+                Stage::BlockEntities
             }
-            Stage::Entities => {
+            Stage::BlockEntities => {
                 for _ in 0..super::SECTIONS {
                     let number = usize::try_from(self.next).unwrap_or(usize::MAX);
                     if number >= view.sections() {
@@ -511,19 +535,18 @@ impl Writes for Writing {
                         return Ok(false);
                     }
                     self.next += 1;
-                    let entities = view
-                        .section(number)
-                        .into_iter()
-                        .flat_map(|s| view.block_entities(s));
-                    for (at, data) in entities {
-                        self.entity(at, &data, out)?;
+                    let Some(section) = view.section(number)? else {
+                        continue;
+                    };
+                    for (at, data) in view.block_entities(section) {
+                        self.entity(&Tag::IntArray(at.to_vec()), &data, out)?;
                     }
                 }
                 return Ok(false);
             }
             Stage::BiomesHead => {
                 let Some(biomes) = &self.biomes else {
-                    self.stage = Stage::End;
+                    self.stage = Stage::EntitiesHead;
                     return Ok(false);
                 };
                 if !self.paths.flat_biomes {
@@ -541,7 +564,7 @@ impl Writes for Writing {
                 self.bytes.clear();
                 let bytes = &mut self.bytes;
                 let Some(numbers) = &self.biomes else {
-                    self.stage = Stage::End;
+                    self.stage = Stage::EntitiesHead;
                     return Ok(false);
                 };
                 let is_over = Self::go_on(&mut self.next, view, height, |section, block| {
@@ -554,7 +577,27 @@ impl Writes for Writing {
                 if !self.paths.flat_biomes {
                     out.end()?;
                 }
-                Stage::End
+                Stage::EntitiesHead
+            }
+            Stage::EntitiesHead => {
+                self.entities = view.entities()?;
+                self.entities.reverse();
+                if self.entities.is_empty() {
+                    Stage::End
+                } else {
+                    out.compounds("Entities", self.entities.len())?;
+                    Stage::Entities
+                }
+            }
+            Stage::Entities => {
+                for _ in 0..super::ENTITIES {
+                    let Some(entity) = self.entities.pop() else {
+                        self.stage = Stage::End;
+                        return Ok(false);
+                    };
+                    self.entity(&doubles(entity.pos), &entity.data, out)?;
+                }
+                return Ok(false);
             }
             Stage::End => {
                 if !self.paths.flat_biomes {

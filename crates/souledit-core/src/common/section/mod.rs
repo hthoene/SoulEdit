@@ -8,5 +8,6 @@ mod paletted;
 
 pub use block_set::BlockSet;
 pub use content::{BlockEntity, SectionContent, SectionPool};
+pub(crate) use packed::PackedContent;
 pub use packed::PackedSection;
 pub use paletted::{MAX_CHOICES, Section, SectionError};

@@ -26,7 +26,6 @@ pub const COMMAND: Command = Command::with(&["formats", "listformats", "f"], "so
                 .arg(use_for)
                 .arg(keeps)
         }));
-        lines.push(Message::new("schematic.formats.no-entities").tone(Tone::Quiet));
         Ok(Outcome::Reply(lines))
     })
 .within(&GROUP)
