@@ -12,6 +12,11 @@ pub const FORMAT: &str = "WASM";
 /// While a job runs, the worlds wait for this plugin, so they get a turn after each one.
 pub(super) const JOBS_PER_CALL: usize = 1;
 
+/// More than one would wait for each other.
+pub const fn workers(_wanted: usize) -> usize {
+    1
+}
+
 /// The sandbox runs one call at a time.
 pub const fn default_workers() -> usize {
     1

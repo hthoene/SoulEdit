@@ -11,6 +11,11 @@ pub const FORMAT: &str = "native";
 /// A worker goes on as long as there are jobs.
 pub(super) const JOBS_PER_CALL: usize = usize::MAX;
 
+/// As many as an admin wants.
+pub const fn workers(wanted: usize) -> usize {
+    wanted
+}
+
 /// Half of the cores, at most eight; the server needs the others.
 pub fn default_workers() -> usize {
     available_parallelism().map_or(1, |cores| (cores.get() / 2).clamp(1, 8))

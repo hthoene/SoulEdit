@@ -4,6 +4,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use souledit_commands::State;
+use souledit_commands::settings::Engine;
 use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
 use soulshale_plugin::prelude::*;
@@ -22,6 +23,26 @@ pub struct SoulEdit {
     pub shared: Arc<Shared>,
     /// The commands the server gave us, known from `enable` on.
     pub roots: OnceLock<Roots>,
+}
+
+fn config(engine: &Engine) -> Config {
+    let ns = |ms: u32| u64::from(ms) * 1_000_000;
+    Config {
+        workers: match engine.workers {
+            0 => exec::default_workers(),
+            workers => exec::workers(workers as usize),
+        },
+        memory_bytes: match engine.memory_mb {
+            0 => exec::DEFAULT_MEMORY,
+            mb => (mb as usize).saturating_mul(1 << 20),
+        },
+        settings: Settings {
+            budget_ns: ns(engine.budget_ms),
+            min_budget_ns: ns(engine.min_budget_ms.min(engine.budget_ms)),
+            target_tick_ns: ns(engine.target_tick_ms),
+            ..Settings::default()
+        },
+    }
 }
 
 impl ConcurrentPlugin for SoulEdit {
@@ -55,18 +76,13 @@ impl ConcurrentPlugin for SoulEdit {
         let server = server::version()?;
         let tables = tables::read()?;
         let with_data = tables.states.with_fact(Fact::BlockEntity).clone();
-        let config = Config {
-            workers: exec::default_workers(),
-            memory_bytes: exec::DEFAULT_MEMORY,
-            settings: Settings::default(),
-        };
         self.shared.running.get_or_init(|| Running {
             server: format!(
                 "{} {} for Minecraft {}",
                 server.software, server.software_version, server.game
             ),
             tables,
-            edits: Edits::new(config, with_data),
+            edits: Edits::new(config(&self.shared.state.settings().engine), with_data),
         });
         let mut roots = self.shared.state.roots();
         input::keep_ours(&mut roots)?;

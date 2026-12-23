@@ -1,11 +1,16 @@
 //! Helpers for tests: a sender, a folder and random values.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::testing::Rng;
 
-use super::caller::{Caller, View, WorldName};
+use souledit_core::common::biome::BiomeTable;
+use souledit_core::parse::Context;
+use souledit_core::sim::states;
+
+use super::caller::{Caller, Tables, View, WorldName};
 
 /// A sender with or without a body, on a server with two worlds.
 #[derive(Debug)]
@@ -33,6 +38,19 @@ impl Caller for Somebody {
             folder: folder.to_owned(),
         })
         .to_vec()
+    }
+
+    fn context(&self) -> Option<&Context> {
+        None
+    }
+}
+
+/// A few blocks and biomes.
+pub fn tables() -> Tables {
+    Tables {
+        states: Arc::new(states()),
+        biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
+        entity_types: Arc::new([]),
     }
 }
 

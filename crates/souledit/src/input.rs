@@ -137,6 +137,7 @@ fn execute(
 fn carry_out(server: &Server, outcome: Outcome) -> Result<()> {
     match outcome {
         Outcome::Reply(lines) => server.send(lines),
+        Outcome::Edit(edit) => server.start(edit),
         Outcome::Later(job) => {
             let server = server.clone();
             scheduler::run_async(move || {
@@ -172,9 +173,6 @@ fn complete(plugin: &SoulEdit, event: &mut event::TabCompleteEvent<'_>) {
 
 impl SoulEdit {
     fn server(&self, sender: Sender) -> Server {
-        Server {
-            shared: Arc::clone(&self.shared),
-            sender,
-        }
+        Server::new(Arc::clone(&self.shared), sender)
     }
 }

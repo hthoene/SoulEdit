@@ -1,6 +1,8 @@
 //! Filling a shape: `//set`, `//replace` and every command that differs from them only in shape
 //! or mask.
 
+use std::sync::Arc;
+
 use super::{BlockOperation, Reach};
 use crate::common::pos::{BlockBox, SectionPos};
 use crate::common::section::SectionContent;
@@ -13,7 +15,7 @@ use crate::world::OldWorld;
 #[derive(Debug)]
 pub struct Fill {
     /// Where.
-    pub shape: Box<dyn Shape>,
+    pub shape: Arc<dyn Shape>,
     /// Which blocks there; all without one.
     pub mask: Option<Box<dyn Mask>>,
     /// With what.

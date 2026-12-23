@@ -30,6 +30,22 @@ neighbors = false
 # "side-effects" keeps the history and leaves out all side effects of //perf.
 mode = "no-history"
 
+[engine]
+# Milliseconds per tick and world that edits may take on the world's thread. The server needs about
+# as much again on other threads, to compute light and to send the blocks.
+# All settings of this section take effect after a restart.
+tick-budget-ms = 8
+# When a tick takes longer than this many milliseconds, edits get less time until it is shorter.
+target-tick-ms = 40
+# Milliseconds per tick that edits always get, so that they end on an overloaded server too.
+min-budget-ms = 1
+# Megabytes of blocks that all running edits hold together at most, however large they are. 0 means
+# 256, in the WASM build 32.
+memory-mb = 0
+# Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build
+# always has one.
+workers = 0
+
 # Limits for everybody but operators, who have souledit.limit.unrestricted. -1 means no limit.
 # More groups can be added as [limits.<name>]; a player with the permission souledit.limit.<name>
 # gets the most generous value of all their groups. What a group does not name comes from here.

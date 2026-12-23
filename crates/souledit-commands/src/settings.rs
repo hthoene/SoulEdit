@@ -28,8 +28,47 @@ pub struct Settings {
     pub neighbors: bool,
     /// `fast.mode`: what `//fast` does.
     pub fast_mode: FastMode,
+    /// `engine`: the time and memory of edits.
+    pub engine: Engine,
     /// `limits`: what players may do.
     pub limits: LimitGroups,
+}
+
+/// The time and memory of edits. Changes take effect after a restart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Engine {
+    /// `tick-budget-ms`: the most time per tick and world.
+    pub budget_ms: u32,
+    /// `target-tick-ms`: the time a whole tick may take before edits get less.
+    pub target_tick_ms: u32,
+    /// `min-budget-ms`: the least time per tick.
+    pub min_budget_ms: u32,
+    /// `memory-mb`: the most memory of all edits together; 0 for the default of the build.
+    pub memory_mb: u32,
+    /// `workers`: threads that compute; 0 for the default of the machine.
+    pub workers: u32,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self {
+            budget_ms: 8,
+            target_tick_ms: 40,
+            min_budget_ms: 1,
+            memory_mb: 0,
+            workers: 0,
+        }
+    }
+}
+
+impl Engine {
+    fn read(&mut self, reader: &mut Reader<'_>) {
+        reader.whole("engine.tick-budget-ms", &mut self.budget_ms, 1..=40);
+        reader.whole("engine.target-tick-ms", &mut self.target_tick_ms, 10..=1000);
+        reader.whole("engine.min-budget-ms", &mut self.min_budget_ms, 1..=40);
+        reader.whole("engine.memory-mb", &mut self.memory_mb, 0..=65_536);
+        reader.whole("engine.workers", &mut self.workers, 0..=64);
+    }
 }
 
 /// What `//fast` does.
@@ -49,6 +88,7 @@ impl Default for Settings {
             keep_days: 14,
             neighbors: false,
             fast_mode: FastMode::NoHistory,
+            engine: Engine::default(),
             limits: LimitGroups::default(),
         }
     }
@@ -75,6 +115,7 @@ impl Settings {
             ("side-effects", FastMode::SideEffects),
         ];
         reader.choice("fast.mode", &mut self.fast_mode, &modes);
+        self.engine.read(reader);
         self.limits.read(reader);
     }
 
@@ -126,8 +167,8 @@ mod tests {
             .join("\n");
         let (settings, problems) = Settings::parse(&broken);
         assert_eq!(settings, Settings::default());
-        // Version, five settings and fourteen limits.
-        assert_eq!(problems.len(), 20);
+        // Version, ten settings and fourteen limits.
+        assert_eq!(problems.len(), 25);
         let unknown = Message::new("common.config.unknown-key");
         assert!(problems.iter().all(|problem| problem.what != unknown));
 

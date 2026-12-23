@@ -1,11 +1,16 @@
 //! What SoulEdit remembers about each player and the console.
 
+mod selection;
 mod store;
 
 use serde::{Deserialize, Serialize};
+use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::parse::Context;
 
 use crate::Command;
+use crate::common::caller::Tables;
 
+pub use selection::Selections;
 pub use store::{Sessions, Slot};
 
 /// Who types commands and has a session.
@@ -35,11 +40,30 @@ pub struct Session {
     pub neighbors: Option<bool>,
     /// The change limit the player has set; `None` for that of the groups.
     pub change_limit: Option<u64>,
+    /// What is selected.
+    pub selections: Selections,
     /// The id of the world commands work in; `None` for the player's own.
     pub world: Option<String>,
     /// The command that waits for `//confirm`.
     #[serde(skip)]
     pub waiting: Option<Waiting>,
+}
+
+impl Session {
+    /// What the patterns and masks of an edit in `world` refer to.
+    pub fn context(&self, tables: &Tables, world: &str, seed: u64) -> Context {
+        let selection = self.selections.shape(world).ok();
+        let area = selection.as_ref().map_or_else(
+            || BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(0, 0, 0)),
+            |shape| shape.bounds(),
+        );
+        let (states, biomes) = (tables.states.clone(), tables.biomes.clone());
+        let mut context = Context::new(states, biomes, area, seed);
+        context.entity_types = tables.entity_types.clone();
+        context.captured.selection.clone_from(&selection);
+        context.selection = selection;
+        context
+    }
 }
 
 /// Where commands build that build "where you are".

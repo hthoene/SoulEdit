@@ -1,5 +1,9 @@
 //! The server's blocks with their states, facts and tags, as the core knows them.
 
+use std::sync::Arc;
+
+use souledit_commands::common::caller::Tables;
+use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::state::{
     DataVersion, Fact, StateId, StateInfo, StateTable, StateTableBuilder,
 };
@@ -10,9 +14,20 @@ use soulshale_plugin::{registry_tags, tag_entries};
 const BLOCKS: &str = "minecraft:block";
 const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
 
-/// Asks the server for all blocks. Takes some ten milliseconds; the answer holds until the tags
+/// Asks the server for all names. Takes some ten milliseconds; the answer holds until data packs
 /// are reloaded.
-pub fn states() -> Result<StateTable> {
+pub fn read() -> Result<Tables> {
+    let entity_types = registry_entries("minecraft:entity_type")?;
+    Ok(Tables {
+        states: Arc::new(states()?),
+        biomes: Arc::new(BiomeTable::new(registry_entries(
+            "minecraft:worldgen/biome",
+        )?)),
+        entity_types: entity_types.into_iter().map(Into::into).collect(),
+    })
+}
+
+fn states() -> Result<StateTable> {
     let mut version = 0;
     raw::data::game(&mut |game| version = game.data_version)?;
     let mut blocks = Vec::new();

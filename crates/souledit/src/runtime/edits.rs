@@ -79,13 +79,18 @@ impl Edits {
         lock(&self.0.sessions).waiting(session)
     }
 
-    /// Ends the running edit of a session and drops its waiting ones.
-    pub fn cancel(&self, session: SessionId) {
-        self.drop_waiting(session, &End::Cancelled);
+    /// Ends the running edit of a session and drops its waiting ones. Answers how many it
+    /// dropped, `None` if nothing was running.
+    pub fn cancel(&self, session: SessionId) -> Option<usize> {
+        if !lock(&self.0.sessions).is_running(session) {
+            return None;
+        }
+        let dropped = self.drop_waiting(session, &End::Cancelled);
         lock(&self.0.preparing).remove(&session);
         for world in self.worlds() {
             self.tell(&world, Message::Cancel(session));
         }
+        Some(dropped)
     }
 
     /// Ends the edits of a world that is about to be unloaded.
@@ -124,11 +129,13 @@ impl Edits {
         }
     }
 
-    fn drop_waiting(&self, session: SessionId, end: &End) {
+    fn drop_waiting(&self, session: SessionId, end: &End) -> usize {
         let dropped: Vec<_> = lock(&self.0.sessions).drop_waiting(session).collect();
+        let count = dropped.len();
         for mut order in dropped {
             order.listener.finished(&nothing(end.clone()));
         }
+        count
     }
 
     fn begin(&self, order: Order) {

@@ -1,22 +1,25 @@
 //! Helpers for the tests of commands: a server, and texts as a player sees them. The tests of
 //! the lists are here too; they cover every command by themselves.
 
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::testing::Rng;
+use souledit_core::parse::Context;
 
 use crate::common::args::{Reader, Role};
 use crate::common::caller::{Caller, View, WorldName};
 use crate::common::config::Problem;
 use crate::common::message::{Content, Message};
-use crate::common::testing::{Somebody, folder, pick};
+use crate::common::testing::{Somebody, folder, pick, tables};
 use crate::session::Sender;
 use crate::{
-    AREAS, About, Command, Host, Outcome, Registry, Root, State, commands, run, run_group,
+    AREAS, About, Command, Host, NewEdit, Outcome, Registry, Root, State, commands, run, run_group,
 };
 
 /// A server with one sender: a player at 10, 64, -5 who looks south.
@@ -26,6 +29,13 @@ pub struct Server {
     pub now_ms: u64,
     /// Permissions the sender does not have.
     pub denied: Vec<&'static str>,
+    /// Edits of the sender that wait.
+    pub waiting: usize,
+    /// Whose edits were cancelled.
+    pub cancelled: Cell<Option<Sender>>,
+    /// The edits that commands have asked for.
+    pub edits: RefCell<Vec<NewEdit>>,
+    context: OnceCell<Context>,
     folder: PathBuf,
 }
 
@@ -39,6 +49,10 @@ impl Server {
             sender: Sender::Player(1),
             now_ms: 0,
             denied: Vec::new(),
+            waiting: 0,
+            cancelled: Cell::new(None),
+            edits: RefCell::default(),
+            context: OnceCell::new(),
             folder,
         };
         let slot = server.state.sessions.join(server.sender);
@@ -82,6 +96,10 @@ impl Server {
         let messages = match outcome {
             Outcome::Reply(messages) => messages,
             Outcome::Later(job) => job(self),
+            Outcome::Edit(edit) => {
+                self.edits.borrow_mut().push(edit);
+                Vec::new()
+            }
         };
         messages.iter().map(english).collect()
     }
@@ -101,6 +119,13 @@ impl Caller for Server {
 
     fn worlds(&self) -> Vec<WorldName> {
         Somebody { body: None }.worlds()
+    }
+
+    fn context(&self) -> Option<&Context> {
+        Some(self.context.get_or_init(|| {
+            let session = self.state.sessions.get(self.sender);
+            session.with(|session| session.context(&tables(), "minecraft:overworld", 1))
+        }))
     }
 }
 
@@ -137,6 +162,27 @@ impl Host for Server {
         ids.iter().map(|&id| id.to_owned()).collect()
     }
 
+    fn world(&self) -> Option<String> {
+        matches!(self.sender, Sender::Player(_)).then(|| "minecraft:overworld".to_owned())
+    }
+
+    fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {
+        Some(-64..=319)
+    }
+
+    fn player(&self, name: &str) -> Option<Sender> {
+        (name == "other").then_some(Sender::Player(2))
+    }
+
+    fn waiting(&self) -> usize {
+        self.waiting
+    }
+
+    fn cancel(&self, whose: Sender) -> Option<usize> {
+        self.cancelled.set(Some(whose));
+        (self.waiting > 0).then(|| self.waiting - 1)
+    }
+
     fn reload_texts(&self) -> Vec<Problem> {
         crate::common::overrides::load(&self.state.texts()).1
     }
@@ -154,7 +200,8 @@ fn check(message: &Message) {
         Content::Parts(parts) => parts.iter().for_each(check),
         Content::Key(key, args) => {
             let text = text("en_us", key).unwrap_or_else(|| panic!("{key} has no text"));
-            assert_eq!(text.matches("%s").count(), args.len(), "{key}: {text}");
+            let places = text.replace("%%", "").matches("%s").count();
+            assert_eq!(places, args.len(), "{key}: {text}");
             args.iter().for_each(check);
         }
     }

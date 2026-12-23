@@ -1,10 +1,15 @@
 //! What commands ask of the server and what they answer.
 
+use std::ops::RangeInclusive;
+
+use souledit_core::op::Operation;
+
 use crate::Command;
 use crate::common::caller::Caller;
 use crate::common::config::Problem;
 use crate::common::fault::Fault;
 use crate::common::message::Message;
+use crate::session::Sender;
 
 /// The server as the sender of a command sees it. No answer may wait for a file or a world.
 pub trait Host: Caller {
@@ -22,6 +27,22 @@ pub trait Host: Caller {
 
     /// The ids in a registry of the game.
     fn ids(&self, registry: Registry) -> Vec<String>;
+
+    /// The id of the world the sender is in; `None` for the console.
+    fn world(&self) -> Option<String>;
+
+    /// The lowest and the highest block of a loaded world.
+    fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
+
+    /// The online player with a name.
+    fn player(&self, name: &str) -> Option<Sender>;
+
+    /// How many edits of the sender wait behind the running one.
+    fn waiting(&self) -> usize;
+
+    /// Ends the running edit of a sender and drops those that wait behind it. Answers how many
+    /// it dropped, `None` if nothing was running.
+    fn cancel(&self, whose: Sender) -> Option<usize>;
 
     /// Reads the texts an admin has changed. Touches files, so only for [`Outcome::Later`].
     fn reload_texts(&self) -> Vec<Problem>;
@@ -53,6 +74,21 @@ pub enum Outcome {
     Reply(Vec<Message>),
     /// Work off the tick and answer the sender then.
     Later(Job),
+    /// Change the world. The result is told when the edit is over.
+    Edit(NewEdit),
+}
+
+/// An edit a command has asked for.
+#[derive(Debug)]
+pub struct NewEdit {
+    /// The id of the world.
+    pub world: String,
+    /// What it does.
+    pub operation: Operation,
+    /// The most blocks it may change.
+    pub limit: Option<u64>,
+    /// Whether a part of what was meant lies above or below the world.
+    pub outside: bool,
 }
 
 /// Work in the background: files, long computing.
@@ -70,6 +106,7 @@ impl std::fmt::Debug for Outcome {
         match self {
             Self::Reply(lines) => f.debug_tuple("Reply").field(lines).finish(),
             Self::Later(_) => f.write_str("Later"),
+            Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
         }
     }
 }

@@ -1,6 +1,11 @@
 //! What the types of arguments may ask about whoever typed the command.
 
+use std::sync::Arc;
+
+use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::BlockPos;
+use souledit_core::common::state::StateTable;
+use souledit_core::parse::Context;
 
 /// The sender of a command.
 pub trait Caller {
@@ -12,6 +17,21 @@ pub trait Caller {
 
     /// The loaded worlds.
     fn worlds(&self) -> Vec<WorldName>;
+
+    /// What patterns and masks refer to: the same for all of one command. `None` until the server
+    /// has told us its blocks.
+    fn context(&self) -> Option<&Context>;
+}
+
+/// What the server knows by name.
+#[derive(Clone, Debug)]
+pub struct Tables {
+    /// The block states.
+    pub states: Arc<StateTable>,
+    /// The biomes.
+    pub biomes: Arc<BiomeTable>,
+    /// The ids of all kinds of entities.
+    pub entity_types: Arc<[Box<str>]>,
 }
 
 /// Where a player looks.
