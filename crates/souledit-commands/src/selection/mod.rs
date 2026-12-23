@@ -1,6 +1,7 @@
 //! Commands that select an area, and the clicks of the wand.
 
 mod change;
+mod fuzzy;
 #[cfg(test)]
 mod tests;
 

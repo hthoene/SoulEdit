@@ -3,6 +3,7 @@
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::{Click, Selection, SelectionError, SelectionKind, Sides};
 
+use super::fuzzy;
 use crate::common::direction::Direction;
 use crate::common::kind::Whole;
 use crate::common::message::Message;
@@ -31,6 +32,16 @@ pub fn point(call: &Call<'_>, given: Option<BlockPos>) -> Result<BlockPos, Messa
 
 /// Sets a point, by click or by command.
 pub fn click(call: &Call<'_>, which: Which, at: BlockPos) -> Answer {
+    let world = call.world()?;
+    let kind = call.session.with(|session| {
+        let selections = &session.selections;
+        selections
+            .get(&world)
+            .map_or(selections.default_kind(), Selection::kind)
+    });
+    if kind == SelectionKind::Fuzzy {
+        return fuzzy::search(call, world, which, at);
+    }
     let (line, selection) = set(call, which, at)?;
     Ok(with_volume(vec![line], &selection))
 }
@@ -50,7 +61,7 @@ pub fn set(call: &Call<'_>, which: Which, at: BlockPos) -> Result<(Message, Sele
     let line = match click.map_err(explain_selection)? {
         Click::Changed => describe(&selection, which).arg(shown(at)),
         Click::Unchanged => Message::new("selection.same").arg(shown(at)),
-        Click::Search => return Err(Message::new("selection.no-search").into()),
+        Click::Search => return Err(Message::new("selection.fuzzy.one-point").into()),
     };
     Ok((line, selection))
 }

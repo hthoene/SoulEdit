@@ -12,7 +12,7 @@ use souledit_commands::common::message::Message;
 use souledit_commands::common::overrides;
 use souledit_commands::history::{self, NotLoaded, Steps};
 use souledit_commands::session::{History, Sender, Slot};
-use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, edit};
+use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, Tell, edit};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::engine::{Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
@@ -114,6 +114,7 @@ struct Report {
     server: Server,
     outside: bool,
     is_recorded: bool,
+    tell: Option<Tell>,
 }
 
 /// An undo or redo of one or more edits. Each step has a copy.
@@ -142,7 +143,10 @@ impl Listener for Report {
     }
 
     fn finished(&mut self, summary: &Summary) {
-        let lines = edit::finished(summary, self.outside, self.is_recorded);
+        let lines = match self.tell.take() {
+            Some(tell) => tell.about(summary),
+            None => edit::finished(summary, self.outside, self.is_recorded),
+        };
         self.server.send(lines);
     }
 }
@@ -275,6 +279,7 @@ impl<P: Place> Server<P> {
                 server: self.anywhere(),
                 outside: edit.outside,
                 is_recorded,
+                tell: edit.tell,
             }),
         });
     }

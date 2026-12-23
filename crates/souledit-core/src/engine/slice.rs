@@ -219,6 +219,9 @@ impl<E: Executor> Engine<E> {
             };
             let edit = &mut self.running[at];
             match content {
+                Content::Searched(search, step) => {
+                    edit.searched(&mut self.tools, *search, step);
+                }
                 Content::Computed(computed) => edit.computed(&mut self.tools, *computed),
                 Content::Recorded(record, result) => {
                     edit.recorded(&mut self.tools, *record, result);
