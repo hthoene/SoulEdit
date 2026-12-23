@@ -154,7 +154,9 @@ def test():
     for wasm in (False, True):
         build = "WASM" if wasm else "native"
         server = Server(wasm)
-        answer = re.escape(f"{VERSION} ({build}) on Soulshale {RELEASE} for Minecraft {GAME}")
+        # The parts, not the sentence: the console shows only the arguments of a plugin's text.
+        parts = [VERSION, build, f"Soulshale {RELEASE} for Minecraft {GAME}"]
+        answer = ".*".join(re.escape(part) for part in parts)
         print("ok ", server.ask(f"{ID} version", answer))
         server.stop()
 

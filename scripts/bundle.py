@@ -12,7 +12,7 @@ import tempfile
 import tomllib
 import zipfile
 
-from project import ID, ROOT, VERSION, run
+from project import ID, ROOT, TARGET, VERSION, run
 
 DIST = ROOT / "dist"
 SOUL = DIST / f"{ID}.soul"
@@ -44,7 +44,7 @@ def soul():
     file = f"{name}.dll" if "windows" in host else f"lib{name}.{'dylib' if 'apple' in host else 'so'}"
     entries = {"plugin.toml": manifest("plugin.toml"), "LICENSE": (ROOT / "LICENSE").read_text()}
     entries |= {f"lang/{name}": text for name, text in languages().items()}
-    entries[f"native/{host}/{file}"] = (ROOT / "target/release" / file).read_bytes()
+    entries[f"native/{host}/{file}"] = (TARGET / "release" / file).read_bytes()
     DIST.mkdir(exist_ok=True)
     with zipfile.ZipFile(SOUL, "w", zipfile.ZIP_DEFLATED) as package:
         for path, content in entries.items():
@@ -53,7 +53,7 @@ def soul():
 
 
 def wasm(packer):
-    library = ROOT / "target/wasm/wasm32-wasip2/release" / f"{ID.replace('-', '_')}.wasm"
+    library = TARGET / "wasm/wasm32-wasip2/release" / f"{ID.replace('-', '_')}.wasm"
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
