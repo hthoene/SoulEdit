@@ -1,0 +1,48 @@
+//! Filling a shape: `//set`, `//replace` and every command that differs from them only in shape
+//! or mask.
+
+use super::{BlockOperation, Reach};
+use crate::common::pos::{BlockBox, SectionPos};
+use crate::common::section::SectionContent;
+use crate::common::shape::Shape;
+use crate::mask::Mask;
+use crate::pattern::Pattern;
+use crate::world::OldWorld;
+
+/// Puts a pattern on the blocks of a shape that match a mask.
+#[derive(Debug)]
+pub struct Fill {
+    /// Where.
+    pub shape: Box<dyn Shape>,
+    /// Which blocks there; all without one.
+    pub mask: Option<Box<dyn Mask>>,
+    /// With what.
+    pub pattern: Box<dyn Pattern>,
+}
+
+impl BlockOperation for Fill {
+    fn bounds(&self) -> BlockBox {
+        self.shape.bounds()
+    }
+
+    fn reach(&self) -> Reach {
+        let pattern = self.pattern.reach();
+        self.mask
+            .as_ref()
+            .map_or(pattern, |mask| mask.reach().and(pattern))
+    }
+
+    fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
+        let mut set = self.shape.blocks_in(at);
+        if set.is_empty() {
+            return;
+        }
+        if let Some(mask) = &self.mask {
+            mask.retain(at, old, &mut set);
+            if set.is_empty() {
+                return;
+            }
+        }
+        self.pattern.fill(at, old, &set, new);
+    }
+}

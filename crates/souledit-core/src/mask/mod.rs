@@ -1,5 +1,9 @@
 //! Masks: which blocks an edit may change.
 
+mod states;
+
+pub use states::States;
+
 use std::fmt::Debug;
 
 use crate::common::pos::SectionPos;

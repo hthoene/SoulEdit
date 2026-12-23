@@ -1,42 +1,28 @@
 //! The edit engine: brings operations into the world without holding up ticks.
+//!
+//! There is one [`Engine`] per world. Its owner calls [`Engine::slice`] every tick while there is
+//! work: the slice reads old sections and writes finished ones within a time budget, and
+//! everything else runs as jobs on the [`Executor`]. Nothing here asks for the time or starts a
+//! thread by itself, so tests decide about both.
 
-use crate::common::pos::ChunkPos;
+mod budget;
+mod compute;
+mod edit;
+mod executor;
+mod memory;
+mod plan;
+mod recorder;
+mod running;
+mod sessions;
+mod slice;
+#[cfg(test)]
+mod tests;
+mod view;
 
-/// What the engine needs from its surroundings to work in the background. One per world. The
-/// engine takes it as a type parameter, so there is no indirect call and [`PIECE`](Self::PIECE) is
-/// known at compile time.
-pub trait Executor {
-    /// How much one job computes.
-    const PIECE: Piece;
-
-    /// How many jobs run at the same time, at least 1.
-    fn workers(&self) -> usize;
-
-    /// Runs a job in the background, urgent ones first, others in the order they came.
-    fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static);
-
-    /// Asks the server to load a chunk without waiting. The answer comes to the engine on the
-    /// world's thread, also when the chunk cannot be loaded.
-    fn request_chunk(&self, chunk: ChunkPos);
-
-    /// The time in nanoseconds since some fixed moment.
-    fn now_ns(&self) -> u64;
-}
-
-/// How much one background job computes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Piece {
-    /// A chunk column, where jobs may take their time.
-    Column,
-    /// A section, where every job holds up others.
-    Section,
-}
-
-/// Which edits go first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Urgency {
-    /// Brushes and tools: somebody watches.
-    Interactive,
-    /// All others.
-    Bulk,
-}
+pub use budget::Settings;
+pub use edit::{Edit, EditId, End, Failure, Finished, Progress, SessionId, Summary};
+pub use executor::{Executor, Piece, Urgency};
+pub use memory::Memory;
+pub use recorder::{Change, RecordError, Recorder};
+pub use sessions::Sessions;
+pub use slice::Engine;

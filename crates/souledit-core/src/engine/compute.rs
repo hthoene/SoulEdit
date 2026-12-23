@@ -1,0 +1,254 @@
+//! The jobs that run in the background, and what they report.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+use super::memory::Permit;
+use super::view::{OldColumn, View};
+use super::{Change, EditId, End, Failure, Recorder, Summary};
+use crate::common::pos::{BlockIndex, ChunkPos, SectionPos};
+use crate::common::section::SectionContent;
+use crate::common::state::StateId;
+use crate::op::Operation;
+
+/// What a job tells the engine.
+#[derive(Debug)]
+pub(super) struct Report {
+    pub edit: EditId,
+    pub content: Content,
+}
+
+#[derive(Debug)]
+pub(super) enum Content {
+    Computed(Box<Computed>),
+    Recorded(Box<Record>, Result<(), Failure>),
+    Closed(Summary),
+}
+
+/// Computes the new sections of a chunk.
+#[derive(Debug)]
+pub(super) struct Compute {
+    pub number: u64,
+    pub chunk: ChunkPos,
+    pub operation: Arc<Operation>,
+    pub cancelled: Arc<AtomicBool>,
+    pub view: View,
+    /// One "keep" section for each height the edit may change.
+    pub new: Vec<SectionContent>,
+    pub permit: Permit,
+}
+
+#[derive(Debug)]
+pub(super) struct Computed {
+    pub number: u64,
+    /// `Err` if the operation panicked.
+    pub column: Result<Column, Failure>,
+    /// The buffers that hold nothing any more.
+    pub spare: Vec<SectionContent>,
+    pub view: View,
+}
+
+/// The new sections of a chunk on their way into the world.
+#[derive(Debug)]
+pub(super) struct Column {
+    pub chunk: ChunkPos,
+    /// Only sections in which something changes, the lowest one first.
+    pub sections: Vec<SectionContent>,
+    /// For each of them the blocks that change.
+    pub changed: Vec<u32>,
+    /// So many of them are written.
+    pub written: usize,
+    /// What they replace, for the recorder.
+    pub old: Option<Arc<OldColumn>>,
+    /// Old sections that something else has changed after they were read.
+    pub corrected: Vec<SectionContent>,
+    /// How often that happened.
+    pub corrections: u8,
+    pub permit: Option<Permit>,
+}
+
+/// Hands old content to the recorder.
+#[derive(Debug)]
+pub(super) struct Record {
+    pub recorder: Box<dyn Recorder>,
+    pub correction: Option<Correction>,
+    pub columns: Vec<Column>,
+    pub flush: bool,
+}
+
+/// The true old content of recorded sections.
+#[derive(Debug)]
+pub(super) struct Correction {
+    pub chunk: ChunkPos,
+    pub old: Vec<SectionContent>,
+    /// The chunk, if it waits for the correction before it is written.
+    pub column: Option<Column>,
+}
+
+/// Runs code that is not the engine's. Its data is only thrown away after a panic.
+fn guarded<T>(work: impl FnOnce() -> T) -> Result<T, Failure> {
+    catch_unwind(AssertUnwindSafe(work)).map_err(|_| Failure::Panicked)
+}
+
+impl Compute {
+    pub fn run(self) -> Computed {
+        let Self {
+            number,
+            chunk,
+            operation,
+            cancelled,
+            view,
+            mut new,
+            permit,
+        } = self;
+        let mut column = Column::empty(chunk);
+        column.permit = Some(permit);
+        let mut spare = Vec::new();
+        let computed = if cancelled.load(Relaxed) {
+            Ok(())
+        } else {
+            guarded(|| match &*operation {
+                Operation::Block(operation) => {
+                    for section in &mut new {
+                        operation.compute(chunk.section(section.y), &view, section);
+                    }
+                }
+                Operation::Column(operation) => operation.compute(chunk, &view, &mut new),
+            })
+        };
+        if computed.is_ok() {
+            column.sections.reserve_exact(new.len());
+            column.changed.reserve_exact(new.len());
+            for mut section in new {
+                let changed = drop_unchanged(&view, chunk, &mut section);
+                if changed > 0 || section.biomes.is_some() {
+                    column.sections.push(section);
+                    column.changed.push(changed);
+                } else {
+                    spare.push(section);
+                }
+            }
+        }
+        Computed {
+            number,
+            column: computed.map(|()| column),
+            spare,
+            view,
+        }
+    }
+}
+
+/// Leaves only what differs from the old content and answers how many blocks that are.
+fn drop_unchanged(view: &View, chunk: ChunkPos, new: &mut SectionContent) -> u32 {
+    let Some(old) = view.column(chunk).and_then(|column| column.section(new.y)) else {
+        return 0;
+    };
+    let changed = new.blocks.keep_unchanged(&old.blocks);
+    let mut only_data = 0;
+    new.block_entities.retain(|entity| {
+        let keep = changed.contains(entity.block) || !old.block_entities.contains(entity);
+        only_data += u32::from(keep && !changed.contains(entity.block));
+        keep
+    });
+    changed.count() + only_data
+}
+
+impl Column {
+    pub const fn empty(chunk: ChunkPos) -> Self {
+        Self {
+            chunk,
+            sections: Vec::new(),
+            changed: Vec::new(),
+            written: 0,
+            old: None,
+            corrected: Vec::new(),
+            corrections: 0,
+            permit: None,
+        }
+    }
+
+    pub fn is_written(&self) -> bool {
+        self.written == self.sections.len()
+    }
+
+    /// The sections that are not written yet.
+    pub fn unwritten(&self) -> impl Iterator<Item = SectionPos> + '_ {
+        let rest = self.sections.iter().skip(self.written);
+        rest.map(|section| self.chunk.section(section.y))
+    }
+
+    /// The content that the recorder knows as the old one.
+    pub fn old_section(&self, y: i32) -> Option<&SectionContent> {
+        let corrected = self.corrected.iter().find(|section| section.y == y);
+        corrected.or_else(|| self.old.as_ref()?.section(y))
+    }
+
+    /// Lets only the first `limit` blocks change.
+    pub fn cut(&mut self, limit: u64) {
+        let mut left = limit;
+        for (section, changed) in self.sections.iter_mut().zip(&mut self.changed) {
+            if u64::from(*changed) > left {
+                let mut kept = 0;
+                for block in BlockIndex::all() {
+                    let data = section.block_entities.iter().any(|e| e.block == block);
+                    if section.blocks.get(block) == StateId::KEEP && !data {
+                        continue;
+                    }
+                    if u64::from(kept) < left {
+                        kept += 1;
+                    } else {
+                        section.blocks.set(block, StateId::KEEP);
+                        section.block_entities.retain(|e| e.block != block);
+                    }
+                }
+                *changed = kept;
+            }
+            left -= u64::from(*changed);
+        }
+    }
+}
+
+impl Record {
+    pub fn run(mut self) -> (Self, Result<(), Failure>) {
+        let result = guarded(|| self.record()).and_then(|result| result.map_err(Failure::Record));
+        (self, result)
+    }
+
+    fn record(&mut self) -> Result<(), super::RecordError> {
+        if let Some(Correction { chunk, old, .. }) = &self.correction {
+            self.recorder.correct(*chunk, old)?;
+        }
+        for column in &self.columns {
+            let changes: Vec<_> = column
+                .sections
+                .iter()
+                .filter_map(|new| {
+                    let old = column.old_section(new.y)?;
+                    Some(Change { old, new })
+                })
+                .collect();
+            if !changes.is_empty() {
+                self.recorder.record(column.chunk, &changes)?;
+            }
+        }
+        if self.flush {
+            self.recorder.flush()
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Lets the recorder finish and answers the summary to report.
+pub(super) fn close(
+    mut recorder: Box<dyn Recorder>,
+    mut summary: Summary,
+    unwritten: &[SectionPos],
+) -> Summary {
+    let result = guarded(|| recorder.finish(&summary, unwritten));
+    if let Err(failure) = result.and_then(|result| result.map_err(Failure::Record)) {
+        summary.end = End::Failed(failure);
+    }
+    summary
+}
