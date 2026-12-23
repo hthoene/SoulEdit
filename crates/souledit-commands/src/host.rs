@@ -2,7 +2,8 @@
 
 use std::ops::RangeInclusive;
 
-use souledit_core::common::pos::BlockPos;
+use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::op::Operation;
 
 use crate::Command;
@@ -42,8 +43,8 @@ pub trait Host: Caller {
     /// The online player with a name.
     fn player(&self, name: &str) -> Option<Sender>;
 
-    /// How many edits of the sender wait behind the running one.
-    fn waiting(&self) -> usize;
+    /// How many edits of a sender wait behind the running one.
+    fn waiting(&self, whose: Sender) -> usize;
 
     /// Ends the running edit of a sender and drops those that wait behind it. Answers how many
     /// it dropped, `None` if nothing was running.
@@ -81,6 +82,10 @@ pub enum Outcome {
     Later(Job),
     /// Change the world. The result is told when the edit is over.
     Edit(NewEdit),
+    /// Take edits back or repeat them. The result is told when the last one is over.
+    Replay(NewReplay),
+    /// Delete the history of a sender when their edits before this are over.
+    ClearHistory(Sender),
     /// Give the player an item.
     Give {
         /// Its id.
@@ -103,6 +108,32 @@ pub struct NewEdit {
     pub limit: Option<u64>,
     /// Whether a part of what was meant lies above or below the world.
     pub outside: bool,
+    /// What the history notes; `None` for an edit that cannot be taken back.
+    pub recording: Option<Recording>,
+}
+
+/// What the history notes about an edit besides its blocks, and how much it may keep.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recording {
+    /// The command as typed.
+    pub command: String,
+    /// The blocks the edit is about.
+    pub bounds: BlockBox,
+    /// The limits of the sender.
+    pub keep: KeepLimits,
+}
+
+/// Edits to take back or to repeat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewReplay {
+    /// Whose edits.
+    pub whose: Sender,
+    /// Which of the two.
+    pub direction: Direction,
+    /// How many.
+    pub times: u32,
+    /// Whether what the sender of the command may not edit is left out.
+    pub respects_regions: bool,
 }
 
 /// Work in the background: files, long computing.
@@ -122,6 +153,8 @@ impl std::fmt::Debug for Outcome {
             Self::Later(_) => f.write_str("Later"),
             Self::Give { item, .. } => f.debug_tuple("Give").field(item).finish(),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
+            Self::Replay(replay) => f.debug_tuple("Replay").field(replay).finish(),
+            Self::ClearHistory(whose) => f.debug_tuple("ClearHistory").field(whose).finish(),
         }
     }
 }

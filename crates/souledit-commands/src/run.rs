@@ -32,6 +32,8 @@ pub struct Call<'a> {
     pub session: Arc<Slot>,
     /// The command that runs.
     pub command: &'static Command,
+    /// Everything behind its name, as typed.
+    pub line: &'a str,
     confirmed: bool,
 }
 
@@ -64,6 +66,19 @@ impl Call<'_> {
         chosen
             .or_else(|| self.host.world())
             .ok_or_else(|| Message::new("common.needs-world"))
+    }
+
+    /// Whom a command is about: the player it names, which needs a permission of its own, or the
+    /// sender.
+    pub fn whose(&self, name: Option<String>, permission: &str) -> Result<Sender, Failure> {
+        let Some(name) = name else {
+            return Ok(self.sender);
+        };
+        if !self.host.may(permission) {
+            return Err(Message::new("common.not-others").into());
+        }
+        let player = self.host.player(&name);
+        Ok(player.ok_or_else(|| Fault::all(&name, Message::new("common.no-player")))?)
     }
 
     /// Lets a command go on only after `//confirm`. `why` says what is about to happen.
@@ -112,7 +127,7 @@ pub fn click(
     state: &Arc<State>,
     host: &dyn Host,
 ) -> Outcome {
-    prepare(&selection::WAND, sender, state, host)
+    prepare(&selection::WAND, "", sender, state, host)
         .and_then(|call| selection::click(&call, which, at))
         .unwrap_or_else(|failure| explain(&selection::WAND, "", failure))
 }
@@ -120,6 +135,7 @@ pub fn click(
 /// Checks whether the sender may run a command and collects what it works with.
 fn prepare<'a>(
     command: &'static Command,
+    line: &'a str,
     sender: Sender,
     state: &'a Arc<State>,
     host: &'a dyn Host,
@@ -148,6 +164,7 @@ fn prepare<'a>(
         settings,
         session,
         command,
+        line,
         confirmed: false,
     })
 }
@@ -160,7 +177,7 @@ fn attempt(
     host: &dyn Host,
     confirmed: bool,
 ) -> Result<Outcome, Failure> {
-    let mut call = prepare(command, sender, state, host)?;
+    let mut call = prepare(command, line, sender, state, host)?;
     call.confirmed = confirmed;
     let mut reader = Reader::new(command.params, line, host)?;
     let answer = (command.run)(&mut reader, &call);

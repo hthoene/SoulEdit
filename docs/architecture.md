@@ -412,6 +412,8 @@ The history must be on disk before the world changes, yet the old content must b
 
 ### 3.3 Undo, redo, crash, limits
 
+- **One history per folder:** the first edit, undo or redo of a session opens it in the background; every later edit starts without that step. While an edit of a player who has left still runs, the player gets the same open history after coming back, never a second one.
+- **Several steps:** `//undo 5` gives five orders, so that others of the session keep their place. Each finds out which edit it takes back when its turn comes. A missing world is noticed before that edit counts as begun.
 - **Undo** and **redo** are edits of the engine: an operation that reads its blocks from the file, and a recorder. They have no limits and no mask but the allowed area (6.7). They write whole contents, not differences, so repeating one is harmless.
 - **What an undo replaces is what the redo brings back, and the other way round.** Computing compares the world with what the edit had left. Where something else is there now, its content is added to the file as the true new (undo) or true old (redo) content before the world changes. A chest filled after the edit thus returns with its items on redo, and one emptied after an undo does not come back full with the next undo.
 - **Ended early:** a further `//undo` finishes an undo that was cancelled or hit by a crash. A redo that ended early counts as an edit that ended early: `//undo` takes back what it did. Both remember that some positions are in their final state already and leave the record of those alone. The same mark serves positions that were left out.

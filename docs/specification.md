@@ -137,7 +137,7 @@ These apply to every edit; entries only name what differs.
 | Forbidden block in a pattern (`blocks.disallowed`) | Error before the edit; `souledit.anyblock` allows it. |
 | Console without `//world` | Error that names `//world <world>`. |
 | Console and a `player` command | Error: needs a player in the game. |
-| Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. |
+| Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. Their history has the limits of `limits.default` and ends with the next start of the server. |
 | Permission missing | The command does not appear in suggestions and answers as unknown to that player. |
 
 ### 2.9 Limits
@@ -967,7 +967,7 @@ History holds for each edit: time, command, world, box, the old and new content 
 
 > **`/undo [times=1] [player]`** · `souledit.history.undo`, for others `souledit.history.undo.others` · core · any · no undo
 
-Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back. `history.respect-regions = false` switches this off, `souledit.bypass.regions` skips it, and without a protection plugin nothing is asked. Fewer edits than asked: all there are, with the number. Edits in other worlds are undone there. An undo can be cancelled and continued with a further `//undo`.
+Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back. `history.respect-regions = false` switches this off, `souledit.bypass.regions` skips it, and without a protection plugin nothing is asked. Fewer edits than asked: all there are, with the number. `times` is at most 10,000; all of them have one result message, and the first error ends them. Edits in other worlds are undone there; while that world is not loaded, the command says so and changes nothing. An undo can be cancelled and continued with a further `//undo`.
 
 > **`/redo [times=1] [player]`** · `souledit.history.redo`, `souledit.history.redo.others` · core · any · no undo
 
@@ -976,6 +976,8 @@ Repeats edits taken back, with exactly the same content and the same rule for pr
 > **`/clearhistory [player]`** · `souledit.history.clear`, `souledit.history.clear.others` · common · any · not undoable
 
 Deletes the history, on disk too. Waits for running edits.
+
+With a player's name, all three wait among the edits of that player, who has to be online.
 
 > **`//history [player] [-p <page>]`** · `souledit.history.list`, `souledit.history.list.others` · rare · any · no undo
 

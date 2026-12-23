@@ -20,11 +20,14 @@ mod state;
 mod testing;
 
 mod general;
+pub mod history;
 mod region;
 mod selection;
 
 pub use common::spec::{CommandSpec, Group, Root, SenderKind};
-pub use host::{About, Answer, Failure, Host, Job, NewEdit, Outcome, Registry};
+pub use host::{
+    About, Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry,
+};
 pub use run::{Call, click, is_wand_on, run, run_group, suggest};
 pub use state::State;
 
@@ -37,6 +40,7 @@ pub type Command = CommandSpec<Handler>;
 /// The commands of each area, by the name of its folder here and in `lang/`.
 pub const AREAS: &[(&str, &[&Command])] = &[
     ("general", general::COMMANDS),
+    ("history", history::COMMANDS),
     ("region", region::COMMANDS),
     ("selection", selection::COMMANDS),
 ];

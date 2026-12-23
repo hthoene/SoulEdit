@@ -151,11 +151,18 @@ impl Edits {
         lock(&self.0.preparing).insert(session);
         let this = self.clone();
         self.0.background.run(true, move || {
-            let prepared = prepare();
-            let wanted = lock(&this.0.preparing).remove(&session);
+            // An undo that is prepared counts as begun, so nothing is prepared in vain.
+            let is_wanted = lock(&this.0.preparing).contains(&session);
+            let prepared = if is_wanted && !this.0.stopping.load(Relaxed) {
+                prepare()
+            } else {
+                Ok(None)
+            };
+            let is_wanted = lock(&this.0.preparing).remove(&session);
             let end = match prepared {
-                Ok(Some(start)) if wanted => return this.start(session, start, listener),
-                Ok(None) if wanted => End::Done,
+                _ if this.0.stopping.load(Relaxed) => End::Stopped,
+                Ok(Some(start)) if is_wanted => return this.start(session, start, listener),
+                Ok(None) if is_wanted => End::Done,
                 Ok(_) => End::Cancelled,
                 Err(error) => End::Failed(Failure::Record(error)),
             };
