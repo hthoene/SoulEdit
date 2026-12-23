@@ -562,7 +562,7 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 
 | New | File | One line in | Provides |
 |---|---|---|---|
-| Command | `commands/<area>/<name>.rs` | that area's `mod.rs` | description, handler |
+| Command | `commands/<area>/<name>.rs` | that area's `mod.rs` | description with the handler, built with `Command::new` |
 | Brush | `commands/brush/<name>.rs` | `brush/mod.rs` | arguments, which settings it accepts, function from a click to an `Operation` |
 | Tool | `commands/tool/<name>.rs` | `tool/mod.rs` | left and right click |
 | Named pattern | `core/pattern/named/<name>.rs` | `named/mod.rs` | arguments, "fill this set in this section" |
@@ -573,6 +573,8 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 | Operation | `core/op/<name>.rs` | none, used by its command | one of the four drivers, reach |
 
 The line is a small macro that declares the module and adds it to the list, for example `area! { set, replace, walls }`. Texts go into `lang/<area>/`.
+
+**New commands use the builder:** `Command::new(names, permission, run)`, then what differs from the default: `.within(&GROUP)`, `.text("region.walls")`, `.takes(Input::PARAMS)`, `.player()`, `.familiar(names)`. This is the form the shared library keeps. Descriptions written out as a structure stay valid, but no new ones are added.
 
 ### 7.2 What comes for free
 
