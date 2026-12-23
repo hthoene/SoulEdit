@@ -29,6 +29,10 @@ pub(super) struct Plan {
     pub biomes: bool,
 }
 
+/// The most blocks around a chunk that are read for it alone. Who looks farther reads everything
+/// first.
+const MOST_AROUND: u32 = crate::parse::MAX_DISTANCE.unsigned_abs();
+
 /// How far an edit is on its way, by the numbers of the chunks.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Position {
@@ -111,8 +115,8 @@ impl Plan {
     pub fn new(operation: &Operation, world: &RangeInclusive<i32>) -> Self {
         let bounds = operation.bounds();
         let reach = operation.reach();
-        // Farther than the next chunk it is an area like any other.
-        let far = reach.blocks > 16;
+        // So far around a chunk there is mostly the whole edit.
+        let far = reach.blocks > MOST_AROUND;
         let area = match (reach.area, far.then(|| bounds.grown(reach.blocks))) {
             (Some(one), Some(two)) => Some(one.union(&two)),
             (one, two) => one.or(two),
@@ -130,7 +134,11 @@ impl Plan {
                 _ => clamped(read.section_heights()),
             },
             heights,
-            near: i32::from(reach.blocks > 0 && !far),
+            near: if far {
+                0
+            } else {
+                i32::try_from(reach.blocks.div_ceil(16)).unwrap_or(0)
+            },
             area: area.as_ref().map(ChunkArea::of),
             biomes: reach.biomes,
         }
@@ -269,7 +277,7 @@ mod tests {
         assert_eq!(heights(-500, 17, Reach::blocks(15)), (-4..=1, -4..=2));
         assert_eq!(heights(0, 0, Reach::columns(0)), (0..=0, -4..=19));
         assert_eq!(plan([0, 320, 0], [9, 400, 9], Reach::NONE).len(), 0);
-        let far = plan([0, 0, 0], [0, 0, 0], Reach::blocks(40));
-        assert_eq!((far.area.map(|a| a.len()), far.near), (Some(36), 0));
+        let far = plan([0, 0, 0], [0, 0, 0], Reach::blocks(140));
+        assert_eq!((far.area.map(|a| a.len()), far.near), (Some(18 * 18), 0));
     }
 }

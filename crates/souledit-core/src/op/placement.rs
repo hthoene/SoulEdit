@@ -1,0 +1,196 @@
+//! Things that start at one block and reach beyond the chunk it is in: trees, ores, scattered
+//! blocks.
+
+use std::collections::HashMap;
+use std::fmt::{self, Debug};
+use std::ops::RangeInclusive;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use super::{ColumnOperation, Operation, Reach};
+use crate::common::pos::{BlockBox, BlockPos, ChunkPos};
+use crate::common::section::SectionContent;
+use crate::common::shared::Failure;
+use crate::common::state::StateId;
+use crate::world::OldWorld;
+
+/// An operation that puts things at places of its choice. Called in the background, several
+/// chunks at once, once for each chunk.
+pub trait PlacementOperation: Debug + Send + Sync {
+    /// Where things may start.
+    fn bounds(&self) -> BlockBox;
+
+    /// How many blocks a thing reaches at most beyond the chunk it starts in and, up and down,
+    /// beyond the bounds.
+    fn spread(&self) -> u32;
+
+    /// What finding out about a chunk reads besides it.
+    fn reach(&self) -> Reach;
+
+    /// What went wrong while it was computed. The engine then ends the edit.
+    fn failure(&self) -> Option<&Failure> {
+        None
+    }
+
+    /// Puts all things that start in a chunk. Things do not see each other, only the world before
+    /// the edit; where two of them put the same block the later one wins, and of two chunks the
+    /// one further south and then east.
+    fn place(&self, at: ChunkPos, old: &dyn OldWorld, out: &mut Placed);
+}
+
+/// The blocks of the things that start in a chunk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Placed(Vec<(BlockPos, StateId)>);
+
+/// Brings the things of a [`PlacementOperation`] into the chunks they reach.
+struct Placement {
+    operation: Box<dyn PlacementOperation>,
+    /// The things of chunks that others still need.
+    chunks: Mutex<HashMap<ChunkPos, Arc<Start>>>,
+}
+
+/// A chunk in which things start.
+struct Start {
+    /// `None` until somebody has needed them.
+    placed: Mutex<Option<Placed>>,
+    /// So many chunks still need them.
+    readers: Mutex<u32>,
+}
+
+impl Operation {
+    /// An operation that puts things at places of its choice.
+    pub fn placement(operation: impl PlacementOperation + 'static) -> Self {
+        Self::Column(Box::new(Placement {
+            operation: Box::new(operation),
+            chunks: Mutex::default(),
+        }))
+    }
+}
+
+impl Placed {
+    /// Puts a block. What is beyond the declared spread is lost.
+    pub fn put(&mut self, at: BlockPos, state: StateId) {
+        self.0.push((at, state));
+    }
+}
+
+/// The chunks a box touches along x and along z.
+fn chunks_of(area: &BlockBox) -> [RangeInclusive<i32>; 2] {
+    let (min, max) = (area.min().section(), area.max().section());
+    [min.x..=max.x, min.z..=max.z]
+}
+
+/// The part of a range up to `by` away from `at`.
+fn near(range: &RangeInclusive<i32>, at: i32, by: i32) -> RangeInclusive<i32> {
+    (*range.start()).max(at.saturating_sub(by))..=(*range.end()).min(at.saturating_add(by))
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Placement {
+    /// How many chunks around its own a thing can reach.
+    fn chunks_reached(&self) -> i32 {
+        i32::try_from(self.operation.spread().div_ceil(16)).unwrap_or(i32::MAX)
+    }
+
+    /// The place for the things of a chunk.
+    fn start(&self, at: ChunkPos) -> Arc<Start> {
+        let mut chunks = lock(&self.chunks);
+        let start = chunks.entry(at).or_insert_with(|| {
+            let [x, z] = chunks_of(&self.bounds());
+            let by = self.chunks_reached();
+            let readers = near(&x, at.x, by).count() * near(&z, at.z, by).count();
+            Arc::new(Start {
+                placed: Mutex::default(),
+                readers: Mutex::new(u32::try_from(readers).unwrap_or(u32::MAX)),
+            })
+        });
+        Arc::clone(start)
+    }
+
+    fn use_start(
+        &self,
+        start: &Start,
+        placed: &mut Option<Placed>,
+        at: ChunkPos,
+        old: &dyn OldWorld,
+        each: impl FnOnce(&Placed),
+    ) {
+        each(placed.get_or_insert_with(|| {
+            let mut placed = Placed::default();
+            self.operation.place(at, old, &mut placed);
+            placed
+        }));
+        let mut readers = lock(&start.readers);
+        *readers = readers.saturating_sub(1);
+        if *readers == 0 {
+            lock(&self.chunks).remove(&at);
+        }
+    }
+}
+
+impl ColumnOperation for Placement {
+    fn bounds(&self) -> BlockBox {
+        self.operation.bounds().grown(self.operation.spread())
+    }
+
+    fn reach(&self) -> Reach {
+        // Asked from the chunk a thing reaches into, about the whole chunk it starts in.
+        let away = self.chunks_reached().unsigned_abs().saturating_mul(16);
+        self.operation.reach().moved(away)
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.operation.failure()
+    }
+
+    fn compute(&self, at: ChunkPos, old: &dyn OldWorld, new: &mut [SectionContent]) {
+        let [x, z] = chunks_of(&self.operation.bounds());
+        let by = self.chunks_reached();
+        let x = near(&x, at.x, by);
+        let starts: Vec<_> = near(&z, at.z, by)
+            .flat_map(|z| x.clone().map(move |x| ChunkPos::new(x, z)))
+            .map(|chunk| (chunk, self.start(chunk)))
+            .collect();
+        // The blocks in this chunk, by the order of their starts.
+        let mut found = vec![Vec::new(); starts.len()];
+        let collect = |placed: &Placed, found: &mut Vec<(BlockPos, StateId)>| {
+            let here = |(block, _): &&(BlockPos, StateId)| block.section().chunk() == at;
+            found.extend(placed.0.iter().filter(here));
+        };
+        // First those that no other worker is at, so that hardly anybody waits.
+        let mut busy = Vec::new();
+        for (number, (chunk, start)) in starts.iter().enumerate() {
+            if let Ok(mut placed) = start.placed.try_lock() {
+                self.use_start(start, &mut placed, *chunk, old, |placed| {
+                    collect(placed, &mut found[number]);
+                });
+            } else {
+                busy.push(number);
+            }
+        }
+        for number in busy {
+            let (chunk, start) = &starts[number];
+            let mut placed = lock(&start.placed);
+            self.use_start(start, &mut placed, *chunk, old, |placed| {
+                collect(placed, &mut found[number]);
+            });
+        }
+        let Some(lowest) = new.first().map(|section| section.y) else {
+            return;
+        };
+        for (block, state) in found.into_iter().flatten() {
+            let height = usize::try_from(block.section().y - lowest).ok();
+            if let Some(section) = height.and_then(|height| new.get_mut(height)) {
+                section.blocks.set(block.index(), state);
+            }
+        }
+    }
+}
+
+impl Debug for Placement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Placement").field(&self.operation).finish()
+    }
+}
