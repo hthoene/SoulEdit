@@ -1,0 +1,73 @@
+//! Sessions come and go with their players. Their files are read and written in the background.
+
+use std::io;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use souledit_commands::session::{Sender, Slot};
+use soulshale_plugin::prelude::*;
+use soulshale_plugin::{Concurrent, Owner, event, scheduler, warn};
+
+use crate::plugin::SoulEdit;
+use crate::server::Shared;
+
+/// Ticks between a change of a session and its saving, so that many changes make one file.
+const SAVE_DELAY_TICKS: u64 = 100;
+
+/// Follows players who come and leave.
+pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
+    load.on::<event::PlayerJoin>()
+        .handle(|plugin, _, join| come(&plugin.shared, join.player()))?;
+    load.on::<event::PlayerLeave>().handle(|plugin, _, leave| {
+        let sender = Sender::Player(leave.player().to_u128());
+        plugin.shared.state.sessions.quit(sender);
+        in_background(&plugin.shared, move |shared| {
+            shared.state.sessions.leave(sender, SystemTime::now())
+        })
+    })?;
+    Ok(())
+}
+
+/// Starts the sessions of the console and of the players who are there already.
+pub fn start(shared: &Arc<Shared>) -> Result<()> {
+    in_background(shared, |shared| shared.state.start(SystemTime::now()))?;
+    for player in Player::online()? {
+        come(shared, player.uuid())?;
+    }
+    Ok(())
+}
+
+fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
+    let slot = shared.state.sessions.join(Sender::Player(player.to_u128()));
+    if slot.is_ready() {
+        return Ok(());
+    }
+    in_background(shared, move |shared| {
+        shared.state.load_session(&slot, SystemTime::now())
+    })
+}
+
+/// Saves a session a little later if it has changed and nobody else does so already.
+pub fn save_later(shared: &Arc<Shared>, slot: Arc<Slot>) -> Result<()> {
+    if !slot.plan_saving() {
+        return Ok(());
+    }
+    let shared = Arc::clone(shared);
+    scheduler::run_on(Owner::Global, SAVE_DELAY_TICKS, move |_| {
+        in_background(&shared, move |shared| shared.state.sessions.save(&slot))
+    })?;
+    Ok(())
+}
+
+fn in_background(
+    shared: &Arc<Shared>,
+    work: impl FnOnce(&Shared) -> io::Result<()> + Send + 'static,
+) -> Result<()> {
+    let shared = Arc::clone(shared);
+    scheduler::run_async(move || {
+        if let Err(error) = work(&shared) {
+            warn!("A session file could not be read or written: {error}");
+        }
+    })?;
+    Ok(())
+}

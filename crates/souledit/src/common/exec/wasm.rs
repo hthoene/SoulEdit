@@ -16,3 +16,7 @@ pub(super) const JOBS_PER_CALL: usize = 1;
 pub const fn default_workers() -> usize {
     1
 }
+
+/// Whether players get suggestions from the event, which runs off the tick and knows where a text
+/// belongs. A WASM plugin gets the event only after an admin has allowed it.
+pub const SUGGEST_BY_EVENT: bool = false;

@@ -4,8 +4,10 @@
 
 mod common;
 mod input;
+mod players;
 mod plugin;
 mod runtime;
+mod server;
 mod world;
 
 soulshale_plugin::export_plugin!(concurrent plugin::SoulEdit);

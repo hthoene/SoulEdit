@@ -478,8 +478,9 @@ Both come from the same crates. The seam is one module of the plugin crate, chos
 - Each command is a constant description: names, arguments, flags, permission, sender, priority class, handler. Parser, usage, `//help`, suggestions, permission nodes and the reference in the documentation are generated from it.
 - The server's command tree only knows the name and one argument "rest of the line". Our own parser handles quotes, brackets, flags and positions for error marks.
 - Handlers get a snapshot of session and sender and return an `Outcome`.
-- Suggestions are answered off the tick (`ASYNC_SUGGEST`). They only read the session and the tables.
-- Names that start with `/` or consist of symbols work, suggestions included **[M]**.
+- Suggestions are answered off the tick, from the event `TabComplete`, which also knows where a text belongs. They only read the session and the tables. The WASM build answers from the command tree, on the tick, because an admin has to allow a WASM plugin the event first.
+- Names that start with `/` work for players and the console, suggestions included.
+- The server skips a name another plugin has. From `enable` on we only answer for the names we were given.
 
 ### 6.2 Sessions
 
@@ -498,8 +499,8 @@ A session is a value behind one lock per player. The lock is held only to copy s
 
 ### 6.5 Texts
 
-- Keys in code, texts in `lang/<area>/<locale>.json`, English and German from the start. The package script merges the areas into one file per language, so that tickets do not collide in one large file.
-- Soulshale renders a plugin's keys in the language of each player. Admins override single texts in `plugins/souledit/lang/<locale>.json`.
+- Keys in code without the plugin's name (`general.version`), texts in `lang/<area>/en_us.json`, in English only. The package script merges the areas into one file, so that tickets do not collide in one large file.
+- Soulshale renders a plugin's keys in the language of each player. Admins override single texts or add a language in `plugins/souledit/lang/<locale>.json`. The console is no player, so its texts are filled in by us.
 - Errors of parsers carry a position; the message shows the input with the place marked.
 
 ### 6.6 Placeholders
@@ -553,7 +554,7 @@ The line is a small macro that declares the module and adds it to the list, for 
 
 - **From the description:** help with usage, suggestions for every argument type, error messages with position, the permission node, the entry in the generated reference, `/patterns` and `/masks`.
 - **From the engine:** background work, budget, history, undo, cancel, progress, limits, protection.
-- **From the registry tests**, which run over all lists: names and aliases are unique, the permission follows the scheme, texts exist in English and German, the example in the description parses, every argument has suggestions.
+- **From the registry tests**, which run over all lists: names and aliases are unique, the permission follows the scheme, every text exists and is used, the example in the description parses, every argument has suggestions.
 - **From the general checks** for masks, patterns and shapes: a section evaluated as a whole gives the same as in two arbitrary halves; the result does not depend on the order of sections; it never reads beyond the declared reach. For shapes `Full` and `Empty` are checked against single blocks.
 
 So the author writes the logic and the tests of its meaning.
@@ -787,7 +788,7 @@ The figures marked **[M]** are CPU times of a busy machine.
 | All WASM figures; those measured are not usable yet | T10, defaults for WASM | 6c |
 | Memory figures of 2.9 and T7: tables, sessions, and what a chunk costs in the server | T7, defaults | N1, N2 |
 | Chunks can be unloaded quickly after writing | T7b | 6b |
-| Command names with `/`, clicks in the air, biomes without rejoining | 16a, 14a | measurements |
+| Clicks in the air, biomes without rejoining | 16a, 14a | measurements |
 | A few hundred client-only entities per player are harmless | outline | 8b |
 
 **None of them changes the structure.** They change numbers, defaults or one module.

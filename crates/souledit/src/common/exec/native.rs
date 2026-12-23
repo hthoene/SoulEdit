@@ -15,3 +15,7 @@ pub(super) const JOBS_PER_CALL: usize = usize::MAX;
 pub fn default_workers() -> usize {
     available_parallelism().map_or(1, |cores| (cores.get() / 2).clamp(1, 8))
 }
+
+/// Whether players get suggestions from the event, which runs off the tick and knows where a text
+/// belongs.
+pub const SUGGEST_BY_EVENT: bool = true;
