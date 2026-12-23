@@ -8,6 +8,7 @@ mod items;
 mod outline;
 mod players;
 mod plugin;
+mod reload;
 mod runtime;
 mod server;
 mod tables;

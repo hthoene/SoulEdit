@@ -2,11 +2,13 @@
 `bench.py`. The scenarios T1 to T10 and their reasons: docs/architecture.md, section 9.
 
 A new scenario is a function below and its line in CHECKS or RUNS; its targets go into TARGETS. What
-has no feature yet is in OPEN.
+has no feature yet is in OPEN, a check that needs a fix in Soulshale in WAITING.
 """
 
+import json
 import random
 import re
+import shutil
 import time
 import tomllib
 from functools import partial
@@ -692,6 +694,53 @@ def rare_patterns(server, tester):
     player.leave()
 
 
+def reloaded_tags(server, tester):
+    """Tags of a data pack that change while the server runs, for new edits and a brush bound before."""
+    server.ask("forceload add 240 240 255 255", "force loaded")
+    for line in ("//world overworld", "//pos1 240,-60,240", "//pos2 255,-57,255"):
+        server.say(line)
+    pack = server.folder / "world/datapacks/trial"
+
+    def reload(told, block, biome):
+        """Gives the tags new entries and waits until a mask with them is answered so."""
+        for kind, entry in (("block", block), ("worldgen/biome", biome)):
+            file = pack / f"data/trial/tags/{kind}/some.json"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps({"values": [entry]}))
+        until = time.monotonic() + 20
+        server.say("reload")
+        while not re.search(told, server.ask("//count ##trial:some", r"[\d,]+ of [\d,]+ \(|trial:some")):
+            assert time.monotonic() < until, f"the tag does not become {block}"
+            time.sleep(0.2)
+
+    pack.mkdir(parents=True)
+    meta = {"description": "Trial", "min_format": 100, "max_format": 9999}
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": meta}))
+    run(server, "//set stone")
+    reload(r"1,024 of", "stone", "plains")
+    player = builder(server, tester, name="Tagger")
+    player.slowly("/brush sphere ##trial:some 0", "use main")
+    expect(server, AIM, "stone")
+    player.slowly("/undo")
+    run(server, "//replacebiome #trial:some desert")
+    reload(r"(^|\D)0 of", "gold_block", "desert")
+    player.slowly("use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo", "/none")
+    expect(server, AIM, "grass_block")
+    run(server, "//set ##trial:some")
+    assert server.is_block((255, -57, 255), "gold_block")
+    assert "1,024 " in run(server, "//replacebiome #trial:some jungle")
+    # The numbers in the history mean the same as before.
+    for block, biome in (("gold_block", "desert"), ("stone", "desert"), ("stone", "plains")):
+        run(server, "//undo")
+        assert server.is_block((255, -57, 255), block) and has_biome(server, (255, -57, 255), biome)
+    run(server, "//set air")
+    player.leave()
+    shutil.rmtree(pack)
+    server.say("reload")
+
+
 def reading(server, _):
     """The commands that read the selection or the clipboard."""
     server.ask("forceload add 144 144 175 175", "force loaded")
@@ -780,6 +829,12 @@ CHECKS = [
     ("/up, /ceil, /ascend, /descend and /unstuck", heights),
     ("selections read and set by another plugin", other_plugins),
     ("shapes, formulas, plants and ores", generation),
+]
+
+# Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is
+# there they move up to CHECKS.
+WAITING = [
+    ("tags of data packs that are reloaded", reloaded_tags, "tag_entries answers with the tags of the start"),
 ]
 
 # Runs: each gets a `Bench` (bench.py) and calls `bench.record(target, what, value)`.
