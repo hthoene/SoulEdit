@@ -2,7 +2,7 @@
 
 World editing for [Soulshale](https://soulshale.org) servers: the commands Minecraft builders know, as a native plugin written in Rust. Its goal is that even huge edits do not hold up the server's ticks.
 
-**State:** at the beginning. The general commands work; the edit commands follow.
+**State:** at the beginning. The general commands and the selection work; most edit commands follow.
 
 ## Install
 
@@ -17,6 +17,9 @@ SoulEdit needs Soulshale 0.1.0-beta.37 or newer. Install **one** of the two buil
 |---|---|---|---|
 | `/souledit <help\|version\|reload\|status>` (`/se`) | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` | operators | help, build and server, reading settings again, state |
 | `//help [command]` | `souledit.help` | operators | lists the commands or explains one |
+| `//wand`, `//pos1`, `//pos2`, `//hpos1`, `//hpos2`, `//chunk` | `souledit.selection.*` | operators | select an area by clicks, coordinates or view |
+| `//sel`, `//expand`, `//contract`, `//shift`, `//outset`, `//inset`, `//size` | `souledit.selection.*` | operators | choose the shape, change and describe the selection |
+| `//drawsel` | `souledit.selection.draw` | operators | shows the outline of the selection |
 
 Settings are in `plugins/souledit/config.toml`, each with its default and what it does. To change a text or add a language, put it into `plugins/souledit/lang/<language>.json`, for example `{"souledit.general.fast.off": "Fast mode is over."}` in `en_us.json`. `/souledit reload` reads both again.
 
