@@ -21,7 +21,7 @@ use crate::input::{self, Commands};
 use crate::outline::Drawn;
 use crate::runtime::{Config, Edits};
 use crate::server::{Running, Shared};
-use crate::{exchange, players, tables};
+use crate::{exchange, players, reload, tables};
 
 /// The memory for all running edits together, in bytes, unless configured.
 const DEFAULT_MEMORY: usize = by_target(256 << 20, 32 << 20);
@@ -115,6 +115,11 @@ impl ConcurrentPlugin for SoulEdit {
                 }
                 Ok(())
             })?;
+        load.on::<event::ResourcesReloaded>()
+            .handle(|plugin, _, _| {
+                reload::read_tags(&plugin.shared);
+                Ok(())
+            })?;
         Ok(SoulEdit { shared, names })
     }
 
@@ -124,9 +129,9 @@ impl ConcurrentPlugin for SoulEdit {
         self.shared.texts.log(&unknown(&settings, &tables.states));
         let folder = data_dir()?.join("temp/edits");
         let with_data = tables.states.with_fact(Fact::BlockEntity).clone();
-        self.shared.running.get_or_init(|| Running {
-            tables,
-            edits: Edits::new(config(&settings.engine), with_data, folder),
+        self.shared.running.get_or_init(|| {
+            let edits = Edits::new(config(&settings.engine), with_data, folder);
+            Running::new(tables, edits)
         });
         if let Some(running) = self.shared.running.get() {
             self.shared.state.sessions.know(running.names());

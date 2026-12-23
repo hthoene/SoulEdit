@@ -3,7 +3,8 @@
 use std::cell::{Cell, OnceCell};
 use std::hash::{BuildHasher as _, RandomState};
 use std::ops::RangeInclusive;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use std::time::{Instant, SystemTime};
 
 use souledit_commands::blocks::narrow;
@@ -56,8 +57,10 @@ pub struct Shared {
 /// What needs the server to have started.
 #[derive(Debug)]
 pub struct Running {
-    /// The server's blocks, biomes and entities.
-    pub tables: Tables,
+    /// The server's blocks, biomes and entities, replaced as a whole when data packs are reloaded.
+    tables: RwLock<Tables>,
+    /// How often that has happened.
+    reloads: AtomicU64,
     /// All edits.
     pub edits: Edits,
 }
@@ -227,11 +230,47 @@ impl Replaying {
 }
 
 impl Running {
+    /// With what the server knows at its start.
+    pub fn new(tables: Tables, edits: Edits) -> Self {
+        Self {
+            tables: RwLock::new(tables),
+            reloads: AtomicU64::new(0),
+            edits,
+        }
+    }
+
+    /// The server's blocks, biomes and entities as they are now, for once per command or click.
+    /// Whoever keeps them does not see later tags.
+    pub fn tables(&self) -> Tables {
+        let tables = self.tables.read().unwrap_or_else(PoisonError::into_inner);
+        tables.clone()
+    }
+
+    /// The data packs have been reloaded. Gives the number of this reload.
+    pub fn reloaded(&self) -> u64 {
+        self.reloads.fetch_add(1, Relaxed) + 1
+    }
+
+    /// Whether no other reload has followed.
+    pub fn is_latest(&self, reload: u64) -> bool {
+        self.reloads.load(Relaxed) == reload
+    }
+
+    /// Puts the tables read after a reload in their place, unless another one has followed. Edits go
+    /// on with those they have begun with.
+    pub fn replace_tables(&self, tables: Tables, reload: u64) {
+        let mut now = self.tables.write().unwrap_or_else(PoisonError::into_inner);
+        if self.is_latest(reload) {
+            *now = tables;
+        }
+    }
+
     /// The names in the history.
     pub fn names(&self) -> core::Tables {
+        let tables = self.tables();
         core::Tables {
-            states: Arc::clone(&self.tables.states),
-            biomes: Arc::clone(&self.tables.biomes),
+            states: tables.states,
+            biomes: tables.biomes,
         }
     }
 }
@@ -581,10 +620,9 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
             let context = |running: &Running| {
                 let world = session.with(|session| session.world.clone());
                 let world = world.or_else(|| self.world()).unwrap_or_default();
-                let position = self.position();
-                let context = |session: &Session| {
-                    session.context(&running.tables, &world, position, self.seed)
-                };
+                let (position, tables) = (self.position(), running.tables());
+                let context =
+                    |session: &Session| session.context(&tables, &world, position, self.seed);
                 let mut context = session.with(context);
                 narrow(&mut context, &self.shared.state.settings(), |node| {
                     self.may(node)
@@ -736,7 +774,7 @@ impl<P: Place> Host for Server<P> {
             .zip(self.shared.running.get())
             .ok_or(NoBlock::Empty)?;
         let item = ctx.player(player.uuid()).slot(slot);
-        let block = item.and_then(|item| items::block_of(&item, &running.tables.states));
+        let block = item.and_then(|item| items::block_of(&item, &running.tables().states));
         let state = block.inspect_err(|e| warn!("the item in {slot} tells nothing: {e}"));
         let state = state.ok().flatten().ok_or(NoBlock::Empty)?;
         Ok(BlockContent { state, data: None })
@@ -745,7 +783,7 @@ impl<P: Place> Host for Server<P> {
     fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent> {
         let world = self.place.owner()?.world(worlds::find(world)?.0);
         let state = StateId::new(world.block(block_pos(at)).ok()?.0)?;
-        let states = &self.shared.running.get()?.tables.states;
+        let states = self.shared.running.get()?.tables().states;
         let has_data = states.with_fact(Fact::BlockEntity).contains(state);
         let data = has_data.then(|| world.block_entity(block_pos(at)).ok());
         let data = data.flatten().and_then(|text| world::block_data(&text));

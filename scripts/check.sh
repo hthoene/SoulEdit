@@ -3,6 +3,8 @@
 # holes, and both packages. Exits non-zero on failure.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
+# The packages are ready much sooner than those of a release, from the same code.
+export PROFILE=checks
 
 # A hole published today is no fault of the change at hand, so it is shown and does not fail.
 advisories() {

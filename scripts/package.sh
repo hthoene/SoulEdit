@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the packages from the same code: dist/<id>.soul (native, for this system) and
 # dist/<id>.wasm (every system). With --native or --wasm only one of them. PROFILE=trial builds
-# them much faster, to try something out: never for a release or a measurement.
+# them much faster, to try something out: never for a release or a measurement. Nor is that of
+# PROFILE=checks, with which scripts/check.sh builds them; it goes to target/checks/dist/ instead.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
 export PROFILE=${PROFILE:-release}
@@ -27,11 +28,11 @@ component() {
 }
 
 case ${1:-} in
---native) step "dist/$ID.soul" native ;;
---wasm) step "dist/$ID.wasm" component ;;
+--native) step "$ID.soul ($PROFILE)" native ;;
+--wasm) step "$ID.wasm ($PROFILE)" component ;;
 "")
-    step "dist/$ID.soul" native & pids=($!)
-    step "dist/$ID.wasm" component & pids+=($!)
+    step "$ID.soul ($PROFILE)" native & pids=($!)
+    step "$ID.wasm ($PROFILE)" component & pids+=($!)
     all "${pids[@]}"
     ;;
 *)

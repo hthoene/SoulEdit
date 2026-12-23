@@ -80,7 +80,7 @@ fn a_flood_reaches_what_going_block_by_block_reaches() {
         (Steps::Sides(DOWN), 8),
         (Steps::Around, 8),
     ];
-    for (seed, (steps, workers)) in (1..).zip(table) {
+    side_by_side((1..).zip(table), |(seed, (steps, workers))| {
         let mut sim = Sim::new(workers, seed);
         cave(&mut sim, within.grown(3), seed);
         sim.world.set_state(start, id("air"));
@@ -94,7 +94,7 @@ fn a_flood_reaches_what_going_block_by_block_reaches() {
         );
         let sand = Some(id("sand"));
         assert!(expected.iter().all(|&at| sim.world.state(at) == sand));
-    }
+    });
 }
 
 #[test]

@@ -1134,7 +1134,7 @@ The requirements that shape the architecture, collected from the areas above.
 
 ### 19.4 Around the engine
 
-- **Tables of block facts:** solid, full cube, air, fluid, colour, tags, all states of a kind, rotation and mirror rules for each property. Tags change with `/reload` of data packs.
+- **Tables of block facts:** solid, full cube, air, fluid, colour, tags, all states of a kind, rotation and mirror rules for each property. Of these only tags change while the server runs: `/reload` and `/datapack` give blocks and biomes other tags, and SoulEdit takes them over a moment later, without a restart. *This waits for a Soulshale fix (section 19.5): until then SoulEdit gets the tags of the start again.* New blocks, biomes and kinds of trees need a restart, as in Minecraft. An edit that runs goes on with the tags it began with; new edits, suggestions, settings with tags and brushes and tools bound before use the new ones, since their texts are read again at every use. A brush whose tag is gone says so at the click. Clipboards and history hold blocks and biomes, not tags, and stay as they are. Settings that name a tag the server no longer has are named in the log.
 - **A filter seam:** another plugin (SoulGuard) can narrow the allowed area of a player, as boxes or per position, asked per edit and not per block. Its answer acts as a further mask. It can also be told about finished edits (world, box, player).
 - **An own command parser** behind each command name for flags, quotes and pattern suggestions; the server's command tree only knows the name and the rest of the line.
 - **Client-only display** for outlines of any size and shape.
@@ -1152,6 +1152,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | `/delchunks` | Deleting chosen chunks; the trim function keeps chunks by its own rules | `/delchunks` |
 | `//schem load` of older files | Upgrading block states, block entities and entities of an older data version (possible today only for whole structure files) | schematics of older game versions |
 | `//paste -e`, undo of `/butcher` | Entities in bulk; today one call each | speed only |
+| Tags after `/reload` | `registry_tags` and `tag_entries` keep answering with the tags of the start (tried with beta.38) | new tags without a restart |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 
