@@ -35,7 +35,7 @@ pub const COMMAND: Command = Command::with(&["/perf"], "souledit.perf", |given, 
         }
         let state = state(call);
         Ok(Outcome::Reply(if input.boxed {
-            vec![Message::new("general.perf.title").tone(Tone::Accent), state]
+            vec![Message::new("general.perf.title").tone(Tone::Neutral).heading(), state]
         } else {
             vec![state]
         }))
@@ -48,12 +48,12 @@ fn state(call: &Call<'_>) -> Message {
     let own = call.session.with(|session| session.neighbors);
     let on = own.unwrap_or(call.settings.side_effects.neighbors);
     let switch = Message::new(if on { "general.perf.on" } else { "general.perf.off" })
-        .tone(Tone::Accent)
+        .tone(Tone::Neutral)
         .click(Click::Run(format!(
             "//perf -h neighbors {}",
             if on { "off" } else { "on" }
         )));
-    Message::new("general.perf.neighbors").arg(switch)
+    Message::new("general.perf.neighbors").arg(switch).tone(Tone::Label)
 }
 
 #[cfg(test)]

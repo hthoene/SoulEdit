@@ -23,7 +23,7 @@ use souledit_core::parse::Context;
 use souledit_core::trace::{Ray, Sight, trace};
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
-use soulkit::message::Message;
+use soulkit::message::{Message, Tone};
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{registry_entries, scheduler, server, warn};
@@ -60,7 +60,7 @@ pub struct Running {
 }
 
 impl Shared {
-    /// Reads the texts an admin has changed. Touches files.
+    /// Reads the texts an admin has changed and takes the colours of the settings. Touches files.
     pub fn read_texts(&self) -> Vec<Problem> {
         self.texts
             .use_palette(self.state.settings().colors.palette());
@@ -292,7 +292,11 @@ impl<P: Place> Server<P> {
             return Ok(());
         };
         let Some(world) = worlds::find(&world) else {
-            self.send(vec![Message::new("common.edit.world-gone").arg(world)]);
+            self.send(vec![
+                Message::new("common.edit.world-gone")
+                    .arg(world)
+                    .tone(Tone::Error),
+            ]);
             return Ok(());
         };
         let from = player.position()?;
@@ -330,7 +334,11 @@ impl<P: Place> Server<P> {
     pub fn start(&self, edit: NewEdit) {
         let (Some(world), Some(running)) = (worlds::find(&edit.world), self.shared.running.get())
         else {
-            return self.send(vec![Message::new("common.edit.world-gone").arg(edit.world)]);
+            return self.send(vec![
+                Message::new("common.edit.world-gone")
+                    .arg(edit.world)
+                    .tone(Tone::Error),
+            ]);
         };
         let is_recorded = edit.recording.is_some();
         let start = Start {

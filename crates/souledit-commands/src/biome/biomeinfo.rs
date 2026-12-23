@@ -43,10 +43,10 @@ pub const COMMAND: Command = Command::with(&["biomeinfo"], "souledit.biome.info"
             };
             let all: u64 = shares.iter().map(|(_, count)| count).sum();
             let title = Message::new("biome.biomeinfo.title").arg(grouped(all));
-            let mut lines = vec![title.tone(Tone::Accent)];
+            let mut lines = vec![title.heading()];
             lines.extend(shares.iter().map(|&(biome, count)| {
                 Message::new("biome.biomeinfo.share")
-                    .arg(percent(count, all))
+                    .arg(Message::from(percent(count, all)).tone(Tone::Value))
                     .arg(biomes.name(biome).unwrap_or_default())
                     .arg(grouped(count))
             }));

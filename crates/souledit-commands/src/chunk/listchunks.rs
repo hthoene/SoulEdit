@@ -8,7 +8,7 @@ use soulkit::arguments;
 use soulkit::command::Setting;
 use soulkit::command::kind::PAGE;
 use soulkit::command::page::page;
-use soulkit::message::Message;
+use soulkit::message::{Message, Tone};
 
 use super::region_file;
 use crate::edit::grouped;
@@ -42,7 +42,7 @@ pub const COMMAND: Command = Command::with(&["listchunks"], "souledit.chunk.list
                 let line = Message::new("chunk.listchunks.line").arg(at.x).arg(at.z);
                 line.arg(region_file(at))
             })
-            .unwrap_or_else(|fault| vec![fault.what])
+            .unwrap_or_else(|fault| vec![fault.what.tone(Tone::Error)])
         })))
     })
 .text("chunk.listchunks")

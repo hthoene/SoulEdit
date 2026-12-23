@@ -166,6 +166,23 @@ Operators have `souledit.limit.unrestricted` by default; everybody else gets `li
 
 All texts are our own, live in a language file in English. An admin can change single texts or add a language; each player then gets the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are resolved before the arguments of the message are inserted.
 
+**Colours** follow the kind of message, as builders know them from WorldEdit, watched there on a server. Each is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. The console gets none.
+
+| Setting | Default | What has it |
+|---|---|---|
+| `result` | light_purple | what a command or a click has done or found: positions, sizes, results of edits, switches, entries of lists that are results |
+| `error` | red | what went wrong or was left out, and the usage after it; the faulty place is also underlined |
+| `hint` | gray | hints and explanations, such as the help of one command |
+| `heading` | light_purple | titles of lists |
+| `heading-line` | yellow | the lines on both sides of a title and of the page number; `none` leaves them out |
+| `description` | white | what stands behind a name in the help and in the list of shapes, titles of the help and of `//perf`, the side effect in force |
+| `label` | yellow | what a value belongs to, the page number, the brackets of a usage, the block in `/tool info` |
+| `value` | gold | numbers that stand out in their line, such as shares and pages |
+| `name` | gold | names in lists and commands with their arguments, most of them to click on |
+| `command` | aqua | commands a message offers to type or click |
+| `place` | blue | the position in `/tool info` |
+| `schematic` | dark_green | names of schematics |
+
 ## 3. Patterns
 
 A pattern answers, for each position, which block goes there.
@@ -1130,6 +1147,9 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
+| **Mistakes show the typed line with the faulty place marked** (2.10), in the colours the game uses for that. WorldEdit names the argument in yellow and gold instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
+| **One colour for all titles of results and one for those of the help** (2.10), the line beside them as long as the English text needs. Lines about colours in WorldEdit that fit no kind, such as the gray titles of `/we version`, follow the kind. | Colours are settings by kind of message; only the server knows the length in the player's language. |
+| **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. | Many clicks would push everything else out of the chat. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 
 **Where the public documentation contradicts itself or says nothing,** we chose:
@@ -1186,6 +1206,7 @@ Not in the first version. Everything here can come later, except for switches of
 | Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | Rare. `#clipboard`, `#light` and `/[min][max]` cover the common cases. |
 | FAWE's further brush arguments: `/brush height`; image, rotation, height scale, `-l` and `-s` of `flatten` and `cliff`; rotation and height scale of `stencil`; tension, bias, continuity and quality of `surfacespline`; `-a` of `copypaste`; joining whole objects with `spline` | Fine-tuning of rare brushes. `heightmap` does the work of `height`. |
 | `/scroll clipboard`, `/scroll visual`, `/savebrush -g`, `-h` of the brush settings for the off hand | Need several clipboards, the preview, or shared presets first. |
+| Explanations when pointing at something clickable ("click to copy", what a side effect does) | Only colours and clicks are there so far; every text to show needs a key of its own. |
 | `/schem delete *` | Deletes every file at once, without a way back. |
 | Numbers for blocks (`1`, `35:14`) in patterns and masks | Gone from the game since 1.13. The error names the block meant, if the table for old schematics exists. |
 

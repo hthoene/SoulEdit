@@ -159,8 +159,11 @@ impl Steps {
         if let Some(problem) = &state.problem {
             lines.push(problem.clone().tone(Tone::Error));
         } else if state.is_exhausted && sum.end == End::Done {
-            let none_left = if state.done > 0 { fewer } else { nothing };
-            lines.push(Message::new(none_left));
+            lines.push(if state.done > 0 {
+                Message::new(fewer).tone(Tone::Quiet)
+            } else {
+                Message::new(nothing).tone(Tone::Error)
+            });
         }
         if sum.entities > 0 {
             lines.push(Message::new("history.entities").arg(grouped(sum.entities)));

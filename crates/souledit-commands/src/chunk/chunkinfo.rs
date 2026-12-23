@@ -1,6 +1,6 @@
 //! `/chunkinfo`: tells about the chunk the player is in.
 
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use super::region_file;
 use crate::{ChunkState, Command, Outcome};
@@ -21,7 +21,7 @@ pub const COMMAND: Command = Command::with(&["chunkinfo"], "souledit.chunk.info"
         Ok(Outcome::Later(Box::new(move |_| {
             let title = Message::new("chunk.chunkinfo.title");
             let mut lines = vec![
-                title.arg(chunk.x).arg(chunk.z).tone(Tone::Accent),
+                title.arg(chunk.x).arg(chunk.z),
                 Message::new("chunk.chunkinfo.file").arg(region_file(chunk)),
                 state,
                 Message::new("chunk.chunkinfo.block-entities").arg(facts.block_entities),

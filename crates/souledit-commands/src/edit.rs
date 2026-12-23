@@ -314,7 +314,9 @@ pub fn result(summary: &Summary) -> Option<Message> {
         End::LimitReached => Message::new("common.edit.limit-reached")
             .arg(changed)
             .tone(Tone::Error),
-        End::Stopped => Message::new("common.edit.stopped").arg(changed),
+        End::Stopped => Message::new("common.edit.stopped")
+            .arg(changed)
+            .tone(Tone::Error),
         End::Failed(failure) => Message::new("common.edit.failed")
             .arg(why(failure))
             .arg(changed)

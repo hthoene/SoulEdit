@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use crate::{Command, Outcome, };
 
@@ -11,7 +11,7 @@ pub const COMMAND: Command = Command::with(&["status"], "souledit.status", |_, c
         let folder = call.state.sessions.folder().to_owned();
         Ok(Outcome::Later(Box::new(move |host| {
             let mut lines = vec![
-                Message::new("general.status.title").tone(Tone::Accent),
+                Message::new("general.status.title").heading(),
                 Message::new("general.status.sessions")
                     .arg(sessions)
                     .arg(size_kb(&folder)),

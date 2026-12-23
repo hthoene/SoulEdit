@@ -9,6 +9,7 @@
 
 pub mod blocks;
 mod click;
+mod colors;
 pub mod edit;
 mod host;
 pub mod limits;

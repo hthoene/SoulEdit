@@ -5,7 +5,7 @@ use souledit_core::pattern::Pattern;
 use soulkit::arguments;
 use soulkit::command::{Or, Required, Switch};
 use soulkit::command::kind::SIZE;
-use soulkit::message::Message;
+use soulkit::message::{Message, Tone};
 
 use super::points::point;
 use super::{Brush, binds, checked_size};
@@ -43,7 +43,7 @@ pub const BRUSH: Brush = Brush::new(
             return Ok(point(points, told));
         }
         if points.len() < 2 {
-            return Ok(point(points, Message::new("brush.points.too-few")));
+            return Ok(point(points, Message::new("brush.points.too-few").tone(Tone::Error)));
         }
         let path = (&points[..], radius, Path::curved as _);
         let place = (target.world.clone(), &target.context.shared);

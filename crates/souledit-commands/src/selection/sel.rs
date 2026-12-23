@@ -34,7 +34,7 @@ pub const COMMAND: Command = Command::with(&["/sel", ";", "/desel", "/deselect"]
             kind
         });
         let mut lines = vec![match input.shape {
-            Some(_) => Message::new("selection.sel.shape").arg(line(kind)),
+            Some(_) => Message::new("selection.sel.shape").arg(line(kind, Tone::Plain)),
             None => Message::new("selection.sel.cleared"),
         }];
         if input.default {
@@ -92,7 +92,7 @@ impl Kind<SoulEdit> for OneShape {
             .ok_or_else(|| {
                 let lines = SelectionKind::ALL.iter().flat_map(|&kind| {
                     let click = Click::Run(format!("//sel {}", kind.name()));
-                    [Message::text("\n"), line(kind).click(click)]
+                    [Message::text("\n"), line(kind, Tone::Accent).tone(Tone::Neutral).click(click)]
                 });
                 let first = Message::new("selection.sel.unknown");
                 Fault::all(text, Message::join([first].into_iter().chain(lines)))
@@ -121,8 +121,8 @@ impl Kind<SoulEdit> for OneShape {
     }
 }
 
-/// A kind in one line: its name and what the clicks do.
-fn line(kind: SelectionKind) -> Message {
+/// A kind in one line: its name, in a list with a tone of its own, and what the clicks do.
+fn line(kind: SelectionKind, name: Tone) -> Message {
     Message::new(match kind {
         SelectionKind::Cuboid => "selection.shape.cuboid",
         SelectionKind::Extend => "selection.shape.extend",
@@ -133,5 +133,5 @@ fn line(kind: SelectionKind) -> Message {
         SelectionKind::Convex => "selection.shape.convex",
         SelectionKind::Fuzzy => "selection.shape.fuzzy",
     })
-    .arg(Message::text(kind.name()).tone(Tone::Accent))
+    .arg(Message::text(kind.name()).tone(name))
 }

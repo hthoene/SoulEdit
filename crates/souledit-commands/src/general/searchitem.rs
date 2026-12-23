@@ -6,7 +6,7 @@ use soulkit::arguments;
 use soulkit::command::{Required, Setting, Switch};
 use soulkit::command::kind::{PAGE, Words};
 use soulkit::command::page::page;
-use soulkit::message::{Click, Message};
+use soulkit::message::{Click, Message, Tone};
 
 use crate::{Command, Outcome, Registry, SoulEdit};
 
@@ -48,7 +48,7 @@ pub const COMMAND: Command = Command::with(&["searchitem", "/search", "/l"], "so
             page(title, &found, input.page, &again, |id| {
                 Message::text(id).click(Click::Copy(id.clone()))
             })
-            .unwrap_or_else(|fault| vec![fault.what])
+            .unwrap_or_else(|fault| vec![fault.what.tone(Tone::Error)])
         })))
     })
 .text("general.searchitem")

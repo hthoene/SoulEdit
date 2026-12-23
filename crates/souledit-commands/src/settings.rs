@@ -5,6 +5,7 @@ use soulkit::config::{Choice, Id, List, Rule, Switch, Value, Whole};
 use soulkit::message::Message;
 use soulkit::settings;
 
+use crate::colors::Colors;
 use crate::limits::LimitGroups;
 use crate::ores::OreTable;
 
@@ -45,6 +46,7 @@ settings! {
     pub struct Settings {
         commands: Commands,
         senders: Senders,
+        colors: Colors,
         session: Session,
         side_effects: SideEffects,
         chunks: Chunks,
@@ -271,8 +273,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Twenty-seven settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 57);
+        // Forty settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 70);
     }
 
     #[test]

@@ -196,7 +196,7 @@ pub(crate) fn explain(command: &Command, line: &str, failure: Failure) -> Outcom
         Failure::Wrong(failure) => command::run::explain(command, line, &failure),
         Failure::Confirm(why) => {
             let click = Message::text("//confirm")
-                .tone(Tone::Accent)
+                .tone(Tone::Command)
                 .click(Click::Run("//confirm".to_owned()));
             vec![
                 why.tone(Tone::Error),
