@@ -337,6 +337,8 @@ def try_build(wasm, tester):
         except AssertionError as e:
             sys.exit(f"FAILED  {build}: {name}: {e}, see {server.folder / 'console.log'}")
         print(f"ok  {build}: {name}", flush=True)
+    for name, _, why in scenarios.WAITING:
+        print(f"--  {build}: {name}: not tried, {why}", flush=True)
     if broken := [l for l in server.lines if re.search(r"ERROR|panicked|crashed", l)]:
         sys.exit("\n".join(broken))
     print(f"ok  {build}: stopped after {server.stop():.1f} s", flush=True)

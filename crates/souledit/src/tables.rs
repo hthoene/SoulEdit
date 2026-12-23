@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use souledit_commands::Tables;
 use souledit_core::common::biome::BiomeTable;
-use souledit_core::common::state::{
-    DataVersion, Fact, StateId, StateInfo, StateTable, StateTableBuilder,
-};
+use souledit_core::common::state::{DataVersion, Fact, StateId, StateInfo, StateTableBuilder};
 use soulkit_server::sdk::abi::data::block_type_flag as flag;
 use soulkit_server::sdk::{BlockPos, Error, Key, Result, block_type, raw, registry_entries};
 use soulkit_server::sdk::{registry_tags, tag_entries};
@@ -15,27 +13,82 @@ const BLOCKS: &str = "minecraft:block";
 const BIOMES: &str = "minecraft:worldgen/biome";
 const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
 
-/// Asks the server for all names. Takes some ten milliseconds; the answer holds until data packs
-/// are reloaded.
+/// Asks the server for all names. Takes some ten milliseconds. The answer holds until data packs are
+/// reloaded; then only the tags change, see [`Tagging::again`].
 pub fn read() -> Result<Tables> {
     let entity_types = registry_entries("minecraft:entity_type")?;
-    Ok(Tables {
-        states: Arc::new(states()?),
-        biomes: Arc::new(biomes()?),
-        entity_types: entity_types.into_iter().map(Into::into).collect(),
-    })
+    let mut tagging = Tagging::new(
+        states()?,
+        BiomeTable::new(registry_entries(BIOMES)?),
+        entity_types.into_iter().map(Into::into).collect(),
+    )?;
+    while tagging.go_on()? {}
+    tagging.finish()
 }
 
-fn biomes() -> Result<BiomeTable> {
-    let mut table = BiomeTable::new(registry_entries(BIOMES)?);
-    for tag in registry_tags(BIOMES)? {
-        let entries = tag_entries(BIOMES, &tag)?;
-        table = table.with_tag(&tag, entries.iter().map(String::as_str));
+/// Tables whose tags are being read, one by one.
+#[derive(Debug)]
+pub struct Tagging {
+    states: StateTableBuilder,
+    biomes: BiomeTable,
+    entity_types: Arc<[Box<str>]>,
+    /// Those still to be read, each with its registry.
+    tags: Vec<(&'static str, String)>,
+}
+
+impl Tagging {
+    /// Reads the tags for the same names and numbers again: the server keeps its blocks, biomes and
+    /// kinds of entities until it stops.
+    pub fn again(old: &Tables) -> Result<Self> {
+        let biomes = BiomeTable::new(old.biomes.names().iter().cloned());
+        let entity_types = Arc::clone(&old.entity_types);
+        Self::new(old.states.without_tags(), biomes, entity_types)
     }
-    Ok(table)
+
+    fn new(
+        states: StateTableBuilder,
+        biomes: BiomeTable,
+        entity_types: Arc<[Box<str>]>,
+    ) -> Result<Self> {
+        let mut tags = Vec::new();
+        for registry in [BLOCKS, BIOMES] {
+            let names = registry_tags(registry)?;
+            tags.extend(names.into_iter().map(|name| (registry, name)));
+        }
+        Ok(Self {
+            states,
+            biomes,
+            entity_types,
+            tags,
+        })
+    }
+
+    /// Reads the next tag; `false` if there is none.
+    pub fn go_on(&mut self) -> Result<bool> {
+        let Some((registry, tag)) = self.tags.pop() else {
+            return Ok(false);
+        };
+        let entries = tag_entries(registry, &tag)?;
+        let names = entries.iter().map(String::as_str);
+        if registry == BLOCKS {
+            self.states.add_tag(&tag, names).map_err(failed)?;
+        } else {
+            self.biomes = std::mem::take(&mut self.biomes).with_tag(&tag, names);
+        }
+        Ok(true)
+    }
+
+    /// The tables with the tags read so far.
+    pub fn finish(self) -> Result<Tables> {
+        Ok(Tables {
+            states: Arc::new(self.states.finish().map_err(failed)?),
+            biomes: Arc::new(self.biomes),
+            entity_types: self.entity_types,
+        })
+    }
 }
 
-fn states() -> Result<StateTable> {
+fn states() -> Result<StateTableBuilder> {
     let mut version = 0;
     raw::data::game(&mut |game| version = game.data_version)?;
     let mut blocks = Vec::new();
@@ -80,12 +133,7 @@ fn states() -> Result<StateTable> {
             .add_block(&name, first, default, states)
             .map_err(failed)?;
     }
-    for tag in registry_tags(BLOCKS)? {
-        let entries = tag_entries(BLOCKS, &tag)?;
-        let names = entries.iter().map(String::as_str);
-        table.add_tag(&tag, names).map_err(failed)?;
-    }
-    table.finish().map_err(failed)
+    Ok(table)
 }
 
 fn failed(error: impl std::fmt::Display) -> Error {
