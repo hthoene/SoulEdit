@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use super::{BlockOperation, Reach};
-use crate::common::pos::{BlockBox, SectionPos};
+use super::{BlockOperation, Reach, is_sparse};
+use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::{Failure, Shared};
@@ -29,6 +29,11 @@ pub struct Fill {
 impl BlockOperation for Fill {
     fn bounds(&self) -> BlockBox {
         self.shape.bounds()
+    }
+
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        let chunks = self.shape.chunks()?;
+        is_sparse(&self.shape.bounds(), chunks.len()).then_some(chunks)
     }
 
     fn reach(&self) -> Reach {

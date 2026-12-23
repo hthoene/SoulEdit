@@ -1,5 +1,6 @@
 //! Patterns and masks as arguments.
 
+use souledit_core::common::biome::BiomeId;
 use souledit_core::mask::{self, MaskPlan};
 use souledit_core::parse::{self, Context, ParseError};
 use souledit_core::pattern::{self, Pattern};
@@ -17,6 +18,10 @@ pub struct BlockPattern;
 /// Which blocks: `stone`, `##wool`, `>grass_block`.
 #[derive(Clone, Copy, Debug)]
 pub struct BlockMask;
+
+/// A biome of the server: `plains`, `minecraft:desert`.
+#[derive(Clone, Copy, Debug)]
+pub struct OneBiome;
 
 /// The text of a pattern or mask that is read again at every click. Now it is only checked.
 #[derive(Clone, Copy, Debug)]
@@ -52,6 +57,29 @@ impl Kind for BlockMask {
 
     fn explain(&self) -> Message {
         Message::new("common.kind.mask")
+    }
+}
+
+impl Kind for OneBiome {
+    type Value = BiomeId;
+
+    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<BiomeId, Fault> {
+        let Some(context) = caller.context() else {
+            return Err(Fault::all(text, Message::new("common.starting")));
+        };
+        let biome = context.biomes.find(text);
+        biome.ok_or_else(|| Fault::all(text, Message::new("common.unknown-biome").arg(text)))
+    }
+
+    fn suggest(&self, caller: &dyn Caller, offers: &mut Offers<'_>) {
+        let names = caller.context().map(|context| context.biomes.names());
+        for name in names.into_iter().flatten() {
+            offers.add(name);
+        }
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("common.kind.biome")
     }
 }
 

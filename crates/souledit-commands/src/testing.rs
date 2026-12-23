@@ -12,9 +12,10 @@ use std::time::SystemTime;
 
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::BlockPos;
+use souledit_core::common::state::StateId;
 use souledit_core::common::testing::Rng;
 use souledit_core::mask::Mask;
-use souledit_core::op::Reach;
+use souledit_core::op::{Reach, TreePlanner, TreeSite};
 use souledit_core::parse::Context;
 use souledit_core::sim::states;
 use souledit_core::trace::Sight;
@@ -24,6 +25,7 @@ use crate::common::caller::{Caller, Tables, View, WorldName};
 use crate::common::config::Problem;
 use crate::common::message::{Content, Message};
 use crate::common::testing::{Somebody, folder, pick};
+use crate::mobs::{MobKind, MobKinds};
 use crate::session::Sender;
 use crate::{
     AREAS, About, Command, Host, NewEdit, NewReplay, Outcome, Registry, Root, State, commands, run,
@@ -36,6 +38,35 @@ pub fn tables() -> Tables {
         states: Arc::new(states()),
         biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
         entity_types: Arc::new([]),
+    }
+}
+
+/// Every tree is a log. There are oaks and the elms of a data pack.
+#[derive(Debug)]
+struct Poles;
+
+impl TreePlanner for Poles {
+    fn plan(&self, site: &TreeSite<'_>) -> Option<Vec<(BlockPos, StateId)>> {
+        let log = states().parse("oak_log").unwrap();
+        ["minecraft:oak", "mod:elm"]
+            .contains(&site.kind)
+            .then(|| vec![(site.at, log)])
+    }
+}
+
+/// Cows, bats, squids and zombies.
+#[derive(Debug)]
+struct Farm;
+
+impl MobKinds for Farm {
+    fn of(&self, id: &str) -> MobKind {
+        match id {
+            "minecraft:zombie" | "minecraft:vex" => MobKind::Monster,
+            "minecraft:cow" | "minecraft:wolf" => MobKind::Animal,
+            "minecraft:bat" => MobKind::Ambient,
+            "minecraft:squid" => MobKind::Water,
+            _ => MobKind::Other,
+        }
     }
 }
 
@@ -54,6 +85,8 @@ pub struct Server {
     pub held: Option<&'static str>,
     /// Where the view ends.
     pub sight: Option<Sight>,
+    /// Whether the sneak key is held.
+    pub sneaking: bool,
     /// How far the player looked last, and through a mask that reads so far.
     pub looked: Cell<Option<(u32, Reach)>>,
     /// The edits that commands have asked for.
@@ -80,6 +113,7 @@ impl Server {
             cancelled: Cell::new(None),
             held: None,
             sight: None,
+            sneaking: false,
             looked: Cell::new(None),
             edits: RefCell::default(),
             replays: RefCell::default(),
@@ -224,6 +258,18 @@ impl Host for Server {
 
     fn held(&self) -> Option<String> {
         self.held.map(str::to_owned)
+    }
+
+    fn is_sneaking(&self) -> bool {
+        self.sneaking
+    }
+
+    fn trees(&self) -> Option<Arc<dyn TreePlanner>> {
+        Some(Arc::new(Poles))
+    }
+
+    fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {
+        Some(Arc::new(Farm))
     }
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {

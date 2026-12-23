@@ -55,12 +55,14 @@ impl PlacementOperation for Crosses {
 
 #[test]
 fn things_reach_into_other_chunks_and_are_planned_once() {
-    let bounds = area([-40, 5, -20], [50, 60, 70]);
-    for (workers, seed) in [(1, 1), (8, 2), (8, 3)] {
+    let large = area([-40, 5, -20], [50, 60, 70]);
+    // So small that everything around it is read at once.
+    let small = area([-9, 20, 3], [20, 41, 30]);
+    for (workers, seed, bounds) in [(1, 1, large), (8, 2, large), (8, 3, large), (8, 4, small)] {
         let mut sim = Sim::new(workers, seed);
         let mut rng = Rng::new(7);
         for _ in 0..90 {
-            let [x, y, z] = [91, 56, 91].map(|size| rng.below(size).cast_signed());
+            let [x, y, z] = bounds.size().map(|size| rng.below(size).cast_signed());
             let at = bounds.min().offset([x, y, z]);
             sim.world.set_state(at, id("grass_block"));
         }

@@ -14,6 +14,8 @@
 - `//drawsel` shows the outline of your selection. Only you see it, and no client mod is needed.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
 - `/brush sphere`, `/brush cylinder` and `/brush smooth` bind a brush to the item in your hand; a right click works wherever you look, also while a huge edit runs. `/mask`, `/material`, `/size`, `/range` and `/tracemask` change the brush, `/brush none` removes it. Brushes are kept over a restart.
+- More brushes: `set` fills a shape, `surface`, `splatter` and `scatter` paint the ground, `raise`, `lower`, `gravity`, `erode`, `dilate`, `morph` and `blendball` shape terrain, `line` and `spline` draw from click to click, `forest` lets trees grow, `biome` sets the biome, `extinguish` puts out fires and `butcher` removes hostile mobs, others too with its flags.
+- `/undo` also takes back biomes set with the pattern `$<biome>`.
 - `//walls` and `//faces` set the sides of the selection, `//overlay` covers its surface. `//move` moves the selected blocks and `//stack` repeats them, with the contents of chests and the texts of signs.
 - `//smooth` evens out the terrain in the selection.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.

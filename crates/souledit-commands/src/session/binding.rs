@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::Captured;
+use souledit_core::common::pos::BlockPos;
 
 /// A brush on a kind of item. Its texts are read again at every click, so that each one has its
 /// own random choices and follows changed limits.
@@ -26,4 +27,23 @@ pub struct Binding {
     /// What was in the clipboard when it was bound, for brushes that paste it. As `captured`.
     #[serde(skip)]
     pub clipboard: Option<HeldClipboard>,
+    /// Where was clicked, for brushes that need several clicks.
+    #[serde(skip)]
+    pub points: Points,
+}
+
+/// Places in a world, in the order they were clicked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Points {
+    /// The id of the world.
+    pub world: String,
+    /// The blocks.
+    pub at: Vec<BlockPos>,
+}
+
+impl Points {
+    /// Those in a world; none if they lie in another one.
+    pub fn of(&self, world: &str) -> &[BlockPos] {
+        if self.world == world { &self.at } else { &[] }
+    }
 }

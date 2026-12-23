@@ -1,5 +1,6 @@
 //! Masks: which blocks an edit may change.
 
+mod fading;
 mod grammar;
 mod moved;
 pub mod named;
@@ -14,6 +15,7 @@ use crate::common::section::BlockSet;
 use crate::op::Reach;
 use crate::world::OldWorld;
 
+pub use fading::Fading;
 pub(crate) use grammar::mask;
 pub use grammar::{parse, parse_plan, suggest};
 pub use plan::MaskPlan;

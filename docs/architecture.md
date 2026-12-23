@@ -194,10 +194,10 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 |---|---|---|---|
 | **Block** | set, replace, walls, shapes, paste, generate, deform, the second half of move and stack | the new section for one section position | columns in sweep order, all in parallel |
 | **Column** | overlay, naturalize, smooth, snow, fall | the new column of a chunk from the top down | as Block; smoothing first needs only the heights of the neighbours |
-| **Search** | copy, count, the first half of move and stack, everything built on flood and box | after each step, which chunks it wants to see next | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
+| **Search** | copy, count, the first half of move and stack, everything built on flood | after each step, which chunks it wants to see next | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
 | - **Flood** | hollow, drain, fill, fixwater, deltree, fuzzy selection | which blocks of a section can be entered | a search from section to section with one bit per block; the result is a set of blocks that a Block operation then fills |
-| - **Box** | morph, blendball, small things of several passes | all new sections at once | a search that reads its box and computes it in one piece |
-| **Placement** | forests, trees, features, scatter, ore | the blocks of all things that start in a chunk, which may lie up to its `spread` beyond | as Column: the first worker that needs the things of a chunk computes them, the chunks around use them too, then they are dropped. Trees come from Soulshale's `plan_feature`, which works on a copy and thus in the background |
+| **Box** | morph, scatter, small things of several passes | all new sections at once | a Block operation that reads its whole box (`area`): the first worker computes all, the others take their section from it. So a brush click needs no tick more than others |
+| **Placement** | forests, trees, features, ore | the blocks of all things that start in a chunk, which may lie up to its `spread` beyond | as Column: the first worker that needs the things of a chunk computes them, the chunks around use them too, then they are dropped. Small ones read everything around at once, as Box does. Trees come from Soulshale's `plan_feature`, which works on a copy and thus in the background |
 
 **Reach** is part of the operation:
 
@@ -219,7 +219,7 @@ A reach can combine these, and says whether biomes are read and whether the sect
 
 **A search** holds its bounds against later edits like a Block operation, unless it changes nothing and says so (fuzzy selection). A flood asks for the chunks in the order it reaches them, so where a limit ends it does not depend on threads.
 
-**Several passes** (`morph`, `blendball`) run on a dense box in memory (`Operation::whole`); the radius limit keeps it small. `//smooth 20` needs no blocks between passes, only the heights of the columns within its reach.
+**Several passes** (`morph`) run on a dense box in memory (`Operation::whole`); the radius limit keeps it small. `//smooth 20` needs no blocks between passes, only the heights of the columns within its reach.
 
 ### 2.3 Section-wise evaluation
 

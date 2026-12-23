@@ -24,15 +24,14 @@ arguments! {
     }
 }
 
-pub const BRUSH: Brush = Brush {
-    command: binds(
+pub const BRUSH: Brush = Brush::new(
+    binds(
         &["sphere", "s"],
         "souledit.brush.sphere",
         "brush.sphere",
         Input::PARAMS,
     ),
-    uses_clipboard: false,
-    stroke: |given, call, target| {
+    |given, call, target| {
         let input = Input::read(given)?;
         let radius = checked_size(call, input.radius, RADIUS)?;
         let mut shape: Arc<dyn Shape> = Arc::new(Ellipsoid::new(target.at, [radius; 3]));
@@ -61,6 +60,6 @@ pub const BRUSH: Brush = Brush {
                 shared,
             }))
         };
-        Ok((region, operation))
+        Ok((region, operation).into())
     },
-};
+);

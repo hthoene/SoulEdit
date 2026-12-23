@@ -1,24 +1,39 @@
 //! Operations: what an edit computes. The engine decides when and where.
 
+mod blend;
+mod dense;
 mod entities;
 mod fall;
 mod fill;
 mod flood;
+mod forest;
+mod gravity;
+mod lift;
 mod masked;
+mod morph;
 mod overlay;
 mod placement;
 mod reach;
+mod removal;
+mod scatter;
 mod search;
 mod smooth;
 mod whole;
 
+pub use blend::Blend;
 pub use entities::{EntityOperation, Within};
 pub use fall::FallingFill;
 pub use fill::Fill;
 pub use flood::{Flood, Reached, Steps, Through};
+pub use forest::{Forest, TREE_AREA, TreePlanner, TreeSite};
+pub use gravity::Gravity;
+pub use lift::Lift;
+pub use morph::{Morph, Pass};
 pub use overlay::Overlay;
 pub use placement::{Placed, PlacementOperation};
 pub use reach::Reach;
+pub use removal::{EntityFilter, Removal};
+pub use scatter::Scatter;
 pub use search::{CHUNKS_AT_ONCE, SearchOperation, SearchStep};
 pub use smooth::{Smooth, natural_ground};
 pub use whole::{BoxOperation, NewSections};

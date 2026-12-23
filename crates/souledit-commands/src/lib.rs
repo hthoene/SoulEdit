@@ -11,6 +11,7 @@ pub mod common;
 pub mod edit;
 mod host;
 pub mod limits;
+pub mod mobs;
 pub mod outline;
 mod run;
 pub mod session;
@@ -18,6 +19,7 @@ pub mod settings;
 mod state;
 #[cfg(test)]
 mod testing;
+mod trees;
 
 mod brush;
 mod clipboard;
