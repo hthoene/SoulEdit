@@ -97,7 +97,7 @@ Files are read and written with `std::fs` in all three crates; it works natively
 | `common::exec::{native,wasm}` | the compile-time seam of section 5 |
 | `common::{tables,rights,protection,texts,placeholders}` | filling the `StateTable`; permissions; protection; texts; placeholders |
 | `world` | the only place that reads and writes the world |
-| `runtime` | starts and stops engine tasks, chunk requests, tickets |
+| `runtime` | one engine per world and the task that calls it, the order of each session's edits over all worlds; chunk requests and tickets follow with 6b |
 | `input` | commands, clicks, hotbar, joins, locale changes |
 | `outline` | display of the selection |
 
@@ -120,7 +120,7 @@ They stay in our three crates until a second plugin really needs them. To keep t
 | Seam | Between | Shape |
 |---|---|---|
 | `WorldAccess` | engine and adapter | trait with a generic parameter, used inside one slice: read and write the sections of a chunk with their blocks, block entities and biomes. Entities follow with 6b. |
-| `Executor` | engine and adapter | trait in `engine`, a type parameter of the engine: run a job, request a chunk, now, workers; the size of a piece is a constant |
+| `Executor` | engine and adapter | trait in `engine`, a type parameter of the engine: run a job, now, workers; the size of a piece is a constant |
 | `Operation` | commands and engine | what to compute, with its bounds and reach (2.2) |
 | `OldWorld` | engine and operations, masks, patterns | the world before the edit, asked by section |
 | `Shape`, `Mask`, `Pattern` | the areas and operations | one call per section (2.3) |
@@ -236,7 +236,7 @@ Neighbour masks shift bit sets: `>grass_block` is the set of grass blocks moved 
 
 ### 2.4 Writing and the time budget
 
-Facts **[M]**: 56 ns per changed block (16 sections of mixed blocks per call), 7 ns per unchanged one, 73 to 89 ns when light changes. With all follow-up on other threads (light, sending) a block costs 108 to 111 ns without players and 137 to 158 ns with one player watching. A single section per call costs 83 ns per block.
+Facts **[M]**: 52 to 56 ns per changed block (16 sections of mixed blocks per call), 7 ns per unchanged one, 73 to 95 ns when light changes. The follow-up on other threads (light, sending) costs **about as much again**: a block costs 108 to 111 ns in all without players and 137 to 158 ns with one player watching. A single section per call costs 83 ns per block.
 
 | Setting | Default | Reason |
 |---|---|---|
@@ -244,8 +244,11 @@ Facts **[M]**: 56 ns per changed block (16 sections of mixed blocks per call), 7
 | `engine.target-tick-ms` | 40 | Above this tick time the budget shrinks. |
 | `engine.min-budget-ms` | 1 | So that edits end even on an overloaded server. |
 
+They hold from the next start on, as `engine.workers` and `engine.memory-mb` do.
+
 - **The slice** is a task on the world's owner that runs every tick, only while that world has work.
-- **How much fits:** the engine knows the number of changes and block entities of every ready section. It keeps a running average of the cost and takes as many sections of one chunk into a call as fit into the rest of the budget, at least one. It can overshoot by one section, about 0.3 ms.
+- **How much fits:** the engine knows the number of changes and block entities of every ready section. It keeps a running average of the cost and takes as many sections of one chunk into a call as fit into the rest of the budget, at least one and at most 16. It can overshoot by one section, about 0.3 ms.
+- **Sending:** a call that changes 6,144 blocks or more is followed by `chunks::refresh`, so players get the chunk once instead of every block. Compressed, a changed block takes 2.2 bytes and a chunk of mixed ground 8 KiB; the server's work is the same **[M]**. Chunks of normal terrain are larger, hence not 4,096.
 - **Control:** if the last tick was above the target, the budget falls by 30 %; otherwise it rises by 0.25 ms per tick up to the maximum. The follow-up work shows up in the tick time and is thus covered.
 - **Order in a slice:** interactive edits first, then history reads, then bulk edits in turn between sessions, by cost and not by count. Bulk edits always get at least a quarter, so a crowd of brushes cannot stop them.
 - **Worlds** tick in parallel, so each has its own budget. Background workers are shared.
@@ -254,7 +257,7 @@ A chunk whose sections do not fit into one tick is finished in the next. Players
 
 **Decision: the section as the unit.** A whole chunk per call would be simpler and is the usual advice, but a full chunk of 24 sections costs 5.5 ms plus follow-up. With one brush and one such chunk in a tick the budget would be gone twice over.
 
-**What the budget means for speed:** 8 ms per tick are about 140,000 blocks per tick or 2.8 million per second. This is below the goal "like FastAsyncWorldEdit" for very large edits, and more threads on our side do not help. The cause is on Soulshale's side: a bulk write collects every changed position in a list and sends each block on its own. 16.8 million blocks meant 35 MB per player **[M]**. A fast path that swaps a section and sends it as a whole is therefore our most important request **[S3]**.
+**What the budget means for speed:** 8 ms per tick are 140,000 blocks per tick or 2.8 million per second, and with changing light 75,000 to 90,000 blocks or 1.5 to 1.8 million **[M]**. This is below the goal "like FastAsyncWorldEdit" for very large edits, and more threads on our side do not help. The cause is on Soulshale's side: a bulk write collects every changed position in a list and works off each block on its own. A fast path that swaps a section and sends it as a whole is therefore our most important request **[S3]**.
 
 ### 2.5 Brushes
 
@@ -279,8 +282,8 @@ flowchart LR
 Each world has a table of columns in use. An edit registers its columns, grown by its reach, when it starts. It gives a column back as soon as the column is written and no longer read.
 
 - An edit whose columns are free starts at once. Otherwise it waits only for the columns it shares, in order of arrival. A later edit never overtakes an earlier one on the same column, so there are no deadlocks: waiting always points to an earlier edit.
-- One exception: a brush may go first in columns that a running bulk edit has registered but of which it has read nothing yet. The bulk edit then reads the result, as if the brush had come before it. The brush takes all its columns at once or none, so this cannot block either.
-- Edits of one session run one after another, as the specification says. Interactive edits of a session wait for its own bulk edit.
+- One exception: a brush may go first in columns that a running bulk edit has registered but of which it has read nothing yet. The bulk edit then reads the result, as if the brush had come before it. The brush takes all its columns at once or none, so this cannot block either. The price: a brush at the front of a huge edit waits until that has passed all columns of the brush, up to 1.7 s where rows are 10 chunks long **[M]**. Next to the huge edit it does not wait.
+- Edits of one session run one after another, as the specification says, also when they are in different worlds. Interactive edits of a session wait for its own bulk edit.
 
 ### 2.7 Cancel, limits, errors, stop
 
@@ -316,7 +319,7 @@ flowchart LR
 
 - **Back pressure:** no permits, no further read. All queues between the stages lie inside the pool, so neither a slow disk nor a slow world can let one of them grow.
 - **Reading only as far ahead as needed:** the engine reads at most what it can write in the next 10 ticks. At 140,000 blocks per tick that is some 20 full columns, typically below 8 MiB.
-- **Cost of a column:** reserved with the worst case, 16 KiB per section for old and new content. Sections that have to wait are packed, always in the background and never on the world's thread, and the difference is returned at once. Usual terrain needs 4 bits per block, 2 KiB per section; a section of one state needs 32 bytes. What is computed right away is not packed at all.
+- **Cost of a column:** reserved with the worst case, 8 KiB per section for the old and as much for the new content. Not built yet, follows with 6b together with reading back from disk: sections that have to wait are packed, always in the background and never on the world's thread, and the difference is returned at once. Usual terrain needs 4 bits per block, 2 KiB per section; a section of one state needs 32 bytes. What is computed right away is not packed at all.
 - **Reading back from disk** happens only when the pool is full, that is for `//deform` and overlapping `//move` over tens of millions of blocks.
 - **How the bounds are chosen:** N2 runs T1, T2, T5 and a large `//move` with 32 to 512 MiB, read-ahead of 5 to 40 ticks and 64 to 1,024 held chunks. The default is the smallest value that is at most 2 % slower than the best one. The numbers here are starting values **[A]**.
 - **No blockade:** every running edit is guaranteed the few columns its reach needs at once. If that is not possible for one more edit, it waits instead of starting.
@@ -672,19 +675,19 @@ Reference: the machine of the measurements, empty flat or normal world, 20 ticks
 
 | | Target now | Derivation | With S3 |
 |---|---|---|---|
-| T1 `//set stone`, 10 million blocks, loaded chunks | 5 s | 10 M × 56 ns = 0.56 s, at 8 ms per tick 70 ticks = 3.5 s | 1.5 s **[A]** |
-| T2 the same with 100 million | 45 s | 35 s | 12 s **[A]** |
-| T3 tick time during T1 and T2 | average at most 14 ms more, p95 below 40 ms, no tick above 50 ms because of us | 8 ms plus half as follow-up | same |
+| T1 `//set stone`, 10 million blocks, loaded chunks | 5 s, with changing light 7 s | 10 M × 56 ns = 0.56 s, at 8 ms per tick 70 ticks = 3.5 s; with light 0.95 s, 6 s. **Measured: 3.4 s, with light 5.0 to 7.3 s [M]** | 1.5 s **[A]** |
+| T2 the same with 100 million | 45 s, with changing light 75 s | ten times T1. **Measured: 37 s, with light 71 s; at a load above 40 the budget shrinks and it took 61 to 119 s [M]** | 12 s **[A]** |
+| T3 tick time during T1 and T2 | average at most 17 ms more, p95 below 40 ms, no tick above 50 ms because of us | 8 ms and as much again as follow-up. **Measured: 14 to 17 ms more, p95 16 to 37 ms, up to 65 ms on the busiest machine; our part of a tick took at most 12 ms of CPU [M]** | same |
 | **T4 brush up to 30,000 blocks, nothing else running** | visible after at most 2 ticks | section 2.5 | same |
-| **T5 the same brush while T2 runs** | p95 at most 2 ticks, p99 at most 3 | brushes first, reserved worker | same |
+| **T5 the same brush while T2 runs** | p95 at most 2 ticks, p99 at most 3 | brushes first, reserved worker. **Reached next to the huge edit: median 44 ms, p95 95 ms, at most 131 ms [M]**; at its front see 2.6 | same |
 | T6 `//undo` of T1 | at most T1 | no compute | |
 | T7 to T7c come second: they may not cost speed in T1 to T6 | | | |
-| **T7 peak memory of the server process** during T1, above the value before | at most 64 MiB **[A]**, not reachable yet when light changes | about 8 MiB in the pool, buffers, changed chunks until they are saved. Today 16.8 million blocks peak at 137 to 209 MiB for the whole server, with light changes at 687 to 1072 MiB **[M]** | |
-| **T7b the same during T2, and T2 in unloaded chunks** | at most 128 MiB **[A]**, and not more for 200 million | bounded pool and held chunks | |
+| **T7 peak memory of the server process** during T1, above the value before | goal: at most 64 MiB **[A]**. What holds today: 5 MiB as long as no light changes, 180 to 420 MiB with changing light **[M]** | the buffers and the chunks being worked on. The rest is one record in the server per block whose light changes; the goal needs smaller ones in Soulshale | |
+| **T7b the same during T2, and T2 in unloaded chunks** | goal: at most 128 MiB **[A]**, and not more for 200 million. What holds today in loaded chunks: 7 MiB as long as no light changes, up to 2.6 GiB with changing light **[M]** | our own part is bounded and does not grow with the edit; the rest as for T7. Unloaded chunks follow with 6b | |
 | T7c memory of the plugin without work | at most 8 MiB, plus 16 KiB per player online **[A]** | 2.9 | |
 | T7d allocations in the core per section, after warm-up | 0 for block operations | reused buffers | 0 |
 | T8 without work | no task per tick, no event handler that allocates | | |
-| T9 network, 10 million blocks | recorded, no target | about 4 bytes per block and player, 0.8 with `chunks::refresh` after a write that replaces most of a chunk (before compression) **[M]** | below 0.2 **[A]** |
+| T9 network, 10 million blocks | recorded, no target | 2.2 bytes per block and player compressed; 5 to 8 KiB per chunk, 0.1 bytes per block, when whole chunks change, since those are sent once (2.4) **[M]** | the same |
 | T10 WASM | half of the native speed, no callback above 25 ms | code at 60 to 80 % of native | |
 
 Core, per thread **[A]**: full section with one block below 1 µs; `//replace` with a state mask below 2 µs per section; random mix below 8 ns per block; neighbour mask below 2 ns; simple expression below 40 ns; history record below 15 µs per section.
@@ -789,15 +792,14 @@ Brushes thus start directly after the first working edit, with nothing left to m
 
 ## 11. Open assumptions
 
-The figures marked **[M]** are CPU times of a busy machine.
+The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores); times per block are CPU times.
 
 | Assumption | Matters for | Confirmed by |
 |---|---|---|
-| The write cost of 56 ns and the follow-up of about half hold on a quiet machine and in normal terrain | budget, T1 to T3 | final measurements, N2 |
+| The write cost of 56 ns, with light up to 95 ns, and as much again as follow-up hold on a quiet machine and in normal terrain | budget, T1 to T3 | final measurements, N2 |
 | 8 ms budget and 40 ms target are good defaults | T3 | N2 with players |
 | The fast bulk write brings a factor of about 3 or more | T1, T2, T9 "with S3" | N3 |
 | Loading saved chunks from disk is fast enough for 64 requests in flight | edits outside the view distance | not measured; 6b |
-| `run_async` starts short jobs without a noticeable delay | compute, T4 | 6a. If not: own threads behind `exec/native.rs` |
 | One tree costs below 2 ms with a limited height | `//forest` | 6b |
 | The speed of the core per block or section (9.2) | T1, T4 | N1 and 9a |
 | All WASM figures; those measured are not usable yet | T10, defaults for WASM | 6c |
