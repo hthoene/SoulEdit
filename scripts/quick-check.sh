@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The check before every push: conventions, formatting and licences first, since they take a
-# moment, then clippy for both builds, then the tests of the crates the change can affect.
+# moment, then clippy for both builds beside the tests of the crates the change can affect.
 # Exits non-zero on failure. scripts/check.sh checks everything.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
@@ -16,8 +16,6 @@ tests() { [ $# = 0 ] || cargo test --locked "${@/#/--package=}"; }
 
 pids=()
 step "clippy for WASM" wasm clippy -- -D warnings & pids+=($!)
-{
-    step "clippy" cargo clippy --locked --workspace --all-targets -- -D warnings &&
-        step "tests of ${packages[*]:-nothing}" tests "${packages[@]}"
-} & pids+=($!)
+step "clippy" lint --workspace --all-targets & pids+=($!)
+step "tests of ${packages[*]:-nothing}" tests "${packages[@]}" & pids+=($!)
 all "${pids[@]}"
