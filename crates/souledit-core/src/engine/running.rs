@@ -129,8 +129,8 @@ pub(super) struct Running {
     pub loads: bool,
     /// Whether it cannot read on before the next slice, because a chunk is not there.
     waits_to_read: bool,
-    /// The same for writing, with the chunk.
-    waits_to_write: Option<ChunkPos>,
+    /// The same for writing the first one of `ready`.
+    waits_to_write: bool,
     /// Chunks that will not come.
     missing: HashSet<ChunkPos>,
 
@@ -247,7 +247,7 @@ impl Running {
             generate: edit.generate,
             loads: false,
             waits_to_read: false,
-            waits_to_write: None,
+            waits_to_write: false,
             missing: HashSet::new(),
             counted: 0,
             changed: 0,
@@ -342,14 +342,15 @@ impl Running {
     /// A new slice: chunks may have come. Some never will.
     pub fn try_again(&mut self, missing: &[Missing]) {
         self.waits_to_read = false;
-        self.waits_to_write = None;
+        self.waits_to_write = false;
         if self.loads {
             let ours = missing.iter().filter(|m| m.generate == self.generate);
             self.missing.extend(ours.map(|m| m.chunk));
         }
     }
 
-    /// Asks for up to `most` chunks that it needs next and that are not loaded.
+    /// Asks for up to `most` chunks that it needs next and that are not loaded. If one was unloaded
+    /// before it was written, those behind it are probably gone as well.
     pub fn request(&self, loading: &mut Loading, world: &mut impl WorldAccess, most: usize) {
         if self.end.is_some() || self.closing {
             return;
@@ -375,7 +376,11 @@ impl Running {
         let next = ahead.filter(|chunk| {
             !self.window.contains_key(chunk) && !self.missing.contains(chunk) && seen.insert(*chunk)
         });
-        let chunks = self.waits_to_write.into_iter().chain(next.take(most));
+        let to_write = self.ready.iter().filter(|_| self.waits_to_write);
+        let again = to_write
+            .map(|column| column.chunk)
+            .filter(|chunk| !self.missing.contains(chunk));
+        let chunks = again.chain(next).take(most);
         loading.request(world, chunks, self.generate);
     }
 
@@ -428,7 +433,7 @@ impl Running {
         {
             return Some(Step::Read);
         }
-        (self.waits_to_write.is_none() && !self.ready.is_empty()).then_some(Step::Write)
+        (!self.waits_to_write && !self.ready.is_empty()).then_some(Step::Write)
     }
 
     /// What reading these chunks and computing one takes.
@@ -948,7 +953,7 @@ impl Running {
         }
         if !self.missing.contains(&column.chunk) {
             self.loads = true;
-            self.waits_to_write = Some(column.chunk);
+            self.waits_to_write = true;
             self.ready.push_front(column);
             return Ok(());
         }
