@@ -11,9 +11,10 @@ use soulkit::command::spec::{Familiar, Roots, Slashes, all, roots};
 use soulkit::config::Current;
 use soulkit::files::Problem;
 
+use crate::schematic::Schematics;
 use crate::session::{Sessions, Slot};
 use crate::settings::{FILE, Settings};
-use crate::{COMMANDS, Handler, SoulEdit};
+use crate::{COMMANDS, Handler, Shelf, SoulEdit};
 
 /// Settings and sessions.
 #[derive(Debug)]
@@ -24,6 +25,8 @@ pub struct State {
     pub sessions: Sessions,
     /// The memory of all clipboards.
     pub clipboards: Arc<Memory>,
+    /// Who is at work on which schematic.
+    pub(crate) schematics: Arc<Schematics>,
 }
 
 impl State {
@@ -37,6 +40,7 @@ impl State {
         };
         let state = Self {
             clipboards: Arc::new(Memory::new(clipboard_bytes)),
+            schematics: Arc::default(),
             settings,
             sessions: Sessions::new(folder.join("sessions")),
             folder,
@@ -59,6 +63,11 @@ impl State {
         if self.clipboards.used() > self.clipboards.limit() / 2 {
             self.sessions.drop_absent_clipboards();
         }
+    }
+
+    /// The schematics as a sender with these permissions sees them.
+    pub fn shelf(&self, sender: Sender, may: impl Fn(&str) -> bool) -> Shelf {
+        Shelf::new(&self.folder, &self.settings().schematics, sender, may)
     }
 
     /// The folder with the texts an admin has changed.

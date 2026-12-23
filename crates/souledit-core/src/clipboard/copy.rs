@@ -95,7 +95,7 @@ impl Copying {
         let entities = content.block_entities.iter();
         let entities = entities.filter(|entity| matching.contains(entity.block));
         let entities: Vec<BlockEntity> = entities.cloned().collect();
-        builder.put(at, buffer, entities)?;
+        builder.put(at, buffer, entities, None)?;
         if builder.block_entities() > self.copy.max_block_entities {
             return Err(Missing::TooManyBlockEntities);
         }

@@ -144,7 +144,11 @@ impl Kind<SoulEdit> for OneBiome {
     }
 
     fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
-        let names = caller.own().as_ref().map(|context| context.biomes.names());
+        let names = caller
+            .own()
+            .context
+            .as_ref()
+            .map(|context| context.biomes.names());
         for name in names.into_iter().flatten() {
             offers.add(name);
         }
@@ -193,13 +197,13 @@ impl<K: Kind<SoulEdit>> Kind<SoulEdit> for Later<K> {
     type Value = String;
 
     fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<String, Fault> {
-        let context = caller.own().as_ref().map(before_click);
+        let context = caller.own().context.as_ref().map(before_click);
         match context {
             Some(own) => self.0.parse(
                 text,
                 &WithOwn {
                     caller,
-                    own: Some(own),
+                    own: own.into(),
                 },
             )?,
             None => self.0.parse(text, caller)?,
@@ -230,7 +234,7 @@ fn offer(
     offers: &mut Offers<'_>,
     suggest: fn(&str, &Context) -> parse::Suggestions,
 ) {
-    let Some(context) = caller.own().as_ref() else {
+    let Some(context) = caller.own().context.as_ref() else {
         return;
     };
     let found = suggest(offers.typed, context);

@@ -239,7 +239,7 @@ pub fn stroke(
     let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
     let caller = WithOwn {
         caller: call.host,
-        own: Some(context),
+        own: context.into(),
     };
     let stops = Kind::parse(&BlockMask, stops, &caller)?;
     let sight = call
@@ -247,7 +247,7 @@ pub fn stroke(
         .sight(range, &*stops.into_mask(&context_of(&caller)?.states))
         .filter(|sight| sight.is_hit || binding.range.is_some())
         .ok_or_else(|| Message::new("common.no-target").arg(range))?;
-    let Some(mut context) = caller.own else {
+    let Some(mut context) = caller.own.context else {
         return Ok(Outcome::nothing());
     };
     context.clicked = sight.state.or(context.clicked);
@@ -286,7 +286,7 @@ fn paint(
     context.area = BlockBox::new(at, at);
     let caller = WithOwn {
         caller: call.host,
-        own: Some(context),
+        own: context.into(),
     };
     let context = context_of(&caller)?;
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;

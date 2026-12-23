@@ -13,6 +13,7 @@ mod paste;
 mod tests;
 
 pub use content::{Clipboard, Content, ContentBuilder, Missing};
+pub(crate) use content::{Grid, PackedContent};
 pub use copies::Copies;
 pub use copy::Copy;
 pub use held::{Filter, HeldClipboard};

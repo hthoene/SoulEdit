@@ -135,6 +135,13 @@ impl Permit {
         self.bytes += bytes;
     }
 
+    /// Gives some of them back.
+    pub(crate) fn shrink(&mut self, bytes: usize) {
+        let bytes = bytes.min(self.bytes);
+        self.memory.used.fetch_sub(bytes, Relaxed);
+        self.bytes -= bytes;
+    }
+
     pub(crate) const fn bytes(&self) -> usize {
         self.bytes
     }
