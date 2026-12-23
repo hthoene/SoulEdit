@@ -5,7 +5,7 @@ use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
 
 use crate::common::args::{Ignored, Or, Required, arguments};
-use crate::common::blocks::{BlockMask, BlockPattern};
+use crate::blocks::{BlockMask, BlockPattern};
 use crate::common::message::Message;
 use crate::{Command, SenderKind};
 

@@ -1,11 +1,6 @@
 //! The raw calls of `soulshale.chunks`, all in this file, so that a safe wrapper of the SDK can
 //! take their place. Records hold pointers into slices that outlive the call.
 
-#![allow(
-    unsafe_code,
-    reason = "the server hands block entities over through a C callback"
-)]
-
 use std::ffi::c_void;
 use std::ptr;
 
@@ -100,6 +95,10 @@ pub fn read(
 
 /// The block entities of a loaded chunk as binary NBT.
 pub fn read_block_entities(ctx: &Ctx<'_>, world: WorldHandle, chunk: ChunkPos) -> Result<Vec<u8>> {
+    #[allow(
+        unsafe_code,
+        reason = "the server hands block entities over through a C callback"
+    )]
     unsafe extern "C" fn append(state: *mut c_void, bytes: Bytes) {
         // SAFETY: `state` is the vector below, which nothing else uses during the call; the
         // server lends the bytes for the time of this callback.

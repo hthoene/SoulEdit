@@ -4,7 +4,7 @@ use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
 
 use crate::common::args::{Required, arguments};
-use crate::common::blocks::BlockPattern;
+use crate::blocks::BlockPattern;
 use crate::{Command, SenderKind};
 
 arguments! {

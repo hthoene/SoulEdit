@@ -8,19 +8,30 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::testing::Rng;
 use souledit_core::parse::Context;
+use souledit_core::sim::states;
 
 use crate::common::args::{Reader, Role};
-use crate::common::caller::{Caller, View, WorldName};
+use crate::common::caller::{Caller, Tables, View, WorldName};
 use crate::common::config::Problem;
 use crate::common::message::{Content, Message};
-use crate::common::testing::{Somebody, folder, pick, tables};
+use crate::common::testing::{Somebody, folder, pick};
 use crate::session::Sender;
 use crate::{
     AREAS, About, Command, Host, NewEdit, Outcome, Registry, Root, State, commands, run, run_group,
 };
+
+/// A few blocks and biomes.
+pub fn tables() -> Tables {
+    Tables {
+        states: Arc::new(states()),
+        biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
+        entity_types: Arc::new([]),
+    }
+}
 
 /// A server with one sender: a player at 10, 64, -5 who looks south.
 pub struct Server {

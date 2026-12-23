@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use souledit_core::common::biome::BiomeTable;
+use souledit_core::common::context::Context;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateTable;
-use souledit_core::parse::Context;
 
 /// The sender of a command.
 pub trait Caller {

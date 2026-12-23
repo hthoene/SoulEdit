@@ -3,7 +3,6 @@
 //! Text keys are written without the plugin's name; it is added where texts are looked up.
 
 pub mod args;
-pub mod blocks;
 pub mod caller;
 pub mod config;
 pub mod direction;

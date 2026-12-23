@@ -5,13 +5,12 @@
 //! hand, the selection) is kept next to it as [`Captured`].
 
 mod block;
-mod context;
 mod error;
 mod named;
 mod reader;
 
+pub use crate::common::context::{BlockContent, Captured, Context, Held, Tile};
 pub use block::StateFilter;
-pub use context::{BlockContent, Captured, Context, Held, Tile};
 pub use error::{ParseError, ParseErrorKind, Text};
 pub use named::Named;
 pub(crate) use named::named;

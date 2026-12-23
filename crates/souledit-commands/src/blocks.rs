@@ -4,11 +4,11 @@ use souledit_core::mask::{self, MaskPlan};
 use souledit_core::parse::{self, Context, ParseError};
 use souledit_core::pattern::{self, Pattern};
 
-use super::caller::Caller;
-use super::fault::Fault;
-use super::kind::Kind;
-use super::message::Message;
-use super::suggest::Offers;
+use crate::common::caller::Caller;
+use crate::common::fault::Fault;
+use crate::common::kind::Kind;
+use crate::common::message::Message;
+use crate::common::suggest::Offers;
 
 /// What to put: `stone`, `70%stone,30%dirt`, `#existing`.
 #[derive(Clone, Copy, Debug)]
