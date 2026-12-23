@@ -12,6 +12,10 @@ publish.workspace = true
 # The simulated world and random input, for the tests of this and other crates.
 testing = []
 
+[dependencies]
+crc32fast.workspace = true
+lz4_flex.workspace = true
+
 [dev-dependencies]
 alloc-counter.workspace = true
 criterion.workspace = true
@@ -23,11 +27,19 @@ name = "section"
 harness = false
 
 [[bench]]
+name = "history"
+harness = false
+
+[[bench]]
 name = "pattern_mask"
 harness = false
 
 [[bench]]
 name = "expression"
+harness = false
+
+[[bench]]
+name = "shape"
 harness = false
 
 [lints]

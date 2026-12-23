@@ -150,7 +150,7 @@ Limits come from named groups in the configuration (`limits.default`, `limits.<n
 | `max-volume` | 50,000,000 | positions an edit may look at (volume of the selection or shape) |
 | `max-waiting` | 10 | edits of a session that wait behind the running one; more are refused |
 | `max-radius` | 256 | radii of generation and utility commands |
-| `max-brush-radius` | 15 | brush size; larger where a brush's own default is larger |
+| `max-brush-radius` | 6 | brush size; larger where a brush's own default is larger |
 | `max-iterations` | 20 | smoothing and morph passes |
 | `max-clipboard` | 50,000,000 | volume of a clipboard or a loaded schematic |
 | `max-entities` | 1,000 | entities an edit creates |
@@ -406,11 +406,12 @@ More than one of `-r`, `-o`, `-c` is an error.
 | `ellipsoid` | centre | sets the radius of each axis to the distance from the centre, never smaller than before | (dx/(rx+0.5))² + (dy/(ry+0.5))² + (dz/(rz+0.5))² ≤ 1 | common |
 | `sphere` | centre | radius = distance to the point, rounded up | as ellipsoid with equal radii | common |
 | `cyl` | centre, height of one block | x and z radii as for the ellipsoid; the height grows to include the point | the ellipse test on x and z, and y in the height range | common |
-| `convex` (`hull`, `polyhedron`) | starts over with the first point | adds a point | it lies in the convex hull of all points or touches it; fewer than four points, or points in one plane, count as that point, line or area | common |
+| `convex` (`hull`, `polyhedron`) | starts over with the first point | adds a point | it lies in the convex hull of all points or on its surface; points that span no body count as the point, line or area they span, one block thick without gaps | common |
 | `fuzzy[=<mask>]` | selects all connected blocks of the clicked kind (or matching the mask), up to `max-volume` | adds the connected blocks of another click | it was reached | rare |
 
 - The order of points is kept, because `//curve` and `//line` use it for `convex`.
-- An incomplete selection (one corner, a centre without radius) is an error for region commands. For `ellipsoid`, `sphere` and `cyl` a centre alone is a complete region of radius 0.
+- Where the edges of a `poly` cross, parts inside an even number of loops are outside.
+- An incomplete selection (one corner, fewer than three points of a `poly`) is an error for region commands. For `ellipsoid`, `sphere` and `cyl` a centre alone is a complete region of radius 0.
 - Points may lie above or below the world; edits skip those parts.
 
 ### 6.2 Commands
@@ -441,7 +442,7 @@ Selects the chunk the player is in, as a cuboid 256 blocks high: the section fro
 
 > **`//sel [shape] [-d]`** (`/;`, `//desel`, `//deselect`) · `souledit.selection.sel` · core · any · no undo
 
-Without a shape: clears the selection, keeps the shape. With one: switches and converts what can be converted (from any complete shape to its bounding box for `cuboid` and `extend`; from `cuboid` to the ellipsoid, cylinder or polygon that fills the box; otherwise empty). `-d` also makes it the player's default shape. An unknown shape lists all with one line each.
+Without a shape: clears the selection, keeps the shape. With one: switches and converts what can be converted (from any complete shape to its bounding box for `cuboid` and `extend`; from `cuboid` to the ellipsoid, cylinder or polygon that fills the box, its centre between two blocks where the box has an even size; otherwise empty). `-d` also makes it the player's default shape. An unknown shape lists all with one line each.
 
 > **`//expand <amount> [reverse] [directions=me]`**, **`//expand vert`** · `souledit.selection.expand` · core · any (console with a direction) · no undo
 
@@ -465,7 +466,7 @@ Shrinks a cuboid to the smallest box that contains every matching block of it. N
 
 > **`//size [-c]`** · `souledit.selection.size` · core · any · no undo
 
-Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
+Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box; estimated closely for an ellipsoid more than 1,000 blocks and a polygon more than 16,000 blocks wide, and for a `convex` whose bounding box touches more than 16,384 sections). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
 
 > **`//count <mask>`** · `souledit.selection.count` · common · world · no undo
 
@@ -477,7 +478,7 @@ Table of block kinds with number and percentage, most frequent first, then by na
 
 > **`//drawsel [on|off]`** · `souledit.selection.draw` · common · player · no undo
 
-Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points.
+Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points.
 
 Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; not generated chunks count as empty and are named in the message.
 
@@ -974,7 +975,7 @@ Takes back the last edits, newest first. Each position gets its content from bef
 
 > **`/redo [times=1] [player]`** · `souledit.history.redo`, `souledit.history.redo.others` · core · any · no undo
 
-Repeats edits taken back, with exactly the same content and the same rule for protected areas. The next edit of the player ends the possibility.
+Repeats edits taken back, with exactly the same content and the same rule for protected areas. Where something else had changed the edit's blocks before they were taken back, it brings back what the undo replaced, so that a chest filled in the meantime keeps its items. The next edit of the player ends the possibility.
 
 > **`/clearhistory [player]`** · `souledit.history.clear`, `souledit.history.clear.others` · common · any · not undoable
 
@@ -1101,11 +1102,12 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 | Difference | Reason |
 |---|---|
+| **`//redo` brings back what the undo replaced** (17), also where others had changed the blocks after the edit. | Loss of data: items put into a chest after the edit would be lost, or items taken out would come back a second time. |
 | **No neighbour updates by default** (2.6). As in FAWE, unlike WorldEdit. `side-effects.neighbors = true` or `//perf neighbors on` gives WorldEdit's behaviour. | Speed: an update per block would undo the gain of writing whole sections. |
 | **`//fast` works without history** (18). As in FAWE; in WorldEdit it switches side effects. `fast.mode = "side-effects"` gives WorldEdit's meaning. It ends with a relog. | Speed; the end with a relog prevents edits that cannot be undone by mistake. |
 | **History, clipboard and settings outlive logout and restart** for 14 days (2.5), and undo also covers entities, biomes, trees and `/butcher` (17). WorldEdit keeps a session for 10 minutes and cannot take back everything. | Loss of data. |
 | **Undo and redo leave out areas the player may not edit now** (17). The originals do not document what they do. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
-| **Default limits for everybody but operators** (2.9), among them 10 million changes, radius 256 and brush size 15. WorldEdit only limits brushes (6) and the points of a selection (20, as here) by default. All are settings. | Tick time, memory and disk of the server. 15 rather than 6, because FAWE's brushes start at sizes up to 10. |
+| **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
@@ -1123,6 +1125,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/brush clipboard -m`: pastes what matches, as `//paste`, not the opposite.
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
+- `//size` of very large round, polygonal and convex shapes: estimated, because counting would hold up the tick.
+- `convex` with points in one line or plane: one block thick, because hardly any block centre lies exactly on it.
 - `/unstuck`: the nearest free place above, not the highest of the column.
 - `//hollow 0`: the same as 1.
 - The pattern `=`: that its result is a number is documented, but not which one. We take the old block number, as `query` and `//generate` do.

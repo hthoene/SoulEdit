@@ -79,6 +79,8 @@ fn shown(value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::SystemTime;
+
     use crate::session::Sender;
     use crate::testing::Server;
 
@@ -102,6 +104,8 @@ mod tests {
             assert_eq!(server.type_line(line), [answer]);
         }
         server.sender = Sender::Console;
+        let slot = server.state.sessions.join(server.sender);
+        server.state.load_session(&slot, SystemTime::now()).unwrap();
         assert_eq!(server.type_line("//calc 4!"), ["4! = 24"]);
     }
 

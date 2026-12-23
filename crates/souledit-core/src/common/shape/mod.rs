@@ -1,9 +1,34 @@
-//! Shapes: which blocks lie inside.
+//! Shapes: which blocks lie inside, and how clicks make a selection of them.
+//!
+//! [`Shape`] answers for whole sections and is all an edit needs. [`Region`] adds what a player
+//! wants to know about a selection. [`Selection`] holds the clicked points and their changes; it
+//! makes a [`Region`] when one is asked for. A new kind of selection is a file here and its line
+//! in the list below.
+
+mod hull;
+mod outline;
+mod round;
+mod rows;
+mod selection;
+mod sides;
 
 use std::fmt::Debug;
 
 use super::pos::{BlockBox, SectionPos};
 use super::section::BlockSet;
+
+pub use convex::ConvexSelection;
+pub use cuboid::CuboidSelection;
+pub use cylinder::{Cylinder, CylinderSelection};
+pub use ellipsoid::{Ellipsoid, EllipsoidSelection};
+pub use extend::ExtendSelection;
+pub use fuzzy::{FoundBlocks, FuzzySelection};
+pub use hull::Hull;
+pub use outline::Line;
+pub use polygon::{Polygon, PolygonSelection};
+pub use selection::{Click, SelectionError};
+pub use sides::{Along, Sides};
+pub use sphere::SphereSelection;
 
 /// A set of blocks described by a rule instead of a list, asked section by section.
 pub trait Shape: Debug + Send + Sync {
@@ -15,13 +40,39 @@ pub trait Shape: Debug + Send + Sync {
     fn blocks_in(&self, section: SectionPos) -> BlockSet;
 }
 
-/// A cuboid is the simplest shape.
-impl Shape for BlockBox {
-    fn bounds(&self) -> BlockBox {
-        *self
-    }
+/// A shape somebody can select: it has a size and an outline.
+pub trait Region: Shape {
+    /// The number of blocks. Exact for usual sizes; where counting would take more than a few
+    /// milliseconds it is estimated closely.
+    fn volume(&self) -> u64;
 
-    fn blocks_in(&self, section: SectionPos) -> BlockSet {
-        BlockSet::from_box(section, self)
+    /// Lines that show the shape, at most a few hundred whatever its size.
+    fn outline(&self) -> Vec<Line>;
+
+    /// Whether it has more than `limit` blocks. Mostly answered from the bounds alone.
+    fn exceeds(&self, limit: u64) -> bool {
+        self.bounds().volume() > limit && self.volume() > limit
     }
 }
+
+selection::selections! {
+    /// A box between two corners.
+    Cuboid: cuboid::CuboidSelection = "cuboid", [];
+    /// A box that grows to include each further point.
+    Extend: extend::ExtendSelection = "extend", [];
+    /// A polygon seen from above, with a height range.
+    Polygon: polygon::PolygonSelection = "poly", [];
+    /// An ellipsoid around a centre.
+    Ellipsoid: ellipsoid::EllipsoidSelection = "ellipsoid", [];
+    /// A sphere around a centre.
+    Sphere: sphere::SphereSelection = "sphere", [];
+    /// An upright cylinder around a centre.
+    Cylinder: cylinder::CylinderSelection = "cyl", [];
+    /// The convex hull of any number of points.
+    Convex: convex::ConvexSelection = "convex", ["hull", "polyhedron"];
+    /// Connected blocks found from a clicked one.
+    Fuzzy: fuzzy::FuzzySelection = "fuzzy", [];
+}
+
+#[cfg(test)]
+mod tests;

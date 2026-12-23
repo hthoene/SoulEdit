@@ -1,7 +1,9 @@
 //! Operations: what an edit computes. The engine decides when and where.
 
+mod fill;
 mod reach;
 
+pub use fill::Fill;
 pub use reach::Reach;
 
 use std::fmt::Debug;

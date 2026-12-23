@@ -5,7 +5,6 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use crate::common::pos::ChunkPos;
 use crate::common::testing::Rng;
 use crate::engine::{Executor, Piece, Urgency};
 
@@ -24,7 +23,6 @@ pub struct SimExecutor<const SMALL_PIECES: bool = false> {
 struct State {
     rng: Rng,
     jobs: Vec<(Urgency, Box<dyn FnOnce() + Send>)>,
-    requested: Vec<ChunkPos>,
 }
 
 impl SimClock {
@@ -48,7 +46,6 @@ impl<const SMALL_PIECES: bool> SimExecutor<SMALL_PIECES> {
             state: RefCell::new(State {
                 rng: Rng::new(seed),
                 jobs: Vec::new(),
-                requested: Vec::new(),
             }),
         }
     }
@@ -73,11 +70,6 @@ impl<const SMALL_PIECES: bool> SimExecutor<SMALL_PIECES> {
     pub fn run_all(&self) {
         while self.run_one() {}
     }
-
-    /// The chunks requested since the last call, in order.
-    pub fn take_requests(&self) -> Vec<ChunkPos> {
-        std::mem::take(&mut self.state.borrow_mut().requested)
-    }
 }
 
 impl<const SMALL_PIECES: bool> Executor for SimExecutor<SMALL_PIECES> {
@@ -93,10 +85,6 @@ impl<const SMALL_PIECES: bool> Executor for SimExecutor<SMALL_PIECES> {
 
     fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static) {
         self.state.borrow_mut().jobs.push((urgency, Box::new(job)));
-    }
-
-    fn request_chunk(&self, chunk: ChunkPos) {
-        self.state.borrow_mut().requested.push(chunk);
     }
 
     fn now_ns(&self) -> u64 {

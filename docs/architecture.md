@@ -81,7 +81,7 @@ Files are read and written with `std::fs` in all three crates; it works natively
 | `expr` | expressions: text to operations in one pass, evaluation per block and per section, coordinate systems, failures of an edit |
 | `op` | operations: set, replace, smooth, move, hollow, … one file each |
 | `engine` | plan, window, sequencer, slice, budget, area locks, memory permits |
-| `history` | record format, writer, reader, index, pruning |
+| `history` | record format, storage, recorder of an edit, undo and redo as operation and recorder, list of edits, pruning |
 | `clipboard`, `format` | clipboard storage and transforms; one file per schematic format |
 | `sim` | a world in memory for tests, behind the feature `testing` |
 
@@ -124,6 +124,7 @@ They stay in our three crates until a second plugin really needs them. To keep t
 | `Operation` | commands and engine | what to compute, with its bounds and reach (2.2) |
 | `OldWorld` | engine and operations, masks, patterns | the world before the edit, asked by section |
 | `Shape`, `Mask`, `Pattern` | the areas and operations | one call per section (2.3) |
+| `Selection`, `Region` | sessions, commands and shapes | clicked points and their changes; a shape made from them, with volume and outline |
 | `Outcome` | commands and adapter | what a command wants: an edit, a query, a change of the session, a message, a teleport |
 | `Host` | commands and adapter | permissions, view, held item, online players, texts, protection |
 
@@ -356,20 +357,25 @@ flowchart LR
 plugins/souledit/sessions/<uuid>/
   session.json          settings, selection, bindings
   clipboard.sec         last clipboard, same record format as history
-  history/index.json    the list of edits and the position of undo; replaced as a whole
+  history/index         the list of edits and which are taken back; each change is appended
   history/000042.seh    one edit
+  history/spare         16 KiB that are given back when the disk is full
 ```
 
 An edit file is only ever appended to. All numbers are little-endian.
 
+The index saves looking through all files at the start. Appending costs the same however many edits there are, which matters with a brush. It may be lost: an edit it does not name is found and read again. The spare file leaves room to close and take back an edit that ended because the disk was full.
+
 | Record | Content |
 |---|---|
-| Header | magic number, format version, edit id (UUID), player, world, time, command, cause (edit, undo, redo), seed, data version of the game, box |
-| Palette | new block states and biomes as text; later records refer to them by number |
+| Info | edit id (UUID), player, time, seed, data version of the game, box, world, command |
+| Names | new block states and biomes as text; later records refer to them by number, in the order of the names |
 | Sections | chunk position; per section the changed positions, old and new content as palette and indices; block entities old and new; biomes old and new |
-| Correction | the real old content of a section that changed from outside in the meantime (3.2) |
+| True old, true new | what a section really held where the first record says otherwise (3.2, 3.3) |
 | Entities | added and removed ones with their full data |
-| Closing | number of changes, chunk columns touched, last written record, complete or not |
+| End | number of changes, complete or not, sections recorded but never written |
+
+The file starts with a magic number and the format version. The head of each record names its chunk and heights without compression, so a chunk is found without unpacking the others.
 
 Every record carries its length and a CRC-32 and is compressed on its own with LZ4.
 
@@ -377,7 +383,7 @@ With `//fast on` nothing is recorded, and the comparison of 3.2 is skipped too.
 
 **Decision: store old and new.** Redo has to repeat "exactly the same content", and undo must not depend on the present state of the world. New content is nearly free in the common case: `//set stone` is one palette entry per section.
 
-**Decision: LZ4 in pure Rust (`lz4_flex`), not zstd.** zstd would be smaller, but its usual crate is C code, which needs a second compiler for WASM and `unsafe` at the border. Expected size: about one byte per changed block in natural terrain **[A]**, so 10 to 100 large edits fit into the default of 1,024 MB per player.
+**Decision: LZ4 in pure Rust (`lz4_flex`), not zstd.** zstd would be smaller, but its usual crate is C code, which needs a second compiler for WASM and `unsafe` at the border. Measured with layered ground and ores: 0.14 bytes per changed block for `//set`, 0.3 for a random mix of four states, 1.4 for a sparse `//replace`. An edit of 10 million blocks takes 2 to 14 MB, so many of them fit into the default of 1,024 MB per player.
 
 **Decision: one file per edit instead of one large log or a database.** Pruning is deleting a file, a damaged file costs one edit, and nothing has to be rewritten.
 
@@ -406,8 +412,11 @@ The history must be on disk before the world changes, yet the old content must b
 
 ### 3.3 Undo, redo, crash, limits
 
-- **Undo** and **redo** are edits through the same stages 6 to 9, without compute, without masks and limits, but with the allowed area (6.7). They write whole contents, not differences, so repeating one is harmless. This also makes them safe against a crash halfway: running `//undo` again finishes the job.
-- **After a crash** a file without closing record is recognised at the start. A torn record at the end is cut off. The records may name sections that were never written; undoing them writes what is there already.
+- **Undo** and **redo** are edits of the engine: an operation that reads its blocks from the file, and a recorder. They have no limits and no mask but the allowed area (6.7). They write whole contents, not differences, so repeating one is harmless.
+- **What an undo replaces is what the redo brings back, and the other way round.** Computing compares the world with what the edit had left. Where something else is there now, its content is added to the file as the true new (undo) or true old (redo) content before the world changes. A chest filled after the edit thus returns with its items on redo, and one emptied after an undo does not come back full with the next undo.
+- **Ended early:** a further `//undo` finishes an undo that was cancelled or hit by a crash. A redo that ended early counts as an edit that ended early: `//undo` takes back what it did. Both remember that some positions are in their final state already and leave the record of those alone. The same mark serves positions that were left out.
+- **A damaged file** is found before the first block changes, because the whole file is checked first. The edit is refused as a whole, and the next `//undo` goes on with the one before it.
+- **After a crash** a file without closing record is recognised at the start. A torn record at the end is cut off. The records may name sections that were never written; undoing them writes what is there already. After a cancelled edit the closing record names them, and undo leaves them alone.
 - **Entities** are removed first on undo and put back after the blocks.
 - **Limits:** after each edit the oldest ones are deleted beyond `max-history-days` and `max-history-mb`. If the running edit alone exceeds the limit, it stops as incomplete.
 - **Another game version:** states are looked up by name. If the data version is older and a name is unknown, the undo is refused with a clear message. With **[S8]** the data could be upgraded.
@@ -785,7 +794,6 @@ The figures marked **[M]** are CPU times of a busy machine.
 | `run_async` starts short jobs without a noticeable delay | compute, T4 | 6a. If not: own threads behind `exec/native.rs` |
 | One tree costs below 2 ms with a limited height | `//forest` | 6b |
 | The speed of the core per block or section (9.2) | T1, T4 | N1 and 9a |
-| History takes about one byte per changed block | limits | 7 |
 | All WASM figures; those measured are not usable yet | T10, defaults for WASM | 6c |
 | Memory figures of 2.9 and T7: tables, sessions, and what a chunk costs in the server | T7, defaults | N1, N2 |
 | Chunks can be unloaded quickly after writing | T7b | 6b |
