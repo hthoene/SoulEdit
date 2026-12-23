@@ -182,6 +182,7 @@ impl Player {
                     say(&format!("blocks {} {}", same.len(), same[0]));
                 }
             }
+            Ok(From::AddEntity(new)) => say(&format!("entity {}", new.entity_type)),
             Ok(From::LevelChunkWithLight(chunk)) => say(&format!("chunk {} {}", chunk.x, chunk.z)),
             Ok(From::Disconnect(why)) => {
                 say(&format!("kicked {why:?}"));

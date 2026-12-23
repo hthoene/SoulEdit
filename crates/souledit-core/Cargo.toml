@@ -14,6 +14,7 @@ testing = ["soulkit/testing"]
 
 [dependencies]
 crc32fast.workspace = true
+flate2.workspace = true
 lz4_flex.workspace = true
 soulkit.workspace = true
 

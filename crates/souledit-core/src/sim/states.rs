@@ -96,6 +96,7 @@ pub fn states() -> StateTable {
             &[("axis", &["y", "x", "z"])],
         ),
         ("minecraft:fire", &[], &[]),
+        ("minecraft:structure_void", &[], &[]),
         ("minecraft:pumpkin", &[Solid, FullCube], &[]),
         (
             "minecraft:carved_pumpkin",
@@ -129,7 +130,7 @@ pub fn states() -> StateTable {
         ("minecraft:coarse_dirt", &[Solid, FullCube], &[]),
         ("minecraft:mud", &[Solid], &[]),
     ];
-    let mut builder = StateTableBuilder::new(DataVersion(1));
+    let mut builder = StateTableBuilder::new(DataVersion(4000));
     let mut first = 0;
     for (name, facts, properties) in blocks {
         let states = block_states(name, facts, properties);

@@ -21,7 +21,7 @@ pub const COMMAND: Command = Command::with(&["tracemask", "targetmask"], "souled
         if let Some(text) = &mask {
             let caller = WithOwn {
                 caller: call.host,
-                own: Some(before_click(call.context()?)),
+                own: before_click(call.context()?).into(),
             };
             if !can_stop_view(Kind::parse(&BlockMask, text, &caller)?.reach()) {
                 return Err(Message::new("brush.tracemask.too-far").into());

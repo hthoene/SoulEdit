@@ -500,6 +500,22 @@ Shows the outline of the selection to this player only, for every shape and size
 
 Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; not generated chunks count as empty and are named in the message.
 
+### 6.3 For other plugins
+
+Another plugin on the same server can read and set the selection of a player, without waiting. A selection is one line of text, its parts separated by one space:
+
+| Text | Means |
+|---|---|
+| `cuboid <world> x,y,z x,y,z` | a box between two corners: those of `cuboid` in the order of the clicks, of `extend` the lowest and the highest |
+| `poly2d <world> min-y max-y x,z x,z x,z ...` | a polygon with 3 to 4096 corners |
+| `other <kind>` | a selection of another shape, by the name `//sel` has for it; it can only be read |
+| nothing | nothing is selected, or something is still missing |
+
+Worlds are named by their ids. Spaces, control characters and `%` in a name stand as in URLs (`%20`).
+
+- **Reading:** the placeholder `souledit_selection` for the player answers with the selection in the world their commands work in, `souledit_world` with the id of the world chosen with `//world`, or with nothing. Both always answer while SoulEdit runs.
+- **Setting:** the plugin event `souledit:select`. Its data is the UUID of the player, a space and the text of the selection; without a text the selection is cleared. SoulEdit sets it at once and marks the event as cancelled, which here means "done". It stays unmarked, and nothing changes, if the player is not in the game, the world is not loaded or the text is not one of those above. `max-points` does not count here. The player gets no message from SoulEdit; the outline follows.
+
 **The engine provides:** exact, fast "is this block inside" and "rows inside this chunk section" for each shape; reading any number of chunks off the tick; a client-only outline.
 
 ## 7. Region commands
@@ -638,7 +654,9 @@ A clipboard also has to fit into the memory for all clipboards (`clipboard.memor
 
 ## 9. Schematics
 
-Files lie in `plugins/souledit/schematics/` (`schematics.folder`), with `schematics.per-player = true` in a folder per player. Names may contain subfolders, letters, digits, `_`, `-`, `.` and spaces; `..`, absolute paths, links that lead out of the folder (unless `schematics.allow-symlinks = true`) and names reserved by an operating system are errors. Without an extension the format's is added. Reading and writing runs off the tick. `/schem` is also called `/schematic`.
+Files lie in `plugins/souledit/schematics/` (`schematics.folder`), with `schematics.per-player = true` in a folder per player, named by the UUID. Whoever has `souledit.schematic.others` reaches the folders of others with their UUID before the name; the console sees the whole folder. Names may contain up to seven subfolders and every character but control characters and `< > : " \ | ? *`; names with spaces stand in quotes. `..`, absolute paths, spaces at the ends, a dot at the end and names reserved by an operating system are errors, and so are links on the way to a file unless `schematics.allow-symlinks = true`. Without the format's extension it is added, so that only schematics can be reached. Reading and writing runs off the tick, one file per player at a time. `/schem` is also called `/schematic`.
+
+A file belongs to the player who has saved it; `owners.json` in the same folder keeps that. Replacing, moving or deleting files of others, also those an admin has put there, needs `souledit.schematic.overwrite`. In their own folder everything belongs to the player. `max-schematics` and `max-schematic-mb` count the files a player has saved.
 
 | Format | Read | Write | Extension |
 |---|---|---|---|
@@ -650,19 +668,19 @@ Files lie in `plugins/souledit/schematics/` (`schematics.folder`), with `schemat
 
 > **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
 
-Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner.
+Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one.
 
 > **`/schem save <name> [format=sponge.3] [-f]`** · `souledit.schematic.save` · core · any · no undo
 
-Saves the clipboard with its rotation applied. An existing file is an error unless `-f` is given, which needs `souledit.schematic.overwrite` for files of others. Written to a temporary file first, so that no half file remains.
+Saves the clipboard with its rotation applied. An existing file is an error unless `-f` is given, which needs `souledit.schematic.overwrite` for files of others. Written to a temporary file first, so that no half file remains. A `//copy` that still waits or runs is saved once it is over. Blocks outside the copied shape are `structure_void` in the Sponge formats and missing in structures; a structure keeps no origin, so it is pasted from its lowest corner, and no biomes, which the message says.
 
 > **`/schem list [folder|filter] [-d] [-n] [-p <page>]`** (`all`, `ls`) · `souledit.schematic.list` · core · any · no undo
 
-Names, sizes and formats, folders first, by name; `-d` oldest first, `-n` newest first. A click on a line fills in the load command.
+Names, sizes and formats, folders first, by name; `-d` oldest first, `-n` newest first. A text that is no folder lists all files, also in subfolders, with it in their name. The format is that of the extension. A click on a line fills in the load command.
 
 > **`/schem delete <name>`** (`d`) · `souledit.schematic.delete` · common · any · not undoable
 
-Deletes the file.
+Deletes the file and names it.
 
 > **`/schem formats`** (`listformats`, `f`) · `souledit.schematic.formats` · common · any · no undo
 
@@ -670,7 +688,9 @@ Lists the formats of the table above with their names and what each keeps (entit
 
 > **`/schem move <folder>`** · `souledit.schematic.move` · rare · any · not undoable
 
-Moves the file the clipboard was loaded from to another subfolder. Never overwrites. A clipboard that does not come from a file: error.
+Moves the file the clipboard was loaded from to another subfolder, `.` being the outermost one. Never overwrites. A clipboard that does not come from a file: error.
+
+**So far:** entities are left out, and the message says how many (they come with the clipboard's). Files of an older version of the game are loaded only if nothing in them has changed since, otherwise refused with what has changed; `.schematic` and `.litematic` files are recognised and refused.
 
 **The engine provides:** upgrading block states, block entities and entities of older data versions; states as text, since numeric ids are only valid for one run of the server.
 
@@ -1146,6 +1166,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
+| **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
 | **Mistakes show the typed line with the faulty place marked** (2.10), in the colours the game uses for that. WorldEdit names the argument in yellow and gold instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
 | **One colour for all titles of results and one for those of the help** (2.10), the line beside them as long as the English text needs. Lines about colours in WorldEdit that fit no kind, such as the gray titles of `/we version`, follow the kind. | Colours are settings by kind of message; only the server knows the length in the player's language. |
@@ -1233,7 +1254,7 @@ The recommendations hold for the first version.
 | `souledit.limit.<group>`, `souledit.limit.unrestricted` | limits of a group, none at all |
 | `souledit.history.undo.others`, `.redo.others`, `.clear.others`, `.list.others` | the history of others |
 | `souledit.cancel.others` | cancelling edits of others |
-| `souledit.schematic.overwrite`, `souledit.schematic.others` | overwriting others' files; access to others' folders with `schematics.per-player` |
+| `souledit.schematic.overwrite`, `souledit.schematic.others` | overwriting, moving and deleting others' files; access to others' folders with `schematics.per-player` |
 | `souledit.tool.cycler.any`, `souledit.superpickaxe.bedrock` | exceptions of these tools |
 | `souledit.bypass.regions` | edits, undo and redo outside the area a protection plugin allows |
 

@@ -1,6 +1,13 @@
 //! Writes a line per tick to `ticks` in its folder: the time (µs since 1970), the number of the
 //! tick, the length of the tick before (ns), and what the world's thread has used so far of a
 //! processor and has waited for one (ns).
+//!
+//! It is also the other plugin that asks SoulEdit for selections and sets them, with a command for
+//! operators:
+//!
+//! - `/probe read <player>` answers `read: <souledit_selection>|<souledit_world>`
+//! - `/probe select <player> [text]` answers `selected: true` if SoulEdit has done it. What is not
+//!   a player's name goes into the request as it is.
 
 use std::fs::File;
 use std::io::Write as _;
@@ -8,12 +15,43 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use soulshale_plugin::prelude::*;
+use soulshale_plugin::services::placeholder;
 use soulshale_plugin::{Concurrent, Owner, data_dir, error, raw, scheduler, server};
 
 struct Probe;
 
 impl ConcurrentPlugin for Probe {
-    fn load(_: &mut Load<Self, Concurrent>) -> Result<Self> {
+    fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
+        let select = load.event_kind("souledit:select")?;
+        let read = Command::literal("read").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let player = Player::find(given.string("line").unwrap_or_default())?;
+                let ask = |what| placeholder("souledit", what, Some(player.uuid()));
+                let answer = |found: Option<String>| found.unwrap_or("nobody answers".to_owned());
+                let (selection, world) = (answer(ask("selection")?), answer(ask("world")?));
+                given.reply(&Text::plain(format!("read: {selection}|{world}")))?;
+                Ok(1)
+            }),
+        );
+        let set = Command::literal("select").then(
+            Command::argument("line", ArgType::GreedyString).executes(move |_, ctx, given| {
+                let line = given.string("line").unwrap_or_default();
+                let (name, text) = line.split_once(' ').unwrap_or((line, ""));
+                let request = match Player::find(name) {
+                    Ok(player) => format!("{:032x} {text}", player.uuid().to_u128()),
+                    Err(_) => line.to_owned(),
+                };
+                let done = ctx.fire(select, request.as_bytes())?;
+                given.reply(&Text::plain(format!("selected: {done}")))?;
+                Ok(1)
+            }),
+        );
+        load.command(
+            Command::literal("probe")
+                .requires_level(2)
+                .then(read)
+                .then(set),
+        )?;
         Ok(Self)
     }
 
