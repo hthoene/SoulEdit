@@ -69,12 +69,6 @@ impl Call<'_> {
             .ok_or_else(|| Message::new("common.needs-world"))
     }
 
-    /// What the patterns and masks of the command refer to.
-    pub fn context(&self) -> Result<&Context, Message> {
-        let context = self.host.context();
-        context.ok_or_else(|| Message::new("common.starting"))
-    }
-
     /// Whom a command is about: the player it names, which needs a permission of its own, or the
     /// sender.
     pub fn whose(&self, name: Option<String>, permission: &str) -> Result<Sender, Failure> {
@@ -86,6 +80,12 @@ impl Call<'_> {
         }
         let player = self.host.player(&name);
         Ok(player.ok_or_else(|| Fault::all(&name, Message::new("common.no-player")))?)
+    }
+
+    /// What the patterns and masks of the command refer to.
+    pub fn context(&self) -> Result<&Context, Message> {
+        let context = self.host.context();
+        context.ok_or_else(|| Message::new("common.starting"))
     }
 
     /// Lets a command go on only after `//confirm`. `why` says what is about to happen.
