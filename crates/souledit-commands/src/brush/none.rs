@@ -18,5 +18,4 @@ pub const COMMAND: Command = Command::with(&["none", "unbind"], "souledit.brush.
     })
 .within(&super::GROUP)
 .text("brush.none")
-.player()
-.familiar(&["none"]);
+.player();

@@ -27,6 +27,8 @@ pub struct Ray {
 pub struct Sight {
     /// The block.
     pub at: BlockPos,
+    /// The one the view passes right before it, on the side that is looked at.
+    pub before: BlockPos,
     /// Its state; `None` above and below the world.
     pub state: Option<StateId>,
     /// Whether it matches the mask. Otherwise it is only the end of the range.
@@ -53,13 +55,16 @@ pub fn trace(
     };
     let mut blocks = Walk::new(ray).peekable();
     let mut end = blocks.next();
+    let mut before = end;
     while let Some(first) = blocks.peek().copied() {
         let at = first.section();
         let mut passed = Vec::with_capacity(48);
         while let Some(block) = blocks.next_if(|block| block.section() == at) {
             passed.push(block);
         }
+        let entered = end;
         end = passed.last().copied();
+        before = passed.iter().rev().nth(1).copied().or(entered);
         if !world.heights().contains(&at.y) {
             continue;
         }
@@ -69,10 +74,15 @@ pub fn trace(
         }
         let mut set: BlockSet = passed.iter().map(|block| block.index()).collect();
         mask.retain(at, &near, &mut set);
-        if let Some(&at) = passed.iter().find(|block| set.contains(block.index())) {
-            let state = near.state(at);
-            let is_hit = true;
-            return Ok(Some(Sight { at, state, is_hit }));
+        if let Some(place) = passed.iter().position(|block| set.contains(block.index())) {
+            let at = passed[place];
+            let last = place.checked_sub(1).map(|place| passed[place]);
+            return Ok(Some(Sight {
+                at,
+                before: last.or(entered).unwrap_or(at),
+                state: near.state(at),
+                is_hit: true,
+            }));
         }
     }
     let Some(at) = end else {
@@ -86,6 +96,7 @@ pub fn trace(
     }
     Ok(Some(Sight {
         at,
+        before: before.unwrap_or(at),
         state: near.state(at),
         is_hit: false,
     }))
@@ -255,6 +266,9 @@ mod tests {
                 (at != own && world.state(at) == Some(wool)).then_some(at)
             });
             assert_eq!(sight.is_hit.then_some(sight.at), slow, "{ray:?}");
+            let (at, before) = (sight.at, sight.before);
+            let apart = [at.x - before.x, at.y - before.y, at.z - before.z].map(i32::abs);
+            assert_eq!(apart.iter().sum::<i32>(), 1, "{sight:?}");
             hits += u32::from(sight.is_hit);
         }
         assert!(hits > 50);
@@ -295,6 +309,7 @@ mod tests {
         let end = |at, state| {
             Some(Sight {
                 at,
+                before: at.offset([-1, 0, 0]),
                 state,
                 is_hit: false,
             })

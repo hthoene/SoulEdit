@@ -18,6 +18,7 @@ fn server(name: &str) -> Server {
     server.held = Some(STICK);
     server.sight = Some(Sight {
         at: BlockPos::new(8, 40, 8),
+        before: BlockPos::new(8, 40, 8).offset([0, 1, 0]),
         state: Some(states().parse("stone").unwrap()),
         is_hit: true,
     });

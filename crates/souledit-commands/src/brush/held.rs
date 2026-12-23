@@ -3,8 +3,8 @@
 use soulkit::command;
 use soulkit::message::Message;
 
-use crate::session::Binding;
-use crate::{Answer, Call, Failure, Outcome, Registry};
+use crate::session::{Binding, Session};
+use crate::{Answer, Call, Failure, Outcome, Registry, tool};
 
 use super::{names_clipboard, try_out};
 
@@ -14,11 +14,18 @@ pub fn item(call: &Call<'_>) -> Result<String, Message> {
     held.ok_or_else(|| Message::new("brush.empty-hand"))
 }
 
-/// The item in the hand if a brush can be bound to it.
+/// Whether an item is one of the wands and works as one.
+fn is_wand(call: &Call<'_>, item: &str) -> bool {
+    let wands = &call.settings.wand;
+    let off = |session: &Session| (session.selections.wand_off, session.navigation_off);
+    let (wand_off, navigation_off) = call.session.with(off);
+    (item == wands.item && !wand_off) || (item == wands.navigation_item && !navigation_off)
+}
+
+/// The item in the hand if a brush or tool can be bound to it.
 pub fn free(call: &Call<'_>) -> Result<String, Message> {
     let item = item(call)?;
-    let wands = &call.settings.wand;
-    if item == wands.item || item == wands.navigation_item {
+    if is_wand(call, &item) {
         return Err(Message::new("brush.wand").arg(item));
     }
     if !call.settings.brush.allow_blocks && call.host.ids(Registry::Blocks).contains(&item) {
@@ -37,6 +44,8 @@ pub fn change(
     let bound = call
         .session
         .with(|session| session.bindings.get(&item).cloned());
+    // A tool has none of these settings.
+    let bound = bound.filter(|bound| tool::named(&bound.brush).is_none());
     let mut binding = bound.ok_or_else(|| Message::new("brush.none-held"))?;
     change(&mut binding)?;
     // The fault is at a place in the line of the brush, not in what was typed now.

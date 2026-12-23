@@ -37,8 +37,13 @@ pub struct Session {
     pub world: Option<String>,
     /// What is selected in each world.
     pub selections: Selections,
-    /// The brushes, by the ids of the items they are bound to.
+    /// The brushes and tools, by the ids of the items they are bound to.
     pub bindings: BTreeMap<String, Binding>,
+    /// Whether the item of the wand to move with works like any other.
+    pub navigation_off: bool,
+    /// The super pickaxe.
+    #[serde(skip)]
+    pub pickaxe: Pickaxe,
     /// The command that waits for `//confirm`.
     #[serde(skip)]
     pub waiting: Option<Waiting>,
@@ -52,6 +57,11 @@ impl Session {
     /// the session begins.
     pub const fn clipboard(&self) -> Option<&HeldClipboard> {
         self.clipboard.as_ref()
+    }
+
+    /// Whether clicks with items other than the wands can do something.
+    pub fn expects_clicks(&self) -> bool {
+        self.pickaxe.is_on || !self.bindings.is_empty()
     }
 
     /// Replaces the clipboard. Edits that use the old one keep it.
@@ -107,6 +117,37 @@ pub enum Anchor {
     World,
     /// The place where `/placement here` was typed.
     Here([i32; 3]),
+}
+
+/// What a left click with a pickaxe does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pickaxe {
+    /// Whether it does so now.
+    pub is_on: bool,
+    /// What breaks.
+    pub mode: PickaxeMode,
+}
+
+/// What a super pickaxe breaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PickaxeMode {
+    /// The block.
+    #[default]
+    Single,
+    /// All blocks of its kind in a cube that reaches so far.
+    Area(u32),
+    /// Only the connected ones among those within this distance.
+    Recursive(u32),
+}
+
+impl PickaxeMode {
+    /// How far it reaches.
+    pub const fn range(self) -> Option<u32> {
+        match self {
+            Self::Single => None,
+            Self::Area(range) | Self::Recursive(range) => Some(range),
+        }
+    }
 }
 
 /// A command that waits for `//confirm`.

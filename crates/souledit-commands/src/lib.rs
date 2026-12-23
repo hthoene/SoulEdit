@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod blocks;
+mod click;
 pub mod edit;
 mod host;
 pub mod limits;
@@ -26,14 +27,19 @@ mod clipboard;
 mod expression;
 mod general;
 pub mod history;
+mod navigation;
+mod pickaxe;
 mod region;
 mod selection;
+mod tool;
 mod utility;
 
+pub use click::{Click, Taker, click, taker};
 pub use host::{
-    Answer, Failure, Host, Job, NewEdit, NewReplay, Outcome, Recording, Registry, Tables, Tell,
+    Answer, Failure, Host, Job, Look, NewEdit, NewReplay, Outcome, Recording, Registry, Tables,
+    Tell,
 };
-pub use run::{Call, click, is_bound, is_wand_on, run, use_brush};
+pub use run::{Call, run};
 pub use state::State;
 
 use souledit_core::common::context::Context;
@@ -75,8 +81,11 @@ pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
     clipboard::COMMANDS,
     general::COMMANDS,
     history::COMMANDS,
+    navigation::COMMANDS,
+    pickaxe::COMMANDS,
     region::COMMANDS,
     selection::COMMANDS,
+    tool::COMMANDS,
     utility::COMMANDS,
 ];
 

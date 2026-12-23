@@ -223,6 +223,7 @@ fn brushes_crowd_around_the_front_of_edits_and_all_come_to_an_end() {
                 limit: (rng.below(3) == 0).then(|| u64::from(rng.below(30_000))),
                 generate: true,
                 allowed: None,
+                breaker: None,
                 recorder: Some(Box::new(TestRecorder {
                     log,
                     fail_after: usize::MAX,
@@ -256,6 +257,7 @@ fn a_limit_holds_where_a_brush_had_chunks_computed_out_of_turn() {
             limit: Some(25_000),
             generate: true,
             allowed: None,
+            breaker: None,
             recorder: None,
         });
         for _ in 0..start {

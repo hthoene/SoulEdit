@@ -1,0 +1,191 @@
+//! What clicks with an item do: brushes, tools, the two wands and the super pickaxe.
+
+use std::sync::Arc;
+
+use souledit_core::common::pos::BlockPos;
+use souledit_core::common::state::{Direction, Fact};
+use souledit_core::mask::MaskPlan;
+use souledit_core::trace::Sight;
+use soulkit::command;
+use soulkit::message::{Message, Tone};
+
+use crate::brush::{self, Brush};
+use crate::run::{explain, prepare};
+use crate::session::{Binding, Sender, Which};
+use crate::tool::{self, Tool};
+use crate::{Answer, Call, Failure, Host, Outcome, State, navigation, pickaxe, selection};
+
+/// A click of a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Click {
+    /// Whether it is a left click; otherwise a right one.
+    pub is_left: bool,
+    /// The block within reach that was hit, and on which side.
+    pub on: Option<(BlockPos, Direction)>,
+}
+
+/// What a click belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taker {
+    /// The brush or tool the item is bound to.
+    Bound,
+    /// The wand that selects.
+    Wand(Which, BlockPos),
+    /// The wand to move with.
+    Navigation,
+    /// The super pickaxe.
+    Pickaxe(BlockPos),
+}
+
+/// Finds out what a click with an item belongs to; `None` if the game shall handle it as always.
+pub fn taker(
+    item: &str,
+    click: Click,
+    sender: Sender,
+    state: &State,
+    host: &dyn Host,
+) -> Option<Taker> {
+    let session = state.sessions.get(sender);
+    if !session.is_ready() {
+        return None;
+    }
+    let (is_bound, has_wand, has_navigation, pickaxe) = session.with(|session| {
+        (
+            session.bindings.contains_key(item),
+            !session.selections.wand_off,
+            !session.navigation_off,
+            session.pickaxe,
+        )
+    });
+    if is_bound {
+        return Some(Taker::Bound);
+    }
+    let settings = state.settings();
+    if has_wand && item == settings.wand.item {
+        let (at, _) = click.on?;
+        let which = if click.is_left {
+            Which::First
+        } else {
+            Which::Second
+        };
+        return host
+            .may(selection::WAND.permission)
+            .then_some(Taker::Wand(which, at));
+    }
+    if has_navigation && item == settings.wand.navigation_item {
+        return host
+            .may(navigation::wand_permission(click.is_left))
+            .then_some(Taker::Navigation);
+    }
+    let (at, _) = click.on.filter(|_| click.is_left && pickaxe.is_on)?;
+    let is_ours = item.ends_with("_pickaxe") && host.may(pickaxe::command(pickaxe.mode).permission);
+    is_ours.then_some(Taker::Pickaxe(at))
+}
+
+/// Does what a click with an item shall do.
+pub fn click(
+    taker: Taker,
+    item: &str,
+    click: Click,
+    sender: Sender,
+    state: &Arc<State>,
+    host: &dyn Host,
+) -> Outcome {
+    match taker {
+        Taker::Bound => use_bound(item, click, sender, state, host),
+        Taker::Wand(which, at) => prepare(&selection::WAND, "", sender, state, host)
+            .and_then(|call| selection::click(&call, which, at))
+            .unwrap_or_else(|failure| explain(&selection::WAND, "", failure)),
+        Taker::Navigation => {
+            // The wand has permissions of its own, so the command's is not asked for.
+            let command = navigation::wand_command(click.is_left);
+            let range = state.settings().wand.navigation_range;
+            above_the_hotbar(
+                Call::new(command, "", sender, state, host)
+                    .and_then(|call| navigation::click(&call, click.is_left, range)),
+            )
+        }
+        Taker::Pickaxe(at) => {
+            let mode = state
+                .sessions
+                .get(sender)
+                .with(|session| session.pickaxe.mode);
+            let range = mode
+                .range()
+                .map_or(String::new(), |range| range.to_string());
+            above_the_hotbar(
+                prepare(pickaxe::command(mode), &range, sender, state, host)
+                    .and_then(|call| pickaxe::strike(&call, mode, at)),
+            )
+        }
+    }
+}
+
+/// What an item is bound to.
+enum Bound {
+    Brush(&'static Brush),
+    Tool(&'static Tool),
+}
+
+fn use_bound(
+    item: &str,
+    click: Click,
+    sender: Sender,
+    state: &Arc<State>,
+    host: &dyn Host,
+) -> Outcome {
+    let session = state.sessions.get(sender);
+    let Some(binding) = session.with(|session| session.bindings.get(item).cloned()) else {
+        return Outcome::nothing();
+    };
+    let brush = brush::named(&binding.brush).map(Bound::Brush);
+    let Some(bound) = brush.or_else(|| tool::named(&binding.brush).map(Bound::Tool)) else {
+        return hint(Message::new("brush.gone").arg(binding.brush));
+    };
+    let command = match bound {
+        // Brushes only have a right click.
+        Bound::Brush(_) if click.is_left => return Outcome::nothing(),
+        Bound::Brush(brush) => &brush.command,
+        Bound::Tool(tool) => &tool.command,
+    };
+    if !host.may(command.permission) {
+        return hint(Message::new(match bound {
+            Bound::Brush(_) => "brush.not-allowed",
+            Bound::Tool(_) => "tool.not-allowed",
+        }));
+    }
+    let act = |call: Call<'_>, binding: &Binding| match bound {
+        Bound::Brush(brush) => brush::stroke(&call, brush, binding, item),
+        Bound::Tool(tool) => tool::apply(&call, tool, binding, item, click),
+    };
+    above_the_hotbar(
+        prepare(command, &binding.line, sender, state, host).and_then(|call| act(call, &binding)),
+    )
+}
+
+fn hint(what: Message) -> Outcome {
+    Outcome::Hint(what.tone(Tone::Error))
+}
+
+/// Tells what went wrong with a click where it does not fill the chat.
+fn above_the_hotbar(answer: Answer) -> Outcome {
+    match answer {
+        Ok(outcome) => outcome,
+        Err(Failure::Wrong(command::Failure::Typed(fault))) => hint(fault.what),
+        Err(Failure::Wrong(command::Failure::Refused(what))) => hint(what),
+        // A click asks for no confirmation.
+        Err(_) => Outcome::nothing(),
+    }
+}
+
+impl Call<'_> {
+    /// The first block that is not air where the player looks.
+    pub fn sight(&self, range: u32) -> Result<Sight, Message> {
+        let states = &self.context()?.states;
+        let blocks = states.all_but(states.with_fact(Fact::Air));
+        let mask = MaskPlan::states(blocks).into_mask(states);
+        let sight = self.host.sight(range, &*mask);
+        let sight = sight.filter(|sight| sight.is_hit);
+        sight.ok_or_else(|| Message::new("common.no-target").arg(range))
+    }
+}

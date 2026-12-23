@@ -128,6 +128,7 @@ fn a_brush_and_a_huge_edit_that_met_are_taken_back_in_any_order() {
                 limit: None,
                 generate: true,
                 allowed: None,
+                breaker: None,
                 recorder: Some(recorder),
             });
             sim.engine.read_interactive(&mut sim.world);

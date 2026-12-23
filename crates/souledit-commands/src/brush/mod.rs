@@ -1,7 +1,7 @@
 //! Brushes: edits where a player looks, with a click of an item. A new brush is one file here and
 //! its name in the first list below.
 
-mod held;
+pub mod held;
 mod points;
 mod shape;
 #[cfg(test)]
@@ -161,24 +161,37 @@ fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
     let item = held::free(call)?;
     let pastes = named(brush).is_some_and(|brush| brush.uses_clipboard);
     let clipboard = || call.session.with(|session| session.clipboard().cloned());
-    let captured = &call.context()?.captured;
-    // A clipboard may be large, so only brushes that need it keep it.
-    let tile = captured.clipboard.clone();
     let binding = Binding {
-        brush: brush.to_owned(),
-        line: call.line.to_owned(),
-        captured: Some(Captured {
-            clipboard: tile.filter(|_| names_clipboard(call.line)),
-            ..captured.clone()
-        }),
         clipboard: pastes.then(clipboard).flatten(),
-        ..Binding::default()
+        ..binding(call, brush)?
     };
     try_out(call, &binding)?;
     let done = Message::new("brush.bound").arg(brush).arg(item.clone());
     call.session
         .change(|session| session.bindings.insert(item, binding));
     Ok(Outcome::reply(done))
+}
+
+/// What was typed, bound to the brush or tool `name`, with what it refers to.
+pub fn binding(call: &Call<'_>, name: &str) -> Result<Binding, Message> {
+    let captured = &call.context()?.captured;
+    // A clipboard may be large, so only what needs it keeps it.
+    let tile = captured.clipboard.clone();
+    Ok(Binding {
+        brush: name.to_owned(),
+        line: call.line.to_owned(),
+        captured: Some(Captured {
+            clipboard: tile.filter(|_| names_clipboard(call.line)),
+            ..captured.clone()
+        }),
+        ..Binding::default()
+    })
+}
+
+/// Whether so many clicks wait for the edit of an earlier one that more are dropped.
+pub fn is_busy(call: &Call<'_>) -> bool {
+    let limit = usize::try_from(call.limits().get(Limit::Waiting)).unwrap_or(usize::MAX);
+    call.host.waiting(call.sender) >= limit.min(MOST_WAITING)
 }
 
 /// Whether a pattern or mask in a text can refer to the clipboard.
@@ -208,14 +221,12 @@ pub fn stroke(
     binding: &Binding,
     item: &str,
 ) -> Result<Outcome, Failure> {
-    let nothing = || Ok(Outcome::Reply(Vec::new()));
     if brush.uses_points && call.host.is_sneaking() {
         points::remember(call, item, Points::default());
         return Ok(Outcome::Hint(Message::new("brush.points.forgotten")));
     }
-    let limit = usize::try_from(call.limits().get(Limit::Waiting)).unwrap_or(usize::MAX);
-    if call.host.waiting(call.sender) >= limit.min(MOST_WAITING) {
-        return nothing();
+    if is_busy(call) {
+        return Ok(Outcome::nothing());
     }
     let world = call.host.world();
     let world = world.ok_or_else(|| Message::new("common.players-only"))?;
@@ -237,7 +248,7 @@ pub fn stroke(
         .filter(|sight| sight.is_hit || binding.range.is_some())
         .ok_or_else(|| Message::new("common.no-target").arg(range))?;
     let Some(mut context) = caller.own else {
-        return nothing();
+        return Ok(Outcome::nothing());
     };
     context.clicked = sight.state.or(context.clicked);
     let stroked = paint(call, brush, binding, (sight.at, world.clone()), context)?;
@@ -260,7 +271,7 @@ pub fn stroke(
             }))
         }
         (None, Some(told)) => Ok(Outcome::Hint(told)),
-        (None, None) => nothing(),
+        (None, None) => Ok(Outcome::nothing()),
     }
 }
 
