@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use souledit_core::common::context::Context;
 use souledit_core::common::pos::BlockPos;
 
 use crate::common::args::Reader;
@@ -64,6 +65,12 @@ impl Call<'_> {
         chosen
             .or_else(|| self.host.world())
             .ok_or_else(|| Message::new("common.needs-world"))
+    }
+
+    /// What the patterns and masks of the command refer to.
+    pub fn context(&self) -> Result<&Context, Message> {
+        let context = self.host.context();
+        context.ok_or_else(|| Message::new("common.starting"))
     }
 
     /// Lets a command go on only after `//confirm`. `why` says what is about to happen.

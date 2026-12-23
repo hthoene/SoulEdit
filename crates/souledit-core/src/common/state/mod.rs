@@ -2,10 +2,12 @@
 //! states turn and mirror.
 
 mod id;
+mod old_numbers;
 mod table;
 mod turn;
 
 pub use id::{StateId, StateSet};
+pub use old_numbers::OldNumbers;
 pub use table::{
     Block, BlockId, DataVersion, Fact, Property, StateError, StateInfo, StateTable,
     StateTableBuilder, TableError,

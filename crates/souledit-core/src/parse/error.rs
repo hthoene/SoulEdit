@@ -1,10 +1,12 @@
 //! What can be wrong in the text of a pattern or mask.
 
+use crate::common::shared::Text;
 use std::fmt;
 use std::ops::Range;
 
 use super::{Held, MAX_DISTANCE};
 use crate::common::nbt::SnbtErrorKind;
+use crate::expr::ExprErrorKind;
 
 /// Why a text is no pattern or mask, and where.
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +97,8 @@ pub enum ParseErrorKind {
     DataTooLarge,
     /// The data is no SNBT.
     Snbt(SnbtErrorKind),
+    /// The expression has a mistake.
+    Expression(ExprErrorKind),
     /// Only signs, player heads and spawners take text behind `|`.
     NoText(String),
     /// More lines than the block takes.
@@ -107,15 +111,6 @@ pub enum ParseErrorKind {
     NoSelection,
     /// Only makes sense with a tool or brush, which clicks a block.
     NoClickedBlock,
-}
-
-/// A text of the language files with what stands for its `%s`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Text {
-    /// The key without the plugin's name.
-    pub key: &'static str,
-    /// What the `%s` stand for: names, numbers and typed text.
-    pub args: Vec<String>,
 }
 
 impl ParseErrorKind {
@@ -178,6 +173,7 @@ impl ParseErrorKind {
             Self::NoBlockEntity(name) => ("pattern-mask.error.no-block-entity", vec![name.clone()]),
             Self::DataTooLarge => ("pattern-mask.error.data-too-large", vec![]),
             Self::Snbt(kind) => snbt_text(*kind),
+            Self::Expression(kind) => return kind.text(),
             Self::NoText(name) => ("pattern-mask.error.no-text", vec![name.clone()]),
             Self::TooManyLines(lines) => {
                 ("pattern-mask.error.too-many-lines", vec![lines.to_string()])

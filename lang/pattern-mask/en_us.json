@@ -58,6 +58,7 @@
   "souledit.pattern-mask.mask.biome": "Blocks in a biome",
   "souledit.pattern-mask.mask.with-state": "Blocks with a state value, or without such a state; with ^= only those that have it",
   "souledit.pattern-mask.mask.random": "A random share of the blocks",
+  "souledit.pattern-mask.mask.expression": "Blocks for which a formula over x, y and z is above 0",
   "souledit.pattern-mask.pattern.existing": "The block that is there",
   "souledit.pattern-mask.pattern.any-state": "A block in a random state",
   "souledit.pattern-mask.pattern.apply": "Another kind of block or another state value, the rest stays",
@@ -67,5 +68,6 @@
   "souledit.pattern-mask.pattern.offset": "What a pattern gives some blocks further on",
   "souledit.pattern-mask.pattern.spread": "What a pattern gives at a random place nearby",
   "souledit.pattern-mask.pattern.linear": "The blocks in turn",
-  "souledit.pattern-mask.pattern.linear3d": "The blocks in diagonal stripes"
+  "souledit.pattern-mask.pattern.linear3d": "The blocks in diagonal stripes",
+  "souledit.pattern-mask.pattern.expression": "The block with the old number that a formula over x, y and z gives"
 }

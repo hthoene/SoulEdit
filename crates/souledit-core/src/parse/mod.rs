@@ -10,8 +10,9 @@ mod named;
 mod reader;
 
 pub use crate::common::context::{BlockContent, Captured, Context, Held, Tile};
+pub use crate::common::shared::Text;
 pub use block::StateFilter;
-pub use error::{ParseError, ParseErrorKind, Text};
+pub use error::{ParseError, ParseErrorKind};
 pub use named::Named;
 pub(crate) use named::named;
 pub use reader::{Reader, Suggestions, Word};

@@ -78,7 +78,7 @@ Files are read and written with `std::fs` in all three crates; it works natively
 | `common::nbt` | binary NBT with limits on depth and size, SNBT |
 | `parse` | what the grammars of masks and patterns share: reader, errors with their place, suggestions, the context of an edit |
 | `mask`, `pattern` | grammar, compiled form, one file per named mask and pattern |
-| `expr` | parser, checker, evaluator |
+| `expr` | expressions: text to operations in one pass, evaluation per block and per section, coordinate systems, failures of an edit |
 | `op` | operations: set, replace, smooth, move, hollow, … one file each |
 | `engine` | plan, window, sequencer, slice, budget, area locks, memory permits |
 | `history` | record format, storage, recorder of an edit, undo and redo as operation and recorder, list of edits, pruning |

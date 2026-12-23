@@ -35,6 +35,10 @@ name = "pattern_mask"
 harness = false
 
 [[bench]]
+name = "expression"
+harness = false
+
+[[bench]]
 name = "shape"
 harness = false
 

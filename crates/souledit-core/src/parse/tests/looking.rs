@@ -207,6 +207,18 @@ const MASKS: &[(&str, Matches)] = &[
     ("#offset[0][40][0][>[dirt]]", |w, t, p| {
         is(w, t, p.offset([0, 39, 0]), "dirt")
     }),
+    ("=x^2+(z-1)^2<=50", |_, _, p| {
+        p.x * p.x + (p.z - 1) * (p.z - 1) <= 50
+    }),
+    ("=y%3==1&&z>2,stone&dirt,=(y < 9)", |w, t, p| {
+        let one = p.y % 3 == 1 && p.z > 2 || is(w, t, p, "stone");
+        one && (is(w, t, p, "dirt") || p.y < 9)
+    }),
+    ("#offset[0][3][0][=y>20]", |_, _, p| p.y > 17),
+    ("=queryRel(0,1,0,1,0) !=query(x-1,y,z,3,0)", |w, t, p| {
+        let above = is(w, t, p.offset([0, 1, 0]), "stone");
+        above && !is(w, t, p.offset([-1, 0, 0]), "dirt")
+    }),
     ("#id", |w, t, p| is(w, t, p, "spruce_stairs")),
     ("#iddata", |w, t, p| {
         is(w, t, p, "spruce_stairs[facing=west,half=bottom")
@@ -336,6 +348,18 @@ const PATTERNS: &[(&str, Gives)] = &[
     ("#l3d[stone,dirt,sand][2][1][0.5]", |_, _, p| {
         let stripe = p.x.div_euclid(2) + p.y + p.z * 2;
         ["stone", "dirt", "sand"][usize::try_from(stripe.rem_euclid(3)).unwrap()].into()
+    }),
+    ("=data=14;y<20?1:y<30?35:-1", |w, t, p| match p.y {
+        ..20 => "stone".into(),
+        20..30 => "red_wool".into(),
+        _ => old(w, t, p),
+    }),
+    ("=x>3?17:300", |w, t, p| {
+        if p.x > 3 {
+            "oak_log[axis=y]".into()
+        } else {
+            old(w, t, p)
+        }
     }),
     ("#clipboard@[1,0,-4]", |w, t, p| {
         let place = [p.x + 2, p.y - 1, p.z + 6];
