@@ -10,7 +10,9 @@ use crate::world::Entity;
 /// in this order. Players are never among them, and those that ride others belong to them.
 ///
 /// Those to be removed go before the blocks change, so that no painting falls off its wall; those
-/// to be added come once all blocks are there.
+/// to be added come once all blocks are there. If the edit begins with a search, it comes after
+/// the entities are removed, or between finding and removing them if
+/// [`waits_for_search`](Self::waits_for_search).
 pub trait EntityOperation: Debug + Send {
     /// Where it looks for entities before anything changes.
     fn within(&self) -> Within {
@@ -22,9 +24,20 @@ pub trait EntityOperation: Debug + Send {
         drop(entities);
     }
 
+    /// Whether the search decides if entities are removed. It gets those that were
+    /// [found](Self::found) then, because these are called before it.
+    fn waits_for_search(&self) -> bool {
+        false
+    }
+
     /// The entities to be removed. They are found by their ids; those that are gone by now are
     /// left out.
     fn removed(&mut self) -> Result<Vec<Entity>, RecordError>;
+
+    /// Takes those that were removed, as they were at that moment. Not called if there are none.
+    fn went(&mut self, entities: Vec<Entity>) {
+        drop(entities);
+    }
 
     /// The entities to be added. One whose id is in the world already is left out.
     fn added(&mut self) -> Result<Vec<Entity>, RecordError>;

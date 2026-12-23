@@ -15,7 +15,7 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::Urgency;
-use souledit_core::op::{EntityOperation, Operation};
+use souledit_core::op::{EntityOperation, Operation, Within};
 use soulkit::command::Kind;
 use soulkit::command::caller::WithOwn;
 use soulkit::message::Message;
@@ -259,10 +259,12 @@ pub fn stroke(
     match (stroked.edit, stroked.told) {
         (Some((region, operation)), _) => {
             let edit = call.click_edit(region, operation);
-            let urgency = match stroked.entities {
+            let entities = stroked.entities.as_ref();
+            let urgency = if entities.is_some_and(|all| all.within() != Within::Nowhere) {
                 // Those of a few chunks, however high.
-                Some(_) => Urgency::Interactive,
-                None => edit.urgency,
+                Urgency::Interactive
+            } else {
+                edit.urgency
             };
             Ok(Outcome::Edit(NewEdit {
                 entities: stroked.entities,

@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use souledit_core::clipboard::{Clipboard, Copy, HeldClipboard, Missing};
+use souledit_core::clipboard::{Clipboard, Content, Copy, HeldClipboard, Missing};
 use souledit_core::engine::Summary;
 use souledit_core::mask::MaskPlan;
 use souledit_core::pattern::Pattern;
 use soulkit::message::{Message, Tone};
 
-use super::{air, not_yet};
+use super::{air, refused};
 use crate::edit::{self, Region, grouped};
 use crate::limits::Limit;
 use crate::session::Slot;
@@ -21,9 +21,9 @@ pub struct Order {
     pub mask: Option<MaskPlan>,
     /// What takes the place of the copied blocks, for a cut.
     pub cut: Option<Box<dyn Pattern>>,
-    /// Whether `-e` was typed.
+    /// Whether entities go along.
     pub entities: bool,
-    /// Whether `-b` was typed.
+    /// Whether biomes go along.
     pub biomes: bool,
 }
 
@@ -71,13 +71,9 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
     let air = air(states)?;
     let origin = call.host.position().unwrap_or_else(|| bounds.min());
     let old = call.session.with(|session| session.clipboard().cloned());
-    let old_content = old.as_ref().and_then(|old| old.clipboard.content().ok());
-    let spare = old_content.map_or(0, souledit_core::clipboard::Content::bytes);
-    let max_block_entities = limits.get(Limit::BlockEntities);
     let is_cut = order.cut.is_some();
 
     call.may_wait(call.sender)?;
-    call.state.make_room_for_clipboard();
     let new = Arc::new(Clipboard::new(bounds, origin));
     let copy = Copy {
         clipboard: Arc::clone(&new),
@@ -86,12 +82,15 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
         air,
         cut: order.cut,
         copies: None,
-        memory: Arc::clone(&call.state.clipboards),
-        spare,
-        max_block_entities,
+        biomes: order.biomes,
+        entities: order.entities.then(|| limits.get(Limit::Entities)),
+        room: call.state.room_for_clipboard(&call.session),
+        max_block_entities: limits.get(Limit::BlockEntities),
         shared: Arc::clone(&context.shared),
     };
-    let mut edit = call.new_edit(region, copy.into_operation());
+    let (operation, entities) = copy.into_operation();
+    let mut edit = call.new_edit(region, operation);
+    edit.entities = entities;
     if !is_cut {
         edit.recording = None;
         edit.generate = false;
@@ -104,19 +103,36 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
     let (outside, is_recorded) = (edit.outside, !is_cut || edit.recording.is_some());
     edit.tell = Some(Tell::new(move |summary| {
         let mut lines = match replaced.new.content() {
-            Ok(content) => vec![Message::new("clipboard.copied").arg(grouped(content.blocks()))],
-            Err(missing) => refused(missing, max_block_entities).into_iter().collect(),
+            Ok(content) => {
+                // From now on it can be saved.
+                replaced.slot.change(|_| ());
+                vec![copied(content)]
+            }
+            Err(missing) => {
+                let kept = |why| Message::new("clipboard.refused").arg(why).tone(Tone::Error);
+                refused(missing, &limits).map(kept).into_iter().collect()
+            }
         };
         let is_copied = replaced.new.content().is_ok();
         let all = lines.is_empty() || is_cut && is_copied;
         lines.extend(result(summary, all, outside, is_recorded));
-        lines.extend(not_yet(order.entities, order.biomes));
         lines
     }));
     let held = HeldClipboard::new(new);
     call.session
         .change(|session| session.set_clipboard(Some(held)));
     Ok(Outcome::Edit(edit))
+}
+
+/// What there is in the clipboard now.
+fn copied(content: &Content) -> Message {
+    let blocks = grouped(content.blocks());
+    match content.entity_count() {
+        0 => Message::new("clipboard.copied").arg(blocks),
+        count => Message::new("clipboard.copied-with-entities")
+            .arg(blocks)
+            .arg(grouped(count)),
+    }
 }
 
 /// What the edit itself tells: all, or only what is missing.
@@ -126,16 +142,4 @@ fn result(summary: &Summary, all: bool, outside: bool, is_recorded: bool) -> Vec
         lines.remove(0);
     }
     lines
-}
-
-/// Why a copy was given up; `None` if something else has ended it.
-fn refused(missing: Missing, max_block_entities: u64) -> Option<Message> {
-    let why = match missing {
-        Missing::Pending | Missing::Cancelled => return None,
-        Missing::MemoryFull => Message::new("clipboard.memory-full"),
-        Missing::TooManyBlockEntities => {
-            Message::new("clipboard.many-block-entities").arg(grouped(max_block_entities))
-        }
-    };
-    Some(why.tone(Tone::Error))
 }

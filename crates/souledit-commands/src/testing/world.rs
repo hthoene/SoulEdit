@@ -2,14 +2,15 @@
 
 use std::sync::LazyLock;
 
+use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::section::SectionContent;
 use souledit_core::common::shape::Selection;
 use souledit_core::common::state::StateTable;
 use souledit_core::engine::{End, Summary};
-use souledit_core::op::{Operation, SearchStep};
+use souledit_core::op::{EntityOperation, Operation, SearchStep, Within};
 use souledit_core::sim::{SimClock, SimWorld, states};
-use souledit_core::world::{OldWorld, WorldAccess};
+use souledit_core::world::{Entity, OldWorld, WorldAccess};
 
 use super::{Server, english};
 use crate::NewEdit;
@@ -52,6 +53,22 @@ pub fn at(world: &SimWorld, at: [i32; 3]) -> String {
         .replace("minecraft:", "")
 }
 
+/// An entity without anything special.
+pub fn entity(uuid: u128, kind: &str, pos: [f64; 3]) -> Entity {
+    let id = Tag::String(format!("minecraft:{kind}"));
+    let data = Compound::from_iter([(Box::from("id"), id)]);
+    Entity {
+        uuid,
+        pos,
+        data: EncodedCompound::new(&data).unwrap(),
+    }
+}
+
+/// The ids of all entities.
+pub fn ids(world: &mut SimWorld) -> Vec<u128> {
+    world.all_entities().iter().map(|e| e.uuid).collect()
+}
+
 /// The heights of the sections of a box that lie in the world.
 fn heights(area: &BlockBox) -> impl Iterator<Item = i32> + use<> {
     area.section_heights().filter(|y| (-4..=19).contains(y))
@@ -59,58 +76,115 @@ fn heights(area: &BlockBox) -> impl Iterator<Item = i32> + use<> {
 
 /// Carries an edit out and answers what is told then.
 pub fn carry_out(edit: NewEdit, world: &mut SimWorld) -> Vec<String> {
-    let mut operation = edit.operation;
+    let (operation, mut entities) = (edit.operation, edit.entities);
+    let mut touched = 0;
+    if let Some(entities) = &mut entities {
+        if let Within::Blocks(area) | Within::Loaded(area) = entities.within() {
+            let all = world.all_entities().iter();
+            let found = all.filter(|entity| area.contains(entity.block())).cloned();
+            entities.found(found.collect());
+        }
+        if !entities.waits_for_search() {
+            touched += remove(entities.as_mut(), world);
+        }
+    }
+    let Some(operation) = search(operation, world) else {
+        return tell(edit.tell, End::Done, 0);
+    };
+    if let Some(entities) = &mut entities
+        && entities.waits_for_search()
+    {
+        touched += remove(entities.as_mut(), world);
+    }
+    let changed = write(&operation, world);
+    if let Some(entities) = &mut entities {
+        for entity in entities.added().unwrap() {
+            touched += u64::from(world.add_entity(&entity).unwrap());
+        }
+    }
+    let summary = Summary {
+        entities: touched,
+        ..summary(End::Done, changed)
+    };
+    told(edit.tell, &summary)
+}
+
+/// Takes away what an operation wants to be gone.
+fn remove(operation: &mut dyn EntityOperation, world: &mut SimWorld) -> u64 {
+    let removed = operation.removed().unwrap();
+    let went: Vec<_> = removed
+        .iter()
+        .filter_map(|entity| world.remove_entity(entity).unwrap())
+        .collect();
+    let count = went.len() as u64;
+    if count > 0 {
+        operation.went(went);
+    }
+    count
+}
+
+/// Searches until it is known what changes; `None` for nothing.
+fn search(mut operation: Operation, world: &SimWorld) -> Option<Operation> {
+    while let Operation::Search(mut search) = operation {
+        let mut chunks = Vec::new();
+        operation = loop {
+            match search.step(&chunks, world) {
+                SearchStep::Read(next) => chunks = next,
+                SearchStep::Go(next) => break next,
+                SearchStep::Done => return None,
+            }
+        };
+    }
+    Some(operation)
+}
+
+/// Changes the blocks and answers how many.
+fn write(operation: &Operation, world: &mut SimWorld) -> u64 {
+    let old = world.clone();
     let mut changed = 0;
-    loop {
-        match operation {
-            Operation::Search(mut search) => {
-                let mut chunks = Vec::new();
-                operation = loop {
-                    match search.step(&chunks, world) {
-                        SearchStep::Read(next) => chunks = next,
-                        SearchStep::Go(next) => break next,
-                        SearchStep::Done => return tell(edit.tell, End::Done, 0),
-                    }
-                };
-            }
-            Operation::Block(block) => {
-                let old = world.clone();
-                for chunk in block.bounds().chunks() {
-                    for y in heights(&block.bounds()) {
-                        let mut new = [SectionContent::keep(y)];
-                        block.compute(chunk.section(y), &old, &mut new[0]);
-                        changed += world.write(chunk, &new).unwrap();
-                    }
-                }
-                return tell(edit.tell, End::Done, changed.into());
-            }
-            Operation::Column(column) => {
-                let old = world.clone();
-                for chunk in column.bounds().chunks() {
-                    let heights = heights(&column.bounds());
-                    let mut new: Vec<_> = heights.map(SectionContent::keep).collect();
-                    column.compute(chunk, &old, &mut new);
+    match operation {
+        Operation::Search(_) => {}
+        Operation::Block(block) => {
+            for chunk in block.bounds().chunks() {
+                for y in heights(&block.bounds()) {
+                    let mut new = [SectionContent::keep(y)];
+                    block.compute(chunk.section(y), &old, &mut new[0]);
                     changed += world.write(chunk, &new).unwrap();
                 }
-                return tell(edit.tell, End::Done, changed.into());
+            }
+        }
+        Operation::Column(column) => {
+            for chunk in column.bounds().chunks() {
+                let heights = heights(&column.bounds());
+                let mut new: Vec<_> = heights.map(SectionContent::keep).collect();
+                column.compute(chunk, &old, &mut new);
+                changed += world.write(chunk, &new).unwrap();
             }
         }
     }
+    changed.into()
 }
 
-/// What an edit tells when it has ended like this.
-pub fn tell(tell: Option<crate::Tell>, end: End, changed: u64) -> Vec<String> {
-    let summary = Summary {
+fn summary(end: End, changed: u64) -> Summary {
+    Summary {
         end,
         changed,
         entities: 0,
         left_out: 0,
         not_loaded: 0,
         took_ns: 1,
-    };
+    }
+}
+
+/// What an edit tells when it has ended like this.
+pub fn tell(tell: Option<crate::Tell>, end: End, changed: u64) -> Vec<String> {
+    told(tell, &summary(end, changed))
+}
+
+fn told(tell: Option<crate::Tell>, summary: &Summary) -> Vec<String> {
     let lines = tell.map_or_else(
-        || finished(&summary, false, true),
-        |tell| tell.about(&summary),
+        || finished(summary, false, true),
+        |tell| tell.about(summary),
     );
     lines.iter().map(english).collect()
 }

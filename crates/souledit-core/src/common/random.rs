@@ -16,7 +16,7 @@ pub struct PositionRandom {
 
 /// Mixes a number so that each of its bits changes about half of the answer's (the last step of
 /// `SplitMix64`).
-const fn mix(mut n: u64) -> u64 {
+pub(crate) const fn mix(mut n: u64) -> u64 {
     n = (n ^ n >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     n = (n ^ n >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
     n ^ n >> 31

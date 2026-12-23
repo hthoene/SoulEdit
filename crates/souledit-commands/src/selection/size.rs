@@ -71,6 +71,7 @@ fn clipboard(call: &Call<'_>) -> Answer {
         Ok(content) => lines.extend([
             Message::new("selection.size.blocks").arg(grouped(content.blocks())),
             Message::new("selection.size.block-entities").arg(grouped(content.block_entities())),
+            Message::new("selection.size.entities").arg(grouped(content.entity_count())),
         ]),
         Err(_) => lines.push(Message::new("selection.size.pending")),
     }

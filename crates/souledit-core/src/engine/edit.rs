@@ -79,7 +79,9 @@ pub enum Failure {
     /// The old content could not be kept, so the world was not changed any further.
     Record(RecordError),
     /// A formula in a mask or pattern could not go on.
-    Formula(shared::Failure),
+    Formula(shared::Mistake),
+    /// The clipboard could not be read from disk; the reason.
+    Clipboard(String),
     /// The operation panicked, which is a bug in it.
     Panicked,
 }
@@ -112,6 +114,15 @@ pub struct Progress {
     pub running_ns: u64,
 }
 
+impl From<&shared::Failure> for Failure {
+    fn from(failure: &shared::Failure) -> Self {
+        match failure {
+            shared::Failure::Formula(mistake) => Self::Formula(mistake.clone()),
+            shared::Failure::Clipboard(reason) => Self::Clipboard(reason.clone()),
+        }
+    }
+}
+
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -124,6 +135,7 @@ impl fmt::Display for Failure {
                     failure.text, failure.what.key
                 )
             }
+            Self::Clipboard(reason) => write!(f, "the clipboard could not be read: {reason}"),
             Self::Panicked => f.write_str("the operation panicked"),
         }
     }

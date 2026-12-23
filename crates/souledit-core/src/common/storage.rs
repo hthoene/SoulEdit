@@ -47,6 +47,42 @@ pub trait StoredFile: Debug + Send + 'static {
     fn sync(&mut self) -> io::Result<()>;
 }
 
+/// The same for whoever does not care what kind of folder it is.
+pub(crate) trait Files: Debug + Send + Sync {
+    fn create(&self, name: &str) -> io::Result<Box<dyn StoredFile>>;
+    fn open(&self, name: &str) -> io::Result<Box<dyn StoredFile>>;
+    fn remove(&self, name: &str) -> io::Result<()>;
+    fn names(&self) -> io::Result<Vec<String>>;
+    fn sync(&self) -> io::Result<()>;
+
+    /// Deletes all files.
+    fn clear(&self) -> io::Result<()> {
+        self.names()?.iter().try_for_each(|name| self.remove(name))
+    }
+}
+
+impl<S: Storage> Files for S {
+    fn create(&self, name: &str) -> io::Result<Box<dyn StoredFile>> {
+        Ok(Box::new(Storage::create(self, name)?))
+    }
+
+    fn open(&self, name: &str) -> io::Result<Box<dyn StoredFile>> {
+        Ok(Box::new(Storage::open(self, name)?))
+    }
+
+    fn remove(&self, name: &str) -> io::Result<()> {
+        Storage::remove(self, name)
+    }
+
+    fn names(&self) -> io::Result<Vec<String>> {
+        Storage::names(self)
+    }
+
+    fn sync(&self) -> io::Result<()> {
+        Storage::sync(self)
+    }
+}
+
 /// A folder on disk, made when the first file is.
 #[derive(Clone, Debug)]
 pub struct Folder(PathBuf);

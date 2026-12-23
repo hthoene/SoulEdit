@@ -1,5 +1,6 @@
 //! `/brush clipboard`: pastes what was copied when the brush was bound.
 
+use souledit_core::clipboard::Content;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::{Axis, Turn};
 use souledit_core::mask::MaskPlan;
@@ -7,11 +8,10 @@ use soulkit::arguments;
 use soulkit::command::{Setting, Switch};
 use soulkit::message::Message;
 
-use super::{Brush, binds, checked_size};
+use super::{Brush, Stroked, binds, checked_size};
 use crate::blocks::BlockMask;
-use crate::clipboard::pasting::{Parts, paste};
-use crate::clipboard::not_yet;
-use crate::limits::DEFAULT_BRUSH_RADIUS;
+use crate::clipboard::pasting::{Parts, paste, too_many};
+use crate::limits::{DEFAULT_BRUSH_RADIUS, Limit};
 use crate::SoulEdit;
 
 arguments! {
@@ -36,9 +36,6 @@ pub const BRUSH: Brush = Brush::new(
     ),
     |given, call, target| {
         let input = Input::read(given)?;
-        if let Some(flag) = not_yet(input.entities, input.biomes).next() {
-            return Err(flag.into());
-        }
         let held = target.clipboard.as_ref();
         let mut held = held
             .ok_or_else(|| Message::new("clipboard.empty"))?
@@ -67,8 +64,19 @@ pub const BRUSH: Brush = Brush::new(
             air: !input.no_air,
             void: input.void,
             mask: input.mask,
+            biomes: input.biomes,
+            entities: input.entities,
         };
+        let count = held.clipboard.content().map_or(0, Content::entity_count);
+        let most = call.limits().get(Limit::Entities);
+        if input.entities && count > most {
+            return Err(too_many(count, most).into());
+        }
         let at = (at, target.world.clone());
-        paste(call, &held, at, parts, target.context).map(Into::into)
+        let (region, operation, entities) = paste(call, &held, at, parts, target.context)?;
+        Ok(Stroked {
+            entities,
+            ..(region, operation).into()
+        })
     },
 ).with_clipboard();

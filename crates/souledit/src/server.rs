@@ -162,6 +162,8 @@ impl Listener for Report {
             None => edit::finished(summary, self.outside, self.is_recorded),
         };
         self.server.send(lines);
+        // A new clipboard, or files that nobody uses any more.
+        self.server.shared.saving.ask();
     }
 }
 
@@ -224,7 +226,7 @@ impl Replaying {
 
 impl Running {
     /// The names in the history.
-    fn names(&self) -> core::Tables {
+    pub fn names(&self) -> core::Tables {
         core::Tables {
             states: Arc::clone(&self.tables.states),
             biomes: Arc::clone(&self.tables.biomes),
@@ -470,7 +472,11 @@ impl<P: Place> Server<P> {
             return;
         };
         let (edits, server) = (running.edits.clone(), self.anywhere());
-        let begin = move || edits.work_through(task, move |lines| server.send(lines));
+        let tell = move |lines| {
+            server.send(lines);
+            server.shared.saving.ask();
+        };
+        let begin = move || edits.work_through(task, tell);
         if !after_edits {
             return begin();
         }

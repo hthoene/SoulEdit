@@ -227,10 +227,13 @@ settings! {
 
 settings! {
     pub struct Clipboard {
-        /// Megabytes that the clipboards of all players and the blocks of running //move and //stack take
-        /// together at most. Players who have left keep theirs until half of it is used or the server
-        /// restarts. 0 means 64, in the WASM build 16. Takes effect after a restart.
+        /// Megabytes of memory that the clipboards of all players and the blocks of running //move and
+        /// //stack take together at most. What does not fit goes to disk. 0 means 64, in the WASM build 16.
+        /// Takes effect after a restart.
         memory_mb: u32 = 0 => MB,
+        /// Megabytes of disk that a clipboard takes at most. Every player's clipboard is kept there for the
+        /// next visit. 0 means 1024, in the WASM build 256.
+        max_file_mb: u32 = 0 => MB,
     }
 }
 
@@ -435,8 +438,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Sixty-seven settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 97);
+        // Sixty-eight settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 98);
     }
 
     #[test]

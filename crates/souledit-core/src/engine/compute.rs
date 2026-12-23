@@ -220,7 +220,7 @@ impl Compute {
             })
             // Without a failure by now, none has touched this chunk.
             .and_then(|()| match operation.failure() {
-                Some(failure) => Err(Failure::Formula(failure.clone())),
+                Some(failure) => Err(failure.into()),
                 None => Ok(()),
             })
         };

@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::clipboard::{Clipboard, Copies, Copy};
+use crate::clipboard::{Clipboard, Copies, Copy, Room};
 use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{Compound, EncodedCompound, Limits, Tag, parse};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos, ChunkPos, SectionPos};
@@ -882,14 +882,25 @@ fn a_real_folder_keeps_the_history() {
 
 /// Moves a box and leaves `left` behind.
 fn relocate(sim: &Sim, from: BlockBox, by: [i32; 3], left: &str) -> Operation {
+    relocate_all(sim, from, by, left, None).0
+}
+
+/// The same with entities, so many at most.
+fn relocate_all(
+    sim: &Sim,
+    from: BlockBox,
+    by: [i32; 3],
+    left: &str,
+    entities: Option<u64>,
+) -> (Operation, Option<Box<dyn EntityOperation>>) {
     let clipboard = Arc::new(Clipboard::new(from, from.min()));
     let to = BlockBox::new(from.min().offset(by), from.max().offset(by));
     let copies = Copies::new(
         Arc::clone(&clipboard),
         (by, 1),
         to,
-        StateSet::new(),
-        (&sim.tables.states, Arc::default()),
+        (StateSet::new(), false),
+        (&sim.tables.states, Arc::default(), 1),
     );
     let copy = Copy {
         clipboard,
@@ -898,8 +909,9 @@ fn relocate(sim: &Sim, from: BlockBox, by: [i32; 3], left: &str) -> Operation {
         air: sim.id("air"),
         cut: Some(Box::new(Single(sim.id(left)))),
         copies: Some(copies),
-        memory: Arc::new(Memory::new(64 << 20)),
-        spare: 0,
+        biomes: false,
+        entities,
+        room: Room::of(Arc::new(Memory::new(64 << 20))),
         max_block_entities: u64::MAX,
         shared: Arc::default(),
     };

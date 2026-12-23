@@ -1,15 +1,18 @@
 //! A clipboard as it is saved: turned, and counted from its lowest corner.
 
+use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
 
 use super::{FormatError, SECTIONS};
-use crate::clipboard::{Content, HeldClipboard, PackedContent};
+use crate::clipboard::{Content, HeldClipboard, Packed};
 use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::EncodedCompound;
-use crate::common::pos::{BlockIndex, BlockPos};
-use crate::common::section::Section;
+use crate::common::pos::{BlockIndex, BlockPos, SectionPos};
+use crate::common::section::{PackedContent, Section};
 use crate::common::state::{Axis, StateId, StateTable};
+use crate::entity::{LIMITS, Way, ints};
+use crate::world::Entity;
 
 /// The turned blocks of a clipboard, with the number of each state.
 #[derive(Debug)]
@@ -33,7 +36,13 @@ pub struct View {
     counts: Vec<u64>,
     /// Sections that are counted.
     counted: usize,
+    /// Sections from disk that were needed last. Those of a row each have a place of their own,
+    /// because the next rows go through the same ones.
+    read: RefCell<Vec<Option<Read>>>,
 }
+
+/// A section that was read from disk.
+type Read = (SectionPos, Arc<PackedContent>);
 
 /// The numbers a file gives to states or biomes, the most frequent first.
 #[derive(Debug)]
@@ -58,10 +67,13 @@ impl View {
         let origin = held.clipboard.origin();
         let bounds = held.bounds_at(origin);
         let corner = bounds.min();
+        let own = held.clipboard.bounds().size();
+        let longest = own.into_iter().max().unwrap_or(1) as usize / 16 + 2;
         Ok(Self {
             axes: held.axes(),
             counts: vec![0; states.states().count() + 1],
             counted: 0,
+            read: RefCell::new(vec![None; longest]),
             time_ms,
             size: bounds.size(),
             corner,
@@ -100,7 +112,7 @@ impl View {
         let mut section = Section::uniform(StateId::KEEP);
         for number in (self.counted..grid.count().unwrap_or(0)).take(SECTIONS) {
             self.counted += 1;
-            let Some(packed) = content.section(grid.section(number)) else {
+            let Some(packed) = content.section(grid.section(number))? else {
                 continue;
             };
             packed.blocks.unpack(&mut section);
@@ -153,7 +165,6 @@ impl View {
         along: Range<u32>,
         mut see: impl FnMut(Option<&PackedContent>, BlockIndex),
     ) -> Result<(), FormatError> {
-        let content = self.content()?;
         let mut at = [0; 3];
         let place = |(axis, start, step): (Axis, i32, i32), steps: u32| {
             (axis as usize, start + step * steps.cast_signed())
@@ -170,11 +181,50 @@ impl View {
             let block = BlockPos::new(at[0], at[1], at[2]);
             if last != Some(there >> 4) {
                 last = Some(there >> 4);
-                section = content.section(block.section());
+                section = self.packed(block.section())?;
             }
-            see(section, block.index());
+            see(section.as_deref(), block.index());
         }
         Ok(())
+    }
+
+    /// A section, from the place where those from disk are kept if it is one.
+    fn packed(&self, at: SectionPos) -> Result<Option<Packed<'_>>, FormatError> {
+        let low = self.content()?.grid().low;
+        let steps = [(at.x, low.x), (at.y, low.y), (at.z, low.z)];
+        let steps = steps.map(|(at, low)| at.abs_diff(low) as usize);
+        let mut read = self.read.borrow_mut();
+        let place = steps.iter().sum::<usize>() % read.len();
+        if let Some((_, known)) = read[place].as_ref().filter(|(known, _)| *known == at) {
+            return Ok(Some(Packed::There(Arc::clone(known))));
+        }
+        let section = self.content()?.section(at)?;
+        if let Some(Packed::There(new)) = &section {
+            read[place] = Some((at, Arc::clone(new)));
+        }
+        Ok(section)
+    }
+
+    /// The entities, turned, with places counted from the lowest corner of the turned box. Their
+    /// data has their ids, by which one can lead another.
+    pub fn entities(&self) -> Result<Vec<Entity>, FormatError> {
+        let origin = self.origin();
+        let way = Way {
+            turn: self.held.turn,
+            from: origin,
+            to: origin,
+            area: self.held.clipboard.bounds(),
+            ids: None,
+        };
+        let corner = [self.corner.x, self.corner.y, self.corner.z].map(f64::from);
+        let mut entities = way.take(&self.content()?.entities()?)?;
+        for entity in &mut entities {
+            entity.pos = std::array::from_fn(|axis| entity.pos[axis] - corner[axis]);
+            let mut data = entity.data.decode(LIMITS)?;
+            data.insert("UUID", ints(entity.uuid));
+            entity.data = EncodedCompound::new(&data)?;
+        }
+        Ok(entities)
     }
 
     /// How many sections there are.
@@ -184,10 +234,11 @@ impl View {
     }
 
     /// The section with a number and its corner, `None` if it holds nothing.
-    pub fn section(&self, number: usize) -> Option<(&PackedContent, BlockPos)> {
-        let content = self.content().ok()?;
+    pub fn section(&self, number: usize) -> Result<Option<(Packed<'_>, BlockPos)>, FormatError> {
+        let content = self.content()?;
         let at = content.grid().section(number);
-        Some((content.section(at)?, at.bounds().min()))
+        let section = content.section(at)?;
+        Ok(section.map(|section| (section, at.bounds().min())))
     }
 
     /// Where a block of the clipboard lies, counted from the lowest corner of the turned box.
@@ -201,12 +252,12 @@ impl View {
     /// The block entities of a section with their places.
     pub fn block_entities(
         &self,
-        (packed, corner): (&PackedContent, BlockPos),
-    ) -> impl Iterator<Item = ([i32; 3], EncodedCompound)> {
+        (packed, corner): (Packed<'_>, BlockPos),
+    ) -> Vec<([i32; 3], EncodedCompound)> {
         let place = move |block: BlockIndex| self.place(corner.section().block(block));
         let entities = packed.entities.iter();
         let all = entities.map(move |entity| (place(entity.block), entity.data.clone()));
-        all.collect::<Vec<_>>().into_iter()
+        all.collect()
     }
 
     /// The biome of a block, "keep" if it is not known.

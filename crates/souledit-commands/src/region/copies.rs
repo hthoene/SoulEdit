@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use souledit_core::clipboard::{Clipboard, Copies, Copy, HeldClipboard, Missing};
+use souledit_core::clipboard::{Clipboard, Copies, Copy, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::state::{Fact, StateSet, Turn};
 use souledit_core::mask::MaskPlan;
@@ -10,8 +10,9 @@ use souledit_core::pattern::Pattern;
 use soulkit::command::kind::Whole;
 use soulkit::message::{Message, Tone};
 
-use crate::clipboard::{air, not_yet};
-use crate::edit::{self, Region};
+use crate::clipboard::{air, refused};
+use crate::edit::{self, Region, grouped};
+use crate::limits::Limit;
 use crate::session::explain_selection;
 use crate::{Answer, Call, Failure, Outcome, Tell};
 
@@ -54,14 +55,15 @@ pub struct Order {
     pub air: bool,
     /// Whether the selection goes along to the last copy, if they are one after another.
     pub select: bool,
-    /// Whether `-e` was typed.
+    /// Whether entities go along.
     pub entities: bool,
-    /// Whether `-b` was typed.
+    /// Whether biomes go along.
     pub biomes: bool,
 }
 
 /// Puts copies of a region into the world, as it was before.
 pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
+    let limits = call.limits();
     let from = region.shape.bounds();
     let count = match &order.way {
         Way::Steps { count, .. } => u64::from(*count),
@@ -104,16 +106,18 @@ pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
             .change(|session| session.selections.of(&region.world).shift(whole));
         shifted.map_err(explain_selection)?;
     }
-    call.state.make_room_for_clipboard();
     let is_move = order.left.is_some();
     let source = Arc::clone(&blocks);
-    let tables = (states, Arc::clone(&context.shared));
+    // Two edits never give the same ids.
+    let seed = context.random().at(from.min());
+    let tables = (states, Arc::clone(&context.shared), seed);
+    let what = (skipped, order.biomes);
     let copies = match &order.way {
         Way::Steps { step, count } => {
             let steps = (way(*step, 1)?, *count);
-            Copies::new(source, steps, bounds, skipped, tables)
+            Copies::new(source, steps, bounds, what, tables)
         }
-        Way::Around { turns, .. } => Copies::turned(source, turns, bounds, skipped, tables),
+        Way::Around { turns, .. } => Copies::turned(source, turns, bounds, what, tables),
     };
     let copy = Copy {
         clipboard: Arc::clone(&blocks),
@@ -122,8 +126,9 @@ pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
         air,
         cut: order.left,
         copies: Some(copies),
-        memory: Arc::clone(&call.state.clipboards),
-        spare: 0,
+        biomes: order.biomes,
+        entities: order.entities.then(|| limits.get(Limit::Entities)),
+        room: call.state.room_for_copies(),
         max_block_entities: u64::MAX,
         shared: Arc::clone(&context.shared),
     };
@@ -132,15 +137,26 @@ pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
         shape: Arc::new(if is_move { from.union(&bounds) } else { bounds }),
         outside: region.outside || target.outside,
     };
-    let mut edit = call.new_edit(changed, copy.into_operation());
+    let (operation, entities) = copy.into_operation();
+    let mut edit = call.new_edit(changed, operation);
+    edit.entities = entities;
     let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
     edit.tell = Some(Tell::new(move |summary| {
-        let mut lines = if matches!(blocks.content(), Err(Missing::MemoryFull)) {
-            vec![Message::new("region.memory-full").tone(Tone::Error)]
-        } else {
-            edit::finished(summary, outside, is_recorded)
-        };
-        lines.extend(not_yet(order.entities, order.biomes));
+        let why = blocks.content().err();
+        if let Some(why) = why.and_then(|missing| refused(missing, &limits)) {
+            return vec![Message::new("region.refused").arg(why).tone(Tone::Error)];
+        }
+        let mut lines = edit::finished(summary, outside, is_recorded);
+        // A move takes each one away and adds it again.
+        let count = summary.entities / if is_move { 2 } else { 1 };
+        if count > 0 {
+            let text = if is_move {
+                "region.moved-entities"
+            } else {
+                "region.copied-entities"
+            };
+            lines.push(Message::new(text).arg(grouped(count)));
+        }
         lines
     }));
     Ok(Outcome::Edit(edit))
