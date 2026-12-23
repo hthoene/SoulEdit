@@ -171,6 +171,83 @@ impl<T: Copy + Eq> Section<T> {
         }
     }
 
+    /// As [`fill_with`](Self::fill_with), with the place of each block's choice in a list.
+    #[allow(clippy::cast_possible_truncation, reason = "takes 16 of the 64 bits")]
+    pub fn fill_picked(&mut self, set: &BlockSet, choices: &[T], picks: &[u16; SECTION_BLOCKS]) {
+        if set.is_empty() || choices.is_empty() {
+            return;
+        }
+        let choices = &choices[..choices.len().min(MAX_CHOICES)];
+        let base = index_of(self.reserve_entries(choices.len()));
+        self.palette.extend_from_slice(choices);
+        let count = index_of(choices.len());
+        let rows = self.buffer().as_chunks_mut::<16>().0.iter_mut();
+        for (at, (row, picks)) in rows.zip(picks.as_chunks::<16>().0).enumerate() {
+            let bits = (set.words()[at / 4] >> (at % 4 * 16)) as u16;
+            if bits == 0 {
+                continue;
+            }
+            for (x, (index, &pick)) in row.iter_mut().zip(picks).enumerate() {
+                let taken = bits & 1 << x != 0 && pick < count;
+                *index = if taken {
+                    base.wrapping_add(pick)
+                } else {
+                    *index
+                };
+            }
+        }
+    }
+
+    /// Gives each block of `set` the value that `source` has at the block `from` answers, as
+    /// changed by `value`; for `None` the block stays as it is. `value` is asked once per palette
+    /// entry, or per block if there are very many.
+    pub fn fill_from(
+        &mut self,
+        set: &BlockSet,
+        source: &Self,
+        from: impl Fn(BlockIndex) -> BlockIndex,
+        mut value: impl FnMut(T) -> Option<T>,
+    ) {
+        const UNSEEN: u32 = u32::MAX;
+        const LEAVE: u32 = u32::MAX - 1;
+        if set.is_empty() {
+            return;
+        }
+        let Some(indices) = source.indices() else {
+            if let Some(value) = value(source.palette[0]) {
+                self.fill_set(set, value);
+            }
+            return;
+        };
+        let mut entries = [UNSEEN; 256];
+        if source.palette.len() > entries.len() {
+            for block in set.iter() {
+                if let Some(value) = value(source.get(from(block))) {
+                    self.set(block, value);
+                }
+            }
+            return;
+        }
+        // Dropping entries later would make the places known so far wrong.
+        self.reserve_entries(entries.len());
+        for block in set.iter() {
+            let place = usize::from(indices[from(block).get()]);
+            let mut entry = entries[place];
+            if entry == UNSEEN {
+                entry = value(source.palette[place]).map_or(LEAVE, |v| self.entry(v).into());
+                entries[place] = entry;
+            }
+            if entry != LEAVE {
+                self.buffer()[block.get()] = index_of(entry as usize);
+            }
+        }
+    }
+
+    /// The blocks that have a value.
+    pub fn blocks_of(&self, value: T) -> BlockSet {
+        self.blocks_where(|other| other == value)
+    }
+
     /// Drops palette entries that no block has.
     pub fn compact(&mut self) {
         let Some(indices) = self
@@ -198,28 +275,68 @@ impl<T: Copy + Eq> Section<T> {
         }
     }
 
-    /// The blocks whose value `matches`; asked once per palette entry, or per block if there are
-    /// very many.
+    /// The blocks whose value `matches`, see [`retain_where`](Self::retain_where).
     fn blocks_where(&self, matches: impl Fn(T) -> bool) -> BlockSet {
-        let mut hits = self.palette.iter().map(|&value| matches(value));
-        let count = hits.clone().filter(|&hit| hit).count();
-        if count == 0 {
-            return BlockSet::EMPTY;
-        }
-        let Some(indices) = self.indices().filter(|_| count < self.palette.len()) else {
-            return BlockSet::FULL;
-        };
-        if count == 1 {
-            return self.blocks_of_entry(hits.position(|hit| hit).unwrap_or(0));
-        }
-        if self.palette.len() <= 256 {
-            let mut table = [false; 256];
-            for (entry, hit) in table.iter_mut().zip(hits) {
-                *entry = hit;
+        let mut set = BlockSet::FULL;
+        self.retain_where(&mut set, matches);
+        set
+    }
+
+    /// Keeps the blocks of `set` whose value `matches`; asked once per palette entry, or per block
+    /// if there are very many.
+    fn retain_where(&self, set: &mut BlockSet, matches: impl Fn(T) -> bool) {
+        /// Comparing with so few entries one after the other is vector code and faster than
+        /// looking up each block.
+        const FEW: usize = 4;
+        let length = self.palette.len();
+        let mut hits = [0; FEW];
+        let mut misses = [0; FEW];
+        let (mut hit_count, mut miss_count) = (0, 0);
+        for (place, &value) in self.palette.iter().enumerate() {
+            let (places, count) = if matches(value) {
+                (&mut hits, &mut hit_count)
+            } else {
+                (&mut misses, &mut miss_count)
+            };
+            if let Some(free) = places.get_mut(*count) {
+                *free = index_of(place);
             }
-            return BlockSet::from_indices(indices, |i| table[usize::from(i & 255)]);
+            *count += 1;
+            if hit_count > FEW && miss_count > FEW {
+                break;
+            }
         }
-        BlockSet::from_indices(indices, |i| matches(self.palette[usize::from(i)]))
+        if miss_count == 0 {
+            return;
+        }
+        let Some(indices) = self.indices().filter(|_| hit_count > 0) else {
+            *set = BlockSet::EMPTY;
+            return;
+        };
+        match (hit_count, miss_count) {
+            (1, _) => set.retain(indices, |i| i == hits[0]),
+            (_, 1) => set.retain(indices, |i| i != misses[0]),
+            (2..=FEW, _) => {
+                let first = hits[0];
+                hits[hit_count..].fill(first);
+                let [a, b, c, d] = hits;
+                set.retain(indices, |i| i == a || i == b || i == c || i == d);
+            }
+            (_, 2..=FEW) => {
+                let first = misses[0];
+                misses[miss_count..].fill(first);
+                let [a, b, c, d] = misses;
+                set.retain(indices, |i| i != a && i != b && i != c && i != d);
+            }
+            _ if length <= 256 => {
+                let mut table = [false; 256];
+                for (entry, &value) in table.iter_mut().zip(&self.palette) {
+                    *entry = matches(value);
+                }
+                set.retain(indices, |i| table[usize::from(i & 255)]);
+            }
+            _ => set.retain(indices, |i| matches(self.palette[usize::from(i)])),
+        }
     }
 
     /// The blocks that have the palette entry at `place`.
@@ -280,6 +397,11 @@ impl Section {
     /// The blocks whose state is in `states`.
     pub fn matching(&self, states: &StateSet) -> BlockSet {
         self.blocks_where(|state| states.contains(state))
+    }
+
+    /// Keeps the blocks of `set` whose state is in `states`.
+    pub fn retain_matching(&self, set: &mut BlockSet, states: &StateSet) {
+        self.retain_where(set, |state| states.contains(state));
     }
 
     /// Turns every block that has the state of `old` into [`StateId::KEEP`] and answers the
@@ -367,7 +489,7 @@ mod tests {
                     1 => BlockSet::EMPTY,
                     _ => BlockIndex::all().filter(|_| rng.below(2) == 0).collect(),
                 };
-                match rng.below(4) {
+                match rng.below(6) {
                     0 => {
                         let to = id(rng.below(40));
                         section.fill_set(&set, to);
@@ -388,6 +510,27 @@ mod tests {
                         section.set(at, to);
                         blocks[at.get()] = to;
                     }
+                    3 => {
+                        let choices: Vec<_> = (0..5).map(|_| id(rng.below(40))).collect();
+                        let pick = |i: usize| u16::try_from(i % 7).unwrap();
+                        section.fill_picked(&set, &choices, &std::array::from_fn(pick));
+                        for i in set.iter() {
+                            if let Some(&to) = choices.get(i.get() % 7) {
+                                blocks[i.get()] = to;
+                            }
+                        }
+                    }
+                    4 => {
+                        let (source, there) = random(&mut rng, kinds);
+                        let from = |i: BlockIndex| BlockIndex::new(4095 - i.get()).unwrap();
+                        let value = |s: StateId| id(s.get().into()).ne(&id(3)).then_some(s);
+                        section.fill_from(&set, &source, from, value);
+                        for i in set.iter() {
+                            if let Some(to) = value(there[from(i).get()]) {
+                                blocks[i.get()] = to;
+                            }
+                        }
+                    }
                     _ => section.compact(),
                 }
                 assert_blocks(&section, &blocks, &case);
@@ -403,9 +546,12 @@ mod tests {
             let (old, old_blocks) = random(&mut rng, kinds);
             let states: StateSet = (0..rng.below(20)).map(|_| id(rng.below(40))).collect();
             let found = old.matching(&states);
+            let mut kept = BlockIndex::all().filter(|i| i.get() > 700).collect();
+            old.retain_matching(&mut kept, &states);
             for i in BlockIndex::all() {
                 let expected = states.contains(old_blocks[i.get()]);
                 assert_eq!(found.contains(i), expected, "seed {seed}");
+                assert_eq!(kept.contains(i), expected && i.get() > 700, "seed {seed}");
             }
 
             let (mut new, mut blocks) =

@@ -21,6 +21,8 @@ pub struct SectionContent {
     pub block_entities: Vec<BlockEntity>,
     /// The biome of each block; `None` if biomes are neither read nor written.
     pub biomes: Option<Section<BiomeId>>,
+    /// The buffer of `biomes` while it is not used.
+    pub(crate) spare_biomes: Option<Section<BiomeId>>,
 }
 
 /// The data of a block entity, such as a chest's items.
@@ -28,7 +30,8 @@ pub struct SectionContent {
 pub struct BlockEntity {
     /// Its block in the section.
     pub block: BlockIndex,
-    /// Its data with the type (`id`) but without a position.
+    /// Its data with the type (`id`) but without a position. Data to be written may leave the
+    /// type out, since the block decides it.
     pub data: EncodedCompound,
 }
 
@@ -40,15 +43,30 @@ impl SectionContent {
             blocks: Section::uniform(StateId::KEEP),
             block_entities: Vec::new(),
             biomes: None,
+            spare_biomes: None,
         }
     }
 
-    /// Turns it into [`keep`](Self::keep) without giving memory for blocks back.
+    /// The biomes to be written, "keep" everywhere at first.
+    pub fn biomes_mut(&mut self) -> &mut Section<BiomeId> {
+        let spare = &mut self.spare_biomes;
+        self.biomes.get_or_insert_with(|| {
+            let mut biomes = spare
+                .take()
+                .unwrap_or_else(|| Section::uniform(BiomeId::KEEP));
+            biomes.fill(BiomeId::KEEP);
+            biomes
+        })
+    }
+
+    /// Turns it into [`keep`](Self::keep) without giving memory back.
     pub fn reset(&mut self, y: i32) {
         self.y = y;
         self.blocks.fill(StateId::KEEP);
         self.block_entities.clear();
-        self.biomes = None;
+        if let Some(biomes) = self.biomes.take() {
+            self.spare_biomes = Some(biomes);
+        }
     }
 }
 

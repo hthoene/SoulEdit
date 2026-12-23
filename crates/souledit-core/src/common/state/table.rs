@@ -237,6 +237,18 @@ impl StateTable {
         (0..u32::try_from(self.owners.len()).unwrap_or(0)).filter_map(StateId::new)
     }
 
+    /// The state with a number of [`Block::states`], `None` for unknown numbers.
+    pub fn state(&self, number: u16) -> Option<StateId> {
+        (usize::from(number) < self.owners.len()).then(|| StateId::new(number.into()))?
+    }
+
+    /// The states that are not in `states`.
+    pub fn all_but(&self, states: &StateSet) -> StateSet {
+        let mut others = StateSet::first(self.owners.len());
+        others.subtract(states);
+        others
+    }
+
     /// The states a fact holds for.
     pub const fn with_fact(&self, fact: Fact) -> &StateSet {
         &self.facts[fact as usize]

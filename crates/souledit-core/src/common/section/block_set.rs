@@ -1,6 +1,12 @@
 //! Sets of the blocks in a section.
 
-use crate::common::pos::{BlockBox, BlockIndex, SECTION_BLOCKS, SECTION_EDGE, SectionPos};
+use crate::common::pos::{
+    BlockBox, BlockIndex, BlockPos, SECTION_BLOCKS, SECTION_EDGE, SectionPos,
+};
+use crate::common::state::Direction;
+
+/// The blocks with x = 0 in a word.
+const WEST_FACE: u64 = 0x0001_0001_0001_0001;
 
 /// A set of blocks of one section, one bit per block in index order. "And", "or" and "not" are 64
 /// machine words.
@@ -15,22 +21,33 @@ impl BlockSet {
     /// Every block.
     pub const FULL: Self = Self { words: [!0; 64] };
 
-    /// The blocks whose place `matches`. Without a branch per block, so simple conditions compile
-    /// to vector code.
-    pub(super) fn from_indices(
+    /// The blocks whose place `matches`.
+    pub fn from_indices(indices: &[u16; SECTION_BLOCKS], matches: impl Fn(u16) -> bool) -> Self {
+        let mut set = Self::FULL;
+        set.retain(indices, matches);
+        set
+    }
+
+    /// Keeps the blocks whose place `matches`. Without a branch per block, so simple conditions
+    /// compile to vector code; 64 blocks without one in the set are skipped.
+    pub(super) fn retain(
+        &mut self,
         indices: &[u16; SECTION_BLOCKS],
         matches: impl Fn(u16) -> bool,
-    ) -> Self {
-        let mut set = Self::EMPTY;
-        for (word, blocks) in set.words.iter_mut().zip(indices.as_chunks::<64>().0) {
+    ) {
+        for (word, blocks) in self.words.iter_mut().zip(indices.as_chunks::<64>().0) {
+            if *word == 0 {
+                continue;
+            }
             let hits = blocks.map(|i| u8::from(matches(i)));
+            let mut found = 0;
             for (at, eight) in hits.as_chunks::<8>().0.iter().enumerate() {
                 // Collects the lowest bit of each of the eight bytes in the top byte.
                 let bits = u64::from_le_bytes(*eight).wrapping_mul(0x0102_0408_1020_4080) >> 56;
-                *word |= bits << (at * 8);
+                found |= bits << (at * 8);
             }
+            *word &= found;
         }
-        set
     }
 
     /// The part of `area` that lies in `section`.
@@ -107,6 +124,11 @@ impl BlockSet {
         self.combine(other, |a, b| a & !b);
     }
 
+    /// Adds the blocks of `other` that are not in the set and takes out those that are.
+    pub fn toggle(&mut self, other: &Self) {
+        self.combine(other, |a, b| a ^ b);
+    }
+
     /// Turns the set into the blocks that were not in it.
     pub fn invert(&mut self) {
         for word in &mut self.words {
@@ -139,6 +161,38 @@ impl BlockSet {
         }
     }
 
+    /// The blocks one step further in a direction; what leaves the section is dropped, see
+    /// [`leaving`](Self::leaving).
+    #[must_use]
+    pub fn stepped(&self, to: Direction) -> Self {
+        let from = &self.words;
+        // Four words are a layer of equal y, 16 bits a row of equal z.
+        Self::from_words(std::array::from_fn(|at| match to {
+            Direction::Up => at.checked_sub(4).map_or(0, |below| from[below]),
+            Direction::Down => from.get(at + 4).copied().unwrap_or(0),
+            Direction::South => from[at] << 16 | if at % 4 > 0 { from[at - 1] >> 48 } else { 0 },
+            Direction::North => from[at] >> 16 | if at % 4 < 3 { from[at + 1] << 48 } else { 0 },
+            Direction::East => from[at] << 1 & !WEST_FACE,
+            Direction::West => from[at] >> 1 & !(WEST_FACE << 15),
+        }))
+    }
+
+    /// The blocks that a step in a direction takes out of the section, at their places in the
+    /// next section.
+    #[must_use]
+    pub fn leaving(&self, to: Direction) -> Self {
+        let from = &self.words;
+        Self::from_words(std::array::from_fn(|at| match to {
+            Direction::Up if at < 4 => from[at + 60],
+            Direction::Down if at >= 60 => from[at - 60],
+            Direction::South if at % 4 == 0 => from[at + 3] >> 48,
+            Direction::North if at % 4 == 3 => from[at - 3] << 48,
+            Direction::East => from[at] >> 15 & WEST_FACE,
+            Direction::West => (from[at] & WEST_FACE) << 15,
+            _ => 0,
+        }))
+    }
+
     /// The blocks in index order.
     pub fn iter(&self) -> impl Iterator<Item = BlockIndex> + '_ {
         self.words.iter().enumerate().flat_map(|(at, &word)| {
@@ -149,6 +203,15 @@ impl BlockSet {
                 BlockIndex::new(at * 64 + bit)
             })
         })
+    }
+
+    /// The rows along x with blocks in the set: the place of the first block of each, and its
+    /// position in the world for the section `at`.
+    pub fn rows(&self, at: SectionPos) -> impl Iterator<Item = (usize, BlockPos)> + '_ {
+        BlockIndex::all()
+            .step_by(SECTION_EDGE)
+            .filter(|&first| self.row(first) != 0)
+            .map(move |first| (first.get(), at.block(first)))
     }
 
     /// The set as words of 64 blocks in index order.
@@ -197,16 +260,18 @@ mod tests {
     fn set_operations_equal_those_on_single_blocks() {
         let mut rng = Rng::new(1);
         let (a, b) = (random(&mut rng), random(&mut rng));
-        let [mut and, mut or, mut without, mut not] = [(); 4].map(|()| a.clone());
+        let [mut and, mut or, mut without, mut xor, mut not] = [(); 5].map(|()| a.clone());
         and.intersect(&b);
         or.unite(&b);
         without.subtract(&b);
+        xor.toggle(&b);
         not.invert();
         for i in BlockIndex::all() {
             let (in_a, in_b) = (a.contains(i), b.contains(i));
             assert_eq!(and.contains(i), in_a && in_b);
             assert_eq!(or.contains(i), in_a || in_b);
             assert_eq!(without.contains(i), in_a && !in_b);
+            assert_eq!(xor.contains(i), in_a != in_b);
             assert_eq!(not.contains(i), !in_a);
         }
         assert_eq!(a.count() + not.count(), 4096);
@@ -229,6 +294,20 @@ mod tests {
         }
         let all = BlockSet::from_box(SectionPos::new(0, 1, 0), &area.grown(99));
         assert!(all.is_full() && !all.is_empty());
+    }
+
+    #[test]
+    fn steps_equal_moves_by_one() {
+        let set = random(&mut Rng::new(3));
+        for to in Direction::ALL {
+            let offset = to.offset();
+            let mut inside = BlockSet::EMPTY;
+            inside.unite_moved(&set, offset);
+            assert_eq!(set.stepped(to), inside, "{to:?}");
+            let mut outside = BlockSet::EMPTY;
+            outside.unite_moved(&set, offset.map(|d| d - 16 * d));
+            assert_eq!(set.leaving(to), outside, "{to:?}");
+        }
     }
 
     #[test]

@@ -72,6 +72,28 @@ pub fn states() -> StateTable {
                 ("west", BOOL),
             ],
         ),
+        ("minecraft:void_air", &[Air], &[]),
+        (
+            "minecraft:spruce_stairs",
+            &[Solid],
+            &[
+                ("facing", SIDES),
+                ("half", &["bottom", "top"]),
+                ("waterlogged", &["false", "true"]),
+            ],
+        ),
+        (
+            "minecraft:oak_sign",
+            &[BlockEntity],
+            &[("rotation", &["0", "8"])],
+        ),
+        ("minecraft:player_head", &[BlockEntity], &[]),
+        ("minecraft:spawner", &[Solid, FullCube, BlockEntity], &[]),
+        (
+            "minecraft:spruce_log",
+            &[Solid, FullCube],
+            &[("axis", &["y", "x", "z"])],
+        ),
     ];
     let mut builder = StateTableBuilder::new(DataVersion(1));
     let mut first = 0;
@@ -83,9 +105,14 @@ pub fn states() -> StateTable {
             .add_block(name, id, id, states)
             .expect("regular blocks");
     }
-    let wool = ["white_wool", "red_wool"];
-    builder
-        .add_tag("minecraft:wool", wool)
-        .expect("known blocks");
+    let tags: [(&str, &[&str]); 3] = [
+        ("minecraft:wool", &["white_wool", "red_wool"]),
+        ("minecraft:stairs", &["oak_stairs", "spruce_stairs"]),
+        ("minecraft:nothing", &[]),
+    ];
+    for (tag, blocks) in tags {
+        let blocks = blocks.iter().copied();
+        builder.add_tag(tag, blocks).expect("known blocks");
+    }
     builder.finish().expect("some blocks")
 }

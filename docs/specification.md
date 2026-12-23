@@ -199,7 +199,7 @@ Ids without a namespace mean `minecraft:`. Input is not case-sensitive, except i
 | `stone` | That block; states not named get the block's default. |
 | `spruce_stairs[facing=west,half=top]` | With these states. An unknown state or value is an error that lists the valid ones. |
 | `chest{…}` | With this block entity data (SNBT), merged over the fresh data. Needs `souledit.nbt`. Blocks without a block entity refuse it. |
-| `oak_sign\|Line 1\|\|Line 3` | Sign text, front side, up to four lines. `player_head\|Name` sets the skin, `spawner\|squid` the mob. No `souledit.nbt` needed: only plain text, never click actions. |
+| `oak_sign\|Line 1\|\|Line 3` | Sign text, front side, up to four lines. `player_head\|Name` sets the skin, `spawner\|squid` the mob. No `souledit.nbt` needed: only plain text, never click actions. A line ends at `\|`, `,` or `]`; a backslash before one of them makes it part of the text. |
 | `hand`, `offhand`, `slot5` | The block of the held item or of hotbar slot 1 to 9, default states. States and data in the pattern go on top. No block in the hand: error. |
 | `pos1` | The block at the first position, with states and data. |
 | `stone,dirt,andesite` | Random with equal shares. |
@@ -218,14 +218,14 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 
 | Name | Arguments | Meaning | Priority |
 |---|---|---|---|
-| `#existing` | | Keeps the block that is there. Useful in lists: `90%#existing,10%moss_block`. | common |
+| `#existing` | | Keeps the block that is there. Useful in lists: `90%#existing,10%moss_block`. Inside `#offset` and `#spread` it is the block at the other position, with its data. | common |
 | `#all` | `[p1][p2]…` | Applies every pattern in order; later ones win where they set the same thing. | rare |
 | `#mask` | `[mask][yes][no]` | One of two patterns, depending on the mask. | common |
-| `#offset` | `[dx][dy][dz][p]` | Asks `p` at the shifted position. | common |
-| `#spread` | `[dx][dy][dz][p]` | Asks `p` at a random position within these distances. | common |
+| `#offset` | `[dx][dy][dz][p]` | Asks `p` at the shifted position, up to 128 blocks away. | common |
+| `#spread` | `[dx][dy][dz][p]` | Asks `p` at a random position within these distances, at most 128 each. | common |
 | `#surfacespread` | `[distance][p]` | As `#spread`, but only among exposed blocks. | rare |
 | `#solidspread` | `[dx][dy][dz][p]` | As `#spread`, but only results that are solid; otherwise the block stays. | rare |
-| `#linear` | `[p1,p2,…]` | Takes the choices in turn, counted by the position in the edit's box (x, then z, then y). Weights count as repetitions. | common |
+| `#linear` | `[p1,p2,…]` | Takes the choices in turn, counted by the position in the edit's box (x, then z, then y). Weights count as repetitions and are whole numbers, together at most 10,000. | common |
 | `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
 | `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
 | `#simplex`, `#perlin`, `#voronoi`, `#rmf` | `[scale=10][p…]` | Picks from the list by a smooth noise; neighbours tend to get the same block. Larger scale, larger patches. | common |
@@ -235,7 +235,7 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#color` | `[r][g][b]` or `[#hex]` | The full, opaque block whose colour is nearest. | rare |
 | `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor` | amounts as numbers 0 to 100 or a colour | Swaps the existing block for the one nearest to its changed colour. | rare |
 
-An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Block colours come from a table we derive ourselves; the server's map colours are the coarse fallback.
+An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20). Block colours come from a table we derive ourselves; the server's map colours are the coarse fallback.
 
 ## 4. Masks
 
@@ -297,7 +297,7 @@ group   = "[" , mask , "]" ;
 | `#region`, `#sel`, `#selection` | The selection as it is when the mask is set. | common |
 | `#dregion`, `#dsel`, `#dselection` | The current selection at the time of each edit. | common |
 | `#clipboard` | Positions whose block equals the clipboard's, the clipboard lying at its original place. | rare |
-| `#offset[dx][dy][dz][m]` | `m` at the shifted position. | common |
+| `#offset[dx][dy][dz][m]` | `m` at the shifted position, up to 128 blocks away. | common |
 | `#simplex[scale=10][min=0][max=100]` | Noise value in the range: connected patches instead of single blocks. | common |
 | `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range. | rare |
 | `#haslight`, `#nolight` | Light level above 0, or 0. | rare |
@@ -1103,6 +1103,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Default limits for everybody but operators** (2.9), among them 10 million changes, radius 256 and brush size 15. WorldEdit only limits brushes (6) and the points of a selection (20, as here) by default. All are settings. | Tick time, memory and disk of the server. 15 rather than 6, because FAWE's brushes start at sizes up to 10. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
+| **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
