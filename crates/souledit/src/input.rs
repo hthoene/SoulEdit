@@ -136,7 +136,7 @@ fn side(number: u32) -> Direction {
 fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
     match outcome {
         Outcome::Reply(lines) => server.send(lines),
-        Outcome::Hint(line) => server.hint(&line),
+        Outcome::Hint(line) => server.tell_click(line),
         Outcome::Edit(edit) => server.start(edit),
         Outcome::Replay(replay) => server.replay(replay),
         Outcome::ClearHistory(whose) => server.clear_history(whose),

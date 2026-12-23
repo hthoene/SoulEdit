@@ -47,6 +47,7 @@ settings! {
         commands: Commands,
         permissions: Permissions,
         log: Log,
+        messages: Messages,
         confirm: Confirm,
         progress: Progress,
         blocks: Blocks,
@@ -100,6 +101,25 @@ impl Permissions {
             Some(above) => node.starts_with(above),
             None => node == off,
         })
+    }
+}
+
+/// Where a player reads something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    /// Above the hotbar, until the next line.
+    Hotbar,
+    /// In the chat.
+    Chat,
+}
+
+const SPOTS: Choice<Spot> = Choice(&[("hotbar", Spot::Hotbar), ("chat", Spot::Chat)]);
+
+settings! {
+    pub struct Messages {
+        /// Where players read what a click with a tool or brush has done: "hotbar" is the line above the
+        /// hotbar, "chat" the chat.
+        clicks: Spot = Spot::Hotbar => SPOTS,
     }
 }
 
@@ -402,8 +422,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Sixty-three settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 93);
+        // Sixty-four settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 94);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use souledit_commands::blocks::narrow;
 use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
+use souledit_commands::settings::Spot;
 use souledit_commands::{
     ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Recording, Registry, SoulEdit, State, Tables,
     Tell, edit,
@@ -110,7 +111,7 @@ struct Report {
     server: Server,
     outside: bool,
     is_recorded: bool,
-    /// Only what went wrong is told, above the hotbar.
+    /// Only what went wrong is told, as an answer to a click.
     is_quiet: bool,
     tell: Option<Tell>,
     then: Option<Move>,
@@ -149,7 +150,7 @@ impl Listener for Report {
             let told = edit::finished_quietly(summary);
             let tell = || self.tell.take()?.about(summary).pop();
             if let Some(line) = told.or_else(tell) {
-                self.server.hint(&line);
+                self.server.tell_click(line);
             }
             return;
         }
@@ -462,8 +463,16 @@ impl<P: Place> Server<P> {
         }
     }
 
+    /// Tells what a click has done, where the settings want it.
+    pub fn tell_click(&self, line: Message) {
+        match self.shared.state.settings().messages.clicks {
+            Spot::Hotbar => self.hint(&line),
+            Spot::Chat => self.send(vec![line]),
+        }
+    }
+
     /// Shows a player a line above the hotbar.
-    pub fn hint(&self, line: &Message) {
+    fn hint(&self, line: &Message) {
         if let Some(player) = self.player() {
             // Fails only when the player has left.
             let text = self.shared.texts.text(line, Some(player.uuid()));
