@@ -1,4 +1,6 @@
 {
   "souledit.region.replace.help": "Replaces the blocks of the selection that match a mask, without one all but air.",
-  "souledit.region.set.help": "Sets every block of the selection."
+  "souledit.region.set.help": "Sets every block of the selection.",
+  "souledit.region.smooth.help": "Evens out the terrain in the selection.",
+  "souledit.region.smooth.too-many": "At most %s iterations are allowed for you."
 }

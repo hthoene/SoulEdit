@@ -653,3 +653,39 @@ fn a_region_serves_as_a_shape() {
     let shape: Arc<dyn Shape> = region;
     assert_eq!(shape.blocks_in(SectionPos::new(0, 0, 0)).count(), 8);
 }
+
+#[test]
+fn a_shell_is_what_touches_the_outside() {
+    for seed in 0..8 {
+        let mut rng = Rng::new(seed);
+        let radii = [0; 3].map(|_| f64::from(rng.below(20)));
+        let center = point(&mut rng, 20);
+        let body: Arc<dyn Shape> = Arc::new(Ellipsoid::new(center, radii));
+        let holds = |pos: BlockPos| body.blocks_in(pos.section()).contains(pos.index());
+        for (shell, sides) in [
+            (Shell::closed(Arc::clone(&body)), 6),
+            (Shell::open(Arc::clone(&body)), 4),
+        ] {
+            let steps = [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+                [0, 1, 0],
+                [0, -1, 0],
+            ];
+            for chunk in body.bounds().chunks() {
+                for y in body.bounds().section_heights() {
+                    let section = chunk.section(y);
+                    let blocks = shell.blocks_in(section);
+                    for index in BlockIndex::all() {
+                        let pos = section.block(index);
+                        let is_edge = steps[..sides].iter().any(|&by| !holds(pos.offset(by)));
+                        let expected = holds(pos) && is_edge;
+                        assert_eq!(blocks.contains(index), expected, "seed {seed}, {pos:?}");
+                    }
+                }
+            }
+        }
+    }
+}

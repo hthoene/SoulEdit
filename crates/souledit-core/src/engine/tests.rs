@@ -12,8 +12,8 @@ use crate::common::section::{BlockEntity, BlockSet, SectionContent};
 use crate::common::state::{StateId, StateSet, StateTable};
 use crate::common::testing::Rng;
 use crate::engine::{
-    Change, Edit, End, Engine, Executor, Failure, Finished, Memory, Piece, RecordError, Recorder,
-    SessionId, Settings, Summary, Urgency,
+    Allowed, Change, Edit, End, Engine, Executor, Failure, Finished, Memory, Piece, RecordError,
+    Recorder, SessionId, Settings, Summary, Urgency,
 };
 use crate::mask::{Mask, States};
 use crate::op::{BlockOperation, ColumnOperation, Fill, Operation, Reach};
@@ -83,6 +83,7 @@ impl Sim {
             operation,
             limit: None,
             generate: true,
+            allowed: None,
             recorder: None,
         });
     }
@@ -438,6 +439,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             operation,
             limit: Some(123_456),
             generate: true,
+            allowed: None,
             recorder: None,
         });
         let summary = sim.finish().remove(0).summary;
@@ -490,6 +492,52 @@ fn chunks_that_cannot_be_loaded_are_left_out_and_counted() {
         fill(area([0, 900, 0], [9, 999, 9]), None, "dirt"),
     );
     assert_eq!(sim.finish()[0].summary.changed, 0);
+}
+
+/// Allows only the blocks of a box, and nobody may ask about those from x = 80 on.
+#[derive(Debug)]
+struct Inside(BlockBox);
+
+impl Allowed for Inside {
+    fn retain(&self, at: SectionPos, set: &mut BlockSet) {
+        assert!(at.x < 5, "nothing changes there");
+        set.intersect(&BlockSet::from_box(at, &self.0));
+    }
+}
+
+#[test]
+fn what_is_not_allowed_stays_and_is_counted() {
+    let mut sim = Sim::new(4, 1);
+    let (bounds, allowed) = (
+        area([0, 0, 0], [99, 20, 40]),
+        area([10, 5, 3], [50, 30, 60]),
+    );
+    // Only what would change counts.
+    sim.submit(
+        1,
+        Urgency::Bulk,
+        fill(area([48, 0, 0], [99, 20, 40]), None, "dirt"),
+    );
+    sim.finish();
+    // The same holds in chunks that have to be loaded or generated first.
+    sim.world.set_loaded(ChunkPos::new(1, 1), false);
+    sim.world.set_never_generated(ChunkPos::new(3, 2));
+    sim.engine.submit(Edit {
+        session: SessionId(1),
+        urgency: Urgency::Bulk,
+        operation: fill(bounds, None, "dirt"),
+        limit: None,
+        generate: true,
+        allowed: Some(Box::new(Inside(allowed))),
+        recorder: None,
+    });
+    let summary = sim.finish().remove(0).summary;
+    let asked = area([0, 0, 0], [47, 20, 40]);
+    let inside = asked.intersection(&allowed).unwrap().volume();
+    assert_eq!((summary.end, summary.changed), (End::Done, inside));
+    assert_eq!(summary.left_out, asked.volume() - inside);
+    let is_dirt = |&at: &BlockPos| sim.world.state(at) == Some(id("dirt"));
+    assert!(blocks(asked).all(|at| is_dirt(&at) == allowed.contains(at)));
 }
 
 /// Panics in one of its sections.
@@ -619,6 +667,7 @@ fn recorded(sim: &mut Sim, operation: Operation, fail_after: usize) -> Arc<Mutex
         operation,
         limit: None,
         generate: true,
+        allowed: None,
         recorder: Some(Box::new(TestRecorder {
             log: Arc::clone(&log),
             fail_after,
@@ -728,6 +777,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         operation: formula(area([0, 0, 0], [399, 63, 15]), "=x<64?3:megabuf(-1)"),
         limit: Some(1000),
         generate: true,
+        allowed: None,
         recorder: None,
     });
     // The first tick computes chunks before and behind the failure; the first one has enough.
@@ -783,6 +833,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         operation: formula(bounds, text),
         limit: None,
         generate: true,
+        allowed: None,
         recorder: None,
     });
     while !engine.is_idle() {

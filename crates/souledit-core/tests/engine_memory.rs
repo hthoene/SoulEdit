@@ -58,6 +58,7 @@ fn allocations(rows: i32) -> usize {
             })),
             limit: None,
             generate: true,
+            allowed: None,
             recorder: None,
         });
         while !engine.is_idle() {

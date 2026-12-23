@@ -4,7 +4,7 @@ use souledit_core::mask::{self, MaskPlan};
 use souledit_core::parse::{self, Context, ParseError};
 use souledit_core::pattern::{self, Pattern};
 
-use crate::common::caller::Caller;
+use crate::common::caller::{Caller, InContext};
 use crate::common::fault::Fault;
 use crate::common::kind::Kind;
 use crate::common::message::Message;
@@ -17,6 +17,10 @@ pub struct BlockPattern;
 /// Which blocks: `stone`, `##wool`, `>grass_block`.
 #[derive(Clone, Copy, Debug)]
 pub struct BlockMask;
+
+/// The text of a pattern or mask that is read again at every click. Now it is only checked.
+#[derive(Clone, Copy, Debug)]
+pub struct Later<K>(pub K);
 
 impl Kind for BlockPattern {
     type Value = Box<dyn Pattern>;
@@ -48,6 +52,34 @@ impl Kind for BlockMask {
 
     fn explain(&self) -> Message {
         Message::new("common.kind.mask")
+    }
+}
+
+/// The context to check a text with that is read again at a click: any block counts as clicked.
+pub fn before_click(context: &Context) -> Context {
+    let mut context = context.clone();
+    context.clicked = context.states.states().next();
+    context
+}
+
+impl<K: Kind> Kind for Later<K> {
+    type Value = String;
+
+    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<String, Fault> {
+        let context = caller.context().map(before_click);
+        match context {
+            Some(context) => self.0.parse(text, &InContext { caller, context })?,
+            None => self.0.parse(text, caller)?,
+        };
+        Ok(text.to_owned())
+    }
+
+    fn suggest(&self, caller: &dyn Caller, offers: &mut Offers<'_>) {
+        self.0.suggest(caller, offers);
+    }
+
+    fn explain(&self) -> Message {
+        self.0.explain()
     }
 }
 

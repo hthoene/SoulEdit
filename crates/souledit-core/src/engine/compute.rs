@@ -5,10 +5,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use super::allowed::leave_out;
 use super::memory::Permit;
 use super::searching::Search;
 use super::view::{OldColumn, View};
-use super::{Change, EditId, End, Failure, Recorder, Summary};
+use super::{Allowed, Change, EditId, End, Failure, Recorder, Summary};
 use crate::common::pos::{BlockIndex, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::StateId;
@@ -35,6 +36,7 @@ pub(super) struct Compute {
     pub number: u64,
     pub chunk: ChunkPos,
     pub operation: Arc<Operation>,
+    pub allowed: Option<Arc<dyn Allowed>>,
     pub cancelled: Arc<AtomicBool>,
     pub view: View,
     /// One "keep" section for each height the edit may change.
@@ -74,6 +76,8 @@ pub(super) struct Column {
     pub sections: Vec<SectionContent>,
     /// For each of them the blocks that change.
     pub changed: Vec<u32>,
+    /// Positions that would have changed but may not.
+    pub left_out: u32,
     /// So many of them are written.
     pub written: usize,
     /// What they replace, for the recorder.
@@ -144,6 +148,7 @@ impl Compute {
             number,
             chunk,
             operation,
+            allowed,
             cancelled,
             view,
             mut new,
@@ -171,19 +176,23 @@ impl Compute {
                 None => Ok(()),
             })
         };
-        if computed.is_ok() {
-            column.sections.reserve_exact(new.len());
-            column.changed.reserve_exact(new.len());
-            for mut section in new {
-                let changed = drop_unchanged(&view, chunk, &mut section);
-                if changed > 0 || section.biomes.is_some() {
-                    column.sections.push(section);
-                    column.changed.push(changed);
-                } else {
-                    spare.push(section);
+        let computed = computed.and_then(|()| {
+            guarded(|| {
+                column.sections.reserve_exact(new.len());
+                column.changed.reserve_exact(new.len());
+                for mut section in new {
+                    let (changed, left_out) =
+                        drop_unchanged(&view, chunk, allowed.as_deref(), &mut section);
+                    column.left_out += left_out;
+                    if changed > 0 || section.biomes.is_some() {
+                        column.sections.push(section);
+                        column.changed.push(changed);
+                    } else {
+                        spare.push(section);
+                    }
                 }
-            }
-        }
+            })
+        });
         Computed {
             number,
             column: computed.map(|()| column),
@@ -193,19 +202,30 @@ impl Compute {
     }
 }
 
-/// Leaves only what differs from the old content and answers how many blocks that are.
-fn drop_unchanged(view: &View, chunk: ChunkPos, new: &mut SectionContent) -> u32 {
+/// Leaves only what differs from the old content and may be changed. Answers how many blocks that
+/// are, and how many positions may not be changed.
+fn drop_unchanged(
+    view: &View,
+    chunk: ChunkPos,
+    allowed: Option<&dyn Allowed>,
+    new: &mut SectionContent,
+) -> (u32, u32) {
     let Some(old) = view.column(chunk).and_then(|column| column.section(new.y)) else {
-        return 0;
+        return (0, 0);
     };
-    let changed = new.blocks.keep_unchanged(&old.blocks);
-    let mut only_data = 0;
+    let mut changed = new.blocks.keep_unchanged(&old.blocks);
     new.block_entities.retain(|entity| {
         let keep = changed.contains(entity.block) || !old.block_entities.contains(entity);
-        only_data += u32::from(keep && !changed.contains(entity.block));
+        if keep {
+            // Perhaps only the data changes.
+            changed.insert(entity.block);
+        }
         keep
     });
-    changed.count() + only_data
+    let left_out = allowed.map_or(0, |allowed| {
+        leave_out(allowed, chunk.section(new.y), old, new, &mut changed)
+    });
+    (changed.count(), left_out)
 }
 
 impl Column {
@@ -214,6 +234,7 @@ impl Column {
             chunk,
             sections: Vec::new(),
             changed: Vec::new(),
+            left_out: 0,
             written: 0,
             old: None,
             corrected: Vec::new(),

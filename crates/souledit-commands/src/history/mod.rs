@@ -11,12 +11,10 @@ use crate::common::kind::{Whole, Word};
 use crate::common::spec::area;
 use crate::{Answer, Call, NewReplay, Outcome};
 
-pub use steps::{NotLoaded, Steps, cleared};
+pub use steps::{Steps, cleared};
 
 area! { clearhistory, redo, undo }
 
-/// The permission to change what one may otherwise not, also with other edits.
-const BYPASS: &str = "souledit.bypass.regions";
 /// Each edit is an order of its own, so there has to be an end.
 const MOST: u32 = 10_000;
 
@@ -36,6 +34,5 @@ fn replay(given: &mut Reader<'_>, call: &Call<'_>, direction: Direction, others:
         whose,
         direction,
         times,
-        respects_regions: call.settings.respect_regions && !call.host.may(BYPASS),
     }))
 }

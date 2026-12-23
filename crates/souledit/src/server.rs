@@ -10,14 +10,16 @@ use souledit_commands::common::caller::{Caller, Tables, View, WorldName};
 use souledit_commands::common::config::Problem;
 use souledit_commands::common::message::Message;
 use souledit_commands::common::overrides;
-use souledit_commands::history::{self, NotLoaded, Steps};
+use souledit_commands::history::{self, Steps};
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, Tell, edit};
 use souledit_core::common::pos::BlockPos;
-use souledit_core::engine::{Progress, SessionId, Summary, Urgency};
+use souledit_core::common::state::StateSet;
+use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::parse::Context;
+use souledit_core::trace::{Ray, Sight, trace};
 use soulshale_plugin::abi::worlds::{ray_hit, raytrace_flag};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{WorldHandle, info, raw, registry_entries, server, warn};
@@ -26,7 +28,7 @@ use crate::common::exec;
 use crate::common::texts::Texts;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
-use crate::world::Allowed;
+use crate::world::{Buffers, LiveWorld, Protection};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -114,6 +116,8 @@ struct Report {
     server: Server,
     outside: bool,
     is_recorded: bool,
+    /// Only what went wrong is told, above the hotbar.
+    is_quiet: bool,
     tell: Option<Tell>,
 }
 
@@ -125,7 +129,6 @@ struct Replaying {
     sender: Sender,
     /// Whose edits.
     slot: Arc<Slot>,
-    respects_regions: bool,
     steps: Steps,
 }
 
@@ -143,6 +146,12 @@ impl Listener for Report {
     }
 
     fn finished(&mut self, summary: &Summary) {
+        if self.is_quiet {
+            if let Some(line) = edit::finished_quietly(summary) {
+                self.server.hint(line);
+            }
+            return;
+        }
         let lines = match self.tell.take() {
             Some(tell) => tell.about(summary),
             None => edit::finished(summary, self.outside, self.is_recorded),
@@ -181,21 +190,20 @@ impl Replaying {
         let running = self.shared.running.get()?;
         let history = self.shared.state.sessions.history(&self.slot);
         let found = Cell::new(None);
-        let allowed = |world: &str| {
-            let world = find_world(world).ok_or(NotLoaded)?;
-            found.set(Some(world.0));
-            let player = self.server().player().filter(|_| self.respects_regions);
-            Ok(player
-                .and_then(|player| Allowed::of(player.uuid(), world))
-                .map(|allowed| Box::new(allowed) as Box<dyn Mask>))
+        let is_loaded = |world: &str| {
+            found.set(find_world(world));
+            found.get().is_some()
         };
-        let replay = self.steps.prepare(history, &running.names(), allowed)?;
+        let replay = self.steps.prepare(history, &running.names(), is_loaded)?;
+        let world = found.get()?;
         Some(Start {
-            world: found.get()?,
+            world: world.0,
             urgency: Urgency::Bulk,
             operation: replay.operation,
             limit: None,
             generate: self.shared.state.settings().generate_missing,
+            // Of the one who has typed it, not of the one whose edits they are.
+            allowed: self.server().allowed(world),
             recorder: Some(replay.recorder),
         })
     }
@@ -254,36 +262,52 @@ impl<P: Place> Server<P> {
         Ok(false)
     }
 
+    /// Where the sender may change something in a world; `None` for everywhere. Every edit asks.
+    fn allowed(&self, world: World) -> Option<Box<dyn Allowed>> {
+        let protection = Protection::of(self.player()?.uuid(), world)?;
+        let settings = self.shared.state.settings();
+        let is_restricted = edit::is_restricted(&settings, |node| self.may(node));
+        is_restricted.then(|| Box::new(protection) as _)
+    }
+
     /// Orders an edit. It tells its result itself.
     pub fn start(&self, edit: NewEdit) {
-        let (Some(World(world)), Some(running)) =
-            (find_world(&edit.world), self.shared.running.get())
+        let (Some(world), Some(running)) = (find_world(&edit.world), self.shared.running.get())
         else {
             return self.send(vec![Message::new("common.edit.world-gone").arg(edit.world)]);
         };
         let is_recorded = edit.recording.is_some();
         let start = Start {
-            world,
-            urgency: Urgency::Bulk,
+            world: world.0,
+            urgency: edit.urgency,
             operation: edit.operation,
             limit: edit.limit,
             generate: edit.generate,
+            allowed: self.allowed(world),
             recorder: None,
         };
         let work = match edit.recording {
             None => Work::Ready(start),
             Some(recording) => self.recorded(start, edit.world, recording, running.names()),
         };
-        running.edits.submit(Order {
+        let order = Order {
             session: session(self.sender),
             work,
             listener: Box::new(Report {
                 server: self.anywhere(),
                 outside: edit.outside,
                 is_recorded,
+                is_quiet: edit.is_quiet,
                 tell: edit.tell,
             }),
-        });
+        };
+        // Only clicks are interactive, and they come from the owner of the player's world.
+        match self.place.owner() {
+            Some(ctx) if edit.urgency == Urgency::Interactive => {
+                running.edits.submit_here(order, ctx);
+            }
+            _ => running.edits.submit(order),
+        }
     }
 
     /// The edit with a recorder. The first one of a session opens the history in the background.
@@ -329,7 +353,6 @@ impl<P: Place> Server<P> {
             shared: Arc::clone(&self.shared),
             sender: self.sender,
             slot: self.shared.state.sessions.get(replay.whose),
-            respects_regions: replay.respects_regions,
             steps: Steps::new(replay.direction, replay.times),
         });
         for _ in 0..replay.times {
@@ -360,10 +383,14 @@ impl<P: Place> Server<P> {
     }
 
     fn show_progress(&self, progress: &Progress, waiting: usize) {
+        self.hint(edit::progress(progress, waiting));
+    }
+
+    /// Shows a player a line above the hotbar.
+    pub fn hint(&self, line: Message) {
         if let Some(player) = self.player() {
-            let text = self.shared.texts.text(edit::progress(progress, waiting));
             // Fails only when the player has left.
-            let _ = player.action_bar(text);
+            let _ = player.action_bar(self.shared.texts.text(line));
         }
     }
 
@@ -549,6 +576,34 @@ impl<P: Place> Host for Server<P> {
         let world = ctx.world(at.world);
         let hit = world.raytrace(at.eye, to, flags, player.uuid()).ok()?;
         (hit.kind == ray_hit::BLOCK).then(|| BlockPos::new(hit.block.x, hit.block.y, hit.block.z))
+    }
+
+    fn sight(&self, range: u32, mask: &dyn Mask) -> Option<Sight> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let at = player.position().ok()?;
+        let view = View {
+            yaw: at.yaw,
+            pitch: at.pitch,
+        };
+        let ray = Ray {
+            eye: [at.eye.x, at.eye.y, at.eye.z],
+            direction: view.vector(),
+            range: f64::from(range),
+        };
+        // No mask of a view looks at block entities.
+        let (without_data, mut buffers) = (StateSet::new(), Buffers::default());
+        // And a chunk that is not loaded ends it.
+        let arrivals = Arc::default();
+        let mut world =
+            LiveWorld::new(ctx, at.world, &without_data, &mut buffers, &arrivals).ok()?;
+        trace(&ray, mask, &mut world).ok()?
+    }
+
+    fn held(&self) -> Option<String> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let held = ctx.player(player.uuid()).slot("weapon.mainhand").ok()?;
+        // An empty hand has no kind.
+        held.kind().ok()?.name().ok()
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {

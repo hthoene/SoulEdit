@@ -141,6 +141,9 @@ impl Kind for Decimal {
     }
 }
 
+/// The radius of something that has its own limit.
+pub const SIZE: Decimal = Decimal(0.0, u32::MAX as f64);
+
 /// Digits with an optional sign and point; no infinity, no exponent.
 fn decimal(text: &str) -> Result<f64, Fault> {
     text.parse()

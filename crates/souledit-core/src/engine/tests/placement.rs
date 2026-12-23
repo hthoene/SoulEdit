@@ -113,6 +113,7 @@ fn threads_plan_things_once_too() {
         operation: Operation::placement(operation),
         limit: None,
         generate: true,
+        allowed: None,
         recorder: None,
     });
     while !engine.is_idle() {

@@ -13,7 +13,7 @@ use crate::common::suggest::{self, Suggestions};
 use crate::limits::{Limit, Limits};
 use crate::session::{Sender, Slot, Waiting, Which};
 use crate::settings::Settings;
-use crate::{Command, Failure, Group, Host, Outcome, Root, State, general, selection};
+use crate::{Command, Failure, Group, Host, Outcome, Root, State, brush, general, selection};
 
 /// How long a command waits for `//confirm`.
 const CONFIRM_MS: u64 = 30_000;
@@ -137,6 +137,35 @@ pub fn click(
     prepare(&selection::WAND, "", sender, state, host)
         .and_then(|call| selection::click(&call, which, at))
         .unwrap_or_else(|failure| explain(&selection::WAND, "", failure))
+}
+
+/// Whether a kind of item is a brush of a player.
+pub fn is_bound(item: &str, sender: Sender, state: &State) -> bool {
+    let session = state.sessions.get(sender);
+    session.with(|session| session.bindings.contains_key(item))
+}
+
+/// A right click with an item that is a brush.
+pub fn use_brush(item: &str, sender: Sender, state: &Arc<State>, host: &dyn Host) -> Outcome {
+    let session = state.sessions.get(sender);
+    let Some(binding) = session.with(|session| session.bindings.get(item).cloned()) else {
+        return Outcome::Reply(Vec::new());
+    };
+    let hint = |what: Message| Outcome::Hint(what.tone(Tone::Error));
+    let Some(brush) = brush::named(&binding.brush) else {
+        return hint(Message::new("brush.gone").arg(binding.brush));
+    };
+    if !host.may(brush.command.permission) {
+        return hint(Message::new("brush.not-allowed"));
+    }
+    let edit = prepare(&brush.command, &binding.line, sender, state, host)
+        .and_then(|call| brush::stroke(&call, brush, &binding));
+    match edit {
+        Ok(Some(edit)) => Outcome::Edit(edit),
+        Err(Failure::Typed(Fault { what, .. }) | Failure::Refused(what)) => hint(what),
+        // A brush asks for no confirmation.
+        Ok(None) | Err(Failure::Confirm(_) | Failure::Confirmed(..)) => Outcome::Reply(Vec::new()),
+    }
 }
 
 /// Checks whether the sender may run a command and collects what it works with.

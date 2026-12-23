@@ -98,6 +98,7 @@ fn chunks_that_never_were_are_generated_only_if_wanted() {
             operation: fill(bounds, None, "dirt"),
             limit: None,
             generate,
+            allowed: None,
             recorder: None,
         });
         let summary = sim.finish().remove(0).summary;

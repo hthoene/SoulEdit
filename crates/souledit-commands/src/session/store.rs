@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 use std::{fs, io};
@@ -42,6 +43,8 @@ pub struct Slot {
     file: Mutex<()>,
     /// Opened for the first edit, undo or redo.
     history: OnceLock<History>,
+    /// The tick of the last click with a brush.
+    clicked: AtomicU64,
 }
 
 #[derive(Debug)]
@@ -83,6 +86,7 @@ impl Slot {
             }),
             file: Mutex::new(()),
             history: OnceLock::new(),
+            clicked: AtomicU64::new(0),
         })
     }
 
@@ -124,6 +128,16 @@ impl Slot {
             state.file = FileState::Planned;
         }
         wanted
+    }
+
+    /// Whether a click with a brush at this tick is not a part of the one before: clients report
+    /// some twice, at the latest in the next tick, and repeat a held button only every fourth.
+    pub fn is_new_click(&self, tick: u64) -> bool {
+        let is_new = tick > self.clicked.load(Relaxed) + 1;
+        if is_new {
+            self.clicked.store(tick, Relaxed);
+        }
+        is_new
     }
 
     /// The history if it is open; [`Sessions::history`] opens it.
@@ -507,6 +521,7 @@ mod tests {
     const DONE: Summary = Summary {
         end: End::Done,
         changed: 0,
+        left_out: 0,
         not_loaded: 0,
         took_ns: 1,
     };

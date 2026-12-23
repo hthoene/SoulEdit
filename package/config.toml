@@ -35,10 +35,11 @@ generate-missing = true
 # "side-effects" keeps the history and leaves out all side effects of //perf.
 mode = "no-history"
 
-[history]
-# Whether //undo and //redo leave out blocks in protected areas that the player may not edit now.
-# The permission souledit.bypass.regions has the same effect as false for a single player.
-respect-regions = true
+[protection]
+# Whether every edit, also //undo and //redo, leaves out blocks in protected areas that the player
+# may not edit. The permission souledit.bypass.regions has the same effect as false for a single
+# player.
+region-restrictions = true
 
 [engine]
 # Milliseconds per tick and world that edits may take on the world's thread. The server needs about
@@ -72,7 +73,12 @@ draw-default = false
 # How many blocks away a block may be that a player looks at, for commands such as //hpos1.
 max-range = 300
 
-# Limits for everybody but operators, who have souledit.limit.unrestricted. -1 means no limit.
+[brush]
+# Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush.
+allow-blocks = true
+
+# Limits for everybody but operators, who have souledit.limit.unrestricted. Only those of the
+# history hold for operators and the console too. -1 means no limit.
 # More groups can be added as [limits.<name>]; a player with the permission souledit.limit.<name>
 # gets the most generous value of all their groups. What a group does not name comes from here.
 [limits.default]
