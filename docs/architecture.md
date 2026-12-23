@@ -195,7 +195,7 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 |---|---|---|---|
 | **Block** | set, replace, walls, shapes, paste, generate, deform, the second half of move and stack | the new section for one section position | columns in sweep order, all in parallel |
 | **Column** | overlay, lay, naturalize, smooth, snowsmooth, flora, fall, ore | the new column of a chunk from the top down | as Block; smoothing first needs only the heights of the neighbours |
-| **Search** | copy, count, the first half of move and stack, everything built on flood | after each step, which chunks it wants to see next | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
+| **Search** | copy, count, the first half of move and stack, everything built on flood | after each step, which chunks it wants to see next, or that it goes on with those it has | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
 | - **Flood** | hollow, drain, fill, fixwater, deltree, fuzzy selection | which blocks of a section can be entered | a search from section to section with one bit per block; the result is a set of blocks that a Block operation then fills |
 | **Box** | morph, scatter, small things of several passes | all new sections at once | a Block operation that reads its whole box (`area`): the first worker computes all, the others take their section from it. So a brush click needs no tick more than others |
 | **Placement** | forests, trees, features, pumpkin patches | the blocks of all things that start in a chunk, which may lie up to its `spread` beyond | as Column: the first worker that needs the things of a chunk computes them, the chunks around use them too, then they are dropped. Small ones read everything around at once, as Box does. Trees come from Soulshale's `plan_feature`, which works on a copy and thus in the background |
@@ -281,7 +281,7 @@ flowchart LR
 ```
 
 - The target is found by walking through sections along the view, since the trace mask can be any mask. Unloaded chunks end the view.
-- With two or more workers one is reserved for interactive jobs, so a brush never waits behind a huge edit.
+- With two or more workers one is reserved for interactive jobs, so a brush never waits behind a huge edit. In the WASM build there is one worker; there the slice computes the brush itself if no worker has done so (5).
 - The write takes at most 1.8 ms for 32,768 blocks **[M]**.
 - For interactive edits the history record is written before the world changes, but flushed to the medium right after instead of before (3.2).
 - **While a huge edit covers the same area** a brush does not wait for it, wherever it is at that moment (2.6).
@@ -318,7 +318,7 @@ A brush waits as before, and tries again each tick, for: searches (they have see
 | Disk full, write error | The edit stops before the next world change. Nothing is written without its history. |
 | A formula fails | Nothing computed after the failure is written. The edit ends before the next write; the message names the formula, the place in it and the blocks changed so far. |
 | Error or panic in a job | The job is caught, the edit ends as an error, the plugin goes on. Panics are bugs and are logged with the operation. On WASM a panic cannot be caught: the layer stops the plugin and starts it again, and the history covers what was written. |
-| Server stop | `disable` stops new work, waits at most 2 seconds for running jobs, writes the closing records and saves the sessions. |
+| Server stop | `disable` stops new work, waits at most 2 seconds for running jobs, writes the closing records and saves the sessions. On WASM it does these jobs itself, since no worker runs meanwhile. |
 | Crash | Section 3.3. |
 
 ### 2.8 Loading chunks
@@ -529,16 +529,21 @@ Both come from the same crates. The seam is one file of `soulkit-server`, `targe
 
 | | native | WASM |
 |---|---|---|
-| Background jobs | `scheduler::run_async`, several at once; Soulshale provides as many plugin threads as it has workers | one job at a time from the same queue, in slices of 2 ms |
+| Background jobs | `scheduler::run_async`, several at once; Soulshale provides as many plugin threads as it has workers | one job at a time from the same queue; every 2 ms the server gets a turn |
 | Workers | half of the cores, 1 to 8 (`engine.workers`) | constant 1 |
-| Piece of a job | a whole chunk column | a section; for expressions 16 blocks |
+| Piece of a job | the whole job | a section, a step of a search, a tree; where every block runs a formula, as many blocks as take 0.25 to 2 ms, 16 at first |
 | Reserved worker for brushes | from two workers on | no; brush jobs go first in the queue |
 | Plugin threading | `concurrent` | one instance for all worlds |
 | Defaults | 256 MiB for edits, 64 for clipboards, 64 chunk requests | 32 and 16 MiB of 128 MiB requested, 16 requests |
 
 - **Why the native build pays nothing:** the engine is generic over the executor and the pieces are constants, so the compiler sees one concrete case. There is no trait object, no check at run time and no shared limit. On native a job runs through without looking at a clock.
-- **Why WASM needs small pieces:** a WASM instance runs one call at a time. While a background job runs, the world's callback waits, and the layer stops a plugin after 50 ms. A piece must therefore be short and always end; an expression may take 100,000 steps per block, hence 16 blocks per piece.
+- **Why WASM needs small pieces:** a WASM instance runs one call at a time. While a background job runs, the world's callback waits, and the layer stops a plugin whose callback takes 50 ms or whose background call takes 10 s. A piece must therefore be short and always end; a formula may take 100,000 steps per block, hence 16 blocks at first.
+- **How a job is cut:** the engine gives long jobs to `Executor::run_pieces`: computing, searching and recording. Such a job is a `Job` that does one piece per call and keeps its place in between. `Executor::PIECE` says how much that is. `Background` of SoulKit goes on for 2 ms, puts what is left back to the front of its queue and starts a new task, so brushes also go between the pieces of a bulk job. Short jobs, such as packing a chunk, stay whole.
+- **What an operation does for that:** mostly nothing, a section is short enough. One that runs a formula for each block says `has_parts` and computes a part of a section (`compute_part`); a search answers `Again` when it wants to go on with the chunks it has; an operation on whole columns does long preparations bit by bit in `prepare`, as the placements do with one thing at a time.
+- **Nobody waits for a worker that cannot run.** While a call into the plugin runs, no job does. So whoever needs one within a call does waiting jobs itself, urgent ones first (`Executor::help`, nothing on native): the slice for a brush, for which it has time in the tick, and `disable` for its last records. A brush thus often appears in the tick of the click.
 - **One instance, not one per world:** with one instance per world, selection, clipboard and queue of a player would exist several times and would have to be exchanged through files. The price is that worlds wait for each other for the length of a slice.
+- **What stays long:** a chunk of an operation on whole columns (`//smooth`, `//fall`) is one piece, about 3 ms. A section is one piece too for a formula in the mask of a command that only reads, such as `//count`, and for formulas that share memory (`gmegabuf`), which have to see the blocks in order. With a formula of thousands of steps these hold the ticks up for as long, but end far below the 10 s of the layer.
+- **What the layer adds (S18):** when a task ends, the layer calls the plugin once more to free it. That call waits for the plugin like any other, also on the world's thread, and the lock lets the next background turn overtake those that wait. So under a steady stream of computing, such as a formula with loops, ticks wait for many turns of 2 ms instead of one: p95 42 to 384 ms, at most 592 ms, of which the plugin itself uses 9 ms. With a trial change of the layer the same edits gave p95 14 ms, at most 33 ms **[M]**. Simple edits show little of it. Waits of 250 ms and more count towards the 15 s after which the layer stops a plugin that keeps the server waiting.
 - **Behaviour** is the same, checked by running the same tests against both builds (9.1).
 - **Differences the user sees:** speed, smaller defaults, the shared 1 GiB for history and schematics, and that block entities with commands need the operator's grant `commands.run`. If it is missing, Soulshale refuses the whole write; the engine then drops these block entities and says so.
 - **Packages:** one `.soul` with a library per platform; the `.wasm` separately. Only one of the two may be installed; the documentation says so.
@@ -710,6 +715,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
 | **S16** | `NOT_LOADED` instead of `NOT_FOUND` for a chunk that is not loaded | edits in chunks that have to be loaded | fixed on Soulshale's `dev`, not in beta.37 | on beta.37 such an edit stops with "the world was unloaded" |
 | **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | **new** | such chunks are loaded twice |
+| **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |
@@ -757,8 +763,8 @@ Reference: the machine of the measurements, empty flat or normal world, 20 ticks
 | T1 `//set stone`, 10 million blocks, loaded chunks | goal: 5 s. What holds today: 3.8 s (3.2 to 4.0), with changing light 4.8 s (4.5 to 4.9), stone on grass 4.0 s (3.9 to 4.2) **[M]** | 10 M × 56 ns = 0.56 s, at 8 ms per tick 70 ticks = 3.5 s; with light 0.95 s, 6 s. The rest waits for the faster write in Soulshale **[S3]** | 1.5 s **[A]** |
 | T2 the same with 100 million | goal: 45 s. What holds today: 35 s (34 to 57); **missed with changing light: 66 s (50 to 69)** **[M]** | ten times T1; the rest as for T1 | 12 s **[A]** |
 | T3 tick time during T1 and T2 | goal: average at most 14 ms more, p95 below 40 ms, no tick above 50 ms because of us. What holds today: 12 to 14 ms more, p95 16 to 27 ms; the world's thread worked at most 31 ms in one tick. The longest tick took 39 ms in T1 and 263 ms in T2, where the thread waited for a processor **[M]** | 8 ms plus the follow-up of the write, which takes about as much again today; the rest as for T1 | same |
-| **T4 brush up to 30,000 blocks, nothing else running** | goal: visible after at most 2 ticks. **What holds today: p95 2 ticks, at most 3**; radius 15: median 82 ms, p95 109 ms (107 to 114), at most 137 ms. **WASM: p95 2 ticks, at most 5**; median 78 ms, p95 105 ms (101 to 169), at most 274 ms **[M]** | section 2.5 | same |
-| **T5 the same brush while T2 runs** | goal: p95 at most 2 ticks, p99 at most 3. **What holds today next to the huge edit: p95 and p99 3 ticks**; median 53 ms, p95 112 ms (106 to 120), at most 221 ms. **At its front at the same time: p95 2 ticks (2 to 3), p99 3**; median 51 ms, p95 106 ms (102 to 135), at most 288 ms. **WASM: next to it p95 and p99 3 ticks**, median 83 ms, p95 119 ms, at most 197 ms; **missed at its front: p95 4 ticks, p99 5**, median 95 ms, p95 177 ms (173 to 184), at most 278 ms **[M]**. **Four players at the front of 20 million blocks: p95 2 ticks, p99 3**; median 48 ms, p95 90 ms, at most 115 ms **[M]** | brushes first, reserved worker, no waiting where they meet (2.6). Before that a brush at the front waited for the huge edit: p95 1.8 s, at most 2.9 s **[M]** | same |
+| **T4 brush up to 30,000 blocks, nothing else running** | goal: visible after at most 2 ticks. **What holds today: p95 2 ticks, at most 3**; radius 15: median 82 ms, p95 109 ms (107 to 114), at most 137 ms. **WASM: p95 and p99 1 tick**; median 33 ms, p95 57 ms, at most 61 ms, at a load of 51 **[M]** | section 2.5 | same |
+| **T5 the same brush while T2 runs** | goal: p95 at most 2 ticks, p99 at most 3. **What holds today next to the huge edit: p95 and p99 3 ticks**; median 53 ms, p95 112 ms (106 to 120), at most 221 ms. **At its front at the same time: p95 2 ticks (2 to 3), p99 3**; median 51 ms, p95 106 ms (102 to 135), at most 288 ms. **WASM, with 30 million blocks: next to it p95 2 ticks, p99 2 to 3**, median 46 to 57 ms, p95 75 to 122 ms, at most 213 ms; **at its front p95 2 ticks, p99 2 to 3**, median 50 to 58 ms, p95 70 to 129 ms, at most 224 ms, at a load of 52 to 56 **[M]**. **Four players at the front of 20 million blocks: p95 2 ticks, p99 3**; median 48 ms, p95 90 ms, at most 115 ms **[M]** | brushes first, reserved worker, no waiting where they meet (2.6). Before that a brush at the front waited for the huge edit: p95 1.8 s, at most 2.9 s **[M]** | same |
 | T6 `//undo` of T1 | goal: 5 s, as T1. What holds today: 3.3 s (3.2 to 3.6); of T2 36 s (31 to 58) **[M]** | no compute | |
 | T7 to T7c come second: they may not cost speed in T1 to T6 | | | |
 | **T7 peak memory of the server process** during T1, above the value before | goal: at most 64 MiB **[A]**. What holds today: 8 MiB (5 to 12) as long as no light changes; **missed with changing light: 129 MiB (126 to 139)**, up to 523 MiB on a busy machine **[M]** | the buffers and the chunks being worked on. The rest is one record in the server per block whose light changes; the goal needs smaller ones in Soulshale | |
@@ -767,7 +773,7 @@ Reference: the machine of the measurements, empty flat or normal world, 20 ticks
 | T7d allocations in the core per section, after warm-up | 0 for block operations | reused buffers | 0 |
 | T8 without work | goal: no task per tick, no event handler that allocates. What holds today: no call in 200 ticks with a player who stands still **[M]** | | |
 | T9 network, 10 million blocks | recorded, no target. What a player in the middle gets today: 0.02 bytes per block with changing light, 0.01 without, 0.08 for a mix of two blocks **[M]** | 2.2 bytes per block and player compressed; 5 to 8 KiB per chunk, 0.1 bytes per block, when whole chunks change, since those are sent once (2.4) **[M]** | the same |
-| T10 WASM | goal: half of the native speed, no callback above 25 ms. What holds today: T1 4.0 s (4.0 to 4.3), with changing light 5.0 s (5.0 to 6.4), T4 nearly as native, T5 slower at the front of the huge edit. In one of nine runs of T1 a callback took longer than 25 ms, at a load of 57 to 84 **[M]** | code at 60 to 80 % of native | |
+| T10 WASM | goal: half of the native speed, no callback above 25 ms. What holds today: T1 4.1 s, with changing light 5.4 s, T4 and T5 as native. A million blocks: `//move` 1.0 s, `//stack` 0.9 s, `//hollow` and `//deform` 1.0 s, `//drain` 0.9 s, native 0.5 to 0.9 s. No callback took longer than 25 ms in any command tried; the world's thread rarely worked more than 12 ms in a tick. With formulas that compute a lot the ticks wait for the layer, see S18 **[M]** | code at 60 to 80 % of native | |
 
 Core, per thread **[A]**: full section with one block below 1 µs; `//replace` with a state mask below 2 µs per section; random mix below 8 ns per block; neighbour mask below 2 ns; simple expression below 40 ns; history record below 15 µs per section.
 
@@ -886,7 +892,6 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 | Loading saved chunks from disk is fast enough for 64 requests in flight | edits outside the view distance | 110 to 160 chunks per second on a busy machine **[M]** (2.8), much slower than writing them; whether more requests help shows a quiet machine, N2 |
 | One tree costs below 2 ms with a limited height | `//forest`; in the background, so only its speed | 13 |
 | The speed of the core per block or section (9.2) | T1, T4 | N1 and 9a |
-| All WASM figures; those measured are not usable yet | T10, defaults for WASM | 6c |
 | Memory figures of 2.9 and T7: tables, sessions, and what a chunk costs in the server | T7, defaults | N1, N2 |
 | Chunks can be unloaded quickly after writing | T7b | yes: 1,024 chunks cost 5 to 10 MiB **[M]**; N2 for 100 million blocks |
 | Clicks in the air, biomes without rejoining | 16a, 14a | measurements |
@@ -906,7 +911,7 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 | The server needs more memory for changed chunks than expected, since they stay until they are saved | T7b missed although our pool holds | limit of held chunks; measure early in N2 |
 | Traits of N1 turn out wrong | all four developers are affected | N1 is proven by 6a with `//set` before the others finish; changes land on their own |
 | Comparing before writing misses a case | items duplicated or lost | tests with changes from outside at every moment, block entities included |
-| WASM limits (50 ms, memory) hit in rare cases | the plugin is stopped by the layer | small pieces, tests of the longest pieces, WASM only after native works |
+| WASM limits (50 ms, memory) hit in rare cases | the plugin is stopped by the layer | small pieces that measure themselves, hardly a piece above 5 ms with any command tried on a server; what is left stands in 5 |
 | A new game version changes properties | wrong rotation, unknown states | tables from the registries; test that every property has a rule |
 | Scope: well over 150 commands, brushes and tools | nothing gets finished | milestones M1 and M2 first, rare ones last |
 | Similarity to existing editors | legal trouble | only public behaviour as source, own texts, provenance check in the quick check |

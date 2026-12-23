@@ -25,37 +25,47 @@ use crate::world::{Entity, OldWorld, WorldError};
 
 mod guests;
 mod loading;
+mod pieces;
 mod placement;
 mod search;
 mod waiting;
 
 const HEIGHTS: RangeInclusive<i32> = 0..=3;
 
-struct Shared(Rc<SimExecutor>);
+struct Shared<const SMALL: bool>(Rc<SimExecutor<SMALL>>);
 
-impl Executor for Shared {
-    const PIECE: Piece = SimExecutor::<false>::PIECE;
+impl<const SMALL: bool> Executor for Shared<SMALL> {
+    const PIECE: Piece = SimExecutor::<SMALL>::PIECE;
     fn workers(&self) -> usize {
         self.0.workers()
     }
     fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static) {
         self.0.run(urgency, job);
     }
+    fn run_pieces(&self, urgency: Urgency, job: impl FnMut(u64) -> bool + Send + 'static) {
+        self.0.run_pieces(urgency, job);
+    }
+    fn help(&self) -> bool {
+        self.0.help()
+    }
     fn now_ns(&self) -> u64 {
         self.0.now_ns()
     }
 }
 
-struct Sim {
-    engine: Engine<Shared>,
-    executor: Rc<SimExecutor>,
+/// An engine in a world. With `SMALL` pieces it works as in the WASM build.
+struct Simulation<const SMALL: bool> {
+    engine: Engine<Shared<SMALL>>,
+    executor: Rc<SimExecutor<SMALL>>,
     memory: Arc<Memory>,
     world: SimWorld,
     clock: SimClock,
     longest_ns: u64,
 }
 
-impl Sim {
+type Sim = Simulation<false>;
+
+impl<const SMALL: bool> Simulation<SMALL> {
     fn new(workers: usize, seed: u64) -> Self {
         Self::with_memory(workers, seed, 256 << 20)
     }
@@ -740,7 +750,11 @@ impl Recorder for TestRecorder {
     }
 }
 
-fn recorded(sim: &mut Sim, operation: Operation, fail_after: usize) -> Arc<Mutex<Log>> {
+fn recorded<const SMALL: bool>(
+    sim: &mut Simulation<SMALL>,
+    operation: Operation,
+    fail_after: usize,
+) -> Arc<Mutex<Log>> {
     let log = Arc::new(Mutex::new(Log::default()));
     sim.engine.submit(Edit {
         session: SessionId(1),

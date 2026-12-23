@@ -2,12 +2,13 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-use super::Failure;
-use super::compute::guarded;
+use super::compute::{Content, Job, guarded};
 use super::memory::Permit;
 use super::plan::ChunkArea;
 use super::view::OldColumn;
+use super::{Failure, Piece};
 use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::op::{SearchOperation, SearchStep};
@@ -42,6 +43,11 @@ pub(super) struct Search {
     pub operation: Box<dyn SearchOperation>,
     pub asked: Vec<ChunkPos>,
     pub columns: Columns,
+    /// Whether it goes on without other chunks.
+    pub is_through: bool,
+    pub cancelled: Arc<AtomicBool>,
+    /// What comes next, once it is known.
+    pub next: Option<Result<SearchStep, Failure>>,
 }
 
 impl Searching {
@@ -77,27 +83,53 @@ impl Searching {
     }
 
     /// The job for the next step, once everything is read.
-    pub fn job(&mut self) -> Option<Search> {
+    pub fn job(&mut self, cancelled: &Arc<AtomicBool>) -> Option<Search> {
         Some(Search {
             operation: self.operation.take()?,
             asked: std::mem::take(&mut self.asked),
             columns: std::mem::take(&mut self.columns),
+            is_through: false,
+            cancelled: Arc::clone(cancelled),
+            next: None,
         })
     }
 }
 
-impl Search {
-    pub fn run(mut self) -> (Self, Result<SearchStep, Failure>) {
+impl Job for Search {
+    fn go_on(&mut self, piece: Piece, _: u64) -> bool {
+        if self.cancelled.load(Relaxed) {
+            self.next = Some(Ok(SearchStep::Done));
+            return false;
+        }
         let Self {
             operation,
             asked,
             columns,
-        } = &mut self;
-        let step = guarded(|| operation.step(asked, columns)).and_then(|step| {
-            let failure = operation.failure();
-            failure.map_or(Ok(step), |failure| Err(failure.into()))
-        });
-        (self, step)
+            ..
+        } = self;
+        let chunks: &[_] = if self.is_through { &[] } else { asked };
+        let step = match guarded(|| operation.step(chunks, columns)) {
+            Ok(SearchStep::Again) => return true,
+            Ok(step) => match operation.failure() {
+                Some(failure) => Err(failure.into()),
+                None => Ok(step),
+            },
+            Err(failure) => Err(failure),
+        };
+        // The way over the world's thread would take a tick where no job runs beside it.
+        if piece == Piece::Section
+            && let Ok(SearchStep::Read(chunks)) = &step
+            && chunks.is_empty()
+        {
+            self.is_through = true;
+            return true;
+        }
+        self.next = Some(step);
+        false
+    }
+
+    fn done(self) -> Content {
+        Content::Searched(Box::new(self))
     }
 }
 

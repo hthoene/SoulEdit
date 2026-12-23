@@ -8,8 +8,8 @@ use super::compute::{Content, Report};
 use super::loading::{AHEAD, Loading};
 use super::running::{Running, Step, Tools};
 use super::{
-    Edit, EditId, End, Executor, Failure, Finished, Memory, Progress, SessionId, Settings, Summary,
-    Urgency,
+    Edit, EditId, End, Executor, Failure, Finished, Memory, Piece, Progress, SessionId, Settings,
+    Summary, Urgency,
 };
 use crate::common::section::SectionPool;
 use crate::world::WorldAccess;
@@ -141,17 +141,34 @@ impl<E: Executor> Engine<E> {
     /// Starts interactive edits at once and reads what they need, so that they are computed when
     /// the next slice comes. For the event in which they were ordered; writes nothing.
     pub fn read_interactive(&mut self, world: &mut impl WorldAccess) {
-        self.collect();
-        self.start_new(world);
-        // Behind them come the edits that have to compute something out of turn for them.
-        for at in 0..self.running.len() {
-            while let Some(step) = self.next_step(at)
-                && (step == Step::ReadEarly
-                    || step == Step::Read && self.running[at].urgency == Urgency::Interactive)
-            {
-                self.step(at, step, world, 0);
+        let start = self.tools.executor.now_ns();
+        loop {
+            self.collect();
+            self.start_new(world);
+            // Behind them come the edits that have to compute something out of turn for them.
+            for at in 0..self.running.len() {
+                while let Some(step) = self.next_step(at)
+                    && (step == Step::ReadEarly
+                        || step == Step::Read && self.running[at].urgency == Urgency::Interactive)
+                {
+                    self.step(at, step, world, 0);
+                }
+            }
+            // The rest is done when the event is over.
+            let spent = self.tools.executor.now_ns() - start;
+            if spent >= self.budget.least_urgent_ns() || !self.help() {
+                return;
             }
         }
+    }
+
+    /// Where no job runs while the engine works, does a part of what interactive edits wait for.
+    /// That can be a job of a bulk edit, such as its recording. Answers whether it did something.
+    fn help(&self) -> bool {
+        let is_urgent = |edit: &Running| edit.urgency == Urgency::Interactive;
+        E::PIECE == Piece::Section
+            && self.running.iter().any(is_urgent)
+            && self.tools.executor.help()
     }
 
     /// Takes the results of jobs and closes edits that are over, without a world.
@@ -247,6 +264,10 @@ impl<E: Executor> Engine<E> {
                 let spent = self.running[at].spent_ns;
                 (!is_urgent, spent)
             });
+            if urgent_left > 0 && !next.is_some_and(|(_, _, is_urgent)| is_urgent) && self.help() {
+                urgent_spent += self.tools.executor.now_ns() - now;
+                continue;
+            }
             let Some((at, step, is_urgent)) = next else {
                 return;
             };
@@ -299,14 +320,10 @@ impl<E: Executor> Engine<E> {
             };
             let edit = &mut self.running[at];
             match content {
-                Content::Searched(search, step) => {
-                    edit.searched(&mut self.tools, *search, step);
-                }
+                Content::Searched(search) => edit.searched(&mut self.tools, *search),
                 Content::Computed(computed) => edit.computed(&mut self.tools, *computed),
                 Content::Packed(packing) => edit.packed(&mut self.tools, *packing),
-                Content::Recorded(record, result) => {
-                    edit.recorded(&mut self.tools, *record, result);
-                }
+                Content::Recorded(record) => edit.recorded(&mut self.tools, *record),
                 Content::Entities(job, result) => {
                     edit.changed_entities(&mut self.tools, *job, result);
                 }

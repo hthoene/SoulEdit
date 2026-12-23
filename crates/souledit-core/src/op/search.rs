@@ -1,9 +1,10 @@
 //! Operations that look at the world first and know only then what they change.
 
 use std::fmt::Debug;
+use std::ops::RangeInclusive;
 
 use super::{Operation, Reach};
-use crate::common::pos::{BlockBox, BlockPos, ChunkPos};
+use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::shared::Failure;
 use crate::world::OldWorld;
 
@@ -44,13 +45,54 @@ pub trait SearchOperation: Debug + Send + Sync {
 
     /// Goes on with the chunks it asked for in the step before; there are none in the first one.
     /// In `old` those that could not be loaded have no sections, like heights outside the world.
+    ///
+    /// A long step should answer [`SearchStep::Again`] after every section or so: in the WASM build
+    /// the worlds wait while it runs.
     fn step(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> SearchStep;
+
+    /// The same, but goes on until it is known what comes next.
+    fn whole_step(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> SearchStep {
+        loop {
+            match self.step(chunks, old) {
+                SearchStep::Again => {}
+                next => return next,
+            }
+        }
+    }
+}
+
+/// The way through the sections of the chunks that a search has asked for, for searches that look
+/// at one section after another.
+#[derive(Debug, Default)]
+pub(crate) struct Walk(usize);
+
+impl Walk {
+    /// The next section, chunk by chunk from the lowest one up; `None` once after the last, then
+    /// it begins anew.
+    pub fn next(
+        &mut self,
+        chunks: &[ChunkPos],
+        heights: &RangeInclusive<i32>,
+    ) -> Option<SectionPos> {
+        let count = heights.clone().count().max(1);
+        let chunk = chunks.get(self.0 / count);
+        let y = heights.clone().nth(self.0 % count);
+        let Some((chunk, y)) = chunk.zip(y) else {
+            self.0 = 0;
+            return None;
+        };
+        self.0 += 1;
+        Some(chunk.section(y))
+    }
 }
 
 /// What comes after a step of a search.
 #[derive(Debug)]
 pub enum SearchStep {
-    /// Another step with these chunks, best not more than [`CHUNKS_AT_ONCE`].
+    /// Another step with the same chunks. The engine may do something else in between.
+    Again,
+    /// Another step with these chunks, best not more than [`CHUNKS_AT_ONCE`]; with none if it
+    /// has enough to do without.
     Read(Vec<ChunkPos>),
     /// This operation, which may be another search.
     Go(Operation),

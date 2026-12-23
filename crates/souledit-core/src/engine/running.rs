@@ -12,7 +12,8 @@ use guests::{Guest, Pending};
 
 use super::budget::{Cost, units};
 use super::compute::{
-    Column, Compute, Computed, Content, Correction, Packing, Queue, Record, Report, Waits, close,
+    Column, Compute, Computed, Content, Correction, Job, Packing, Place, Queue, Record, Report,
+    Waits, close,
 };
 use super::entities::{EntityJob, EntityWork};
 use super::loading::{Loading, Missing};
@@ -170,14 +171,45 @@ impl<E: Executor> Tools<E> {
         });
     }
 
+    /// Runs a job that comes in pieces.
+    fn run_pieces(&self, edit: EditId, urgency: Urgency, job: impl Job) {
+        let reports = self.reports.clone();
+        let mut job = Some(job);
+        self.executor.run_pieces(urgency, move |last_ns| {
+            if job.as_mut().is_some_and(|job| job.go_on(E::PIECE, last_ns)) {
+                return true;
+            }
+            if let Some(job) = job.take() {
+                let content = job.done();
+                let _ = reports.send(Report { edit, content });
+            }
+            false
+        });
+    }
+
     /// Has the next chunk of a queue computed.
     fn run_next(&self, edit: EditId, urgency: Urgency, queue: Arc<Queue>) {
         let reports = self.reports.clone();
-        self.executor.run(urgency, move || {
-            queue.run(|computed| {
-                let content = Content::Computed(Box::new(computed));
-                let _ = reports.send(Report { edit, content });
-            });
+        let mut has_begun = false;
+        let mut compute: Option<Compute> = None;
+        self.executor.run_pieces(urgency, move |last_ns| {
+            if !has_begun {
+                has_begun = true;
+                if !queue.begin() {
+                    return false;
+                }
+            }
+            if let Some(job) = &mut compute {
+                if job.go_on(E::PIECE, last_ns) {
+                    return true;
+                }
+                if let Some(job) = compute.take() {
+                    let content = job.done();
+                    let _ = reports.send(Report { edit, content });
+                }
+            }
+            compute = queue.next();
+            compute.is_some()
         });
     }
 
@@ -614,6 +646,9 @@ impl Running {
             view,
             permit: tools.memory.take(kept * SECTION_BYTES),
             new,
+            at: Place::START,
+            computed: None,
+            spare: Vec::new(),
         };
         self.jobs += 1;
         self.computing += 1;
@@ -626,9 +661,7 @@ impl Running {
             queue.push(compute);
             tools.run_next(self.id, urgency, Arc::clone(queue));
         } else {
-            tools.run(self.id, urgency, || {
-                Content::Computed(Box::new(compute.run()))
-            });
+            tools.run_pieces(self.id, urgency, compute);
         }
         Ok(())
     }
@@ -780,24 +813,16 @@ impl Running {
         search.to_read.pop();
         search.columns.extend(column);
         if search.to_read.is_empty()
-            && let Some(job) = search.job()
+            && let Some(job) = search.job(&self.cancelled)
         {
             self.jobs += 1;
-            tools.run(self.id, self.urgency, || {
-                let (search, step) = job.run();
-                Content::Searched(Box::new(search), step)
-            });
+            tools.run_pieces(self.id, self.urgency, job);
         }
         Ok(())
     }
 
     /// Takes a search back after a step.
-    pub fn searched<E: Executor>(
-        &mut self,
-        tools: &mut Tools<E>,
-        done: Search,
-        step: Result<SearchStep, Failure>,
-    ) {
+    pub fn searched<E: Executor>(&mut self, tools: &mut Tools<E>, done: Search) {
         self.jobs -= 1;
         let is_missing = |chunk: &ChunkPos| matches!(done.columns.get(chunk), Some(None));
         self.not_loaded
@@ -808,7 +833,7 @@ impl Running {
         if self.end.is_some() {
             return;
         }
-        match step {
+        match done.next.unwrap_or(Ok(SearchStep::Done)) {
             Ok(SearchStep::Read(chunks)) => {
                 if let Some(search) = &mut self.search {
                     search.seen += done.asked.len() as u64;
@@ -818,7 +843,7 @@ impl Running {
                 }
             }
             Ok(SearchStep::Go(operation)) => self.begin(operation, &tools.memory),
-            Ok(SearchStep::Done) => self.search = None,
+            Ok(SearchStep::Done | SearchStep::Again) => self.search = None,
             Err(failure) => self.end_early(tools, End::Failed(failure)),
         }
     }
@@ -918,6 +943,8 @@ impl Running {
             corrections: std::mem::take(&mut self.corrections),
             columns: std::mem::take(&mut self.to_record),
             flush: self.urgency == Urgency::Bulk,
+            recorded: 0,
+            result: Ok(()),
         };
         self.jobs += 1;
         let urgency = if self.guests.is_empty() {
@@ -925,19 +952,11 @@ impl Running {
         } else {
             Urgency::Interactive
         };
-        tools.run(self.id, urgency, || {
-            let (record, result) = record.run();
-            Content::Recorded(Box::new(record), result)
-        });
+        tools.run_pieces(self.id, urgency, record);
     }
 
     /// Takes the recorder back.
-    pub fn recorded<E: Executor>(
-        &mut self,
-        tools: &mut Tools<E>,
-        record: Record,
-        result: Result<(), Failure>,
-    ) {
+    pub fn recorded<E: Executor>(&mut self, tools: &mut Tools<E>, record: Record) {
         self.jobs -= 1;
         self.recorder = Some(record.recorder);
         self.ready.extend(record.columns);
@@ -952,7 +971,7 @@ impl Running {
                 tools.give_all(old);
             }
         }
-        if let Err(failure) = result {
+        if let Err(failure) = record.result {
             self.end_early(tools, End::Failed(failure));
             self.corrections.clear();
         } else if self.end.is_some() {

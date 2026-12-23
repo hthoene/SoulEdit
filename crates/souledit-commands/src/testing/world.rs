@@ -128,10 +128,10 @@ fn search(mut operation: Operation, world: &SimWorld) -> Option<Operation> {
     while let Operation::Search(mut search) = operation {
         let mut chunks = Vec::new();
         operation = loop {
-            match search.step(&chunks, world) {
+            match search.whole_step(&chunks, world) {
                 SearchStep::Read(next) => chunks = next,
                 SearchStep::Go(next) => break next,
-                SearchStep::Done => return None,
+                SearchStep::Done | SearchStep::Again => return None,
             }
         };
     }

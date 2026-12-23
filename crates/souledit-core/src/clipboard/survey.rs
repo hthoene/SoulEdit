@@ -10,7 +10,7 @@ use crate::common::section::{BlockSet, Section};
 use crate::common::shared::{Failure, Shared};
 use crate::common::state::StateId;
 use crate::mask::Mask;
-use crate::op::{Look, Operation, Reach, SECTIONS_AT_ONCE, SearchOperation, SearchStep};
+use crate::op::{Look, Operation, Reach, SECTIONS_AT_ONCE, SearchOperation, SearchStep, Walk};
 use crate::world::OldWorld;
 
 /// Shows a [`Look`] all blocks of a clipboard as they were copied. [`then`](Self::then) makes an
@@ -33,6 +33,9 @@ struct Surveying<L> {
     survey: ClipboardSurvey<Option<L>>,
     chunks: Box<dyn Iterator<Item = ChunkPos> + Send + Sync>,
     chunks_at_once: usize,
+    /// Those it looks at now.
+    now: Vec<ChunkPos>,
+    walk: Walk,
     buffer: Section,
     then: Option<Then<L>>,
 }
@@ -47,6 +50,8 @@ impl<L: Look> ClipboardSurvey<L> {
         Operation::Search(Box::new(Surveying {
             chunks: Box::new(bounds.chunks()),
             chunks_at_once: (SECTIONS_AT_ONCE / heights).max(1),
+            now: Vec::new(),
+            walk: Walk::default(),
             buffer: Section::uniform(StateId::KEEP),
             then: Some(Box::new(then)),
             survey: ClipboardSurvey {
@@ -60,31 +65,30 @@ impl<L: Look> ClipboardSurvey<L> {
 }
 
 impl<L: Look> Surveying<L> {
-    /// Looks at the next sections. Answers whether there are more. A part on disk that cannot be read
-    /// is a failure of the whole edit.
-    fn go_on(&mut self) -> Result<bool, Missing> {
+    /// Looks at the next section. Answers what follows if there are more. A part on disk that cannot
+    /// be read is a failure of the whole edit.
+    fn go_on(&mut self) -> Result<Option<SearchStep>, Missing> {
         let survey = &mut self.survey;
         let content = survey.clipboard.content()?;
         let Some(look) = &mut survey.look else {
-            return Ok(false);
+            return Ok(None);
         };
         let heights = survey.clipboard.bounds().section_heights();
-        let mut is_over = true;
-        for chunk in self.chunks.by_ref().take(self.chunks_at_once) {
-            is_over = false;
-            for at in heights.clone().map(|y| chunk.section(y)) {
-                match matching(content, at, survey.mask.as_deref(), &mut self.buffer) {
-                    Ok(set) if set.is_empty() => {}
-                    Ok(set) => look.take(at, &set, &self.buffer),
-                    Err(error) => {
-                        let failure = Failure::Clipboard(error.to_string());
-                        survey.shared.fail(failure);
-                        return Ok(false);
-                    }
+        if let Some(at) = self.walk.next(&self.now, &heights) {
+            match matching(content, at, survey.mask.as_deref(), &mut self.buffer) {
+                Ok(set) if set.is_empty() => {}
+                Ok(set) => look.take(at, &set, &self.buffer),
+                Err(error) => {
+                    let failure = Failure::Clipboard(error.to_string());
+                    survey.shared.fail(failure);
+                    return Ok(None);
                 }
             }
+            return Ok(Some(SearchStep::Again));
         }
-        Ok(!is_over)
+        self.now = self.chunks.by_ref().take(self.chunks_at_once).collect();
+        // Another step, for which nothing has to be read.
+        Ok((!self.now.is_empty()).then(|| SearchStep::Read(Vec::new())))
     }
 }
 
@@ -130,9 +134,8 @@ impl<L: Look> SearchOperation for Surveying<L> {
 
     fn step(&mut self, _: &[ChunkPos], _: &dyn OldWorld) -> SearchStep {
         let result = match self.go_on() {
-            // Another step, for which nothing has to be read.
-            Ok(true) => return SearchStep::Read(Vec::new()),
-            Ok(false) => self.survey.look.take().map(Ok),
+            Ok(Some(next)) => return next,
+            Ok(None) => self.survey.look.take().map(Ok),
             Err(missing) => Some(Err(missing)),
         };
         // What was seen before a failure does not count.

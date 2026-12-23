@@ -59,6 +59,7 @@ pub use pumpkins::Pumpkins;
 pub use reach::Reach;
 pub use removal::{EntityFilter, Removal};
 pub use scatter::Scatter;
+pub(crate) use search::Walk;
 pub use search::{CHUNKS_AT_ONCE, SearchOperation, SearchStep};
 pub use smooth::{Smooth, natural_ground, snowy_ground};
 pub(crate) use survey::SECTIONS_AT_ONCE;
@@ -69,7 +70,7 @@ pub use whole::{BoxOperation, NewSections};
 use std::fmt::Debug;
 
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
-use crate::common::section::SectionContent;
+use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shared::Failure;
 use crate::world::OldWorld;
 
@@ -107,6 +108,24 @@ pub trait BlockOperation: Debug + Send + Sync {
     /// Computes one section. `new` starts as [`SectionContent::keep`]; only what changes has to
     /// be put in. Writing the old state again is allowed and counts as no change.
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent);
+
+    /// Whether a section can take so long that the WASM build has to compute it in parts. Then
+    /// [`compute_part`](Self::compute_part) for all blocks in turn, in any parts, has to give the
+    /// same as `compute`.
+    fn has_parts(&self) -> bool {
+        false
+    }
+
+    /// Computes only the blocks of `part`. `new` holds what came of the parts before.
+    fn compute_part(
+        &self,
+        at: SectionPos,
+        old: &dyn OldWorld,
+        _part: &BlockSet,
+        new: &mut SectionContent,
+    ) {
+        self.compute(at, old, new);
+    }
 }
 
 /// An operation that computes chunk by chunk. Called in the background, several at once.
@@ -127,6 +146,12 @@ pub trait ColumnOperation: Debug + Send + Sync {
     /// engine ends the edit.
     fn failure(&self) -> Option<&Failure> {
         None
+    }
+
+    /// Does a part of what [`compute`](Self::compute) would do for a chunk and keeps it for that.
+    /// Called before it, until the answer is `false`, where jobs have to be short.
+    fn prepare(&self, _at: ChunkPos, _old: &dyn OldWorld) -> bool {
+        false
     }
 
     /// Computes the sections of a chunk that touch the bounds, the lowest one first. They start

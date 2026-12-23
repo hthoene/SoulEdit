@@ -4,7 +4,7 @@ use std::fmt::{self, Debug};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep, is_sparse};
+use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep, Walk, is_sparse};
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::{BlockSet, Section, SectionContent};
 use crate::common::shape::Shape;
@@ -58,6 +58,7 @@ struct Surveying<L> {
     /// The chunks still to be read.
     chunks: Box<dyn Iterator<Item = ChunkPos> + Send + Sync>,
     chunks_at_once: usize,
+    walk: Walk,
     /// Blocks of the shape so far, also those that do not match.
     blocks: u64,
     then: Option<Then<L>>,
@@ -86,6 +87,7 @@ impl<L: Look> Survey<L> {
             shared: self.shared,
             chunks,
             chunks_at_once: (SECTIONS_AT_ONCE / heights).clamp(1, CHUNKS_AT_ONCE),
+            walk: Walk::default(),
             blocks: 0,
             then: Some(Box::new(then)),
         }))
@@ -121,20 +123,17 @@ impl<L: Look> SearchOperation for Surveying<L> {
         };
         let bounds = self.shape.bounds();
         let heights = bounds.section_heights();
-        let world = OrAir {
-            old,
-            heights: heights.clone(),
-            air: &self.air,
-        };
-        for at in chunks.iter().flat_map(|chunk| {
-            let heights = heights.clone();
-            heights.map(|y| chunk.section(y))
-        }) {
+        if let Some(at) = self.walk.next(chunks, &heights) {
+            let world = OrAir {
+                old,
+                heights,
+                air: &self.air,
+            };
             let mut set = self.shape.blocks_in(at);
             self.blocks += u64::from(set.count());
             let is_needed = at.bounds().intersection(&bounds);
             if !is_needed.is_some_and(|part| look.needs(&part)) || set.is_empty() {
-                continue;
+                return SearchStep::Again;
             }
             if let Some(mask) = &self.mask {
                 mask.retain(at, &world, &mut set);
@@ -142,6 +141,7 @@ impl<L: Look> SearchOperation for Surveying<L> {
             if let Some(content) = world.section(at).filter(|_| !set.is_empty()) {
                 look.take(at, &set, &content.blocks);
             }
+            return SearchStep::Again;
         }
         // What was seen after a formula has failed does not count.
         if self.shared.failure().is_some() {
@@ -315,7 +315,7 @@ mod tests {
             panic!("no search");
         };
         let (mut chunks, mut asked) = (Vec::new(), Vec::new());
-        while let SearchStep::Read(next) = search.step(&chunks, world) {
+        while let SearchStep::Read(next) = search.whole_step(&chunks, world) {
             asked.extend(&next);
             chunks = next;
         }

@@ -16,6 +16,9 @@ use crate::world::OldWorld;
 /// An operation that puts things at places of its choice. Called in the background, several
 /// chunks at once, once for each chunk.
 pub trait PlacementOperation: Debug + Send + Sync {
+    /// Those of a chunk that are not put yet.
+    type Things: Send;
+
     /// Where things may start.
     fn bounds(&self) -> BlockBox;
 
@@ -31,10 +34,13 @@ pub trait PlacementOperation: Debug + Send + Sync {
         None
     }
 
-    /// Puts all things that start in a chunk. Things do not see each other, only the world before
-    /// the edit; where two of them put the same block the later one wins, and of two chunks the
-    /// one further south and then east.
-    fn place(&self, at: ChunkPos, old: &dyn OldWorld, out: &mut Placed);
+    /// Finds all things that start in a chunk.
+    fn find(&self, at: ChunkPos, old: &dyn OldWorld) -> Self::Things;
+
+    /// Puts the next of them; `false` if none was left. Things do not see each other, only the
+    /// world before the edit; where two of them put the same block the later one wins, and of two
+    /// chunks the one further south and then east.
+    fn place(&self, things: &mut Self::Things, old: &dyn OldWorld, out: &mut Placed) -> bool;
 }
 
 /// The blocks of the things that start in a chunk.
@@ -51,25 +57,32 @@ pub struct Placed {
 const FEW_STARTS: usize = 16;
 
 /// Brings the things of a [`PlacementOperation`] into the chunks they reach.
-struct Placement {
-    operation: Box<dyn PlacementOperation>,
+struct Placement<O: PlacementOperation> {
+    operation: O,
     /// The things of chunks that others still need.
-    chunks: Mutex<HashMap<ChunkPos, Arc<Start>>>,
+    chunks: Mutex<HashMap<ChunkPos, Arc<Start<O::Things>>>>,
 }
 
 /// A chunk in which things start.
-struct Start {
-    /// `None` until somebody has needed them.
-    placed: Mutex<Option<Placed>>,
+struct Start<T> {
+    plan: Mutex<Plan<T>>,
     /// So many chunks still need them.
     readers: Mutex<u32>,
+}
+
+/// How far the things of a chunk are.
+enum Plan<T> {
+    /// Nobody has needed them yet.
+    Open,
+    Begun(T, Placed),
+    Done(Placed),
 }
 
 impl Operation {
     /// An operation that puts things at places of its choice.
     pub fn placement(operation: impl PlacementOperation + 'static) -> Self {
         Self::Column(Box::new(Placement {
-            operation: Box::new(operation),
+            operation,
             chunks: Mutex::default(),
         }))
     }
@@ -103,40 +116,68 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-impl Placement {
+impl<T> Plan<T> {
+    /// Puts the next thing. Answers whether there may be more.
+    fn go_on(
+        &mut self,
+        operation: &impl PlacementOperation<Things = T>,
+        at: ChunkPos,
+        old: &dyn OldWorld,
+    ) -> bool {
+        match self {
+            Self::Open => *self = Self::Begun(operation.find(at, old), Placed::default()),
+            Self::Begun(things, placed) => {
+                if !operation.place(things, old, placed) {
+                    *self = Self::Done(std::mem::take(placed));
+                }
+            }
+            Self::Done(_) => return false,
+        }
+        true
+    }
+}
+
+impl<O: PlacementOperation> Placement<O> {
     /// How many chunks around its own a thing can reach.
     fn chunks_reached(&self) -> i32 {
         i32::try_from(self.operation.spread().div_ceil(16)).unwrap_or(i32::MAX)
     }
 
     /// The place for the things of a chunk.
-    fn start(&self, at: ChunkPos) -> Arc<Start> {
+    fn start(&self, at: ChunkPos) -> Arc<Start<O::Things>> {
         let mut chunks = lock(&self.chunks);
         let start = chunks.entry(at).or_insert_with(|| {
             let [x, z] = chunks_of(&self.bounds());
             let by = self.chunks_reached();
             let readers = near(&x, at.x, by).count() * near(&z, at.z, by).count();
             Arc::new(Start {
-                placed: Mutex::default(),
+                plan: Mutex::new(Plan::Open),
                 readers: Mutex::new(u32::try_from(readers).unwrap_or(u32::MAX)),
             })
         });
         Arc::clone(start)
     }
 
+    /// The chunks whose things can reach this one.
+    fn starts_around(&self, at: ChunkPos) -> impl Iterator<Item = ChunkPos> {
+        let [x, z] = chunks_of(&self.operation.bounds());
+        let by = self.chunks_reached();
+        let x = near(&x, at.x, by);
+        near(&z, at.z, by).flat_map(move |z| x.clone().map(move |x| ChunkPos::new(x, z)))
+    }
+
     fn use_start(
         &self,
-        start: &Start,
-        placed: &mut Option<Placed>,
+        start: &Start<O::Things>,
+        plan: &mut Plan<O::Things>,
         at: ChunkPos,
         old: &dyn OldWorld,
         each: impl FnOnce(&Placed),
     ) {
-        each(placed.get_or_insert_with(|| {
-            let mut placed = Placed::default();
-            self.operation.place(at, old, &mut placed);
-            placed
-        }));
+        while plan.go_on(&self.operation, at, old) {}
+        if let Plan::Done(placed) = plan {
+            each(placed);
+        }
         let mut readers = lock(&start.readers);
         *readers = readers.saturating_sub(1);
         if *readers == 0 {
@@ -145,7 +186,7 @@ impl Placement {
     }
 }
 
-impl ColumnOperation for Placement {
+impl<O: PlacementOperation> ColumnOperation for Placement<O> {
     fn bounds(&self) -> BlockBox {
         self.operation.bounds().grown(self.operation.spread())
     }
@@ -167,12 +208,14 @@ impl ColumnOperation for Placement {
         self.operation.failure()
     }
 
+    fn prepare(&self, at: ChunkPos, old: &dyn OldWorld) -> bool {
+        self.starts_around(at)
+            .any(|chunk| lock(&self.start(chunk).plan).go_on(&self.operation, chunk, old))
+    }
+
     fn compute(&self, at: ChunkPos, old: &dyn OldWorld, new: &mut [SectionContent]) {
-        let [x, z] = chunks_of(&self.operation.bounds());
-        let by = self.chunks_reached();
-        let x = near(&x, at.x, by);
-        let starts: Vec<_> = near(&z, at.z, by)
-            .flat_map(|z| x.clone().map(move |x| ChunkPos::new(x, z)))
+        let starts: Vec<_> = self
+            .starts_around(at)
             .map(|chunk| (chunk, self.start(chunk)))
             .collect();
         // The blocks in this chunk, by the order of their starts.
@@ -185,8 +228,8 @@ impl ColumnOperation for Placement {
         // First those that no other worker is at, so that hardly anybody waits.
         let mut busy = Vec::new();
         for (number, (chunk, start)) in starts.iter().enumerate() {
-            if let Ok(mut placed) = start.placed.try_lock() {
-                self.use_start(start, &mut placed, *chunk, old, |placed| {
+            if let Ok(mut plan) = start.plan.try_lock() {
+                self.use_start(start, &mut plan, *chunk, old, |placed| {
                     collect(placed, &mut found[number]);
                 });
             } else {
@@ -195,8 +238,8 @@ impl ColumnOperation for Placement {
         }
         for number in busy {
             let (chunk, start) = &starts[number];
-            let mut placed = lock(&start.placed);
-            self.use_start(start, &mut placed, *chunk, old, |placed| {
+            let mut plan = lock(&start.plan);
+            self.use_start(start, &mut plan, *chunk, old, |placed| {
                 collect(placed, &mut found[number]);
             });
         }
@@ -214,7 +257,7 @@ impl ColumnOperation for Placement {
     }
 }
 
-impl Debug for Placement {
+impl<O: PlacementOperation> Debug for Placement<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("Placement").field(&self.operation).finish()
     }

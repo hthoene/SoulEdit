@@ -184,7 +184,9 @@ impl Edits {
                 error!("some edits did not end in time; their history may lack its last entry");
                 return;
             }
-            std::thread::sleep(Duration::from_millis(1));
+            if !self.0.background.help() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
     }
 

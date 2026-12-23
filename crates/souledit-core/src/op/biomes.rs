@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep, is_sparse};
+use super::{CHUNKS_AT_ONCE, Operation, Reach, SearchOperation, SearchStep, Walk, is_sparse};
 use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::shape::Shape;
@@ -21,6 +21,7 @@ pub type BiomeShares = OnceLock<Vec<(BiomeId, u64)>>;
 pub struct BiomeCount {
     shape: Arc<dyn Shape>,
     chunks: Box<dyn Iterator<Item = ChunkPos> + Send + Sync>,
+    walk: Walk,
     counts: BTreeMap<u16, (BiomeId, u64)>,
     shares: Arc<BiomeShares>,
 }
@@ -35,6 +36,7 @@ impl BiomeCount {
         Operation::Search(Box::new(Self {
             shape,
             chunks,
+            walk: Walk::default(),
             counts: BTreeMap::new(),
             shares,
         }))
@@ -89,10 +91,9 @@ impl SearchOperation for BiomeCount {
 
     fn step(&mut self, chunks: &[ChunkPos], old: &dyn OldWorld) -> SearchStep {
         let heights = self.shape.bounds().section_heights();
-        for chunk in chunks {
-            for y in heights.clone() {
-                self.count(chunk.section(y), old);
-            }
+        if let Some(at) = self.walk.next(chunks, &heights) {
+            self.count(at, old);
+            return SearchStep::Again;
         }
         let at_once = (SECTIONS_AT_ONCE / heights.count().max(1)).clamp(1, CHUNKS_AT_ONCE);
         let next: Vec<_> = self.chunks.by_ref().take(at_once).collect();

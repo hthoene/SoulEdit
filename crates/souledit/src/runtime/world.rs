@@ -15,7 +15,7 @@ use soulkit_server::sdk::{Ctx, Result, WorldHandle, error, raw, server};
 
 use super::{Listener, Start};
 use crate::world::{Arrivals, Buffers, LiveWorld};
-use soulkit_server::Background;
+use soulkit_server::{Background, by_target};
 
 /// Ticks between two reports of progress.
 const PROGRESS_TICKS: u32 = 20;
@@ -75,7 +75,7 @@ struct Worker {
 }
 
 impl Executor for Worker {
-    const PIECE: Piece = Piece::Column;
+    const PIECE: Piece = by_target(Piece::Column, Piece::Section);
 
     fn workers(&self) -> usize {
         self.background.workers()
@@ -85,13 +85,31 @@ impl Executor for Worker {
         if urgency == Urgency::Bulk {
             return self.background.run(false, job);
         }
+        let mut job = Some(job);
+        self.run_pieces(urgency, move |_| {
+            if let Some(job) = job.take() {
+                job();
+            }
+            false
+        });
+    }
+
+    fn run_pieces(&self, urgency: Urgency, mut job: impl FnMut(u64) -> bool + Send + 'static) {
+        if urgency == Urgency::Bulk {
+            return self.background.run_pieces(false, job);
+        }
         let edits = Weak::clone(&self.edits);
-        self.background.run(true, move || {
-            job();
-            if let Some(edits) = edits.upgrade() {
+        self.background.run_pieces(true, move |last_ns| {
+            let has_more = job(last_ns);
+            if !has_more && let Some(edits) = edits.upgrade() {
                 edits.settle();
             }
+            has_more
         });
+    }
+
+    fn help(&self) -> bool {
+        self.background.help()
     }
 
     fn now_ns(&self) -> u64 {

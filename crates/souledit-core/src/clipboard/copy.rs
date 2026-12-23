@@ -14,7 +14,7 @@ use crate::common::state::StateId;
 use crate::mask::Mask;
 use crate::op::{
     BlockOperation, CHUNKS_AT_ONCE, EntityOperation, Fill, Operation, Reach, SearchOperation,
-    SearchStep,
+    SearchStep, Walk,
 };
 use crate::pattern::Pattern;
 use crate::world::OldWorld;
@@ -57,6 +57,7 @@ struct Copying {
     /// The chunks still to be read.
     chunks: Box<dyn Iterator<Item = ChunkPos> + Send + Sync>,
     chunks_at_once: usize,
+    walk: Walk,
     builder: Option<ContentBuilder>,
     buffer: Section,
     biomes: Section<BiomeId>,
@@ -84,6 +85,7 @@ impl Copy {
         let search = Operation::Search(Box::new(Copying {
             chunks: Box::new(bounds.chunks()),
             chunks_at_once: (SECTIONS_AT_ONCE / heights).clamp(1, CHUNKS_AT_ONCE),
+            walk: Walk::default(),
             builder: None,
             buffer: Section::uniform(StateId::KEEP),
             biomes: Section::uniform(BiomeId::KEEP),
@@ -149,10 +151,9 @@ impl Copying {
             self.builder = Some(builder);
         }
         let heights = self.copy.shape.bounds().section_heights();
-        for chunk in chunks {
-            for y in heights.clone() {
-                self.copy_section(chunk.section(y), old)?;
-            }
+        if let Some(at) = self.walk.next(chunks, &heights) {
+            self.copy_section(at, old)?;
+            return Ok(SearchStep::Again);
         }
         // What was copied after a formula has failed does not count.
         if self.failure().is_some() {

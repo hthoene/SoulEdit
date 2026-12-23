@@ -81,6 +81,9 @@ impl Pumpkins {
 }
 
 impl PlacementOperation for Pumpkins {
+    /// The ground of the patches.
+    type Things = std::vec::IntoIter<BlockPos>;
+
     fn bounds(&self) -> BlockBox {
         self.shape.bounds()
     }
@@ -94,17 +97,24 @@ impl PlacementOperation for Pumpkins {
         Reach::blocks(self.spread())
     }
 
-    fn place(&self, at: ChunkPos, old: &dyn OldWorld, out: &mut Placed) {
+    fn find(&self, at: ChunkPos, old: &dyn OldWorld) -> Self::Things {
         let tops = highest(&*self.shape, at, old, |content, found| {
             content.blocks.retain_matching(found, &self.ground);
         });
         let chance = chance(self.density);
-        for top in tops.into_iter().flatten() {
-            let is_chosen = self.random.at(BlockPos { y: 0, ..top }) >> 32 < chance;
-            let middle = top.offset([0, 1, 0]);
-            if is_chosen && self.is_free(old, middle) {
-                self.patch(middle, old, out);
-            }
+        let is_chosen = |top: &BlockPos| self.random.at(BlockPos { y: 0, ..*top }) >> 32 < chance;
+        let chosen: Vec<_> = tops.into_iter().flatten().filter(is_chosen).collect();
+        chosen.into_iter()
+    }
+
+    fn place(&self, things: &mut Self::Things, old: &dyn OldWorld, out: &mut Placed) -> bool {
+        let Some(top) = things.next() else {
+            return false;
+        };
+        let middle = top.offset([0, 1, 0]);
+        if self.is_free(old, middle) {
+            self.patch(middle, old, out);
         }
+        true
     }
 }

@@ -47,6 +47,7 @@ impl Formula {
         };
         let expression = Expression::parse(text, variables)?;
         let reach = expression.reach(&space);
+        context.shared.has_a_formula();
         Ok(Self {
             text: text.to_owned(),
             space,

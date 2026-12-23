@@ -217,7 +217,8 @@ settings! {
         /// Milliseconds per tick that edits always get, so that they end on an overloaded server too.
         min_budget_ms: u32 = 1 => Whole(1, 40),
         /// Megabytes of blocks that all running edits hold together at most, however large they are. 0 means
-        /// 256, in the WASM build 32.
+        /// 256, in the WASM build 32. There it has to fit, together with the clipboards, into the memory of the
+        /// plugin, 128 MiB unless plugins/wasm/permissions.toml allows more.
         memory_mb: u32 = 0 => MB,
         /// Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build
         /// always has one.
