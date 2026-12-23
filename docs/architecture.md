@@ -346,7 +346,7 @@ flowchart LR
 - **Back pressure:** no permits, no further read. All queues between the stages lie inside the pool, so neither a slow disk nor a slow world can let one of them grow.
 - **Reading only as far ahead as needed:** the engine reads at most what it can write in the next 10 ticks. At 140,000 blocks per tick that is some 20 full columns, typically below 8 MiB.
 - **Cost of a column:** reserved with the worst case, 8 KiB per section for the old and as much for the new content. An edit whose waiting old sections take more than a quarter of the pool, that is 64 MiB or 8,192 sections, packs them, always in the background and never on the world's thread, and the difference is returned at once. Usual terrain needs 4 bits per block, 2 KiB per section; a section of one state needs 32 bytes. All smaller edits, and what is computed right away, are not packed at all and cost nothing extra.
-- **To disk** go packed sections as soon as those in memory take three quarters of the pool, that is for `//deform` over some hundred million blocks. The last quarter always remains for work in progress, so such an edit cannot block itself or others. Each edit has its own file in `plugins/souledit/temp/`, deleted with the edit; what a crash leaves goes with the next start. Jobs read single sections back when they need them, mostly from the system's cache of the disk. On a real server with `memory-mb = 16`, `//smooth 20` over 33 million random blocks put 10 MiB into the file, took 6 s, and the server did not grow **[M]**.
+- **To disk** go packed sections as soon as those in memory take three quarters of the pool, that is for `//deform` over some hundred million blocks. The last quarter always remains for work in progress, so such an edit cannot block itself or others. Each edit has its own file in `plugins/souledit/temp/edits/`, deleted with the edit; what a crash leaves goes with the next start. Jobs read single sections back when they need them, mostly from the system's cache of the disk. On a real server with `memory-mb = 16`, `//smooth 20` over 33 million random blocks put 10 MiB into the file, took 6 s, and the server did not grow **[M]**.
 - *Alternative: the history file.* It holds a section only once its change is computed, while an area is read as a whole before that, and nothing with `//fast on`.
 - **How the bounds are chosen:** N2 runs T1, T2, T5 and a large `//move` with 32 to 512 MiB, read-ahead of 5 to 40 ticks and 64 to 1,024 held chunks. The default is the smallest value that is at most 2 % slower than the best one. **Result [M]:** no reason to change a default. Three runs of the same value differ by far more than 2 %, and neither the bound of the memory, a read-ahead of 5, 20 or 40 ticks, nor 16 or 256 chunks computed at once stood out from that. Edits of 10 million equal blocks peak at 5 to 10 MiB with every bound, so they never reach it. Only `//move` over itself was slower with 32 MiB (median 2.6 s) than with 64 (2.1 s) and 128 to 512 (1.8 to 1.9 s). To be repeated on a quiet machine after **[S3]**.
 - **No blockade:** every running edit is guaranteed the few columns its reach needs at once. If that is not possible for one more edit, it waits instead of starting.
@@ -362,7 +362,7 @@ flowchart LR
 | Placement | block lists of the open chunks, 12 bytes per block | the open chunks |
 | History | the record being written | pool, flushed at the latest every 16 MiB |
 | Undo and redo | records on their way from file to world | pool |
-| Clipboard | packed sections; later larger ones on disk with a cache | 64 MiB for all players together (WASM 16), 4.4 |
+| Clipboard | packed sections, those beyond the bound on disk | 64 MiB for all players together (WASM 16), 4.4; for each clipboard on disk the places of its sections and its last 128 sections read |
 | Schematics | streams, never the whole file | 1 MiB per running load or save, one per player |
 | Brush | its box, at most 32,768 positions plus reach | below 1 MiB, pool, always guaranteed |
 | Block tables | facts, names and properties of all states | 4 MiB **[A]**, once |
@@ -391,6 +391,7 @@ flowchart LR
 - **Before and after the blocks:** what is removed goes first, so no painting falls off its wall and drops itself. What is added comes when all blocks are there.
 - **Nothing is lost or doubled:** the entities are recorded before the world changes. An entity lives on until its turn, so the server's answer at the moment of removal counts: if it had changed, or was gone, the record is corrected. An edit that ends early names those it did not come to. An entity whose id is in the world already is never added a second time.
 - **Contents do not drop:** the server drops what a chest minecart holds when it is removed. The adapter reads it, then empties its slots (`inventories.set_slots`) and only then removes it.
+- **Entities that depend on the blocks:** an operation can wait for the edit's search (`waits_for_search`). It sees the entities before the search, and those to be removed are asked for after it, when a copy knows whether it holds everything. It is told which ones really went, as they were then (`went`); a move adds exactly these, so what somebody took out of a minecart in between is not there twice.
 - **Riders** belong to the entity they ride, with all their data. Players are never touched.
 - **Unloaded chunks** are loaded as for blocks, or passed over for commands that mean loaded chunks only (`Within::Loaded`). The server adds the entities of a chunk up to two ticks after its blocks; the engine waits for `EntitiesLoad`.
 - **Protection and time:** the allowed area (6.7) counts for the block an entity stands in. 16 entities make a step within the tick's budget.
@@ -403,8 +404,8 @@ flowchart LR
 
 ```
 plugins/souledit/sessions/<uuid>/
-  session.json          settings, selection, bindings
-  clipboard.sec         last clipboard, same record format as history
+  session.json          settings, selection, bindings; which file holds the clipboard and how it is turned
+  clipboard/clipboard-7 the last clipboard, 4.4
   history/index         the list of edits and which are taken back; each change is appended
   history/000042.seh    one edit
   history/spare         16 KiB that are given back when the disk is full
@@ -492,14 +493,17 @@ Since Minecraft 26.4 the server keeps biomes **per block**. `chunks::write` acce
 
 ### 4.4 Clipboard
 
-- Sections as above, on the section grid of the place they were copied from, so that a copy only packs what it reads; "nothing" for blocks outside the copied shape, plus block entities without position. Later entities relative to the origin and optional biomes. `ContentBuilder` takes sections in any order, from a copy as from a file.
+- Sections as above, on the section grid of the place they were copied from, so that a copy only packs what it reads; "nothing" for blocks outside the copied shape, plus block entities without position. Entities keep the place they were copied from, biomes are optional. `ContentBuilder` takes sections in any order, from a copy as from a file.
 - Place and origin are known when the command is accepted, the content is filled once when the copy has run. What refers to it before waits in the queue behind the copy.
 - **Immutable and shared.** `//copy` during a running paste creates a new one; the paste keeps the old.
 - `//rotate` and `//flip` change only a small transform, which is applied while pasting. Repeating them loses nothing and costs nothing.
 - **`//move`, `//stack` and `//revolve` are a copy and pastes in one edit:** they read the region into a clipboard of their own, packed and within the same memory bound, and put it where it belongs. So source and target may overlap in any way, and what is left behind is only taken away where it was copied. *Alternative: read the source with a wide reach.* It needs no second reading, which is 4 % of the cost of writing, but a second implementation of what the clipboard does.
 - A paste rarely meets the section grid. Each target section collects rows from up to eight source sections. A paste reads from a `Tile`, not from the clipboard type; the pattern `#clipboard` uses the same one.
 - 1 million mixed blocks: copied in 0.1 to 0.3 s, pasted in 0.6 to 2.7 s on a busy machine **[M]**.
-- Planned with large clipboards (11b); until then a clipboard has to fit into the memory, and those of absent players leave when half of it is used: every clipboard is written to its file. The memory, `clipboard.memory-mb` for all players together (64, WASM 16), is a cache over these files: the ones unused longest leave first, and a clipboard larger than the cache is read section by section.
+- **On disk:** a section that does not fit into `clipboard.memory-mb` goes to a file of the session (`Vault`, `ClipFile`), compressed on its own with a checksum, and is read back when a paste needs it; the last 128 read stay. Sections in memory are pasted from there, whatever lies on disk. *Alternative: all in files, the memory as a cache over them.* It would cost every copy a write before it can be pasted.
+- **After a restart:** a few seconds after a copy its remaining sections are appended to that file, then the names of all states and biomes and an index (`Storing`). `session.json` names the file only once it is whole; the one before is deleted after that. A clipboard from an earlier run stays on disk and is read section by section (`Opening` reads only the index). A player who has left costs no memory.
+- Saving works in steps of a millisecond or two like the schematics; when the plugin stops, it goes on where it was, without a pause.
+- What `//move`, `//stack` and `//revolve` put on disk lies in `plugins/souledit/temp/copies/`. A file nobody uses any more is deleted in the background, what a crash leaves with the next start.
 - The access goes through `session.clipboard()` only, the seam for several clipboards later.
 
 ### 4.5 Schematics

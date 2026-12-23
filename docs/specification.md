@@ -543,7 +543,7 @@ As `//line`, but as a smooth curve through all points in order (centripetal Catm
 
 > **`//move [count=1] [offset=me] [pattern=air] [-s] [-a] [-e] [-b] [-m <mask>]`** · `souledit.region.move` · core · world · undo
 
-Moves the content of the region by `count` × `offset`. Source and target may overlap. Positions left behind get the pattern. `-s` moves the selection along, `-a` does not move air (the target keeps its blocks there), `-m` moves only matching blocks: the others stay where they are and count as air at the target, so with `-a` they change nothing there, `-e` takes entities along (not players), `-b` copies the biomes, those of the source stay. Block entities keep their data. The pattern after a direction: `//move 5 up stone`. `count` below 1 is an error. Protected positions stay as they are on both sides, so a protected chest is copied but not taken away. If the blocks do not fit into the memory of the clipboards, nothing changes.
+Moves the content of the region by `count` × `offset`. Source and target may overlap. Positions left behind get the pattern. `-s` moves the selection along, `-a` does not move air (the target keeps its blocks there), `-m` moves only matching blocks: the others stay where they are and count as air at the target, so with `-a` they change nothing there, `-e` takes entities along (not players), `-b` copies the biomes, those of the source stay. Block entities keep their data. The pattern after a direction: `//move 5 up stone`. `count` below 1 is an error. Protected positions stay as they are on both sides, so a protected chest is copied but not taken away. Entities keep their ids and what they carry. One that would end above or below the world stays, and a move without room for its blocks (section 8) changes nothing.
 
 > **`//stack [count=1] [offset=me] [-s] [-a] [-e] [-b] [-r] [-m <mask>]`** · `souledit.region.stack` · core · world · undo
 
@@ -611,11 +611,11 @@ Mirrors through the origin across the plane at right angles to the direction; st
 
 Empties the clipboard and frees its memory and file.
 
-Without a clipboard, `//paste`, `//rotate` and `//flip` are errors. The clipboard has the limits `max-clipboard`, `max-entities` and `max-block-entities`; too large a copy is refused before it starts. Copies made while an earlier edit runs wait for it. `//paste`, `//rotate` and `//flip` can be typed at once after a copy; if the copy does not come to its end, the old clipboard is back and nothing is pasted.
+Without a clipboard, `//paste`, `//rotate` and `//flip` are errors. The clipboard has the limits `max-clipboard`, `max-entities` and `max-block-entities`; too large a volume is refused before the copy starts, too many entities or block entities end it. Copies made while an earlier edit runs wait for it. `//paste`, `//rotate` and `//flip` can be typed at once after a copy; if the copy does not come to its end, the old clipboard is back and nothing is pasted.
 
-A clipboard also has to fit into the memory for all clipboards (`clipboard.memory-mb`, 64 MB, WASM 16); otherwise the copy stops and the old one stays. Players who have left keep theirs until half of that memory is used.
+**Memory and disk:** the clipboards of all players share `clipboard.memory-mb` (64 MB, WASM 16). What does not fit there lies on disk, up to `clipboard.max-file-mb` for each clipboard (1024, WASM 256); beyond that the copy stops and the old one stays. The same holds for the blocks of `//move`, `//stack` and `//revolve`; then nothing changes. A few seconds after a copy the clipboard of a player or the console is on disk as a whole, so it is there again after a relog or restart, turned as it was. A clipboard too large for that lasts until its player leaves, and the server's log says so.
 
-**So far:** clipboards are only in memory and end with a restart of the server. `-e` and `-b` have no effect yet: the commands say so and do the rest, the brush refuses them.
+**Entities** come with everything they carry and with those that ride them. Their positions, views, motion, the walls that paintings and item frames hang on and the posts of leashes turn and move along. Pasted ones get new ids. If a clipboard has more than `max-entities`, a paste leaves all of them out and says so. **Biomes** are pasted for every position of the copied shape, also where `-a` or `-m` leave out the block.
 
 **The engine provides:** block states with a rotation and mirror rule for each property; block entity data that carries no position; entities relative to the origin; a clipboard larger than memory (in sections, on disk).
 
@@ -635,11 +635,11 @@ A file belongs to the player who has saved it; `owners.json` in the same folder 
 
 > **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
 
-Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one.
+Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; those of an older version of the game and more than `max-entities` are left out, which the message says.
 
 > **`/schem save <name> [format=sponge.3] [-f]`** · `souledit.schematic.save` · core · any · no undo
 
-Saves the clipboard with its rotation applied. An existing file is an error unless `-f` is given, which needs `souledit.schematic.overwrite` for files of others. Written to a temporary file first, so that no half file remains. A `//copy` that still waits or runs is saved once it is over. Blocks outside the copied shape are `structure_void` in the Sponge formats and missing in structures; a structure keeps no origin, so it is pasted from its lowest corner, and no biomes, which the message says.
+Saves the clipboard with its rotation applied. An existing file is an error unless `-f` is given, which needs `souledit.schematic.overwrite` for files of others. Written to a temporary file first, so that no half file remains. A `//copy` that still waits or runs is saved once it is over. Blocks outside the copied shape are `structure_void` in the Sponge formats and missing in structures; a structure keeps no origin, so it is pasted from its lowest corner, and no biomes, which the message says. Entities go into the file if the clipboard has them.
 
 > **`/schem list [folder|filter] [-d] [-n] [-p <page>]`** (`all`, `ls`) · `souledit.schematic.list` · core · any · no undo
 
@@ -657,7 +657,7 @@ Lists the formats of the table above with their names and what each keeps (entit
 
 Moves the file the clipboard was loaded from to another subfolder, `.` being the outermost one. Never overwrites. A clipboard that does not come from a file: error.
 
-**So far:** entities are left out, and the message says how many (they come with the clipboard's). Files of an older version of the game are loaded only if nothing in them has changed since, otherwise refused with what has changed; `.schematic` and `.litematic` files are recognised and refused.
+**So far:** files of an older version of the game are loaded only if nothing in them has changed since, otherwise refused with what has changed; `.schematic` and `.litematic` files are recognised and refused.
 
 **The engine provides:** upgrading block states, block entities and entities of older data versions; states as text, since numeric ids are only valid for one run of the server.
 
