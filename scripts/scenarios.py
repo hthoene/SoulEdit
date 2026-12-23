@@ -359,8 +359,9 @@ def generation(server, _):
     found = changed(run(server, "//ores"))
     assert 500 < found < 5000, f"{found} blocks of ore"
     run(server, "//undo")
-    found = changed(run(server, "//ore deepslate sculk 20 10 50 -20 20"))
-    assert 100 < found < 300, f"{found} blocks in veins"
+    found = changed(run(server, "//ore deepslate sculk 20 100 50 -20 20"))
+    # 120 tries gave 1,456 to 2,167.
+    assert 1200 < found < 2500, f"{found} blocks in veins"
     assert changed(run(server, "//replace sculk deepslate")) == found, "veins of something else"
     run(server, "//set air")
 
