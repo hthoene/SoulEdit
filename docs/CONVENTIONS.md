@@ -151,10 +151,11 @@ similar_names = "allow"
 | `scripts/quick-check.sh` | before every push | the conventions of `scripts/lint.py` (provenance, size of files, imports of `common`, target only in `common::exec`, SDK and WASM guest on the same commit, no WASM crate in the native build), formatting, licences, clippy for native and `wasm32-wasip2`, tests of the crates the change can affect |
 | `scripts/check.sh` | before landing and releases | all of that with all tests, security advisories, both packages |
 | `scripts/package.sh` | release, trying out | builds the `.soul` package and the WASM component into `dist/`; `PROFILE=trial` before it, or before `scripts/server.py run` and `test`, builds much faster code for trying out, never for releases and measurements |
-| `scripts/server.py` | changes to the plugin crate, release | `run`: a server with the plugin; `test`: both builds load and answer; `measure`: tick time and peak memory of commands |
-| `scripts/bench.sh` | changes to hot paths, release | speed of the core, then `server.py measure` |
+| `scripts/server.py` | changes to the plugin crate, release | `run`: a server with the plugin; `test`: both builds on a real server with players, the checks of `scripts/scenarios.py`; `measure`: tick time and peak memory of commands |
+| `scripts/bench.py` | changes to hot paths, release | the runs of `scripts/scenarios.py` on a real server against the targets, three times each; every value with its conditions goes to `target/bench/` |
+| `scripts/bench.sh` | changes to hot paths, release | speed of the core, then `bench.py` |
 
-- The scripts read the plugin's name and id from the manifest, so the next repository takes them over unchanged.
+- The scripts read the plugin's name and id from the manifest, so the next repository takes them over unchanged. Only `scripts/scenarios.py` knows what the plugin does. `scripts/tester` holds the player and the probe that writes down every tick.
 - Checks stay fast by caching, by running in parallel and by skipping what a change cannot affect, never by checking less.
 
 ## Configuration, texts, permissions
