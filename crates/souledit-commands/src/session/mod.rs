@@ -5,8 +5,10 @@ mod selection;
 mod store;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use souledit_core::clipboard::{Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::parse::Context;
 
@@ -53,9 +55,23 @@ pub struct Session {
     /// The command that waits for `//confirm`.
     #[serde(skip)]
     pub waiting: Option<Waiting>,
+    /// What was copied last and how it is turned.
+    #[serde(skip)]
+    clipboard: Option<HeldClipboard>,
 }
 
 impl Session {
+    /// What was copied last. Perhaps the copy still runs; then it is over before the next edit of
+    /// the session begins.
+    pub const fn clipboard(&self) -> Option<&HeldClipboard> {
+        self.clipboard.as_ref()
+    }
+
+    /// Replaces the clipboard. Edits that use the old one keep it.
+    pub fn set_clipboard(&mut self, clipboard: Option<HeldClipboard>) {
+        self.clipboard = clipboard;
+    }
+
     /// What the patterns and masks of an edit in `world` refer to.
     pub fn context(&self, tables: &Tables, world: &str, seed: u64) -> Context {
         let selection = self.selections.shape(world).ok();
@@ -66,6 +82,9 @@ impl Session {
         let (states, biomes) = (tables.states.clone(), tables.biomes.clone());
         let mut context = Context::new(states, biomes, area, seed);
         context.entity_types = tables.entity_types.clone();
+        let clipboard = self.clipboard.as_ref();
+        let tile = clipboard.map(|held| held.tile(&tables.states, Filter::default()));
+        context.captured.clipboard = tile.map(Arc::from);
         context.captured.selection.clone_from(&selection);
         context.selection = selection;
         context

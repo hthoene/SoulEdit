@@ -2,7 +2,7 @@
 
 mod block;
 mod choices;
-mod gather;
+pub(crate) mod gather;
 mod grammar;
 pub mod named;
 mod plan;

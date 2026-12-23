@@ -324,10 +324,26 @@ impl Sessions {
         }
         let mut slots = self.write();
         let state = slot.state();
-        if !state.online && !state.file.is_newer() {
+        let has_clipboard = state.session.clipboard().is_some();
+        if !state.online && !state.file.is_newer() && !has_clipboard {
+            drop(state);
             slots.remove(&sender);
         }
         Ok(())
+    }
+
+    /// Empties the clipboards of players who have left; until then they find them again when they
+    /// come back.
+    pub fn drop_absent_clipboards(&self) {
+        self.write().retain(|_, slot| {
+            let mut state = slot.state();
+            if state.online {
+                return true;
+            }
+            state.session.set_clipboard(None);
+            // Whoever saves it forgets it then.
+            state.file.is_newer()
+        });
     }
 
     /// Notes that a player has left; [`leave`](Self::leave) has to follow.

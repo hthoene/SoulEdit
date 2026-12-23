@@ -20,6 +20,7 @@ mod state;
 mod testing;
 
 mod brush;
+mod clipboard;
 mod expression;
 mod general;
 pub mod history;
@@ -43,6 +44,7 @@ pub type Command = CommandSpec<Handler>;
 /// The commands of each area, by the name of its folder here and in `lang/`.
 pub const AREAS: &[(&str, &[&Command])] = &[
     ("brush", brush::COMMANDS),
+    ("clipboard", clipboard::COMMANDS),
     ("general", general::COMMANDS),
     ("history", history::COMMANDS),
     ("region", region::COMMANDS),

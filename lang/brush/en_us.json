@@ -1,5 +1,13 @@
 {
   "souledit.brush.bound": "%s is now the brush of %s. Right click to use it.",
+  "souledit.brush.clipboard.flag-a": "Leaves out air.",
+  "souledit.brush.clipboard.flag-b": "Also pastes the biomes; not possible yet.",
+  "souledit.brush.clipboard.flag-e": "Also pastes entities; not possible yet.",
+  "souledit.brush.clipboard.flag-m": "Only pastes blocks of the clipboard that match this mask.",
+  "souledit.brush.clipboard.flag-o": "Keeps the distance it was copied at instead of centring it.",
+  "souledit.brush.clipboard.flag-r": "Turns it by a random number of quarters at every click.",
+  "souledit.brush.clipboard.flag-v": "Also pastes structure voids.",
+  "souledit.brush.clipboard.help": "Binds a brush that puts what you have copied on the block you look at.",
   "souledit.brush.cylinder.flag-h": "Only the wall, open above and below.",
   "souledit.brush.cylinder.help": "Binds a brush that puts an upright cylinder on the block you look at.",
   "souledit.brush.cylinder.no-height": "The height must not be 0.",

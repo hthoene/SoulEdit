@@ -5,7 +5,7 @@ use crate::common::pos::SectionPos;
 use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::parse::{MAX_DISTANCE, Named};
-use crate::pattern::gather::{Source, copy_pattern, for_sources, place};
+use crate::pattern::gather::{Source, coordinates, copy_pattern, for_sources, place};
 use crate::pattern::{Pattern, PatternPlan, pattern};
 use crate::world::OldWorld;
 
@@ -53,7 +53,8 @@ impl Pattern for Shifted {
     }
 
     fn fill(&self, at: SectionPos, old: &dyn OldWorld, set: &BlockSet, new: &mut SectionContent) {
-        let sources = self.offset.map(|d| Source::new(|own| own + d));
+        let from = self.offset.map(|d| coordinates(|own| own + d));
+        let sources = Source::straight(from);
         let make = || SectionContent::keep(0);
         self.buffers.lend(make, |buffer| {
             for_sources(&sources, set, |step, part| {

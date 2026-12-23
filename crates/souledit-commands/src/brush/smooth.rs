@@ -29,6 +29,7 @@ pub const BRUSH: Brush = Brush {
         "brush.smooth",
         Input::PARAMS,
     ),
+    uses_clipboard: false,
     stroke: |given, call, target| {
         let input = Input::read(given)?;
         let radius = checked_size(call, input.radius, RADIUS)?;

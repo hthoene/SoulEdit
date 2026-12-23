@@ -28,6 +28,7 @@ pub use budget::Settings;
 pub use edit::{Edit, EditId, End, Failure, Finished, Progress, SessionId, Summary};
 pub use executor::{Executor, Piece, Urgency};
 pub use memory::Memory;
+pub(crate) use memory::Permit;
 pub use recorder::{Change, RecordError, Recorder};
 pub use sessions::Sessions;
 pub use slice::Engine;

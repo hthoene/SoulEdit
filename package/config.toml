@@ -57,6 +57,12 @@ memory-mb = 0
 # always has one.
 workers = 0
 
+[clipboard]
+# Megabytes that the clipboards of all players take together at most. Players who have left keep
+# theirs until half of it is used or the server restarts. 0 means 64, in the WASM build 16.
+# Takes effect after a restart.
+memory-mb = 0
+
 [wand]
 # The item that selects: left click sets the first point, right click the second.
 item = "minecraft:wooden_axe"

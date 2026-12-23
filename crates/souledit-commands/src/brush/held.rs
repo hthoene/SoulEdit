@@ -4,7 +4,7 @@ use crate::common::message::Message;
 use crate::session::Binding;
 use crate::{Answer, Call, Failure, Outcome, Registry};
 
-use super::try_out;
+use super::{names_clipboard, try_out};
 
 /// The item in the hand.
 pub fn item(call: &Call<'_>) -> Result<String, Message> {
@@ -61,6 +61,14 @@ pub fn change_argument(
         let changed =
             crate::common::args::with_value(params, &binding.line, (name, value), call.host);
         binding.line = changed.ok_or_else(missing)?;
+        // What a text refers to counts from the moment the text is given.
+        let now = call.context()?.captured.clipboard.clone();
+        let captured = binding.captured.get_or_insert_default();
+        if names_clipboard(value) {
+            captured.clipboard = now;
+        } else if !names_clipboard(&binding.line) {
+            captured.clipboard = None;
+        }
         Ok(())
     })
 }
