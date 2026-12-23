@@ -37,8 +37,9 @@ scripts/server.py run         # a test server with the plugin; add --wasm for th
 ```sh
 scripts/quick-check.sh        # before every push; needs cargo-deny (cargo install --locked cargo-deny)
 scripts/check.sh              # everything, with both packages
-scripts/server.py test        # both builds on a real server
-scripts/bench.sh              # speed, tick time, peak memory (Linux)
+scripts/server.py test        # both builds on a real server, with players
+scripts/bench.py              # speed, tick time and memory against the targets (Linux)
+scripts/bench.sh              # the same after the benchmarks of the core
 ```
 
 - [Conventions](docs/CONVENTIONS.md): the rules for code, texts and changes

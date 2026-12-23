@@ -1,0 +1,538 @@
+"""What is tried and measured on a real server: checks for `server.py test`, runs and targets for
+`bench.py`. The scenarios T1 to T10 and their reasons: docs/architecture.md, section 9.
+
+A new scenario is a function below and its line in CHECKS or RUNS; its targets go into TARGETS. What
+has no feature yet is in OPEN.
+"""
+
+import random
+import re
+import time
+import tomllib
+from threading import Thread
+
+from project import ROOT
+
+NAME = tomllib.loads((ROOT / "package/plugin.toml").read_text())["name"]
+
+# Checks: they get a server that runs and the folder of the player's program.
+
+# Where a player at HOME looks who looks down by 30 degrees to the south.
+HOME = (0.5, -60, 0.5)
+AIM = (0, -61, 3)
+CHANGED = r"([\d,]+) blocks changed in ([\d.]+) s"
+
+
+def run(server, line, seconds=900):
+    """Has the console run an edit and gives its last message."""
+    answer = server.ask(line, rf"{CHANGED}|edit has stopped", seconds)
+    assert "edit has stopped" not in answer, answer
+    return answer
+
+
+def share(values, part):
+    """The value that this part of the sorted values does not exceed."""
+    return values[min(len(values) - 1, int(len(values) * part))]
+
+
+def expect(server, at, block, seconds=5):
+    """Fails unless the block is there soon."""
+    until = time.monotonic() + seconds
+    while not server.is_block(at, block):
+        assert time.monotonic() < until, f"no {block} at {at}"
+
+
+def stays(server, at, block):
+    """Fails if the block changes within half a second."""
+    time.sleep(0.5)
+    assert server.is_block(at, block), f"{block} at {at} is gone"
+
+
+def builder(server, tester, **options):
+    """A player at HOME with a stick in the hand who looks at AIM."""
+    player = server.join(tester, **options)
+    server.say(f"gamemode creative {player.name}")
+    player.go(*HOME)
+    player.give("hotbar.0", "stick")
+    player.do("slot 0", "look 0 30")
+    return player
+
+
+def edit_from_console(server, _):
+    server.ask("forceload add 32 32 63 63", "force loaded")
+    for line in ("//world overworld", "//pos1 32,-60,32", "//pos2 63,-40,63"):
+        server.say(line)
+    corner = (63, -40, 63)
+    for command, block in (("//set stone", "stone"), ("//undo", "air"), ("//redo", "stone")):
+        count = run(server, command)
+        assert "21,504 " in count, count
+        expect(server, corner, block)
+    run(server, "//replace stone 50%gold_block,50%dirt")
+    assert not server.is_block(corner, "stone"), "stone is left"
+
+
+def brushes(server, tester):
+    player = builder(server, tester)
+    player.slowly("/brush sphere gold_block 2", "use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    player.slowly("/mask dirt", "use main")
+    expect(server, (0, -62, 3), "gold_block")
+    stays(server, AIM, "grass_block")
+    player.slowly("/mask", "/brush cylinder glass 2 3", "use main")
+    expect(server, AIM, "glass")
+    player.slowly("/undo", "/undo")
+    expect(server, (0, -62, 3), "dirt")
+    # A lonely block on flat ground is what smoothing removes.
+    server.ask("setblock 0 -60 3 stone", "Changed")
+    player.slowly("/brush smooth 3 2", "look 0 20", "use main")
+    expect(server, (0, -60, 3), "air")
+    player.slowly("/undo", "/brush none", "look 0 30", "use main")
+    expect(server, (0, -60, 3), "stone")
+    server.ask("setblock 0 -60 3 air", "Changed")
+    stays(server, AIM, "grass_block")
+    player.leave()
+
+
+def off_hand(server, tester):
+    player = builder(server, tester, name="Lefty")
+    player.give("weapon.offhand", "stone")
+    player.slowly("/brush sphere gold_block 1")
+    # The brush in the main hand takes the whole click: nothing is placed, no second edit.
+    player.slowly("click off 2 -1 0")
+    stays(server, (2, -60, 0), "air")
+    stays(server, AIM, "grass_block")
+    player.slowly("click main 2 -1 0", "click off 2 -1 0")
+    expect(server, AIM, "gold_block")
+    stays(server, (2, -60, 0), "air")
+    # A brush in the other hand alone is none.
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    player.give("weapon.offhand", "stick")
+    player.give("hotbar.0", "air")
+    player.slowly("use main", "use off")
+    stays(server, AIM, "grass_block")
+    player.leave()
+
+
+def without_rights(server, tester):
+    player = builder(server, tester, name="Guest")
+    player.slowly("/brush sphere gold_block 1", "use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    server.ask(f"deop {player.name}", "no longer")
+    # The brush is still bound, but every click asks for the right.
+    player.slowly("use main")
+    stays(server, AIM, "grass_block")
+    player.slowly("/brush sphere dirt 1", "use main", "//set stone")
+    stays(server, AIM, "grass_block")
+    player.leave()
+
+
+def content(server, at):
+    """The items of a chest as the server shows them."""
+    x, y, z = at
+    return server.ask(f"data get block {x} {y} {z} Items", "block data|no block entity|No elements")
+
+
+def chests(server, tester):
+    """A chest with 27 different stacks, copied, turned, pasted and cut."""
+    player = builder(server, tester, name="Keeper")
+    source, copy = (4, -60, 0), (0, -60, 4)
+    server.ask("setblock 4 -60 0 chest[facing=north]", "Changed")
+    for slot in range(27):
+        item = f"diamond_sword[custom_name='No {slot}',damage={slot}]" if slot % 2 else "stone"
+        server.ask(f"item replace block 4 -60 0 container.{slot} with {item}", "Replaced")
+    full = content(server, source).split("data: ")[1]
+    assert full.count("Slot:") == 27, full
+    player.slowly("//pos1 4,-60,0", "//pos2 4,-60,0", "//copy", "//rotate 90", "//paste")
+    expect(server, copy, "chest[facing=east]")
+    assert content(server, copy).endswith(full), "the pasted chest has other items"
+    player.slowly("//undo")
+    expect(server, copy, "air")
+    player.slowly("//cut")
+    expect(server, source, "air")
+    player.slowly("//undo")
+    expect(server, source, "chest[facing=north]")
+    assert content(server, source).endswith(full), "undo brought back other items"
+    server.ask("setblock 4 -60 0 air", "Changed")
+    player.leave()
+
+
+def clipboard_brush(server, tester):
+    player = builder(server, tester, name="Stamp")
+    server.ask("setblock 4 -60 0 gold_block", "Changed")
+    server.ask("setblock 4 -59 0 diamond_block", "Changed")
+    player.slowly("//pos1 4,-60,0", "//pos2 4,-59,0", "//copy", "/brush clipboard", "use main")
+    expect(server, (0, -60, 3), "gold_block")
+    expect(server, (0, -59, 3), "diamond_block")
+    player.slowly("/undo")
+    expect(server, (0, -60, 3), "air")
+    expect(server, (0, -59, 3), "air")
+    player.leave()
+
+
+CHECKS = [
+    ("//set, //undo, //redo and //replace from the console", edit_from_console),
+    ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
+    ("copy, turn, paste, cut and undo of a full chest", chests),
+    ("the clipboard brush", clipboard_brush),
+    ("clicks of the other hand", off_hand),
+    ("a player without rights", without_rights),
+]
+
+# Runs: each gets a `Bench` (bench.py) and calls `bench.record(target, what, value)`.
+
+# 10 million blocks in 256 chunks and 100 million in 1225, in the air above the sections with grass.
+SMALL = ((64, -48, 0), (319, 104, 255))
+LARGE = ((64, -48, 0), (623, 271, 559))
+MILLION = 1e6
+
+
+def on_the_ground(area):
+    """The same area 12 blocks lower, so that it lies on the grass."""
+    return tuple((x, y - 12, z) for x, y, z in area)
+
+
+def select(server, area, more=0):
+    """Loads an area, with so many blocks `more` to the east, and selects it."""
+    (x1, y1, z1), (x2, y2, z2) = area
+    x2 += more
+    for x in range(x1, x2, 256):
+        for z in range(z1, z2, 256):
+            to = f"{min(x + 255, x2)} {min(z + 255, z2)}"
+            server.ask(f"forceload add {x} {z} {to}", "force loaded", 60)
+    for line in ("//world overworld", f"//pos1 {x1},{y1},{z1}", f"//pos2 {x2 - more},{y2},{z2}"):
+        server.say(line)
+    server.ask("//size", "[Bb]locks|[Vv]olume")
+
+
+def huge(bench, area, speed, tick, memory):
+    """Stone to andesite changes no light, air to stone does. The light of the last edit is still to
+    be computed when the server has to stop."""
+    million = "10" if area is SMALL else "100"
+    undone = "T6" if area is SMALL else "T6 (T2)"
+    for solid, steps in (
+        (True, [(speed, "light stays", "//set andesite"), (undone, "undo, light stays", "//undo")]),
+        (False, [(speed, "with changing light", "//set stone")]),
+    ):
+        server = bench.server(probe=True, solid=solid)
+        select(server, area)
+        server.settle()
+        idle = server.measure(lambda: time.sleep(3))
+        for target, name, command in steps:
+            edit = server.measure(lambda: run(server, command), wait=solid)
+            seconds = float(re.search(CHANGED, edit.answer)[2])
+            bench.record(target, f"{name}: time", seconds)
+            bench.record(target, f"{name}: processor", edit.cpu)
+            bench.record(tick, f"{name}: average above idle", edit.tick_mean - idle.tick_mean)
+            bench.record(tick, f"{name}: p95", edit.tick_p95)
+            bench.record(tick, f"{name}: longest", edit.tick_max)
+            bench.record(tick, f"{name}: longest on the processor", edit.work_max)
+            bench.record(memory, f"{name}: peak above before", edit.peak)
+        if solid:
+            bench.discard()
+    bench.stop(f"right after {million} million")
+
+
+def ten_million(bench):
+    huge(bench, SMALL, "T1", "T3", "T7")
+
+
+def hundred_million(bench):
+    huge(bench, LARGE, "T2", "T3 (T2)", "T7b")
+
+
+def not_loaded(bench):
+    """T7b: 100 and 200 million blocks in chunks that exist but are not loaded."""
+    (x1, y1, z1), (x2, y2, z2) = LARGE
+    for name, area in (("100", LARGE), ("200", ((x1, y1, z1), (2 * x2 - x1 + 1, y2, z2)))):
+        server = bench.server(probe=True, solid=True)
+        select(server, area)
+        server.ask("forceload remove all", "force loaded")
+        # The server lets go of chunks some seconds after the last use.
+        time.sleep(10)
+        server.settle()
+        edit = server.measure(lambda: run(server, "//set andesite"))
+        count, seconds = re.search(CHANGED, edit.answer).groups()
+        assert int(count.replace(",", "")) >= int(name) * MILLION, edit.answer
+        bench.record("T7b", f"{name} million, not loaded: peak above before", edit.peak)
+        bench.record("T7b", f"{name} million, not loaded: time", float(seconds))
+        bench.record("T7b", f"{name} million, not loaded: p95", edit.tick_p95)
+        bench.discard()
+
+
+def covered_grass(bench):
+    """T1 where something else changes the blocks: grass under stone turns to dirt meanwhile, so the
+    engine has to correct its history."""
+    server = bench.server(probe=True)
+    select(server, on_the_ground(SMALL))
+    run(server, "//set stone")
+    server.settle()
+    for name, command in (("light stays", "//set andesite"), ("undo, light stays", "//undo")):
+        edit = server.measure(lambda: run(server, command))
+        bench.record("T1 (grass)", f"{name}: time", float(re.search(CHANGED, edit.answer)[2]))
+    bench.stop("after covered grass")
+
+
+MATERIALS = ["white", "orange", "magenta", "yellow", "lime", "pink", "cyan", "purple", "blue"]
+ITEMS = "stick bone feather string flint leather paper book clay_ball".split()
+
+
+def artist(server, tester, name, at, look, brush):
+    """A player with nine brushes that differ only in the colour, so that an answer tells which
+    click it belongs to. They aim at bedrock through everything else and leave it. Knows the number
+    of each colour as the client gets it."""
+    player = server.join(tester, name)
+    server.say(f"gamemode creative {name}")
+    player.go(*at)
+    player.do(f"look {look}")
+    x, y, z = (int(c // 1) for c in at)
+    player.states = []
+    for slot, (item, colour) in enumerate(zip(ITEMS, MATERIALS)):
+        player.give(f"hotbar.{slot}", item)
+        brush_now = f"/brush {brush.format(f'{colour}_concrete')}"
+        player.slowly(f"slot {slot}", brush_now, "/tracemask bedrock", "/mask !bedrock")
+        start = len(player.heard)
+        server.say(f"setblock {x} {y + 3} {z} {colour}_concrete")
+        player.states.append(player.wait_for("block", start)[3])
+    server.say(f"setblock {x} {y + 3} {z} air")
+    time.sleep(1)
+    return player
+
+
+def click(player, done):
+    """Clicks about every five ticks, at any point of a tick, until `done(number of clicks)`."""
+    number = 0
+    while not done(number):
+        slot = number % len(ITEMS)
+        player.do(f"slot {slot}", "use main")
+        number += 1
+        time.sleep(random.uniform(0.2, 0.3))
+    time.sleep(2)
+
+
+def waits(player, server):
+    """For every click the time until its last block was there, in ms and in ticks; None if it
+    never came. What a later brush has covered in the same tick was done by then too."""
+    clicks, seen = [], {}
+    slot = None
+    for at, words in player.heard:
+        if words[:2] == ["sent", "slot"]:
+            slot = int(words[2])
+        elif words[:2] == ["sent", "use"]:
+            clicks.append((at, slot))
+        elif words[0] in ("blocks", "block") and words[-1] in player.states:
+            slot_seen = player.states.index(words[-1])
+            of = max((n for n, (_, s) in enumerate(clicks) if s == slot_seen), default=None)
+            if of is not None:
+                seen[of] = at
+    starts = [start for start, *_ in server.ticks(clicks[0][0] - 1, clicks[-1][0] + 60)]
+    found, covered = [], None
+    for number in reversed(range(len(clicks))):
+        at = clicks[number][0]
+        # Its own blocks, or those of a later click where they came first.
+        covered = min((t for t in (seen.get(number), covered) if t), default=None)
+        if covered is None:
+            found.append(None)
+        else:
+            found.append(((covered - at) * 1000, sum(at < start <= covered for start in starts)))
+    return found[::-1]
+
+
+def record_waits(bench, target, name, found):
+    ms = sorted(w[0] for w in found if w)
+    ticks = sorted(w[1] for w in found if w)
+    bench.record(target, f"{name}: median", share(ms, 0.5))
+    bench.record(target, f"{name}: p95", share(ms, 0.95))
+    bench.record(target, f"{name}: longest", ms[-1])
+    bench.record(target, f"{name}: ticks, p95", share(ticks, 0.95))
+    bench.record(target, f"{name}: ticks, p99", share(ticks, 0.99))
+    bench.record(target, f"{name}: ticks, most", ticks[-1])
+    bench.record(target, f"{name}: clicks without an answer", found.count(None))
+
+
+def brushes_alone(bench):
+    """T4: brushes around a block of bedrock in the air that they do not change."""
+    server = bench.server(probe=True)
+    server.ask("forceload add -32 -32 47 47", "force loaded")
+    time.sleep(1)
+    server.ask("setblock 0 0 24 bedrock", "Changed")
+    # The box of the largest is just what still counts as a brush: 29,791 blocks.
+    for radius in (5, 15):
+        brush = f"sphere {{}} {radius}"
+        player = artist(server, bench.tester, f"Radius{radius}", (0.5, -1, 0.5), "0 0", brush)
+        player.heard.clear()
+        click(player, lambda number: number == 60)
+        record_waits(bench, "T4", f"radius {radius}", waits(player, server))
+        player.leave()
+    bench.stop("after brushes")
+
+
+def brushes_beside(bench):
+    """T5: one player clicks next to the huge edit, one in the middle of it, where its front
+    passes. Both on the ground, so that the edit does not remove what they aim at."""
+    server = bench.server(probe=True)
+    select(server, on_the_ground(LARGE))
+    server.settle()
+    beside = artist(server, bench.tester, "Beside", (0.5, -45, 280.5), "0 90", "sphere {} 15")
+    front = artist(server, bench.tester, "Front", (340.5, -45, 280.5), "0 90", "sphere {} 15")
+    server.settle()
+    start = len(server.lines)
+    server.say("//set stone")
+
+    def over(_):
+        ended = rf"{CHANGED}|edit has stopped"
+        return any(re.search(ended, line) for line in server.lines[start:])
+
+    for player in (beside, front):
+        player.heard.clear()
+    threads = [Thread(target=click, args=(player, over)) for player in (beside, front)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    record_waits(bench, "T5", "beside", waits(beside, server))
+    found = waits(front, server)
+    record_waits(bench, "T5 (front)", "at the front", found)
+    slow = sum(1 for w in found if not w or w[1] > 3)
+    bench.record("T5 (front)", "at the front: clicks above 3 ticks", slow)
+    beside.leave()
+    front.leave()
+    bench.discard()
+
+
+def idle(bench):
+    """T7c and T8: the memory more than without the plugin, and what it does while a player with a
+    brush in the hand stands still."""
+    memory = {}
+    for package in (None, bench.package):
+        server = bench.server(package=package)
+        server.settle()
+        time.sleep(3)
+        memory[package] = server.memory_mb("RssAnon")
+        if package is None:
+            bench.discard()
+    bench.record("T7c", "memory above a server without it", memory[bench.package] - memory[None])
+    player = builder(server, bench.tester)
+    player.slowly("/brush sphere stone 2", "use main")
+    # Its session is saved five seconds later.
+    time.sleep(7)
+    server.ask("soulshale profile 10", "profile-", 30)
+    report = max((server.folder / "profiles").iterdir()).read_text()
+    own = re.search(rf"([\d.]+) ms/tick +[\d.]+ % +(\d+) +{NAME}\b", report)
+    bench.record("T8", "own time per tick", float(own[1]) if own else 0)
+    bench.record("T8", "calls in 200 ticks", int(own[2]) if own else 0)
+    player.leave()
+    bench.discard()
+
+
+def network(bench):
+    """T9: what a player in the middle of 10 million blocks gets."""
+    server = bench.server()
+    select(server, SMALL)
+    player = server.join(bench.tester)
+    server.say("gamemode creative Tester")
+    player.go(192.5, 100, 128.5)
+    time.sleep(5)
+    server.settle()
+    for name, command in (
+        ("with changing light", "//set stone"),
+        ("light stays", "//set andesite"),
+        ("mixed blocks", "//set 50%stone,50%andesite"),
+    ):
+        before = player.bytes()
+        answer = run(server, command)
+        server.settle()
+        time.sleep(2)
+        blocks = int(re.search(CHANGED, answer)[1].replace(",", ""))
+        sent = player.bytes() - before
+        bench.record("T9", f"{name}: sent", sent / MILLION)
+        bench.record("T9", f"{name}: bytes per block", sent / blocks)
+    player.leave()
+    bench.discard()
+
+
+def wide_edits(bench, name, settings=None):
+    """T1 and T6, and a move over itself, which keeps old content until it is read."""
+    server = bench.server(probe=True, settings=settings, solid=True)
+    select(server, SMALL, more=48)
+    for command in ("//set andesite", "//undo", "//redo", "//move 40 east stone"):
+        server.settle()
+        edit = server.measure(lambda: run(server, command))
+        bench.record("bounds", f"{name}{command}: time", float(re.search(CHANGED, edit.answer)[2]))
+        bench.record("bounds", f"{name}{command}: peak above before", edit.peak)
+    bench.discard()
+
+
+def memory_bounds(bench):
+    for megabytes in (32, 64, 128, 256, 512):
+        wide_edits(bench, f"{megabytes} MiB, ", {"engine.memory-mb": megabytes})
+
+
+def engine_bounds(bench):
+    """For packages with another read-ahead or number of chunks in work (engine/budget.rs and
+    engine/running.rs), passed as --package."""
+    wide_edits(bench, "")
+
+
+RUNS = {
+    "ten-million": ten_million,
+    "hundred-million": hundred_million,
+    "not-loaded": not_loaded,
+    "covered-grass": covered_grass,
+    "brushes": brushes_alone,
+    "brushes-beside": brushes_beside,
+    "idle": idle,
+    "network": network,
+    "memory-bounds": memory_bounds,
+    "engine-bounds": engine_bounds,
+}
+
+# The binding values of section 9.2. The key begins like the names above; the rest is only recorded.
+TARGETS = {
+    ("T1", "time"): 5,
+    ("T1 (grass)", "time"): 5,
+    ("T2", "time"): 45,
+    ("T3", "average above idle"): 14,
+    ("T3", "p95"): 40,
+    ("T3", "longest on the processor"): 50,
+    ("T3 (T2)", "average above idle"): 14,
+    ("T3 (T2)", "p95"): 40,
+    ("T3 (T2)", "longest on the processor"): 50,
+    ("T4", "ticks, most"): 2,
+    ("T5", "ticks, p95"): 2,
+    ("T5", "ticks, p99"): 3,
+    ("T5 (front)", "ticks, p95"): 2,
+    ("T6", "time"): 5,
+    ("T6 (T2)", "time"): 45,
+    ("T7", "peak above before"): 64,
+    ("T7b", "peak above before"): 128,
+    ("T7c", "memory above a server without it"): 8,
+    ("T8", "calls in 200 ticks"): 0,
+}
+UNITS = {
+    "time": "s",
+    "processor": "s",
+    "average above idle": "ms",
+    "tick without an edit: average": "ms",
+    "p95": "ms",
+    "median": "ms",
+    "longest": "ms",
+    "longest on the processor": "ms",
+    "peak above before": "MiB",
+    "sent": "MB",
+    "ticks, p95": "",
+    "memory above a server without it": "MiB",
+    "own time per tick": "ms",
+}
+# Depend on the write path of Soulshale and are measured again when whole sections are swapped.
+PROVISIONAL = ("T1", "T1 (grass)", "T2", "T3", "T3 (T2)", "T6", "T6 (T2)", "T7", "T7b", "T9", "T10", "bounds")
+
+# Scenarios that wait for a feature, by work package.
+OPEN = [
+    ("bounds", "//deform over tens of millions of blocks", "13"),
+    ("load", "//schem load and //paste of a large file", "12"),
+]

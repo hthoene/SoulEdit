@@ -187,3 +187,4 @@ similar_names = "allow"
 - **Every named mask, pattern, shape and brush** gets tests of its meaning; the general checks of the registries run by themselves.
 - **Commands** are described with `Command::with`, return an `Outcome` and never call the server.
 - **The specification** (`docs/specification.md`) decides on behaviour. Whoever deviates changes it in the same commit.
+- **Checks of our own:** `scripts/server.py test` tries both builds on a real server with players, with the checks of `scripts/scenarios.py`. `scripts/bench.py` runs the scenarios there against the targets, three times each, and writes every value with its conditions to `target/bench/`; `scripts/bench.sh` measures the core before. Only `scripts/scenarios.py` knows what the plugin does. `scripts/tester` holds the player and the probe that writes down every tick.

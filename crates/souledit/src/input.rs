@@ -77,13 +77,15 @@ fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'
     }
     // The client may use the other hand after the main one; that is the same click.
     let is_other_hand = event.hand() != hand::MAIN;
+    // An empty hand has a kind too, but one without a name.
     let held = if is_other_hand {
-        ctx.player(event.player()).slot("weapon.mainhand")?.kind()
+        let held = ctx.player(event.player()).slot("weapon.mainhand")?;
+        (!held.is_empty()).then(|| held.kind())
     } else {
-        event.item().kind()
+        let held = event.item();
+        (!held.is_empty()).then(|| held.kind())
     };
-    // An empty hand has no kind.
-    let Ok(held) = held else {
+    let Some(held) = held.transpose()? else {
         return Ok(());
     };
     if has_brushes {
