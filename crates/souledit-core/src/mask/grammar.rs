@@ -3,7 +3,7 @@
 
 use super::{Mask, MaskPlan, named};
 use crate::common::state::{Direction, StateSet};
-use crate::parse::{self, Context, ParseError, ParseErrorKind, Reader, Suggestions};
+use crate::parse::{self, Context, Held, ParseError, ParseErrorKind, Reader, Suggestions};
 
 const SIDES: &[Direction] = &[
     Direction::North,
@@ -174,6 +174,7 @@ fn atom(reader: &mut Reader<'_>) -> Result<MaskPlan, ParseError> {
     let word = reader.id();
     reader.offer_blocks(&word);
     reader.offer_names(word.at.start, named::ALL);
+    reader.offer_held(&word);
     let table = &reader.context().states;
     match &*word.lower() {
         "" => {
@@ -186,9 +187,21 @@ fn atom(reader: &mut Reader<'_>) -> Result<MaskPlan, ParseError> {
         "false" => return Ok(MaskPlan::nothing()),
         _ => {}
     }
-    let id = reader.find_block(&word)?;
+    let held = reader.find_held(&word)?;
+    let id = match &held {
+        Some((_, content)) => table
+            .block_of(content.state)
+            .and_then(|block| table.find(block.name()))
+            .ok_or_else(|| word.error(ParseErrorKind::UnknownBlock(word.lower())))?,
+        None => reader.find_block(&word)?,
+    };
     let filter = reader.states(Some(id))?;
     let block = table.block(id);
+    if let Some((Held::FirstPosition, content)) = held {
+        // The block there has a state; an item stands for the kind of block.
+        let state = filter.put_into(block, content.state);
+        return Ok(MaskPlan::states(StateSet::from_iter([state])));
+    }
     let states = block.states().filter_map(|n| table.state(n));
     let states: StateSet = states.filter(|&s| filter.matches(block, s)).collect();
     Ok(MaskPlan::states(states))

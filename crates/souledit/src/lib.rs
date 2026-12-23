@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 mod input;
+mod items;
 mod outline;
 mod players;
 mod plugin;

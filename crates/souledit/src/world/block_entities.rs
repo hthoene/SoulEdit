@@ -1,7 +1,7 @@
 //! Block entities between the server's form, one list per chunk with positions in the world, and
 //! ours, by section and block.
 
-use souledit_core::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag, read_named};
+use souledit_core::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag, parse, read_named};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::section::{BlockEntity, SectionContent};
 use soulkit_server::sdk::warn;
@@ -34,6 +34,16 @@ pub fn split(data: &[u8], sections: &mut [SectionContent]) -> Result<(), NbtErro
         }
     }
     Ok(())
+}
+
+/// The data of a single block entity from its text in the server's form.
+pub fn data_of(text: &str) -> Option<EncodedCompound> {
+    let Ok(Tag::Compound(mut data)) = parse(text, LIMITS) else {
+        warn!("the data of a block entity cannot be read: {text}");
+        return None;
+    };
+    take_position(&mut data)?;
+    EncodedCompound::new(&data).ok()
 }
 
 /// How many block entities there are in the server's form.

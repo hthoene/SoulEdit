@@ -4,6 +4,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use souledit_core::common::biome::BiomeTable;
+use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
 use souledit_core::common::state::{StateId, StateTable};
 use souledit_core::engine::{Summary, Urgency};
@@ -46,6 +47,13 @@ pub trait Host: Caller<SoulEdit> {
 
     /// The id of the item in the player's main hand; `None` if it is empty.
     fn held(&self) -> Option<String>;
+
+    /// The block that the item in a slot of the player places, in the state the item says. The slot
+    /// is named as `/item` names it, `hotbar.0`.
+    fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock>;
+
+    /// A block of any world with its data; `None` where it cannot be read now.
+    fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent>;
 
     /// Whether the player may fly.
     fn may_fly(&self) -> bool;

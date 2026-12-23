@@ -10,6 +10,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 
 use souledit_core::common::biome::BiomeTable;
+use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::StateId;
 use souledit_core::mask::Mask;
@@ -94,6 +95,10 @@ pub struct Server {
     pub cancelled: Cell<Option<Sender>>,
     /// The item in the hand.
     pub held: Option<&'static str>,
+    /// The blocks of the items in the slots.
+    pub items: Vec<(&'static str, &'static str)>,
+    /// Which slots and blocks were read.
+    pub read: RefCell<Vec<String>>,
     /// Where the view ends.
     pub sight: Option<Sight>,
     /// Whether the sneak key is held.
@@ -131,6 +136,8 @@ impl Server {
             waiting: 0,
             cancelled: Cell::new(None),
             held: None,
+            items: Vec::new(),
+            read: RefCell::default(),
             sight: None,
             sneaking: false,
             may_fly: false,
@@ -147,6 +154,15 @@ impl Server {
         let slot = server.state.sessions.join(server.sender);
         server.state.load_session(&slot, SystemTime::now()).unwrap();
         server
+    }
+
+    /// The same server at a later command or click: what the texts refer to is asked again.
+    #[must_use]
+    pub fn again(self) -> Self {
+        Self {
+            context: OnceCell::new(),
+            ..self
+        }
     }
 
     /// Replaces `config.toml` and reloads it.
@@ -326,6 +342,23 @@ impl Host for Server {
 
     fn held(&self) -> Option<String> {
         self.held.map(str::to_owned)
+    }
+
+    fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock> {
+        self.read.borrow_mut().push(slot.to_owned());
+        if !matches!(self.sender, Sender::Player(_)) {
+            return Err(NoBlock::NoPlayer);
+        }
+        let item = self.items.iter().find(|(place, _)| *place == slot);
+        let (_, block) = item.ok_or(NoBlock::Empty)?;
+        let state = states().parse(block).unwrap();
+        Ok(BlockContent { state, data: None })
+    }
+
+    fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent> {
+        self.read.borrow_mut().push(world.to_owned());
+        let state = self.world.state(at).filter(|_| world == world::WORLD)?;
+        Some(BlockContent { state, data: None })
     }
 
     fn may_fly(&self) -> bool {

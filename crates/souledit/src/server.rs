@@ -13,8 +13,9 @@ use souledit_commands::{
     ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Recording, Registry, SoulEdit, State, Tables,
     Tell, edit,
 };
+use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
-use souledit_core::common::state::{StateId, StateSet};
+use souledit_core::common::state::{Fact, StateId, StateSet};
 use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
@@ -29,6 +30,7 @@ use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{registry_entries, scheduler, server, warn};
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
+use crate::items;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
 use crate::world::{self, Buffers, LiveWorld, Mobs, Protection, Trees};
@@ -646,6 +648,30 @@ impl<P: Place> Host for Server<P> {
         let held = ctx.player(player.uuid()).slot("weapon.mainhand").ok()?;
         // An empty hand has no kind.
         held.kind().ok()?.name().ok()
+    }
+
+    fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock> {
+        let player = self.player().ok_or(NoBlock::NoPlayer)?;
+        let (ctx, running) = self
+            .place
+            .owner()
+            .zip(self.shared.running.get())
+            .ok_or(NoBlock::Empty)?;
+        let item = ctx.player(player.uuid()).slot(slot);
+        let block = item.and_then(|item| items::block_of(&item, &running.tables.states));
+        let state = block.inspect_err(|e| warn!("the item in {slot} tells nothing: {e}"));
+        let state = state.ok().flatten().ok_or(NoBlock::Empty)?;
+        Ok(BlockContent { state, data: None })
+    }
+
+    fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent> {
+        let world = self.place.owner()?.world(worlds::find(world)?.0);
+        let state = StateId::new(world.block(block_pos(at)).ok()?.0)?;
+        let states = &self.shared.running.get()?.tables.states;
+        let has_data = states.with_fact(Fact::BlockEntity).contains(state);
+        let data = has_data.then(|| world.block_entity(block_pos(at)).ok());
+        let data = data.flatten().and_then(|text| world::block_data(&text));
+        Some(BlockContent { state, data })
     }
 
     fn may_fly(&self) -> bool {

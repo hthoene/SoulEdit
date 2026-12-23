@@ -176,18 +176,20 @@ fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
 
 /// What was typed, bound to the brush or tool `name`, with what it refers to.
 pub fn binding(call: &Call<'_>, name: &str) -> Result<Binding, Message> {
-    let captured = &call.context()?.captured;
-    // A clipboard may be large, so only what needs it keeps it.
-    let tile = captured.clipboard.clone();
     Ok(Binding {
         brush: name.to_owned(),
         line: call.line.to_owned(),
-        captured: Some(Captured {
-            clipboard: tile.filter(|_| names_clipboard(call.line)),
-            ..captured.clone()
-        }),
+        captured: Some(capture(call, call.line)?),
         ..Binding::default()
     })
+}
+
+/// What a text refers to now, to be kept with it.
+fn capture(call: &Call<'_>, text: &str) -> Result<Captured, Message> {
+    let mut captured = call.captured(None, text)?;
+    // A clipboard may be large, so only what needs it keeps it.
+    captured.clipboard = captured.clipboard.filter(|_| names_clipboard(text));
+    Ok(captured)
 }
 
 /// Whether so many clicks wait for the edit of an earlier one that more are dropped.
@@ -232,13 +234,11 @@ pub fn stroke(
     }
     let world = call.host.world();
     let world = world.ok_or_else(|| Message::new("common.players-only"))?;
+    let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
     let mut context = before_click(call.context()?);
-    if let Some(captured) = &binding.captured {
-        context.captured = captured.clone();
-    }
+    context.captured = call.captured(binding.trace_captured.as_ref(), stops)?;
     let farthest = call.settings.trace.max_range;
     let range = binding.range.map_or(farthest, |range| range.min(farthest));
-    let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
     let caller = WithOwn {
         caller: call.host,
         own: Some(context),
@@ -286,7 +286,8 @@ fn paint(
     mut context: Context,
 ) -> Result<Stroked, Failure> {
     context.area = BlockBox::new(at, at);
-    let caller = WithOwn {
+    context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
+    let mut caller = WithOwn {
         caller: call.host,
         own: Some(context),
     };
@@ -306,10 +307,13 @@ fn paint(
     };
     let mut stroked = (brush.stroke)(&mut given, call, &target)?;
     if let Some(mask) = &binding.mask {
+        // The same context, so that its random choices are others than those of the arguments.
+        if let Some(context) = &mut caller.own {
+            context.captured = call.captured(binding.mask_captured.as_ref(), mask)?;
+        }
         let mask = Kind::parse(&BlockMask, mask, &caller).map_err(|fault| fault.what)?;
-        let limited = |(region, operation): (Region, Operation)| {
-            (region, operation.masked(mask.into_mask(&context.states)))
-        };
+        let mask = mask.into_mask(&context_of(&caller)?.states);
+        let limited = |(region, operation): (Region, Operation)| (region, operation.masked(mask));
         stroked.edit = stroked.edit.map(limited);
     }
     Ok(stroked)

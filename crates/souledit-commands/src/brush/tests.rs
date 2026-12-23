@@ -116,6 +116,45 @@ fn settings_change_the_held_brush_only() {
 }
 
 #[test]
+fn a_brush_keeps_the_blocks_that_were_held_when_it_was_set() {
+    let mut server = server("brush-held");
+    server.items = vec![("weapon.offhand", "dirt"), ("hotbar.1", "sand")];
+    server.type_line("/brush sphere offhand 1");
+    server.items = vec![("weapon.offhand", "sand"), ("hotbar.1", "dirt")];
+    for (line, block, blocks) in [
+        ("/size 0", "dirt", 1),
+        ("/size 1", "dirt", 19),
+        // At one side of the stone lies dirt.
+        ("/mask !slot2", "dirt", 18),
+        ("/mask", "dirt", 19),
+        ("/mat offhand", "sand", 19),
+        ("/mask slot2", "sand", 1),
+    ] {
+        let answer = server.type_line(line);
+        assert_eq!(answer.len(), 1, "{answer:?}");
+        server = server.again();
+        server.read.take();
+        server.click(STICK);
+        assert_eq!(changed(&server, block), blocks, "{line}");
+        assert_eq!(server.read.take(), [""; 0], "a click reads nothing");
+        server = server.again();
+    }
+    assert!(server.type_line("/mat slot3")[0].contains("slot 3"));
+
+    // After a restart what is there at the click counts.
+    let session = server.state.sessions.get(server.sender);
+    session.change(|session| {
+        let binding = session.bindings.get_mut(STICK).unwrap();
+        (binding.captured, binding.mask_captured) = (None, None);
+    });
+    server.items = vec![("weapon.offhand", "dirt"), ("hotbar.1", "stone")];
+    let server = server.again();
+    server.click(STICK);
+    assert_eq!(changed(&server, "dirt"), 18);
+    assert_eq!(server.read.take(), ["weapon.offhand", "hotbar.1"]);
+}
+
+#[test]
 fn the_view_ends_as_set() {
     let mut server = server("brush-view");
     server.type_line("/brush sphere dirt 0");

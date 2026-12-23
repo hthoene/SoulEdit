@@ -4,7 +4,7 @@ mod looking;
 
 use std::sync::Arc;
 
-use super::{BlockContent, Context, Held, ParseError, ParseErrorKind};
+use super::{BlockContent, Context, Held, NoBlock, ParseError, ParseErrorKind};
 use crate::common::nbt::{Compound, EncodedCompound, Limits, SnbtErrorKind, Tag};
 use crate::common::pos::{BlockIndex, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
@@ -252,7 +252,7 @@ fn data(text: &str, context: &Context) -> Compound {
 
 #[test]
 fn data_goes_on_top_of_the_block_in_the_hand() {
-    let mut context = context();
+    let context = context();
     let compound = |text: &str| {
         let Ok(Tag::Compound(compound)) = crate::common::nbt::parse(text, Limits::of_bytes(10_000))
         else {
@@ -261,13 +261,14 @@ fn data_goes_on_top_of_the_block_in_the_hand() {
         compound
     };
     let held = |state: &str, data: &str| {
-        Some(BlockContent {
+        Ok(BlockContent {
             state: context.states.parse(state).unwrap(),
             data: Some(EncodedCompound::new(&compound(data)).unwrap()),
         })
     };
-    context.captured.hand = held("chest", "{a:1,b:{c:1,d:1}}");
-    context.captured.slots[8] = held("chest", "{a:1}");
+    let blocks = &context.captured.blocks;
+    blocks.look_up(Held::Hand, || held("chest", "{a:1,b:{c:1,d:1}}"));
+    blocks.look_up(Held::Slot(9), || held("chest", "{a:1}"));
     assert_eq!(
         data("hand[facing=west]{b:{c:2},e:3}", &context),
         compound("{a:1,b:{c:2,d:1},e:3}")
@@ -282,6 +283,34 @@ fn data_goes_on_top_of_the_block_in_the_hand() {
 }
 
 #[test]
+fn a_mask_takes_the_kind_from_an_item_and_the_state_from_a_position() {
+    let context = context();
+    let log = |axis| context.states.parse(&format!("oak_log[axis={axis}]"));
+    let blocks = &context.captured.blocks;
+    for held in Held::named_in("offhand,Slot2 >pos1") {
+        let state = log("x").unwrap();
+        blocks.look_up(held, || Ok(BlockContent { state, data: None }));
+    }
+    blocks.look_up(Held::Hand, || Err(NoBlock::NoPlayer));
+    let logs = |text: &str| -> Vec<&str> {
+        let mask = mask::parse(text, &context).unwrap();
+        let states = mask.only_states().unwrap();
+        let axes = ["x", "y", "z"].into_iter();
+        axes.filter(|axis| states.contains(log(axis).unwrap()))
+            .collect()
+    };
+    assert_eq!(logs("offhand"), ["x", "y", "z"]);
+    assert_eq!(logs("dirt,slot2[axis=z]"), ["z"]);
+    assert_eq!(logs("pos1"), ["x"]);
+    assert_eq!(logs("!pos1"), ["y", "z"]);
+    let text = "stone hand";
+    assert_eq!(
+        error(mask::parse(text, &context), text),
+        (6, 10, ParseErrorKind::NoHands)
+    );
+}
+
+#[test]
 fn suggestions_fit_the_place_that_was_reached() {
     let context = context();
     let cases = [
@@ -289,6 +318,7 @@ fn suggestions_fit_the_place_that_was_reached() {
         ("", 0, "#offset["),
         ("", 0, "hand"),
         ("dirt,sto", 5, "stone"),
+        ("hand,sto", 5, "stone"),
         ("30%dirt,70%sto", 11, "stone"),
         ("minecraft:sto", 0, "minecraft:stone"),
         ("##wo", 2, "wool"),
@@ -309,6 +339,7 @@ fn suggestions_fit_the_place_that_was_reached() {
     }
     for (text, from, wanted) in [
         ("stone >di", 7, "dirt"),
+        ("!offh", 1, "offhand"),
         ("!##w", 3, "wool"),
         ("stone,#sol", 6, "#solid"),
         ("~[^=[half=", 10, "top"),

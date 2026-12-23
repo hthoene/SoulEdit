@@ -4,7 +4,7 @@ use super::single::WithData;
 use super::{PatternPlan, named};
 use crate::common::nbt::{Compound, EncodedCompound, Limits, Tag, parse_prefix};
 use crate::common::state::{Fact, StateId};
-use crate::parse::{Held, ParseError, ParseErrorKind, Reader, Word};
+use crate::parse::{ParseError, ParseErrorKind, Reader};
 
 /// The most memory the data of one block may take.
 const DATA_LIMITS: Limits = Limits::of_bytes(1 << 20);
@@ -17,11 +17,7 @@ pub(super) fn block(reader: &mut Reader<'_>) -> Result<PatternPlan, ParseError> 
     let word = reader.id();
     reader.offer_blocks(&word);
     reader.offer_names(word.at.start, named::ALL);
-    reader.offer(word.at.start, |_, texts| {
-        let slots = (1..=9).map(|slot| format!("slot{slot}"));
-        texts.extend(["hand", "offhand", "pos1"].map(str::to_owned));
-        texts.extend(slots);
-    });
+    reader.offer_held(&word);
     if word.text.is_empty() {
         return Err(reader.error_here(match reader.peek() {
             None | Some(']' | ',') => ParseErrorKind::NoPattern,
@@ -30,10 +26,8 @@ pub(super) fn block(reader: &mut Reader<'_>) -> Result<PatternPlan, ParseError> 
     }
     let context = reader.context();
     let table = &context.states;
-    let (mut state, mut data) = if let Some(held) = held(&word) {
-        let content = context.held(held);
-        let content = content.ok_or_else(|| word.error(ParseErrorKind::NothingHeld(held)))?;
-        (content.state, content.data.clone())
+    let (mut state, mut data) = if let Some((_, content)) = reader.find_held(&word)? {
+        (content.state, content.data)
     } else {
         let id = reader.find_block(&word)?;
         (table.block(id).default_state(), None)
@@ -85,19 +79,6 @@ pub(super) fn check_allowed(
     let block = context.states.block_of(state);
     let name = block.map_or(String::new(), |block| block.name().to_owned());
     Err(reader.error_since(start, ParseErrorKind::Forbidden(name)))
-}
-
-/// The place a word names instead of a block.
-fn held(word: &Word<'_>) -> Option<Held> {
-    Some(match &*word.lower() {
-        "hand" => Held::Hand,
-        "offhand" => Held::OffHand,
-        "pos1" => Held::FirstPosition,
-        name => {
-            let slot = name.strip_prefix("slot")?.parse().ok()?;
-            (1..=9).contains(&slot).then_some(Held::Slot(slot))?
-        }
-    })
 }
 
 fn snbt(reader: &mut Reader<'_>) -> Result<Compound, ParseError> {
