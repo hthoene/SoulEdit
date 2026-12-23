@@ -14,7 +14,7 @@ use souledit_core::op::Operation;
 use souledit_core::sim::{SimClock, SimExecutor, SimWorld};
 use souledit_core::world::OldWorld as _;
 
-use super::{NotLoaded, Steps};
+use super::Steps;
 use crate::common::message::Message;
 use crate::limits::UNRESTRICTED;
 use crate::session::{History, Sender};
@@ -26,6 +26,7 @@ const OVERWORLD: &str = "minecraft:overworld";
 const NOTHING: Summary = Summary {
     end: End::Done,
     changed: 0,
+    left_out: 0,
     not_loaded: 0,
     took_ns: 0,
 };
@@ -91,6 +92,7 @@ impl Running {
             operation,
             limit: None,
             generate: true,
+            allowed: None,
             recorder: Some(recorder),
         });
         for _ in 0..1_000 {
@@ -141,7 +143,7 @@ impl Running {
         for _ in 0..replay.times {
             assert_eq!(told, None);
             let history = Ok(self.history.clone());
-            let summary = match steps.prepare(history, &self.tables, |_| Ok(None)) {
+            let summary = match steps.prepare(history, &self.tables, |_| true) {
                 Some(replay) => self.finish(replay.operation, replay.recorder),
                 None => NOTHING,
             };
@@ -216,7 +218,7 @@ fn an_edit_of_a_missing_world_stays_as_it_is_and_stops_the_steps() {
             let history = Ok(running.history.clone());
             let next = steps.prepare(history, &running.tables, |world| {
                 assert_eq!(world, OVERWORLD);
-                Err(NotLoaded)
+                false
             });
             assert!(next.is_none());
             let lines = steps.finished(&NOTHING);
@@ -255,7 +257,6 @@ fn commands_ask_for_the_history_of_the_right_one() {
         whose,
         direction,
         times,
-        respects_regions: false,
     };
     let (undo, redo) = (Direction::Undo, Direction::Redo);
     let other = Sender::Player(2);
@@ -268,11 +269,6 @@ fn commands_ask_for_the_history_of_the_right_one() {
     server.type_line("//clearhistory other");
     assert_eq!(server.cleared.take(), Some(other));
 
-    server.denied.push("souledit.bypass.regions");
-    assert!(asked(&server, "/undo").respects_regions);
-    server.configure("history.respect-regions = false");
-    assert!(!asked(&server, "/undo").respects_regions);
-
     server.denied.push("souledit.history.undo.others");
     assert_eq!(server.type_line("/undo other").len(), 1);
     assert_eq!(server.type_line("/undo 0").len(), 3);
@@ -282,7 +278,7 @@ fn commands_ask_for_the_history_of_the_right_one() {
 }
 
 #[test]
-fn fast_edits_leave_no_history_and_command_blocks_a_limited_one() {
+fn fast_edits_leave_no_history_and_all_others_a_limited_one() {
     let mut server = Server::new("recording");
     let keep = |server: &Server| {
         server.state.sessions.get(server.sender).change(|session| {
@@ -299,15 +295,12 @@ fn fast_edits_leave_no_history_and_command_blocks_a_limited_one() {
         age_ms: 7 * 86_400_000,
         bytes: 1 << 30,
     };
-    let unlimited = KeepLimits {
-        age_ms: u64::MAX,
-        bytes: u64::MAX,
-    };
-    assert_eq!(keep(&server), Some(unlimited));
+    // Also with `souledit.limit.unrestricted`.
+    assert_eq!(keep(&server), Some(default));
     server.type_line("//fast on");
     assert_eq!(keep(&server), None);
     server.configure("fast.mode = \"side-effects\"\nsenders.command-blocks = true");
-    assert_eq!(keep(&server), Some(unlimited));
+    assert_eq!(keep(&server), Some(default));
     server.sender = Sender::Block(0, [1, 2, 3]);
     assert_eq!(keep(&server), Some(default));
 }

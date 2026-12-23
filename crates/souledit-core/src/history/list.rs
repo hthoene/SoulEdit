@@ -14,7 +14,6 @@ use super::{Direction, EditInfo, HistoryError, KeepLimits, Tables};
 use crate::common::bytes::Bytes;
 use crate::common::storage::{Storage, StoredFile};
 use crate::engine::RecordError;
-use crate::mask::Mask;
 
 const INDEX: &str = "index";
 /// The next index while it is written.
@@ -235,14 +234,12 @@ impl<S: Storage> History<S> {
         EditRecorder::new(self.clone(), info, tables, limits)
     }
 
-    /// Prepares an undo or redo of the next edit; `None` if there is none. Only positions that
-    /// `allowed` matches are changed. An edit whose file is damaged gives an error once and is
-    /// passed over from then on. Touches files.
+    /// Prepares an undo or redo of the next edit; `None` if there is none. An edit
+    /// whose file is damaged gives an error once and is passed over from then on. Touches files.
     pub fn replay(
         &self,
         direction: Direction,
         tables: &Tables,
-        allowed: Option<Box<dyn Mask>>,
     ) -> Result<Option<Replay<S>>, HistoryError> {
         let Some(entry) = self.next(direction) else {
             return Ok(None);
@@ -280,7 +277,6 @@ impl<S: Storage> History<S> {
             journal,
             contents,
             tables.clone(),
-            allowed,
         )))
     }
 

@@ -34,14 +34,17 @@ pub struct Settings {
     pub generate_missing: bool,
     /// `fast.mode`: what `//fast` does.
     pub fast_mode: FastMode,
-    /// `history.respect-regions`: whether undo and redo leave out what the player may not edit.
-    pub respect_regions: bool,
+    /// `protection.region-restrictions`: whether edits leave out what a protection plugin does not
+    /// allow the player.
+    pub region_restrictions: bool,
     /// `engine`: the time and memory of edits.
     pub engine: Engine,
     /// `wand` and `selection`: how areas are selected.
     pub selection: Selecting,
     /// `trace.max-range`: how far away a block may be that a player looks at.
     pub trace_range: u32,
+    /// `brush.allow-blocks`: whether brushes can be bound to blocks.
+    pub brush_blocks: bool,
     /// `limits`: what players may do.
     pub limits: LimitGroups,
 }
@@ -134,10 +137,11 @@ impl Default for Settings {
             neighbors: false,
             generate_missing: true,
             fast_mode: FastMode::NoHistory,
-            respect_regions: true,
+            region_restrictions: true,
             engine: Engine::default(),
             selection: Selecting::default(),
             trace_range: 300,
+            brush_blocks: true,
             limits: LimitGroups::default(),
         }
     }
@@ -165,10 +169,14 @@ impl Settings {
             ("side-effects", FastMode::SideEffects),
         ];
         reader.choice("fast.mode", &mut self.fast_mode, &modes);
-        reader.switch("history.respect-regions", &mut self.respect_regions);
+        reader.switch(
+            "protection.region-restrictions",
+            &mut self.region_restrictions,
+        );
         self.engine.read(reader);
         self.selection.read(reader);
         reader.whole("trace.max-range", &mut self.trace_range, 1..=1000);
+        reader.switch("brush.allow-blocks", &mut self.brush_blocks);
         self.limits.read(reader);
     }
 
@@ -220,8 +228,8 @@ mod tests {
             .join("\n");
         let (settings, problems) = Settings::parse(&broken);
         assert_eq!(settings, Settings::default());
-        // Version, seventeen settings and fourteen limits.
-        assert_eq!(problems.len(), 32);
+        // Version, eighteen settings and fourteen limits.
+        assert_eq!(problems.len(), 33);
         let unknown = Message::new("common.config.unknown-key");
         assert!(problems.iter().all(|problem| problem.what != unknown));
 

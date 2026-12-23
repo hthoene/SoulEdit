@@ -5,6 +5,7 @@
 //! everything else runs as jobs on the [`Executor`]. Nothing here asks for the time or starts a
 //! thread by itself, so tests decide about both.
 
+mod allowed;
 mod budget;
 mod compute;
 mod edit;
@@ -22,6 +23,7 @@ mod tests;
 mod view;
 mod waiting;
 
+pub use allowed::Allowed;
 pub use budget::Settings;
 pub use edit::{Edit, EditId, End, Failure, Finished, Progress, SessionId, Summary};
 pub use executor::{Executor, Piece, Urgency};

@@ -2,7 +2,6 @@
   "souledit.history.clearhistory.done": "The history is deleted.",
   "souledit.history.clearhistory.help": "Deletes the history: no edit before this can be undone or redone.",
   "souledit.history.damaged": "The history of an edit is damaged. This edit is passed over from now on.",
-  "souledit.history.left-out": "%s blocks were left out because you may not edit them.",
   "souledit.history.other-format": "Another version of SoulEdit wrote the history of this edit. //clearhistory deletes it.",
   "souledit.history.redo.cancelled": "Cancelled. //undo takes back what is redone already (%s blocks).",
   "souledit.history.redo.done": "Edits redone: %s. %s blocks changed in %s s.",

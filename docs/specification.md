@@ -108,6 +108,7 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 6. A position whose new block equals the old one (state and block entity data) is **not a change**: it does not count for limits, history or the result message.
 7. Players inside newly placed blocks are not moved; `/unstuck` helps.
 8. The global mask, the tool's mask, the allowed area of protection plugins and the world height apply to every edit, on top of the command's own mask.
+9. **Protected areas:** positions the player may not break and place blocks at stay as they are, in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
 
 ### 2.7 Running, waiting, cancelling
 
@@ -142,7 +143,7 @@ These apply to every edit; entries only name what differs.
 
 ### 2.9 Limits
 
-Limits come from named groups in the configuration (`limits.default`, `limits.<name>`). A player gets every group for which they hold `souledit.limit.<name>`; of several, the most generous value counts. `souledit.limit.unrestricted` lifts all of them. -1 means unlimited.
+Limits come from named groups in the configuration (`limits.default`, `limits.<name>`). A player gets every group for which they hold `souledit.limit.<name>`; of several, the most generous value counts. `souledit.limit.unrestricted` lifts all of them but `max-history-days` and `max-history-mb`: these hold for operators and the console too, because otherwise their history would fill the disk. -1 means unlimited.
 
 | Limit | Default | Counts |
 |---|---|---|
@@ -522,7 +523,7 @@ In each column, counted from the uppermost block of natural ground (tags of dirt
 
 > **`//smooth [iterations=1] [mask]`** · `souledit.region.smooth` · core · world · undo
 
-Smooths terrain by height. For each column of the bounding box the height is that of the highest block matching the mask (default: solid blocks that are not logs or leaves). Each pass averages the heights with a 5×5 Gaussian kernel; at the edge the nearest column counts again. Afterwards each column is brought to its new height, rounded: its top layer (the surface block and up to three blocks below) moves along; a gap below is filled with the block that lay under it, a surplus is removed from below it. Blocks directly on top of the old surface (plants, snow) move along. Where ground gives way, the block that was above it (air or fluid) fills in. Columns without a match stay. Heights never leave the selection.
+Smooths terrain by height. For each column of the bounding box the height is that of the highest block matching the mask (default: solid blocks that are not logs or leaves). Each pass averages the heights with a 5×5 Gaussian kernel; at the edge the nearest column counts again. Afterwards each column is brought to its new height, rounded: its top layer (the surface block and up to three blocks below) moves along; a gap below is filled with the block that lay under it, a surplus is removed from below it. Blocks directly on top of the old surface (plants, snow) move along. Where ground gives way, the block that was above it (air or fluid) fills in. Columns without a match stay; for the average their height is the bottom of the selection. Next to chunks that are not loaded the ground counts as going on level. Heights never leave the selection.
 
 > **`//snowsmooth [iterations=1] [-l <blocks=1>] [-m <mask>]`** · `souledit.region.snowsmooth` · rare · world · undo
 
@@ -718,7 +719,7 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 
 ### 11.1 How brushes work
 
-- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none.
+- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none. They outlast a restart; what a brush took over from the session when it was bound (the selection) does not. The wands cannot become brushes.
 - **Right click** (block or air) finds the target and applies the brush. **Left click** runs the brush's second action, where the entry names one, otherwise nothing; with a separate brush on left click (`/secondary`) it applies that one. The click itself never breaks, places or uses anything.
 - The **target** is the first block in the view direction that the trace mask matches, up to `range`. No hit within `range`: if the player has set a range themselves, the point at that distance, otherwise the message that no block is in sight.
 - One click is one edit and one history entry. While a click is still computed, further clicks wait (up to 10, then they are dropped).
@@ -743,7 +744,7 @@ All need a held item with a brush, otherwise error. `player`, `no undo`. Each al
 | `/scroll <size\|range\|target\|pattern …\|mask …\|none>` | `none` | `souledit.brush.options.scroll` | Turning the mouse wheel by one slot changes the value instead of the slot, or goes to the next of the named patterns or masks. | rare |
 | `/savebrush <name>`, `/loadbrush <name>`, `//listbrush` | | `souledit.brush.preset` | Stores a brush with its settings, binds it again, lists them. `savebrush` never overwrites without `-f`. | rare |
 
-`/brush none` (`/brush unbind`, `/none`) removes the brush of the held item; without one, a message.
+`/brush none` (`/brush unbind`, `/none`) · `souledit.brush.none` removes the brush of the held item; without one, a message.
 
 ### 11.3 Shapes
 
@@ -755,8 +756,8 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 
 | Brush | Arguments | Effect | Priority |
 |---|---|---|---|
-| `sphere` (`s`) | `<pattern> [radius=2] [-h] [-f]` | Sphere as `//sphere` around the target. `-h` hollow, `-f` lets its blocks fall onto the ground. | core |
-| `cylinder` (`cyl`, `c`) | `<pattern> [radius=2] [height=1] [-h]` | As `//cyl`, from the target upwards. | core |
+| `sphere` (`s`) | `<pattern> [radius=2] [-h] [-f]` | Sphere as `//sphere` around the target. `-h` hollow, `-f` lets its blocks fall onto the ground: each comes to rest on the highest solid block below it or on the one that fell before. | core |
+| `cylinder` (`cyl`, `c`) | `<pattern> [radius=2] [height=1] [-h]` | As `//cyl`, from the target upwards, with a negative height downwards. `-h` only the wall. The height counts as brush size too. | core |
 | `set` | `<shape> [radius=5] <pattern>` | Fills the shape. | common |
 | `clipboard` (`copy`) | `[-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]` | Pastes the clipboard as it was when binding, centred on the target and standing on it; `-o` relative to its origin instead; `-r` random quarter turn per click. Other flags as `//paste`. No size setting. | core |
 | `smooth` | `[radius=2] [iterations=4] [mask]` | `//smooth` in a cube around the target. | core |
@@ -971,7 +972,7 @@ History holds for each edit: time, command, world, box, the old and new content 
 
 > **`/undo [times=1] [player]`** · `souledit.history.undo`, for others `souledit.history.undo.others` · core · any · no undo
 
-Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back. `history.respect-regions = false` switches this off, `souledit.bypass.regions` skips it, and without a protection plugin nothing is asked. Fewer edits than asked: all there are, with the number. `times` is at most 10,000; all of them have one result message, and the first error ends them. Edits in other worlds are undone there; while that world is not loaded, the command says so and changes nothing. An undo can be cancelled and continued with a further `//undo`.
+Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back (2.6). Fewer edits than asked: all there are, with the number. `times` is at most 10,000; all of them have one result message, and the first error ends them. Edits in other worlds are undone there; while that world is not loaded, the command says so and changes nothing. An undo can be cancelled and continued with a further `//undo`.
 
 > **`/redo [times=1] [player]`** · `souledit.history.redo`, `souledit.history.redo.others` · core · any · no undo
 
@@ -1108,7 +1109,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **No neighbour updates by default** (2.6). As in FAWE, unlike WorldEdit. `side-effects.neighbors = true` or `//perf neighbors on` gives WorldEdit's behaviour. | Speed: an update per block would undo the gain of writing whole sections. |
 | **`//fast` works without history** (18). As in FAWE; in WorldEdit it switches side effects. `fast.mode = "side-effects"` gives WorldEdit's meaning. It ends with a relog. | Speed; the end with a relog prevents edits that cannot be undone by mistake. |
 | **History, clipboard and settings outlive logout and restart** for 14 days (2.5), and undo also covers entities, biomes, trees and `/butcher` (17). WorldEdit keeps a session for 10 minutes and cannot take back everything. | Loss of data. |
-| **Undo and redo leave out areas the player may not edit now** (17). The originals do not document what they do. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
+| **Undo and redo leave out areas the player may not edit now** (17), as every edit does (2.6). The originals do not document what undo does there. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
+| **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |

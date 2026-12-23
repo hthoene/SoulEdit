@@ -23,7 +23,7 @@ mod tests;
 pub use crate::common::storage::{Folder, Storage, StoredFile};
 pub use list::{Entry, History, WeakHistory};
 pub use recorder::EditRecorder;
-pub use replay::{Entities, LeftOut, Replay};
+pub use replay::{Entities, Replay};
 
 use std::fmt;
 use std::io;

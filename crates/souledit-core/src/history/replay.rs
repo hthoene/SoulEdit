@@ -2,7 +2,6 @@
 //! adds to this file what the world holds instead of what the edit had left there.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::content::{Value, read_entities, set_values};
@@ -16,11 +15,10 @@ use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::common::storage::Storage;
 use crate::engine::{Change, End, RecordError, Recorder, Summary};
-use crate::mask::Mask;
 use crate::op::{ColumnOperation, Operation, Reach};
 use crate::world::{Entity, OldWorld};
 
-/// An undo or redo, ready to run as an edit. It needs no limit and no other mask.
+/// An undo or redo, ready to run as an edit. It needs no limit.
 #[derive(Debug)]
 pub struct Replay<S: Storage> {
     /// The edit it is about; its world is where this has to run.
@@ -29,22 +27,8 @@ pub struct Replay<S: Storage> {
     pub operation: Operation,
     /// Marks the edit as taken back or repeated in the end.
     pub recorder: Box<dyn Recorder>,
-    /// Counts what may not be changed.
-    pub left_out: LeftOut,
     /// The entities to remove and to bring back.
     pub entities: Entities<S>,
-}
-
-/// How many positions an undo or redo has left out because they are not allowed. Copies count
-/// together.
-#[derive(Clone, Debug, Default)]
-pub struct LeftOut(Arc<AtomicU64>);
-
-impl LeftOut {
-    /// The number so far.
-    pub fn count(&self) -> u64 {
-        self.0.load(Relaxed)
-    }
 }
 
 /// The entities of an edit, in parts of bounded size. They are removed before the blocks change
@@ -61,7 +45,6 @@ struct Shared<S: Storage> {
     is_mixed: bool,
     contents: Contents,
     tables: Tables,
-    left_out: LeftOut,
     journal: Mutex<Journal<S::File>>,
     /// What went wrong in a job. The next call of the recorder ends the edit with it.
     failed: Mutex<Option<RecordError>>,
@@ -82,7 +65,6 @@ struct Buffers {
 #[derive(Debug)]
 struct ReplayOperation<S: Storage> {
     shared: Arc<Shared<S>>,
-    allowed: Option<Box<dyn Mask>>,
     bounds: BlockBox,
 }
 
@@ -101,26 +83,22 @@ impl<S: Storage> Replay<S> {
         journal: Journal<S::File>,
         contents: Contents,
         tables: Tables,
-        allowed: Option<Box<dyn Mask>>,
     ) -> Self {
         let info = contents.info.clone();
         // An edit of entities alone still has to be somewhere.
         let corner = info.bounds.min();
         let bounds = contents.bounds.unwrap_or(BlockBox::new(corner, corner));
-        let left_out = LeftOut::default();
         let shared = Arc::new(Shared {
             direction,
             is_mixed: entry.is_mixed,
             contents,
             tables,
-            left_out: left_out.clone(),
             journal: Mutex::new(journal),
             failed: Mutex::default(),
             buffers: Mutex::default(),
         });
         let operation = ReplayOperation {
             shared: Arc::clone(&shared),
-            allowed,
             bounds,
         };
         let recorder = ReplayRecorder {
@@ -132,7 +110,6 @@ impl<S: Storage> Replay<S> {
             info,
             operation: Operation::Column(Box::new(operation)),
             recorder: Box::new(recorder),
-            left_out,
             entities: Entities(shared),
         }
     }
@@ -269,11 +246,11 @@ impl<S: Storage> Shared<S> {
         compared: &mut Section,
     ) -> Result<(), RecordError> {
         let mut blocks = differing_blocks(from, world, compared);
-        let mut biomes = differing_biomes(from, world);
+        let mut biomes = from.differing_biomes(world);
         let is_same = blocks.is_empty() && biomes.is_empty();
         if self.is_mixed && !is_same {
             blocks.intersect(&differing_blocks(to, world, compared));
-            biomes.intersect(&differing_biomes(to, world));
+            biomes.intersect(&to.differing_biomes(world));
         }
         if blocks.is_empty() && biomes.is_empty() {
             return Ok(());
@@ -352,22 +329,6 @@ fn differing_blocks(
     differing
 }
 
-fn differing_biomes(expected: &SectionContent, world: &SectionContent) -> BlockSet {
-    let (Some(expected), Some(world)) = (&expected.biomes, &world.biomes) else {
-        return BlockSet::EMPTY;
-    };
-    let mut set = set_values(expected);
-    if let (Some(one), Some(two)) = (expected.as_uniform(), world.as_uniform())
-        && one == two
-    {
-        return BlockSet::EMPTY;
-    }
-    let same = set.iter().filter(|&at| expected.get(at) == world.get(at));
-    let same: BlockSet = same.collect();
-    set.subtract(&same);
-    set
-}
-
 impl<S: Storage> ReplayOperation<S> {
     fn replace(
         &self,
@@ -384,18 +345,8 @@ impl<S: Storage> ReplayOperation<S> {
                 return Ok(());
             };
             self.shared.note_truth(chunk, world, from, to, compared)?;
-            let mut blocks = set_values(&to.blocks);
-            let mut biomes = to.biomes.as_ref().map_or(BlockSet::EMPTY, set_values);
-            if let Some(mask) = &self.allowed {
-                let mut differing = differing_blocks(to, world, compared);
-                differing.unite(&differing_biomes(to, world));
-                let mut allowed = differing.clone();
-                mask.retain(at, old, &mut allowed);
-                blocks.intersect(&allowed);
-                biomes.intersect(&allowed);
-                let left_out = differing.count() - allowed.count();
-                self.shared.left_out.0.fetch_add(left_out.into(), Relaxed);
-            }
+            let blocks = set_values(&to.blocks);
+            let biomes = to.biomes.as_ref().map_or(BlockSet::EMPTY, set_values);
             put(into, to, &blocks, &biomes);
             Ok(())
         })
@@ -408,13 +359,10 @@ impl<S: Storage> ColumnOperation for ReplayOperation<S> {
     }
 
     fn reach(&self) -> Reach {
-        let own = Reach {
+        Reach {
             biomes: !self.shared.contents.meaning.biomes.is_empty(),
             ..Reach::NONE
-        };
-        self.allowed
-            .as_ref()
-            .map_or(own, |mask| own.and(mask.reach()))
+        }
     }
 
     fn compute(&self, at: ChunkPos, old: &dyn OldWorld, new: &mut [SectionContent]) {
@@ -449,7 +397,7 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
         self.shared.check()?;
         let size = lock(&self.shared.journal).size();
         if summary.end == End::Done {
-            let is_mixed = summary.not_loaded > 0 || self.shared.left_out.count() > 0;
+            let is_mixed = summary.not_loaded > 0 || summary.left_out > 0;
             let direction = self.shared.direction;
             self.history
                 .replayed(self.number, direction, size, is_mixed)?;

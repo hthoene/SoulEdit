@@ -3,11 +3,10 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use souledit_core::engine::{End, Failure, Summary};
-use souledit_core::history::{Direction, History, HistoryError, LeftOut, Replay, Storage, Tables};
-use souledit_core::mask::Mask;
+use souledit_core::history::{Direction, History, HistoryError, Replay, Storage, Tables};
 
 use crate::common::message::{Message, Tone};
-use crate::edit::{grouped, not_loaded, result, seconds};
+use crate::edit::{grouped, missing, result, seconds};
 
 /// The steps of a `//undo` or `//redo`. For each of them [`prepare`](Self::prepare) is called at
 /// most once and [`finished`](Self::finished) exactly once, in any order.
@@ -16,10 +15,6 @@ pub struct Steps {
     direction: Direction,
     state: Mutex<State>,
 }
-
-/// The world of an edit is not there.
-#[derive(Clone, Copy, Debug)]
-pub struct NotLoaded;
 
 #[derive(Debug)]
 struct State {
@@ -31,7 +26,6 @@ struct State {
     done: u32,
     /// All steps together. Its end is the first one that was none as planned.
     sum: Summary,
-    left_out: Vec<LeftOut>,
     /// Why a step could not start.
     problem: Option<Message>,
     /// There were fewer edits than asked for.
@@ -50,10 +44,10 @@ impl Steps {
                 sum: Summary {
                     end: End::Done,
                     changed: 0,
+                    left_out: 0,
                     not_loaded: 0,
                     took_ns: 0,
                 },
-                left_out: Vec::new(),
                 problem: None,
                 is_exhausted: false,
             }),
@@ -65,12 +59,12 @@ impl Steps {
     }
 
     /// The edit of the next step; `None` if there is nothing more to do, or a step before has
-    /// failed. `allowed` says what may be changed in a world. Touches files.
+    /// failed. `is_loaded` tells whether a world is there. Touches files.
     pub fn prepare<S: Storage>(
         &self,
         history: Result<History<S>, HistoryError>,
         tables: &Tables,
-        allowed: impl FnOnce(&str) -> Result<Option<Box<dyn Mask>>, NotLoaded>,
+        is_loaded: impl FnOnce(&str) -> bool,
     ) -> Option<Replay<S>> {
         {
             let state = self.state();
@@ -80,11 +74,10 @@ impl Steps {
         }
         let next = history
             .map_err(|error| unusable(&error))
-            .and_then(|history| self.next(&history, tables, allowed));
+            .and_then(|history| self.next(&history, tables, is_loaded));
         let mut state = self.state();
         match next {
             Ok(Some(replay)) => {
-                state.left_out.push(replay.left_out.clone());
                 state.is_running = true;
                 return Some(replay);
             }
@@ -98,20 +91,20 @@ impl Steps {
         &self,
         history: &History<S>,
         tables: &Tables,
-        allowed: impl FnOnce(&str) -> Result<Option<Box<dyn Mask>>, NotLoaded>,
+        is_loaded: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Replay<S>>, Message> {
         let Some(entry) = history.next(self.direction) else {
             return Ok(None);
         };
         // From `replay` on the edit counts as begun, so the world has to be there before.
-        let allowed = match history.info(entry.number) {
-            Ok(info) => allowed(&info.world)
-                .map_err(|NotLoaded| Message::new("history.world-gone").arg(info.world))?,
-            // `replay` finds out what is wrong and notes it.
-            Err(_) => None,
-        };
+        // Of a damaged file `replay` finds out what is wrong and notes it.
+        if let Ok(info) = history.info(entry.number)
+            && !is_loaded(&info.world)
+        {
+            return Err(Message::new("history.world-gone").arg(info.world));
+        }
         history
-            .replay(self.direction, tables, allowed)
+            .replay(self.direction, tables)
             .map_err(|error| unusable(&error))
     }
 
@@ -120,6 +113,7 @@ impl Steps {
         let mut state = self.state();
         state.open = state.open.saturating_sub(1);
         state.sum.changed += summary.changed;
+        state.sum.left_out += summary.left_out;
         state.sum.not_loaded += summary.not_loaded;
         state.sum.took_ns += summary.took_ns;
         if summary.end != End::Done {
@@ -163,15 +157,10 @@ impl Steps {
         if let Some(problem) = &state.problem {
             lines.push(problem.clone().tone(Tone::Error));
         } else if state.is_exhausted && sum.end == End::Done {
-            let missing = if state.done > 0 { fewer } else { nothing };
-            lines.push(Message::new(missing));
+            let none_left = if state.done > 0 { fewer } else { nothing };
+            lines.push(Message::new(none_left));
         }
-        lines.extend(not_loaded(sum.not_loaded));
-        let left_out: u64 = state.left_out.iter().map(LeftOut::count).sum();
-        if left_out > 0 {
-            let what = Message::new("history.left-out").arg(grouped(left_out));
-            lines.push(what.tone(Tone::Error));
-        }
+        lines.extend(missing(sum));
         lines
     }
 }
@@ -219,6 +208,7 @@ mod tests {
             answers.push(steps.finished(&Summary {
                 end: end.clone(),
                 changed: 0,
+                left_out: 0,
                 not_loaded: 0,
                 took_ns: *took_ns,
             }));

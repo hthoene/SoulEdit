@@ -164,12 +164,23 @@ impl Kind for TopicName {
             (Some(group), Some(second)) => commands()
                 .find(|c| c.group == Some(group) && c.names.contains(&second))
                 .map(Topic::Command),
-            (None, _) => commands()
-                .find(|command| {
+            (None, _) => {
+                // `/size` and `//size` are two commands.
+                let exactly = |command: &&'static Command| {
+                    command.group.is_none()
+                        && command.names.iter().any(|name| {
+                            first.strip_prefix('/').is_some_and(|first| first == *name)
+                        })
+                };
+                let similar = |command: &&'static Command| {
                     let own = command.group.is_none() && command.is_called(first);
                     own || command.familiar.contains(&first.trim_start_matches('/'))
-                })
-                .map(Topic::Command),
+                };
+                commands()
+                    .find(exactly)
+                    .or_else(|| commands().find(similar))
+                    .map(Topic::Command)
+            }
         };
         found.ok_or_else(|| Fault::all(text, Message::new("common.unknown-command")))
     }
