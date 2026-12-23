@@ -307,6 +307,61 @@ def heights(server, tester):
     player.leave()
 
 
+def other_plugins(server, tester):
+    """The probe reads and sets the selection of a player, as another plugin does."""
+    player = builder(server, tester, name="Selector")
+
+    def reads(expected):
+        found = server.ask(f"probe read {player.name}", "read: ").split("read: ")[1]
+        assert found == expected, f"read {found!r}, not {expected!r}"
+
+    def selects(text, done=True, who=player.name):
+        answer = server.ask(f"probe select {who} {text}", "selected: ")
+        assert answer.endswith(str(done).lower()), f"{text!r}: {answer}"
+
+    # The default of a new session.
+    reads("|")
+    player.slowly("//pos1 1,-60,2", "//pos2 -3,-58,4", "//drawsel on")
+    box = "cuboid minecraft:overworld 1,-60,2 -3,-58,4"
+    reads(f"{box}|")
+    time.sleep(0.5)
+    start = len(player.heard)
+    polygon = "poly2d minecraft:overworld -60 -58 0,0 6,0 0,6"
+    selects(polygon)
+    time.sleep(0.5)
+    assert sum(words[0] == "entity" for _, words in player.heard[start:]) > 9, "no outline of the selection another plugin has set"
+    reads(f"{polygon}|")
+    player.slowly("//set stone")
+    expect(server, (3, -58, 3), "stone")
+    stays(server, (4, -58, 4), "air")
+    player.slowly("/undo")
+    expect(server, (3, -58, 3), "air")
+
+    nobody = "00000000-0000-4000-8000-000000000001"
+    for text in ("other sphere", "cuboid", "cuboid moon 0,0,0 1,1,1", "cuboid a%20b 0,0,0 1,1,1", "poly2d x 0 1 0,0"):
+        selects(text, done=False)
+    selects(box, done=False, who=nobody)
+    selects("", done=False, who="x")
+    reads(f"{polygon}|")
+
+    # In another world, chosen or not.
+    nether = "cuboid minecraft:the_nether 0,40,0 1,41,1"
+    selects(nether)
+    reads(f"{polygon}|")
+    player.slowly("//world the_nether")
+    reads(f"{nether}|minecraft:the_nether")
+    player.slowly("//world")
+    # A player's command runs on the owner of their world.
+    start = len(player.heard)
+    player.slowly(f"/probe select {player.name} {box}")
+    assert player.wait_for("chat", start) == ["selected:", "true"]
+    player.slowly("//sel sphere", "//pos1 0,-60,0", "//pos2 3,-60,0")
+    reads("other sphere|")
+    selects("")
+    reads("|")
+    player.leave()
+
+
 def generation(server, _):
     """Each command that builds, and its undo, high above the ground or on the grass."""
     server.ask("forceload add 64 64 111 111", "force loaded")
@@ -359,8 +414,9 @@ def generation(server, _):
     found = changed(run(server, "//ores"))
     assert 500 < found < 5000, f"{found} blocks of ore"
     run(server, "//undo")
-    found = changed(run(server, "//ore deepslate sculk 20 10 50 -20 20"))
-    assert 100 < found < 300, f"{found} blocks in veins"
+    found = changed(run(server, "//ore deepslate sculk 20 100 50 -20 20"))
+    # 120 tries gave 1,456 to 2,167.
+    assert 1200 < found < 2500, f"{found} blocks in veins"
     assert changed(run(server, "//replace sculk deepslate")) == found, "veins of something else"
     run(server, "//set air")
 
@@ -422,6 +478,7 @@ CHECKS = [
     ("the super pickaxe", pickaxe),
     ("/thru and /jumpto", walls),
     ("/up, /ceil, /ascend, /descend and /unstuck", heights),
+    ("selections read and set by another plugin", other_plugins),
     ("shapes, formulas, plants and ores", generation),
 ]
 

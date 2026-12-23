@@ -2,6 +2,7 @@
 
 #![deny(unsafe_code)]
 
+mod exchange;
 mod input;
 mod outline;
 mod players;
