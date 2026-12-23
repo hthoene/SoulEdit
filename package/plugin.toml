@@ -1,0 +1,9 @@
+# The package description of the native build. `scripts/package.sh` fills in the version.
+id = "souledit"
+name = "SoulEdit"
+version = "@version@"
+api = "1.0"
+library = "souledit"
+threading = "concurrent"
+description = "World editing for builders."
+website = "https://github.com/hthoene/SoulEdit"
