@@ -29,6 +29,7 @@ pub fn states() -> StateTable {
         ("minecraft:sand", &[Solid, FullCube], &[]),
         ("minecraft:white_wool", &[Solid, FullCube], &[]),
         ("minecraft:red_wool", &[Solid, FullCube], &[]),
+        ("minecraft:glass", &[Solid, FullCube], &[]),
         (
             "minecraft:water",
             &[Liquid],

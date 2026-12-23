@@ -7,7 +7,7 @@ use soulkit::command::{Caller, Fault, Kind, Offers, Optional};
 use soulkit::message::Message;
 
 use super::room::Room;
-use crate::{Answer, Call, Command, Outcome, SoulEdit};
+use crate::{Answer, Call, Command, Move, Outcome, SoulEdit};
 
 /// Coordinates, with a world in front of them if it is not the player's own.
 #[derive(Clone, Copy, Debug)]
@@ -55,7 +55,7 @@ pub const COMMAND: Command = Command::with(
         };
         let world = world.or_else(|| call.host.world());
         let world = world.ok_or_else(|| Message::new("common.players-only"))?;
-        Ok(Outcome::Move { world, to })
+        Ok(Outcome::Move(Move::to(world, to)))
     },
 )
 .text("navigation.jumpto")
@@ -66,12 +66,7 @@ pub const COMMAND: Command = Command::with(
 pub fn jump(call: &Call<'_>, range: u32) -> Answer {
     let at = call.sight(range)?.at;
     let room = Room::of(call)?;
-    // Right above the highest block is still room.
-    let mut places = (at.y..=*room.heights.end() + 1).map(|y| BlockPos { y, ..at });
-    let to = places.find(|&at| room.is_free(at));
+    let to = room.first_free(at);
     let to = to.ok_or_else(|| Message::new("navigation.jumpto.no-room"))?;
-    Ok(Outcome::Move {
-        world: room.world,
-        to,
-    })
+    Ok(Outcome::Move(Move::to(room.world, to)))
 }

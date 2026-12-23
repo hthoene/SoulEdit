@@ -26,6 +26,17 @@ const FAST_MODES: Choice<FastMode> = Choice(&[
     ("side-effects", FastMode::SideEffects),
 ]);
 
+/// What keeps a player in the air.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Glass below the feet.
+    Glass,
+    /// Flight.
+    Flight,
+}
+
+const HOLDS: Choice<Hold> = Choice(&[("glass", Hold::Glass), ("flight", Hold::Flight)]);
+
 settings! {
     /// SoulEdit's settings. `/souledit reload` reads them again. A wrong value is reported with its
     /// line; nothing changes until the file is right.
@@ -193,6 +204,9 @@ settings! {
     pub struct Navigation {
         /// How thick a wall may be that /thru goes through, and how far away it may begin.
         max_wall: u32 = 6 => Whole(1, 64),
+        /// What keeps players up after /ceil and /up: "glass" puts a block of glass below their feet,
+        /// "flight" lets them fly, if they may; for others it is glass too.
+        hold: Hold = Hold::Glass => HOLDS,
     }
 }
 
@@ -208,8 +222,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Twenty-five settings and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 39);
+        // Twenty-six settings and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 40);
     }
 
     #[test]
