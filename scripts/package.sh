@@ -11,7 +11,7 @@ packer() {
     rev=$(python3 scripts/project.py wasm-rev) || return 1
     root=${XDG_CACHE_HOME:-$HOME/.cache}/soulshale-plugin-tools/$rev
     PACKER=$root/bin/soulshale-wasm
-    [ -x "$PACKER" ] || CARGO_TARGET_DIR=target/tools cargo install --debug --locked --root "$root" \
+    [ -x "$PACKER" ] || CARGO_TARGET_DIR=$TARGET/tools cargo install --debug --locked --root "$root" \
         --git https://github.com/hthoene/soulshale-wasm --rev "$rev" soulshale-wasm-pack
 }
 

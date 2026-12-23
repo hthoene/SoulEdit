@@ -12,6 +12,7 @@ import sys
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+TARGET = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
 ID = tomllib.loads((ROOT / "package/plugin.toml").read_text())["id"]
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 LOCKED = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
