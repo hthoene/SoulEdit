@@ -2,7 +2,9 @@
 
 use std::fmt;
 
-use souledit_core::engine::{Progress, RecordError, Recorder, SessionId, Summary, Urgency};
+use souledit_core::engine::{
+    Allowed, Progress, RecordError, Recorder, SessionId, Summary, Urgency,
+};
 use souledit_core::op::Operation;
 use soulshale_plugin::WorldHandle;
 
@@ -40,6 +42,8 @@ pub struct Start {
     pub operation: Operation,
     /// The most blocks it may change.
     pub limit: Option<u64>,
+    /// Where it may change something; everywhere without one.
+    pub allowed: Option<Box<dyn Allowed>>,
     /// Who keeps the old content.
     pub recorder: Option<Box<dyn Recorder>>,
 }

@@ -1,7 +1,10 @@
 //! What SoulEdit remembers about each player and the console.
 
+mod binding;
 mod selection;
 mod store;
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use souledit_core::common::pos::{BlockBox, BlockPos};
@@ -10,6 +13,7 @@ use souledit_core::parse::Context;
 use crate::Command;
 use crate::common::caller::Tables;
 
+pub use binding::Binding;
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use store::{History, Sessions, Slot};
 
@@ -44,6 +48,8 @@ pub struct Session {
     pub world: Option<String>,
     /// What is selected in each world.
     pub selections: Selections,
+    /// The brushes, by the ids of the items they are bound to.
+    pub bindings: BTreeMap<String, Binding>,
     /// The command that waits for `//confirm`.
     #[serde(skip)]
     pub waiting: Option<Waiting>,

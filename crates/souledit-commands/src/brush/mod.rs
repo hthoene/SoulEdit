@@ -1,0 +1,214 @@
+//! Brushes: edits where a player looks, with a click of an item. A new brush is one file here and
+//! its name in the first list below.
+
+mod held;
+#[cfg(test)]
+mod tests;
+
+use souledit_core::common::context::Context;
+use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::op::Operation;
+
+use crate::blocks::{BlockMask, before_click};
+use crate::common::args::{Param, Reader};
+use crate::common::caller::InContext;
+use crate::common::kind::Kind;
+use crate::common::message::Message;
+use crate::edit::Region;
+use crate::limits::{Limit, UNLIMITED};
+use crate::session::Binding;
+use crate::{Answer, Call, Command, Failure, Group, NewEdit, Outcome, SenderKind};
+
+/// `/brush …`
+static GROUP: Group = Group {
+    names: &["brush", "br"],
+    familiar: &[],
+};
+
+/// So many clicks wait for the edit of an earlier one; more are dropped.
+const MOST_WAITING: usize = 10;
+/// What a view stops at.
+const TRACE_MASK: &str = "#existing";
+
+/// A kind of brush.
+pub struct Brush {
+    /// The command that binds it.
+    pub command: Command,
+    /// What a click with it does.
+    stroke: Stroke,
+}
+
+/// Reads the arguments a brush was bound with and answers what a click does and where.
+type Stroke = fn(&mut Reader<'_>, &Call<'_>, &Target<'_>) -> Result<(Region, Operation), Failure>;
+
+/// What was clicked.
+struct Target<'a> {
+    /// The block.
+    at: BlockPos,
+    /// The id of the world.
+    world: String,
+    /// What patterns and masks refer to at this click.
+    context: &'a Context,
+}
+
+/// Declares the modules of this area and lists its commands: brushes, settings of the held brush,
+/// which are also commands without `/brush`, and the rest.
+macro_rules! brushes {
+    ($($brush:ident),*; $($setting:ident),*; $($other:ident),*) => {
+        $(mod $brush;)*
+        $(mod $setting;)*
+        $(mod $other;)*
+
+        /// The commands of this area.
+        pub const COMMANDS: &[&Command] = &[
+            $(&$brush::BRUSH.command,)*
+            $(&$setting::COMMAND, &in_group(&$setting::COMMAND),)*
+            $(&$other::COMMAND,)*
+        ];
+
+        /// All brushes.
+        const BRUSHES: &[&Brush] = &[$(&$brush::BRUSH),*];
+    };
+}
+
+brushes! {
+    cylinder, smooth, sphere;
+    mask, material, range, size, tracemask;
+    none
+}
+
+/// The command that binds a brush.
+const fn binds(
+    names: &'static [&'static str],
+    permission: &'static str,
+    text: &'static str,
+    params: &'static [Param],
+) -> Command {
+    Command {
+        group: Some(&GROUP),
+        names,
+        familiar: &[],
+        permission,
+        sender: SenderKind::Player,
+        text,
+        params,
+        run: bind,
+    }
+}
+
+const fn in_group(command: &Command) -> Command {
+    Command {
+        group: Some(&GROUP),
+        ..*command
+    }
+}
+
+/// The brush with this first name.
+pub fn named(name: &str) -> Option<&'static Brush> {
+    let mut brushes = BRUSHES.iter().copied();
+    brushes.find(|brush| brush.command.names.first() == Some(&name))
+}
+
+fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
+    let brush = call.command.names.first().copied().unwrap_or_default();
+    let item = held::free(call)?;
+    let binding = Binding {
+        brush: brush.to_owned(),
+        line: call.line.to_owned(),
+        captured: Some(call.context()?.captured.clone()),
+        ..Binding::default()
+    };
+    try_out(call, &binding)?;
+    let done = Message::new("brush.bound").arg(brush).arg(item.clone());
+    call.session
+        .change(|session| session.bindings.insert(item, binding));
+    Ok(Outcome::reply(done))
+}
+
+/// Finds out whether a brush works: does everything a click does but the edit.
+fn try_out(call: &Call<'_>, binding: &Binding) -> Result<(), Failure> {
+    let brush = named(&binding.brush);
+    let brush = brush.ok_or_else(|| Message::new("brush.gone").arg(binding.brush.clone()))?;
+    let context = before_click(call.context()?);
+    let (Some(mut at), Some(world)) = (call.host.position(), call.host.world()) else {
+        return Err(Message::new("common.players-only").into());
+    };
+    if let Some(heights) = call.host.heights(&world) {
+        at.y = at.y.clamp(*heights.start(), *heights.end());
+    }
+    paint(call, brush, binding, (at, world), context).map(|_| ())
+}
+
+/// The edit of a click; `None` if too many wait already.
+pub fn stroke(
+    call: &Call<'_>,
+    brush: &Brush,
+    binding: &Binding,
+) -> Result<Option<NewEdit>, Failure> {
+    let limit = usize::try_from(call.limits().get(Limit::Waiting)).unwrap_or(usize::MAX);
+    if call.host.waiting(call.sender) >= limit.min(MOST_WAITING) {
+        return Ok(None);
+    }
+    let world = call.host.world();
+    let world = world.ok_or_else(|| Message::new("common.players-only"))?;
+    let mut context = before_click(call.context()?);
+    if let Some(captured) = &binding.captured {
+        context.captured = captured.clone();
+    }
+    let farthest = call.settings.trace_range;
+    let range = binding.range.map_or(farthest, |range| range.min(farthest));
+    let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
+    let caller = InContext {
+        caller: call.host,
+        context,
+    };
+    let stops = Kind::parse(&BlockMask, stops, &caller)?;
+    let sight = call
+        .host
+        .sight(range, &*stops.into_mask(&caller.context.states))
+        .filter(|sight| sight.is_hit || binding.range.is_some())
+        .ok_or_else(|| Message::new("common.no-target").arg(range))?;
+    let mut context = caller.context;
+    context.clicked = sight.state.or(context.clicked);
+    let (region, operation) = paint(call, brush, binding, (sight.at, world), context)?;
+    Ok(Some(call.click_edit(region, operation)))
+}
+
+/// What a brush does at a block of a world.
+fn paint(
+    call: &Call<'_>,
+    brush: &Brush,
+    binding: &Binding,
+    (at, world): (BlockPos, String),
+    mut context: Context,
+) -> Result<(Region, Operation), Failure> {
+    context.area = BlockBox::new(at, at);
+    let caller = InContext {
+        caller: call.host,
+        context,
+    };
+    let context = &caller.context;
+    let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
+    let target = Target { at, world, context };
+    let (region, operation) = (brush.stroke)(&mut given, call, &target)?;
+    let operation = match &binding.mask {
+        None => operation,
+        Some(mask) => {
+            let mask = Kind::parse(&BlockMask, mask, &caller).map_err(|fault| fault.what)?;
+            operation.masked(mask.into_mask(&context.states))
+        }
+    };
+    Ok((region, operation))
+}
+
+/// The radius if the player may have a brush of that size. That of the brush itself is always
+/// allowed.
+fn checked_size(call: &Call<'_>, size: f64, own: f64) -> Result<f64, Message> {
+    let most = call.limits().get(Limit::BrushRadius);
+    #[allow(clippy::cast_precision_loss, reason = "no brush is as large as 2^52")]
+    let limit = (most as f64).max(own);
+    if most != UNLIMITED && size > limit {
+        return Err(Message::new("brush.too-large").arg(limit.to_string()));
+    }
+    Ok(size)
+}

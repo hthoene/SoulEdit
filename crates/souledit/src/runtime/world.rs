@@ -1,7 +1,7 @@
 //! The edits of one world.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use souledit_core::common::state::StateSet;
 use souledit_core::engine::{
@@ -66,21 +66,33 @@ pub struct Slice {
 
 /// The background workers as the engine calls them.
 #[derive(Debug)]
-struct Worker(Background);
+struct Worker {
+    background: Background,
+    edits: Weak<WorldEdits>,
+}
 
 impl Executor for Worker {
     const PIECE: Piece = Piece::Column;
 
     fn workers(&self) -> usize {
-        self.0.workers()
+        self.background.workers()
     }
 
     fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static) {
-        self.0.run(urgency == Urgency::Interactive, job);
+        if urgency == Urgency::Bulk {
+            return self.background.run(false, job);
+        }
+        let edits = Weak::clone(&self.edits);
+        self.background.run(true, move || {
+            job();
+            if let Some(edits) = edits.upgrade() {
+                edits.settle();
+            }
+        });
     }
 
     fn now_ns(&self) -> u64 {
-        self.0.now_ns()
+        self.background.now_ns()
     }
 }
 
@@ -90,13 +102,20 @@ impl WorldEdits {
         background: Background,
         memory: Arc<Memory>,
         settings: Settings,
-    ) -> Self {
-        Self {
+    ) -> Arc<Self> {
+        Arc::new_cyclic(|edits| Self {
             world,
             state: Mutex::new(State {
                 inbox: Vec::new(),
                 home: Some(Box::new(Home {
-                    engine: Engine::new(Worker(background), memory, settings),
+                    engine: Engine::new(
+                        Worker {
+                            background,
+                            edits: Weak::clone(edits),
+                        },
+                        memory,
+                        settings,
+                    ),
                     buffers: Buffers::default(),
                     listeners: HashMap::new(),
                     slices: 0,
@@ -104,7 +123,7 @@ impl WorldEdits {
                 awake: false,
                 gone: false,
             }),
-        }
+        })
     }
 
     /// Leaves a message for the next slice. Answers whether the caller has to start the task.
@@ -168,6 +187,40 @@ impl WorldEdits {
         }
     }
 
+    /// Reads what interactive edits need, so that they are computed before the next slice.
+    pub fn read_now(&self, ctx: &Ctx<'_>, with_data: &StateSet) {
+        let mut state = self.state();
+        if state.gone {
+            return;
+        }
+        let Some(mut home) = state.home.take() else {
+            return;
+        };
+        let inbox = std::mem::take(&mut state.inbox);
+        drop(state);
+
+        for message in inbox {
+            home.take(message);
+        }
+        // The slice that follows finds the same fault and ends the edits.
+        if let Ok(mut world) = LiveWorld::new(ctx, self.world, with_data, &mut home.buffers) {
+            home.engine.read_interactive(&mut world);
+        }
+        // What is computed by now found nobody to take it.
+        home.engine.settle();
+        self.state().home = Some(home);
+    }
+
+    /// Passes on what an interactive edit has computed, to the history, so that this does not
+    /// wait for a slice. If a slice is at work, that one does it.
+    fn settle(&self) {
+        let Some(mut home) = self.state().home.take() else {
+            return;
+        };
+        home.engine.settle();
+        self.state().home = Some(home);
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -182,6 +235,7 @@ impl Home {
                     urgency: start.urgency,
                     operation: start.operation,
                     limit: start.limit,
+                    allowed: start.allowed,
                     recorder: start.recorder,
                 });
                 self.listeners.insert(id, listener);

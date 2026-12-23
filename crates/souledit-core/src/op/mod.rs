@@ -1,17 +1,22 @@
 //! Operations: what an edit computes. The engine decides when and where.
 
+mod fall;
 mod fill;
 mod flood;
+mod masked;
 mod placement;
 mod reach;
 mod search;
+mod smooth;
 mod whole;
 
+pub use fall::FallingFill;
 pub use fill::Fill;
 pub use flood::{Flood, Reached, Steps, Through};
 pub use placement::{Placed, PlacementOperation};
 pub use reach::Reach;
 pub use search::{CHUNKS_AT_ONCE, SearchOperation, SearchStep};
+pub use smooth::{Smooth, natural_ground};
 pub use whole::{BoxOperation, NewSections};
 
 use std::fmt::Debug;

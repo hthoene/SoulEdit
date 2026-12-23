@@ -23,6 +23,41 @@ pub trait Caller {
     fn context(&self) -> Option<&Context>;
 }
 
+/// A sender for whom texts refer to something else.
+pub struct InContext<'a> {
+    /// The sender.
+    pub caller: &'a dyn Caller,
+    /// What patterns and masks refer to.
+    pub context: Context,
+}
+
+impl Caller for InContext<'_> {
+    fn position(&self) -> Option<BlockPos> {
+        self.caller.position()
+    }
+
+    fn view(&self) -> Option<View> {
+        self.caller.view()
+    }
+
+    fn worlds(&self) -> Vec<WorldName> {
+        self.caller.worlds()
+    }
+
+    fn context(&self) -> Option<&Context> {
+        Some(&self.context)
+    }
+}
+
+impl std::fmt::Debug for InContext<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let context = &self.context;
+        f.debug_struct("InContext")
+            .field("context", context)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What the server knows by name.
 #[derive(Clone, Debug)]
 pub struct Tables {

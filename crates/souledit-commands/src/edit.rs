@@ -6,7 +6,7 @@ use std::sync::Arc;
 use souledit_core::common::pos::{BlockBox, BlockPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::Shape;
-use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary};
+use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary, Urgency};
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
 use souledit_core::world::WorldError;
@@ -15,14 +15,20 @@ use crate::common::fault::Fault;
 use crate::common::message::{Message, Tone};
 use crate::limits::{Limit, UNLIMITED};
 use crate::session::Sender;
-use crate::settings::FastMode;
+use crate::settings::{FastMode, Settings};
 use crate::{Answer, Call, Failure, NewEdit, Outcome, Recording};
+
+/// The permission to change what a protection plugin does not allow.
+const BYPASS: &str = "souledit.bypass.regions";
 
 /// The world ends this far from its middle along x and z.
 pub const WORLD_EDGE: i32 = 30_000_000;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const MB: u64 = 1 << 20;
+
+/// A larger edit is no interactive one, whoever orders it.
+const MOST_INTERACTIVE: u64 = 32_768;
 
 /// Where a command works.
 #[derive(Clone, Debug)]
@@ -135,15 +141,40 @@ impl Call<'_> {
     /// Orders an edit, if not too many wait already.
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
         self.may_wait(self.sender)?;
-        Ok(Outcome::Edit(NewEdit {
-            world: region.world,
+        Ok(Outcome::Edit(self.new_edit(region, operation)))
+    }
+
+    /// The edit of a click. It goes first if it is small, and says nothing when all is well.
+    pub fn click_edit(&self, region: Region, operation: Operation) -> NewEdit {
+        let is_small = region.shape.bounds().volume() <= MOST_INTERACTIVE;
+        NewEdit {
+            urgency: if is_small {
+                Urgency::Interactive
+            } else {
+                Urgency::Bulk
+            },
+            is_quiet: true,
+            ..self.new_edit(region, operation)
+        }
+    }
+
+    fn new_edit(&self, region: Region, operation: Operation) -> NewEdit {
+        NewEdit {
             operation,
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),
             outside: region.outside,
+            urgency: Urgency::Bulk,
+            is_quiet: false,
             recording: self.recording(region.shape.bounds()),
             tell: None,
-        }))
+            world: region.world,
+        }
     }
+}
+
+/// Whether the edits of the one `may` asks about leave out what a protection plugin does not allow.
+pub fn is_restricted(settings: &Settings, may: impl FnOnce(&str) -> bool) -> bool {
+    settings.region_restrictions && !may(BYPASS)
 }
 
 /// What is told when an edit is over. `outside`: a part lay above or below the world.
@@ -156,7 +187,7 @@ pub fn finished(summary: &Summary, outside: bool, is_recorded: bool) -> Vec<Mess
         let fault = Fault::new(failure.at.clone(), failure.what.clone().into());
         lines.push(fault.mark("=", &failure.text));
     }
-    lines.extend(not_loaded(summary.not_loaded));
+    lines.extend(missing(summary));
     if outside {
         lines.push(Message::new("common.edit.outside").tone(Tone::Quiet));
     }
@@ -164,6 +195,16 @@ pub fn finished(summary: &Summary, outside: bool, is_recorded: bool) -> Vec<Mess
         lines.push(Message::new("common.edit.no-history").tone(Tone::Quiet));
     }
     lines
+}
+
+/// What is told when the edit of a click is over: only what went wrong. There is room for one line,
+/// and what may not be edited matters more than what is not loaded.
+pub fn finished_quietly(summary: &Summary) -> Option<Message> {
+    if summary.end == End::Done {
+        missing(summary).last()
+    } else {
+        result(summary)
+    }
 }
 
 /// How an edit ended; `None` for one that was cancelled before it ran.
@@ -186,10 +227,14 @@ pub fn result(summary: &Summary) -> Option<Message> {
     })
 }
 
-/// So many chunks were left out.
-pub fn not_loaded(chunks: u64) -> Option<Message> {
-    let what = Message::new("common.edit.not-loaded").arg(grouped(chunks));
-    (chunks > 0).then(|| what.tone(Tone::Error))
+/// What was left out though it was meant.
+pub fn missing(summary: &Summary) -> impl Iterator<Item = Message> {
+    let left_out = [
+        ("common.edit.not-loaded", summary.not_loaded),
+        ("common.edit.left-out", summary.left_out),
+    ];
+    let left_out = left_out.into_iter().filter(|&(_, count)| count > 0);
+    left_out.map(|(text, count)| Message::new(text).arg(grouped(count)).tone(Tone::Error))
 }
 
 fn why(failure: &Broken) -> Message {
@@ -252,10 +297,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_setting_and_a_permission_lift_the_restrictions() {
+        let mut settings = Settings::default();
+        assert!(is_restricted(&settings, |_| false));
+        assert!(!is_restricted(&settings, |node| node == "souledit.bypass.regions"));
+        settings.region_restrictions = false;
+        assert!(!is_restricted(&settings, |_| false));
+    }
+
+    #[test]
     fn the_result_tells_what_is_missing() {
         let mut summary = Summary {
             end: End::Done,
             changed: 1_204_331,
+            left_out: 0,
             not_loaded: 0,
             took_ns: 2_080_000_000,
         };
@@ -270,8 +325,12 @@ mod tests {
             ["1,204,331 blocks changed in 2.1 s."]
         );
         assert!(english(&finished(&summary, false, false)[1]).contains("//fast"));
-        summary.not_loaded = 2;
-        assert_eq!(lines(&summary, true).len(), 3);
+        (summary.not_loaded, summary.left_out) = (2, 1_234);
+        assert_eq!(lines(&summary, true).len(), 4);
+        let quiet = finished_quietly(&summary).map(|line| english(&line));
+        assert!(quiet.unwrap().starts_with("1,234 blocks were left out"));
+        assert!(lines(&summary, false)[2].starts_with("1,234 blocks were left out"));
+        summary.left_out = 0;
         for failure in [
             Broken::World(WorldError::Unloaded),
             Broken::World(WorldError::Refused("x".to_owned())),

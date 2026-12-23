@@ -15,7 +15,7 @@ use super::plan::{ChunkArea, Plan, Position};
 use super::searching::{Columns, Search, Searching};
 use super::view::{Grid, OldColumn, View};
 use super::{
-    Edit, EditId, End, Executor, Failure, Progress, Recorder, SessionId, Summary, Urgency,
+    Allowed, Edit, EditId, End, Executor, Failure, Progress, Recorder, SessionId, Summary, Urgency,
 };
 use crate::common::biome::BiomeId;
 use crate::common::pos::{ChunkPos, SECTION_BLOCKS, SectionPos};
@@ -68,6 +68,7 @@ pub(super) struct Running {
     heights: RangeInclusive<i32>,
     /// Only if its chunks have to be computed one after another.
     in_order: Option<Arc<Queue>>,
+    allowed: Option<Arc<dyn Allowed>>,
     plan: Plan,
     position: Position,
     /// Chunks to go through; fewer than planned once the limit is reached.
@@ -108,6 +109,7 @@ pub(super) struct Running {
 
     counted: u64,
     changed: u64,
+    left_out: u64,
     not_loaded: HashSet<ChunkPos>,
     started_ns: u64,
 }
@@ -181,6 +183,7 @@ impl Running {
             plan: Plan::new(&edit.operation, &heights),
             heights,
             in_order: None,
+            allowed: edit.allowed.map(Arc::from),
             position: Position::default(),
             chunks: 0,
             limit: edit.limit,
@@ -207,6 +210,7 @@ impl Running {
             chunk_units: 0,
             counted: 0,
             changed: 0,
+            left_out: 0,
             not_loaded: HashSet::new(),
             started_ns,
         };
@@ -393,6 +397,7 @@ impl Running {
             number,
             chunk,
             operation,
+            allowed: self.allowed.clone(),
             cancelled: Arc::clone(&self.cancelled),
             view,
             permit: tools.memory.take(new.len() * SECTION_BYTES),
@@ -742,6 +747,7 @@ impl Running {
 
     fn written<E: Executor>(&mut self, tools: &mut Tools<E>, column: Column) {
         self.position.written += 1;
+        self.left_out += u64::from(column.left_out);
         tools.give_column(column);
     }
 
@@ -793,6 +799,7 @@ impl Running {
                 None => End::Done,
             },
             changed: self.changed,
+            left_out: self.left_out,
             not_loaded: self.not_loaded.len() as u64,
             took_ns: tools.executor.now_ns() - self.started_ns,
         };

@@ -374,6 +374,35 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// A valid line with another value for the argument `name`; `None` if there is no such argument.
+pub fn with_value(
+    params: &[Param],
+    line: &str,
+    (name, value): (&str, &str),
+    caller: &dyn Caller,
+) -> Option<String> {
+    let wanted = params.iter().position(|param| param.name == name)?;
+    let tokens = split(line);
+    let given = assign(params, line, &tokens, 0, caller).ok()?.given;
+    let mut changed = line.to_owned();
+    if let Some((_, token)) = given.iter().find(|(param, _)| *param == wanted) {
+        changed.replace_range(token.start..token.end(), value);
+        return Some(changed);
+    }
+    // In front of the arguments behind it.
+    let has_place = |param: usize| params[param].shape.role().letter().is_none();
+    let later = given
+        .iter()
+        .filter(|&&(param, _)| param > wanted && has_place(param))
+        .map(|(_, token)| token.start)
+        .min();
+    match later {
+        Some(at) => changed.insert_str(at, &format!("{value} ")),
+        None => changed = format!("{} {value}", line.trim_end()),
+    }
+    Some(changed)
+}
+
 /// What a piece of a line is, seen from the flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Class {
@@ -747,6 +776,29 @@ mod tests {
     fn a_command_line_keeps_everything() {
         let bind = |line: &str| shown!(line, { command: String = Required(CommandLine), all: bool = Switch('a') });
         assert_eq!(bind("-a /say 'x' -a"), r#""/say 'x' -a" true"#);
+    }
+
+    #[test]
+    fn one_value_of_a_line_can_be_replaced() {
+        arguments! {
+            #[allow(dead_code, reason = "only the description is read")]
+            struct Input {
+                pattern: String = Required(Word),
+                radius: u32 = Or(Whole(0, 99), "2"),
+                times: u32 = Or(Whole(0, 99), "4"),
+                mask: Option<&'static str> = Optional(Choice(&[(&["wool"], "wool")])),
+                hollow: bool = Switch('h'),
+            }
+        }
+        let with = |line: &str, name: &str, value: &str| {
+            with_value(Input::PARAMS, line, (name, value), &CONSOLE).unwrap()
+        };
+        assert_eq!(with("-h stone 3 7", "radius", "5"), "-h stone 5 7");
+        assert_eq!(with("stone -h", "radius", "5"), "stone -h 5");
+        assert_eq!(with("stone wool", "radius", "5"), "stone 5 wool");
+        assert_eq!(with("'a b' 3", "pattern", "\"c d\""), "\"c d\" 3");
+        let other = with_value(Input::PARAMS, "stone", ("height", "5"), &CONSOLE);
+        assert_eq!(other, None);
     }
 
     #[test]

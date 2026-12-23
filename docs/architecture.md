@@ -430,7 +430,7 @@ The history must be on disk before the world changes, yet the old content must b
 - **Entities** are removed first on undo and put back after the blocks.
 - **Limits:** after each edit the oldest ones are deleted beyond `max-history-days` and `max-history-mb`. If the running edit alone exceeds the limit, it stops as incomplete.
 - **Another game version:** states are looked up by name. If the data version is older and a name is unknown, the undo is refused with a clear message. With **[S8]** the data could be upgraded.
-- **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. `history.respect-regions = false` or `souledit.bypass.regions` skips the question.
+- **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. The engine does that for all edits (6.7).
 
 ---
 
@@ -540,7 +540,7 @@ SoulEdit asks Soulshale's standard contract for protection, not SoulGuard direct
 | Today | `may` per changed position, in the background, first "break", then "place" | grows with the edit, never on the tick |
 | With `may_area` **[S2]** | once for the whole selection, then per column only where the answer is mixed, as a `BlockSet` | next to nothing |
 
-The answer is one more mask, for undo and redo too (3.3). `souledit.bypass.regions` skips the question.
+The engine asks, not the commands: an edit carries an `engine::Allowed`, which the jobs of stage 4 ask after comparing with the old blocks, so only about positions that would change. What it refuses is left out before recording and writing and counted in the summary. `Server::allowed` in the adapter gives it to every edit, brush, undo and redo; `protection.region-restrictions = false` or `souledit.bypass.regions` leaves it away.
 
 **Telling others:** Soulshale is to report every bulk write as an event, with player, edit id and command **[S2]**. Each edit therefore has a UUID that is also stored in the history, and all writes go through one function in `world`, which attaches this information.
 
