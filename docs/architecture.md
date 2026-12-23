@@ -217,7 +217,9 @@ A reach can combine these, and says whether biomes are read and whether the sect
 - *Alternative: read from the world again.* Wrong, it may already be changed.
 - *Alternative: copy the whole region first.* Simple, but the memory grows with the edit.
 
-**A search** holds its bounds against later edits like a Block operation, unless it changes nothing and says so (fuzzy selection). A flood asks for the chunks in the order it reaches them, so where a limit ends it does not depend on threads.
+**A search** holds its bounds against later edits like a Block operation, unless it changes nothing and says so (fuzzy selection, survey). A flood asks for the chunks in the order it reaches them, so where a limit ends it does not depend on threads.
+
+**A survey** is the search of all commands that only read a shape (`op::Survey`): it goes through the chunks, 512 sections in a step, applies the mask and shows a `Look` which blocks of each section match. A `Look` keeps the result: a number (`//count`), a number for each state, counted by the palette (`//distr`), or the box around all (`//trim`). It can say that a box cannot change its result any more; `//trim` begins with the outer chunks and so never reads those inside the box it knows. `ClipboardSurvey` shows the same looks the blocks of a clipboard. A new reading command is a new `Look`.
 
 **Several passes** (`morph`) run on a dense box in memory (`Operation::whole`); the radius limit keeps it small. `//smooth 20` needs no blocks between passes, only the heights of the columns within its reach.
 

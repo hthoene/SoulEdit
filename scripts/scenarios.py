@@ -421,6 +421,28 @@ def generation(server, _):
     run(server, "//set air")
 
 
+def reading(server, _):
+    """The commands that read the selection or the clipboard."""
+    server.ask("forceload add 144 144 175 175", "force loaded")
+    for line in ("//world overworld", "//pos1 150,-50,150", "//pos2 153,-48,155"):
+        server.say(line)
+    run(server, "//set oak_log")
+    server.say("//copy")
+    server.say("//pos1 144,-60,144")
+    server.say("//pos2 175,-41,175")
+    for line, told in (
+        ("//count oak_log", r"72 of 20,480 \(0\.351 %\)"),
+        ("//distr", r"99\.648 % minecraft:air \(20,408\)"),
+        ("//distr -d -m !air", r"100\.000 % minecraft:oak_log\[axis=y\] \(72\)"),
+        ("//distr -p 1", r"minecraft:oak_log\[axis=y\] \(72\)"),
+        ("//distr -c", r"100\.000 % minecraft:oak_log \(72\)"),
+        ("//trim", r"Selected blocks: 72\."),
+        ("//trim stone", "No block of the selection"),
+    ):
+        server.ask(line, told)
+    run(server, "//set air")
+
+
 def changed(told):
     """The number of blocks in the message of an edit."""
     return int(re.search(CHANGED, told)[1].replace(",", ""))
@@ -471,6 +493,7 @@ CHECKS = [
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
     ("copy, turn, paste, cut and undo of a full chest", chests),
     ("the clipboard brush", clipboard_brush),
+    ("counting and trimming", reading),
     ("the utility commands and their undo", utility),
     ("clicks of the other hand", off_hand),
     ("a player without rights", without_rights),

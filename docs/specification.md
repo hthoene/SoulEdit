@@ -463,7 +463,7 @@ Grows or shrinks on all six sides, with `-h` only the four horizontal ones, with
 
 > **`//trim [mask=#existing]`** · `souledit.selection.trim` · rare · world · no undo
 
-Shrinks a cuboid to the smallest box that contains every matching block of it. No match: error, selection unchanged. Other shapes: error.
+Shrinks a box (`cuboid` or `extend`) to the smallest one that contains every matching block of it. No match: error, selection unchanged. Other shapes: error. If the selection has changed before the result is there, it stays as it is, and an error says so.
 
 > **`//size [-c]`** · `souledit.selection.size` · core · any · no undo
 
@@ -471,17 +471,17 @@ Shows the shape, its points, the size on each axis, the distance between the fir
 
 > **`//count <mask>`** · `souledit.selection.count` · common · world · no undo
 
-Number and share of blocks in the selection that match.
+Number and share of blocks in the selection that match, the share in percent with three digits.
 
 > **`//distr [-c] [-d] [-m <mask>] [-p <page>]`** · `souledit.selection.distr` · common · world · no undo
 
-Table of block kinds with number and percentage, most frequent first, then by name. `-d` separates states, `-c` counts the clipboard, `-m` only matching blocks. `-p` shows a page of the last result without counting again; without a last result it is an error.
+Table of block kinds with number and percentage (three digits), most frequent first, then by name. `-d` separates states, `-c` counts the clipboard as it was copied, whatever way it is turned, `-m` only matching blocks; the percentages then refer to these. `-p` shows a page of the last result without counting again, other flags beside it change nothing; without a last result it is an error. The last result is kept until the next one or a restart.
 
 > **`//drawsel [on|off]`** · `souledit.selection.draw` · common · player · no undo
 
 Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points.
 
-Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; not generated chunks count as empty and are named in the message.
+Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; chunks that were never generated or cannot be loaded count as air and are named in the message. Edits that run at the same time are not waited for, except those of the same player. `//cancel` ends them.
 
 ### 6.3 For other plugins
 

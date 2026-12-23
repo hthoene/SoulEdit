@@ -2,6 +2,7 @@
 
 mod change;
 mod fuzzy;
+mod reading;
 #[cfg(test)]
 mod tests;
 
@@ -10,10 +11,11 @@ use soulkit::area;
 use crate::Command;
 
 area! { Command:
-    chunk, contract, drawsel, expand, hpos1, hpos2, inset, outset, pos, pos1, pos2, sel, shift,
-    size, toggleeditwand, wand,
+    chunk, contract, count, distr, drawsel, expand, hpos1, hpos2, inset, outset, pos, pos1, pos2,
+    sel, shift, size, toggleeditwand, trim, wand,
 }
 
 pub use change::{click, shown};
+pub use distr::Distribution;
 /// The command whose permission lets the wand work.
 pub static WAND: crate::Command = wand::COMMAND;
