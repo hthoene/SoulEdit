@@ -174,6 +174,84 @@ def clipboard_brush(server, tester):
     player.leave()
 
 
+def count(server, selector):
+    """How many entities there are."""
+    answer = server.ask(f"execute if entity @e[{selector}]", r"Test (passed|failed)")
+    return int(answer.rsplit(" ", 1)[1]) if "passed" in answer else 0
+
+
+def has_biome(server, at, biome):
+    x, y, z = at
+    answer = server.ask(f"execute if biome {x} {y} {z} {biome}", r"Test (passed|failed)")
+    return "passed" in answer
+
+
+def biomes(server, _):
+    server.ask("forceload add 100 100 131 131", "force loaded")
+    for line in ("//world overworld", "//pos1 101,-60,101", "//pos2 121,-50,111"):
+        server.say(line)
+    inside, outside = (121, -50, 111), (121, -49, 111)
+    before = server.ask("/biomeinfo", r"100\.00 %")
+    for line, biome, changed in (
+        ("//setbiome desert", "desert", "2,541 "),
+        ("//replacebiome #is_overworld jungle", "jungle", "2,541 "),
+        ("//replacebiome desert,ice_spikes plains", "jungle", "0 "),
+        ("//undo", "desert", "2,541 "),
+    ):
+        answer = run(server, line)
+        assert re.search(rf"(^|\W){changed}blocks", answer), answer
+        assert has_biome(server, inside, biome), f"no {biome} after {line}"
+        assert not has_biome(server, outside, biome), f"{biome} outside after {line}"
+    server.ask("/biomeinfo", r"100\.00 % minecraft:desert")
+    run(server, "//undo")
+    assert server.ask("/biomeinfo", r"100\.00 %").split("%")[1] == before.split("%")[1]
+    server.ask("/biomelist cherry", "minecraft:cherry_grove")
+    server.ask("/listchunks", r"7, 6 \(r\.0\.0\.mca\)")
+
+
+def entities(server, tester):
+    player = builder(server, tester, name="Farmer")
+    # A peaceful world has no monsters.
+    server.ask("difficulty easy", "Easy|easy")
+    still = "NoAI:1b,PersistenceRequired:1b"
+    for kind, x, data in (
+        ("husk", 5, still),
+        ("husk", 30, still),
+        ("cow", 5, still),
+        ("item", 6, "Item:{id:diamond,count:3}"),
+        ("chest_minecart", 7, "Items:[{Slot:0b,id:diamond,count:5}]"),
+        ("item_frame", 8, "Item:{id:diamond,count:1},Fixed:1b"),
+    ):
+        server.ask(f"summon {kind} {x} -60 5 {{Tags:[t],{data}}}", "Summoned")
+    for line, kind, left in (
+        ("/butcher 10", "husk", 1),
+        ("/butcher 10 -a", "cow", 0),
+        ("/remove items 10", "item", 0),
+        ("/remove minecarts 10", "chest_minecart", 0),
+        ("/remove itemframes 10", "item_frame", 0),
+    ):
+        before = count(server, f"type={kind},tag=t")
+        player.slowly(line)
+        time.sleep(0.5)
+        assert count(server, f"type={kind},tag=t") == left, line
+        # Nothing drops what it held.
+        assert count(server, "type=item") <= 1, f"{line} has dropped something"
+        player.slowly("//undo")
+        time.sleep(0.5)
+        assert count(server, f"type={kind},tag=t") == before, f"//undo of {line}"
+    found = server.ask("data get entity @e[type=chest_minecart,limit=1] Items", "entity data")
+    assert "count: 5" in found, found
+    server.say("//world overworld")
+    server.ask("/butcher", "[1-9] mobs removed")
+    assert count(server, "type=husk,tag=t") == 0
+    start = len(server.lines)
+    player.slowly("/chunkinfo")
+    server.say("kill @e[tag=t]")
+    server.ask("difficulty peaceful", "Peaceful|peaceful")
+    player.leave()
+    assert not any("ERROR" in line for line in server.lines[start:]), server.lines[start:]
+
+
 def tools(server, tester):
     player = builder(server, tester, name="Tooler")
     click, hit, on_top = "click main 0 -1 3", "break 0 -1 3", (0, -60, 3)
@@ -382,6 +460,8 @@ CHECKS = [
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
     ("copy, turn, paste, cut and undo of a full chest", chests),
     ("the clipboard brush", clipboard_brush),
+    ("biomes and chunks from the console", biomes),
+    ("removing mobs and things, and bringing them back", entities),
     ("the utility commands and their undo", utility),
     ("clicks of the other hand", off_hand),
     ("a player without rights", without_rights),

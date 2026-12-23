@@ -51,15 +51,16 @@ pub const BRUSH: Brush = Brush::new(
         let region = call.inside(target.world.clone(), Arc::new(column))?;
         let mobs = Mobs {
             kinds: call.host.mob_kinds().ok_or_else(starting)?,
-            pets: input.pets || input.friendly,
-            traders: input.traders || input.friendly,
-            golems: input.golems || input.friendly,
-            animals: input.animals || input.friendly,
-            ambient: input.ambient || input.friendly,
+            pets: input.pets,
+            traders: input.traders,
+            golems: input.golems,
+            animals: input.animals,
+            ambient: input.ambient,
             water: input.water,
-            named: input.named || input.friendly,
+            named: input.named,
             armor_stands: input.armor_stands,
         };
+        let mobs = mobs.with_friendly(input.friendly);
         let removal = Removal::new(Arc::clone(&region.shape), Arc::new(mobs));
         Ok(Stroked {
             entities: Some(Box::new(removal)),

@@ -13,6 +13,7 @@ use super::searching::Search;
 use super::view::{OldColumn, View, ViewCache};
 use super::waiting::{Packed, Shelf};
 use super::{Allowed, Change, EditId, End, Failure, Recorder, Summary};
+use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockIndex, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::StateId;
@@ -232,7 +233,7 @@ impl Compute {
                     let (changed, left_out) =
                         drop_unchanged(&view, chunk, allowed.as_deref(), &mut section);
                     column.left_out += left_out;
-                    if changed > 0 || section.biomes.is_some() {
+                    if changed > 0 {
                         if is_packed && let Some(old) = view.section(chunk.section(section.y)) {
                             column.corrected.push(old.clone());
                         }
@@ -255,8 +256,8 @@ impl Compute {
     }
 }
 
-/// Leaves only what differs from the old content and may be changed. Answers how many blocks that
-/// are, and how many positions may not be changed.
+/// Leaves only what differs from the old content and may be changed. Answers how many positions
+/// that are, by their block or their biome, and how many may not be changed.
 fn drop_unchanged(
     view: &View,
     chunk: ChunkPos,
@@ -278,6 +279,11 @@ fn drop_unchanged(
     let left_out = allowed.map_or(0, |allowed| {
         leave_out(allowed, chunk.section(new.y), old, new, &mut changed)
     });
+    if new.biomes.is_some() {
+        let differing = new.differing_biomes(old);
+        new.keep_other_biomes(&differing);
+        changed.unite(&differing);
+    }
     (changed.count(), left_out)
 }
 
@@ -346,7 +352,7 @@ impl Column {
         corrected.or_else(|| self.old.as_ref()?.section(y))
     }
 
-    /// Lets only the first `limit` blocks change.
+    /// Lets only the first `limit` positions change.
     pub fn cut(&mut self, limit: u64) {
         let mut left = limit;
         for (section, changed) in self.sections.iter_mut().zip(&mut self.changed) {
@@ -354,7 +360,9 @@ impl Column {
                 let mut kept = 0;
                 for block in BlockIndex::all() {
                     let data = section.block_entities.iter().any(|e| e.block == block);
-                    if section.blocks.get(block) == StateId::KEEP && !data {
+                    let biomes = section.biomes.as_ref();
+                    let biome = biomes.is_some_and(|b| b.get(block) != BiomeId::KEEP);
+                    if section.blocks.get(block) == StateId::KEEP && !data && !biome {
                         continue;
                     }
                     if u64::from(kept) < left {
@@ -362,6 +370,9 @@ impl Column {
                     } else {
                         section.blocks.set(block, StateId::KEEP);
                         section.block_entities.retain(|e| e.block != block);
+                        if let Some(biomes) = &mut section.biomes {
+                            biomes.set(block, BiomeId::KEEP);
+                        }
                     }
                 }
                 *changed = kept;

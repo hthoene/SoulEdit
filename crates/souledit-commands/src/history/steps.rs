@@ -114,6 +114,7 @@ impl Steps {
         let mut state = self.state();
         state.open = state.open.saturating_sub(1);
         state.sum.changed += summary.changed;
+        state.sum.entities += summary.entities;
         state.sum.left_out += summary.left_out;
         state.sum.not_loaded += summary.not_loaded;
         state.sum.took_ns += summary.took_ns;
@@ -160,6 +161,9 @@ impl Steps {
         } else if state.is_exhausted && sum.end == End::Done {
             let none_left = if state.done > 0 { fewer } else { nothing };
             lines.push(Message::new(none_left));
+        }
+        if sum.entities > 0 {
+            lines.push(Message::new("history.entities").arg(grouped(sum.entities)));
         }
         lines.extend(missing(sum));
         lines

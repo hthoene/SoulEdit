@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use souledit_core::common::biome::BiomeTable;
-use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
 use souledit_core::common::state::{StateId, StateTable};
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
@@ -59,6 +59,10 @@ pub trait Host: Caller<SoulEdit> {
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
 
+    /// What there is to tell about a loaded chunk of the world the sender is in; `None` if it is
+    /// not loaded.
+    fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts>;
+
     /// How many edits of a sender wait behind the running one.
     fn waiting(&self, whose: Sender) -> usize;
 
@@ -87,6 +91,39 @@ pub enum Registry {
     Blocks,
     /// Items.
     Items,
+}
+
+/// How much happens in a loaded chunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChunkState {
+    /// Nothing.
+    Loaded,
+    /// Blocks tick.
+    BlocksTick,
+    /// Blocks and entities tick.
+    AllTicks,
+}
+
+/// What the server tells about a chunk.
+pub struct ChunkFacts {
+    /// How much happens in it.
+    pub state: ChunkState,
+    /// Its block entities.
+    pub block_entities: usize,
+    /// Its entities, players among them.
+    pub entities: usize,
+    /// Finds out how many ticks players have spent in it. Takes a moment, so not for a tick.
+    pub inhabited: Box<dyn FnOnce() -> Option<u64> + Send>,
+}
+
+impl std::fmt::Debug for ChunkFacts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChunkFacts")
+            .field("state", &self.state)
+            .field("block_entities", &self.block_entities)
+            .field("entities", &self.entities)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What the server knows by name.

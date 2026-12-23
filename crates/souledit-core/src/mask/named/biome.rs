@@ -1,4 +1,4 @@
-//! `$plains`: blocks in a biome.
+//! `$plains`: blocks in a biome, or in one of several.
 
 use crate::common::biome::BiomeId;
 use crate::common::pos::SectionPos;
@@ -13,13 +13,14 @@ pub const NAMED: Named<MaskPlan> = Named {
     usage: "biome",
     example: "$plains",
     text: "pattern-mask.mask.biome",
-    parse: |reader| Ok(MaskPlan::other(InBiome(reader.biome()?))),
+    parse: |reader| Ok(MaskPlan::other(InBiomes(vec![reader.biome()?]))),
 };
 
+/// The blocks in one of these biomes.
 #[derive(Debug)]
-struct InBiome(BiomeId);
+pub struct InBiomes(pub Vec<BiomeId>);
 
-impl Mask for InBiome {
+impl Mask for InBiomes {
     fn reach(&self) -> Reach {
         Reach {
             biomes: true,
@@ -29,6 +30,8 @@ impl Mask for InBiome {
 
     fn retain(&self, at: SectionPos, old: &dyn OldWorld, set: &mut BlockSet) {
         let biomes = old.section(at).and_then(|s| s.biomes.as_ref());
-        set.intersect(&biomes.map_or(BlockSet::EMPTY, |b| b.blocks_of(self.0)));
+        set.intersect(&biomes.map_or(BlockSet::EMPTY, |b| {
+            b.blocks_where(|biome| self.0.contains(&biome))
+        }));
     }
 }

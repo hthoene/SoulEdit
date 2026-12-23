@@ -1,5 +1,6 @@
 //! Operations: what an edit computes. The engine decides when and where.
 
+mod biomes;
 mod blend;
 mod collapse;
 mod deform;
@@ -32,6 +33,7 @@ mod surface;
 mod weather;
 mod whole;
 
+pub use biomes::{BiomeCount, BiomeShares};
 pub use blend::Blend;
 pub use collapse::Collapse;
 pub use deform::Deform;

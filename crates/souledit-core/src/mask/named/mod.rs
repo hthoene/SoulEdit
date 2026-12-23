@@ -2,6 +2,7 @@
 
 use super::MaskPlan;
 
+pub use biome::InBiomes;
 pub(super) use region::Inside;
 
 crate::parse::named! {

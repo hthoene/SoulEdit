@@ -79,6 +79,19 @@ impl SectionContent {
         set
     }
 
+    /// Leaves the biomes of all blocks but these as they are in the world.
+    pub(crate) fn keep_other_biomes(&mut self, these: &BlockSet) {
+        if these.is_empty() {
+            self.spare_biomes = self.biomes.take().or_else(|| self.spare_biomes.take());
+        } else if let Some(biomes) = &mut self.biomes
+            && !these.is_full()
+        {
+            let mut others = these.clone();
+            others.invert();
+            biomes.fill_set(&others, BiomeId::KEEP);
+        }
+    }
+
     /// Turns it into what the world holds after `new` was written over it, apart from fresh data
     /// of blocks that change without any. Answers how many blocks change.
     pub fn lay_over(&mut self, new: &Self) -> u32 {

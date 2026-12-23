@@ -18,6 +18,9 @@
 - `/tool` binds tools to the item in your hand: `tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker`, `lrbuild`, `info`, `selwand`, `farwand` and `navwand`. `/tool none` removes them. The short names, such as `/tree`, work too unless `commands.familiar-names` is off.
 - `//` switches the super pickaxe on, with which a left click breaks blocks at once; `/superpickaxe single`, `area` and `recursive` choose how many. Broken blocks drop their items unless the settings say otherwise.
 - `/thru` goes through a wall and `/jumpto` to the block in view. `//wand -n` gives a wand that does both.
+- `//setbiome` and `//replacebiome` change biomes block by block, `/biomeinfo` shows those of the selection, `/biomelist` all of the server. Changed biomes count for `max-changes` and in the messages.
+- `/butcher` removes hostile mobs, others too with its flags, and `/remove` things such as items, arrows and boats; `/undo` brings them back with their data. NPCs of plugins stay, and so do mobs a protection plugin guards, also with the brush `butcher`. `butcher.default-radius` sets the radius when none is typed.
+- `/chunkinfo` tells about the chunk you are in, `/listchunks` lists those of the selection.
 - `/undo` also takes back biomes set with the pattern `$<biome>`.
 - `//walls` and `//faces` set the sides of the selection, `//overlay` covers its surface. `//move` moves the selected blocks and `//stack` repeats them, with the contents of chests and the texts of signs.
 - `//smooth` evens out the terrain in the selection, `//snowsmooth` also shows its heights with layers of snow, and `//naturalize` turns the ground into grass, dirt and stone; `naturalize.ground` in `config.toml` says what counts as ground.

@@ -1,0 +1,18 @@
+{
+  "souledit.chunk.chunkinfo.block-entities": "Block entities: %s",
+  "souledit.chunk.chunkinfo.entities": "Entities: %s",
+  "souledit.chunk.chunkinfo.file": "Region file: %s",
+  "souledit.chunk.chunkinfo.help": "Tells about the chunk you are in.",
+  "souledit.chunk.chunkinfo.inhabited": "Time players spent here: %s",
+  "souledit.chunk.chunkinfo.not-loaded": "The chunk you are in is not loaded yet. Try again in a moment.",
+  "souledit.chunk.chunkinfo.state-all": "Blocks and entities tick.",
+  "souledit.chunk.chunkinfo.state-blocks": "Blocks tick, entities do not.",
+  "souledit.chunk.chunkinfo.state-loaded": "It is loaded, but nothing ticks.",
+  "souledit.chunk.chunkinfo.time": "%s h %s min %s s",
+  "souledit.chunk.chunkinfo.title": "Chunk %s, %s",
+  "souledit.chunk.listchunks.flag-p": "Shows this page.",
+  "souledit.chunk.listchunks.help": "Lists the chunks the selection touches.",
+  "souledit.chunk.listchunks.line": "%s, %s (%s)",
+  "souledit.chunk.listchunks.title": "Chunks: %s",
+  "souledit.chunk.listchunks.too-many": "The selection spreads over %s chunks; at most %s can be listed."
+}

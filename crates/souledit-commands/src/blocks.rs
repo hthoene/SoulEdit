@@ -35,6 +35,10 @@ pub struct BlockMask;
 #[derive(Clone, Copy, Debug)]
 pub struct OneBiome;
 
+/// Biomes and tags of biomes, `plains,#is_forest`, or any other mask.
+#[derive(Clone, Copy, Debug)]
+pub struct Biomes;
+
 /// The text of a pattern or mask that is read again at every click. Now it is only checked.
 #[derive(Clone, Copy, Debug)]
 pub struct Later<K>(pub K);
@@ -90,6 +94,22 @@ impl Kind<SoulEdit> for OneBiome {
 
     fn explain(&self) -> Message {
         Message::new("common.kind.biome")
+    }
+}
+
+impl Kind<SoulEdit> for Biomes {
+    type Value = MaskPlan;
+
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<MaskPlan, Fault> {
+        read(text, caller, mask::parse_with_biomes)
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
+        offer(caller, offers, mask::suggest_with_biomes);
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("common.kind.biomes")
     }
 }
 

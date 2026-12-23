@@ -138,6 +138,17 @@ impl Reader<'_> {
         biome.ok_or_else(|| word.error(ParseErrorKind::UnknownBiome(name)))
     }
 
+    /// Reads the id of a tag of biomes, without the sign before it.
+    pub fn biome_tag(&mut self) -> Result<&[BiomeId], ParseError> {
+        let word = self.id();
+        self.offer(word.at.start, |context, texts| {
+            texts.extend(context.biomes.tags().map(|t| offered(t, word.text).into()));
+        });
+        let name = word.lower();
+        let biomes = self.context().biomes.tag(&name);
+        biomes.ok_or_else(|| word.error(ParseErrorKind::UnknownBiomeTag(name)))
+    }
+
     /// Reads values of properties if a bracket comes next, for a certain block or for any.
     pub fn states(&mut self, of: Option<BlockId>) -> Result<StateFilter, ParseError> {
         let mut filter = StateFilter::default();

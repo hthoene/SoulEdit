@@ -3,7 +3,7 @@
 use souledit_core::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag, read_named};
 use souledit_core::common::pos::ChunkPos;
 use souledit_core::world::Entity;
-use soulkit_server::sdk::abi::entities::SpawnSpec;
+use soulkit_server::sdk::abi::entities::{EntityInfo, SpawnSpec, prop};
 use soulkit_server::sdk::abi::inventories::{Holder, holder};
 use soulkit_server::sdk::abi::{Aabb, BlockPos, Str, Uuid, Vec3, item_stack, size_of};
 use soulkit_server::sdk::{Ctx, Error, ErrorCode, Key, Result, WorldHandle, raw, warn};
@@ -15,36 +15,51 @@ const LIMITS: Limits = Limits::of_bytes(1 << 30);
 const HALF_HEIGHT: f64 = 1020.0;
 const PLAYER: &str = "minecraft:player";
 
-/// The entities that stand in a loaded chunk, those of a world whose middle is at height `middle`.
-pub fn read(
+/// All that stand in a loaded chunk of a world whose middle is at height `middle`.
+pub fn list(
     ctx: &Ctx<'_>,
     world: WorldHandle,
     chunk: ChunkPos,
     middle: i32,
-) -> Result<Vec<Entity>> {
+) -> Result<Vec<EntityInfo>> {
     let corner = chunk.section(0).bounds().min();
     let [x, y, z] = [corner.x, middle, corner.z].map(f64::from);
     let area = Aabb {
         min: vec3([x, y - HALF_HEIGHT, z]),
         max: vec3([x + 16.0, y + HALF_HEIGHT, z + 16.0]),
     };
+    let mut entities =
+        raw::values(|out| raw::entities::in_box(ctx, world, area, Key::NONE.raw(), out))?;
+    // The box also finds those that only reach into it.
+    entities.retain(|info| without_data(info).chunk() == chunk);
+    Ok(entities)
+}
+
+/// Those of them that edits may touch and that do not ride others, with their data.
+pub fn read(
+    ctx: &Ctx<'_>,
+    world: WorldHandle,
+    chunk: ChunkPos,
+    middle: i32,
+) -> Result<Vec<Entity>> {
     let mut entities = Vec::new();
-    for info in raw::values(|out| raw::entities::in_box(ctx, world, area, Key::NONE.raw(), out))? {
-        let entity = Entity {
-            uuid: info.uuid.to_u128(),
-            pos: [info.pos.x, info.pos.y, info.pos.z],
-            data: EncodedCompound::empty(),
-        };
-        // The box also finds those that only reach into it.
-        if entity.chunk() == chunk
-            && !is_player(ctx, info.uuid)?
-            && is_none(raw::entities::vehicle(ctx, info.uuid))?
-        {
-            let data = data_of(ctx, info.uuid)?;
-            entities.push(Entity { data, ..entity });
+    for info in list(ctx, world, chunk, middle)? {
+        if !is_left_alone(ctx, info.uuid)? && is_none(raw::entities::vehicle(ctx, info.uuid))? {
+            entities.push(Entity {
+                data: data_of(ctx, info.uuid)?,
+                ..without_data(&info)
+            });
         }
     }
     Ok(entities)
+}
+
+fn without_data(info: &EntityInfo) -> Entity {
+    Entity {
+        uuid: info.uuid.to_u128(),
+        pos: [info.pos.x, info.pos.y, info.pos.z],
+        data: EncodedCompound::empty(),
+    }
 }
 
 /// Removes an entity with all that ride it. Answers what it was, `None` if there is none.
@@ -62,7 +77,7 @@ pub fn remove(ctx: &Ctx<'_>, world: WorldHandle, uuid: u128) -> Result<Option<En
     let mut next = 0;
     while let Some(&one) = all.get(next) {
         for rider in raw::values(|out| raw::entities::passengers(ctx, one, out))? {
-            if !is_player(ctx, rider)? {
+            if !is_left_alone(ctx, rider)? {
                 all.push(rider);
             }
         }
@@ -155,7 +170,15 @@ fn ints(uuid: u128) -> Vec<i32> {
         .collect()
 }
 
-fn is_player(ctx: &Ctx<'_>, uuid: Uuid) -> Result<bool> {
+/// Whether edits never touch an entity: a player, or an NPC, which belongs to a plugin and is not
+/// saved.
+fn is_left_alone(ctx: &Ctx<'_>, uuid: Uuid) -> Result<bool> {
+    // Only NPCs have this property.
+    match raw::entities::get(ctx, uuid, prop::NPC_AI) {
+        Ok(_) => return Ok(true),
+        Err(e) if e.code() == ErrorCode::InvalidArgument => {}
+        Err(e) => return Err(e),
+    }
     Ok(Key::from_raw(raw::entities::kind(ctx, uuid)?).name()? == PLAYER)
 }
 

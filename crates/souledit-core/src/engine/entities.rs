@@ -388,7 +388,10 @@ impl EntityJob {
                 entities.retain(|entity| ids.insert(entity.uuid));
                 if let Some(allowed) = self.allowed.as_deref() {
                     let before = entities.len();
-                    entities.retain(|entity| is_allowed(allowed, entity));
+                    let goes = self.change == EntityChange::Removed;
+                    entities.retain(|entity| {
+                        is_allowed(allowed, entity) && (!goes || allowed.may_remove(entity))
+                    });
                     self.left_out = (before - entities.len()) as u64;
                 }
                 if let Some(recorder) = &mut self.recorder

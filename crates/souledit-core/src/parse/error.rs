@@ -51,6 +51,8 @@ pub enum ParseErrorKind {
     EmptyTag(String),
     /// The server has no such biome.
     UnknownBiome(String),
+    /// The server has no such tag of biomes.
+    UnknownBiomeTag(String),
     /// The server has no such kind of entity.
     UnknownEntity(String),
     /// There is no pattern of this name.
@@ -133,6 +135,9 @@ impl ParseErrorKind {
             Self::UnknownTag(name) => ("pattern-mask.error.unknown-tag", vec![name.clone()]),
             Self::EmptyTag(name) => ("pattern-mask.error.empty-tag", vec![name.clone()]),
             Self::UnknownBiome(name) => ("pattern-mask.error.unknown-biome", vec![name.clone()]),
+            Self::UnknownBiomeTag(name) => {
+                ("pattern-mask.error.unknown-biome-tag", vec![name.clone()])
+            }
             Self::UnknownEntity(name) => ("pattern-mask.error.unknown-entity", vec![name.clone()]),
             Self::UnknownPattern(name) => {
                 ("pattern-mask.error.unknown-pattern", vec![name.clone()])

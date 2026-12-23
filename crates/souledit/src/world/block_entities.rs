@@ -36,6 +36,15 @@ pub fn split(data: &[u8], sections: &mut [SectionContent]) -> Result<(), NbtErro
     Ok(())
 }
 
+/// How many block entities there are in the server's form.
+pub fn count(data: &[u8]) -> Result<usize, NbtError> {
+    let (_, root) = read_named(data, LIMITS)?;
+    Ok(match root.get(LIST) {
+        Some(Tag::List(entities)) => entities.len(),
+        _ => 0,
+    })
+}
+
 fn take_position(data: &mut Compound) -> Option<BlockPos> {
     let mut number = |name| match data.remove(name) {
         Some(Tag::Int(number)) => Some(number),

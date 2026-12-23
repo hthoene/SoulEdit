@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 
 use souledit_core::common::biome::BiomeTable;
-use souledit_core::common::pos::BlockPos;
+use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::StateId;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
@@ -28,8 +28,8 @@ use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
 use crate::mobs::{MobKind, MobKinds};
 use crate::{
-    COMMANDS, Click, Command, Host, Look, NewEdit, NewReplay, Outcome, RENAMED_TEXTS, Reader,
-    Registry, SoulEdit, State, Tables, click, run, taker,
+    COMMANDS, ChunkFacts, ChunkState, Click, Command, Host, Look, NewEdit, NewReplay, Outcome,
+    RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run, taker,
 };
 
 static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -44,7 +44,10 @@ static ENGLISH: LazyLock<English> = LazyLock::new(|| {
 pub fn tables() -> Tables {
     Tables {
         states: Arc::new(states()),
-        biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
+        biomes: Arc::new(
+            BiomeTable::new(["minecraft:plains", "minecraft:desert"])
+                .with_tag("minecraft:is_dry", ["minecraft:desert"]),
+        ),
         entity_types: Arc::new([]),
     }
 }
@@ -332,6 +335,15 @@ impl Host for Server {
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {
         Some(-64..=319)
+    }
+
+    fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts> {
+        (at == ChunkPos::new(0, -1)).then(|| ChunkFacts {
+            state: ChunkState::AllTicks,
+            block_entities: 3,
+            entities: 12,
+            inhabited: Box::new(|| Some(20 * (2 * 3_600 + 5 * 60 + 7))),
+        })
     }
 
     fn waiting(&self, _: Sender) -> usize {

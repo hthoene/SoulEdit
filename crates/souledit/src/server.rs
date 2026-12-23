@@ -10,9 +10,10 @@ use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{
-    Host, Look, NewEdit, NewReplay, Recording, Registry, SoulEdit, State, Tables, Tell, edit,
+    ChunkFacts, Host, Look, NewEdit, NewReplay, Recording, Registry, SoulEdit, State, Tables, Tell,
+    edit,
 };
-use souledit_core::common::pos::BlockPos;
+use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::{StateId, StateSet};
 use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
@@ -25,12 +26,12 @@ use soulkit::files::Problem;
 use soulkit::message::Message;
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{registry_entries, server};
+use soulkit_server::sdk::{registry_entries, server, warn};
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
-use crate::world::{Buffers, LiveWorld, Mobs, Protection, Trees};
+use crate::world::{self, Buffers, LiveWorld, Mobs, Protection, Trees};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -625,6 +626,15 @@ impl<P: Place> Host for Server<P> {
             heights = Some(info.min_y..=info.min_y.saturating_add(height) - 1);
         });
         info.ok().and(heights)
+    }
+
+    fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let world = player.position().ok()?.world;
+        let facts = world::of_chunk(ctx, world, at);
+        facts
+            .inspect_err(|e| warn!("a chunk tells nothing: {e}"))
+            .ok()?
     }
 
     fn waiting(&self, whose: Sender) -> usize {

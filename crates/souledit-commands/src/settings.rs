@@ -45,6 +45,7 @@ settings! {
         selection: Selecting,
         trace: Trace,
         brush: Brushes,
+        butcher: Butcher,
         tools: Tools,
         superpickaxe: SuperPickaxe,
         navigation: Navigation,
@@ -175,6 +176,13 @@ settings! {
 }
 
 settings! {
+    pub struct Butcher {
+        /// The radius of /butcher when none is typed. -1 means all loaded chunks of the world.
+        default_radius: i32 = -1 => Whole(-1, 30_000_000),
+    }
+}
+
+settings! {
     pub struct Tools {
         /// The blocks that /tool cycler works on, such as ["oak_stairs", "lever"]. With an empty list it
         /// works on all. The permission souledit.tool.cycler.any has the same effect for a single player.
@@ -249,8 +257,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Twenty-six settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 56);
+        // Twenty-seven settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 57);
     }
 
     #[test]

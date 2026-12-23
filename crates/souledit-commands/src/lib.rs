@@ -24,7 +24,9 @@ mod state;
 mod testing;
 mod trees;
 
+mod biome;
 mod brush;
+mod chunk;
 mod clipboard;
 mod expression;
 mod general;
@@ -39,8 +41,8 @@ mod utility;
 
 pub use click::{Click, Taker, click, taker};
 pub use host::{
-    Answer, Failure, Host, Job, Look, NewEdit, NewReplay, Outcome, Recording, Registry, Tables,
-    Tell,
+    Answer, ChunkFacts, ChunkState, Failure, Host, Job, Look, NewEdit, NewReplay, Outcome,
+    Recording, Registry, Tables, Tell,
 };
 pub use run::{Call, run};
 pub use state::State;
@@ -80,7 +82,9 @@ pub type Param = args::Param<SoulEdit>;
 
 /// The commands of each area, which has a folder here and in `lang/`.
 pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
+    biome::COMMANDS,
     brush::COMMANDS,
+    chunk::COMMANDS,
     clipboard::COMMANDS,
     general::COMMANDS,
     generation::COMMANDS,

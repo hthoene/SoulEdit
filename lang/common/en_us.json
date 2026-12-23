@@ -28,6 +28,7 @@
   "souledit.common.edit.world-gone": "The world %s is not loaded.",
   "souledit.common.help.title": "SoulEdit's commands",
   "souledit.common.kind.biome": "a biome, such as plains",
+  "souledit.common.kind.biomes": "biomes and tags of biomes, such as plains,#is_forest, or any mask",
   "souledit.common.kind.expression": "a formula, such as 2*(3+4)^2 or sin(pi/4)",
   "souledit.common.kind.mask": "a mask: stone, ##wool or #existing",
   "souledit.common.kind.pattern": "a pattern: stone or 70%%stone,30%%dirt",

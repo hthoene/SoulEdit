@@ -17,7 +17,7 @@ use crate::world::OldWorld;
 
 pub use fading::Fading;
 pub(crate) use grammar::mask;
-pub use grammar::{parse, parse_plan, suggest};
+pub use grammar::{parse, parse_plan, parse_with_biomes, suggest, suggest_with_biomes};
 pub use plan::MaskPlan;
 pub use states::States;
 

@@ -33,6 +33,43 @@ pub fn suggest(text: &str, context: &Context) -> Suggestions {
     parse::suggest(text, context, mask)
 }
 
+/// Reads a list of biomes and tags of biomes, which here need no `$`: `plains,#is_forest`. Any
+/// other mask will do too.
+pub fn parse_with_biomes(text: &str, context: &Context) -> Result<MaskPlan, ParseError> {
+    parse::whole(text, context, biomes).or_else(|error| match parse_plan(text, context) {
+        // What gets further in the text is more likely to be meant.
+        Err(other) if other.at.start <= error.at.start => Err(error),
+        plan => plan,
+    })
+}
+
+/// What can be typed at the end of the beginning of such a mask.
+pub fn suggest_with_biomes(text: &str, context: &Context) -> Suggestions {
+    let found = parse::suggest(text, context, biomes);
+    if found.texts.is_empty() {
+        suggest(text, context)
+    } else {
+        found
+    }
+}
+
+fn biomes(reader: &mut Reader<'_>) -> Result<MaskPlan, ParseError> {
+    let mut all = Vec::new();
+    loop {
+        reader.skip_spaces();
+        if reader.eat("#") {
+            all.extend_from_slice(reader.biome_tag()?);
+        } else {
+            reader.eat("$");
+            all.push(reader.biome()?);
+        }
+        reader.skip_spaces();
+        if !reader.eat(",") {
+            return Ok(MaskPlan::other(named::InBiomes(all)));
+        }
+    }
+}
+
 /// Reads a mask up to the end or to a closing bracket.
 pub(crate) fn mask(reader: &mut Reader<'_>) -> Result<MaskPlan, ParseError> {
     reader.nested(|reader| {

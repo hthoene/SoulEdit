@@ -105,10 +105,10 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 3. **Blocks are set silently:** no neighbour updates, no drops, no block-placed effects. Sand floats, water does not flow and fences keep their connections until something updates them. FAWE works this way, WorldEdit runs the updates. `side-effects.neighbors = true` in the configuration makes that the default for everybody, `//perf neighbors on` switches it for one session, `//update` catches up on a selection.
 4. **Light, heightmaps and points of interest** always follow the new blocks.
 5. **Block entities:** a new block gets fresh data, or the data of the pattern or clipboard. The data of the replaced block goes to history; containers do not drop their contents. If only the state changes and the block stays the same kind (`^[facing=east]`), its data is kept.
-6. A position whose new block equals the old one (state and block entity data) is **not a change**: it does not count for limits, history or the result message.
+6. A position whose new block equals the old one (state and block entity data) and whose biome stays the same is **not a change**: it does not count for limits, history or the result message. A position where only the biome changes is one.
 7. Players inside newly placed blocks are not moved; `/unstuck` helps.
 8. The global mask, the tool's mask, the allowed area of protection plugins and the world height apply to every edit, on top of the command's own mask.
-9. **Protected areas:** positions the player may not break and place blocks at stay as they are, in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
+9. **Protected areas:** positions the player may not break and place blocks at stay as they are, in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about. For an entity the question is whether the player may damage it, besides the block it stands in. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
 
 ### 2.7 Running, waiting, cancelling
 
@@ -890,11 +890,13 @@ Removes fire and soul fire in the cube of `/removenear`.
 
 > **`/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
 
-Removes hostile mobs in a cylinder over the full height; without a radius (or -1) in all loaded chunks of the world, unless `butcher.default-radius` says otherwise. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players and mobs of other plugins that mark them as protected stay. Undo restores the mobs with their data.
+Removes hostile mobs in a cylinder over the full height; without a radius (or -1) in all loaded chunks of the world, unless `butcher.default-radius` says otherwise. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players stay, and so do NPCs that a plugin has spawned (nobody can take them away), and mobs a protection plugin does not let the player damage (2.6.9); the message gives the number of the latter. Something that carries a rider which is not meant stays as well. Undo restores the mobs with their data.
+
+For a player whose `max-radius` is limited, no radius and -1 mean that radius instead of all loaded chunks. A larger one is an error.
 
 > **`/remove <type> <radius>`** (`/rem`, `/rement`) · `souledit.utility.remove` · common · world · undo
 
-Removes entities other than mobs: `items`, `xp`, `arrows` (all projectiles), `boats`, `minecarts`, `tnt`, `fallingblocks`, `paintings`, `itemframes`, `armorstands`, `endcrystals`, `displays`, `all`. Radius as `/butcher`, -1 for all loaded chunks. Item frames go with their content, without drops.
+Removes entities other than mobs: `items`, `xp`, `arrows` (all projectiles), `boats`, `minecarts`, `tnt`, `fallingblocks`, `paintings`, `itemframes`, `armorstands`, `endcrystals`, `displays`, `all`. The singular works too, and `drops`, `orbs` and `projectiles`. Radius as `/butcher`, -1 for all loaded chunks. What stays there, stays here too: a boat with a cow in it is not removed. Item frames and chest minecarts go with their content, without drops.
 
 > **`//calc <expression>`** (`//calculate`, `//eval`, `//evaluate`, `//solve`) · `souledit.utility.calc` · common · any · no undo
 
@@ -916,11 +918,11 @@ Sets the biome of the selection, with `-p` of the block the player is in. Player
 
 > **`//replacebiome <from> <biome> [-p]`** · `souledit.biome.replace` · common · world · undo
 
-The same, only where the mask `from` matches. Biomes may stand in it without `$`: `plains`, a tag `#is_forest`, or several with commas.
+The same, only where the mask `from` matches. Biomes may stand in it without `$`: `plains`, a tag `#is_forest`, or several with commas. Everything else is read as a mask.
 
 > **`/biomeinfo [-t] [-p]`** · `souledit.biome.info` · common · any · no undo
 
-The biomes in the selection with their shares; `-t` the biome at the target block, `-p` at the player.
+The biomes in the selection with their shares, the largest first; `-t` the biome at the target block, `-p` at the player. It is counted off the tick, after the running edits of the session, and never generates chunks.
 
 > **`/biomelist [filter] [-p <page>]`** (`/biomels`) · `souledit.biome.list` · common · any · no undo
 
@@ -936,7 +938,7 @@ Chunk coordinates, region file, load state, block entities, entities, and time p
 
 > **`/listchunks [-p <page>]`** · `souledit.chunk.list` · rare · any · no undo
 
-The chunks the selection touches.
+The chunks the selection touches, each with its region file; at most 1,048,576.
 
 > **`/delchunks [-o <time>]`** · `souledit.chunk.delete` · rare · world · not undoable
 
@@ -1118,6 +1120,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Undo and redo leave out areas the player may not edit now** (17), as every edit does (2.6). The originals do not document what undo does there. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
 | **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
+| **`/butcher` without a radius reaches as far as `max-radius` for players with that limit** (13), and so does -1 there and in `/remove`. Without the limit, as for operators, it is all loaded chunks, as in the originals. | The limit would mean nothing if leaving out the radius lifted it. |
+| **`/butcher` and `/remove` leave out what the player may not damage** (13), and NPCs of plugins. | Loss of data: animals in protected areas, shopkeepers and the like. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |

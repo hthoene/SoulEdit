@@ -12,6 +12,7 @@
   "souledit.pattern-mask.error.unknown-tag": "There is no block tag %s.",
   "souledit.pattern-mask.error.empty-tag": "The tag %s contains no blocks.",
   "souledit.pattern-mask.error.unknown-biome": "There is no biome %s. /biomelist shows all.",
+  "souledit.pattern-mask.error.unknown-biome-tag": "There is no biome tag %s.",
   "souledit.pattern-mask.error.unknown-entity": "There is no creature %s.",
   "souledit.pattern-mask.error.unknown-pattern": "There is no pattern %s. /patterns shows all.",
   "souledit.pattern-mask.error.unknown-mask": "There is no mask %s. /masks shows all.",
