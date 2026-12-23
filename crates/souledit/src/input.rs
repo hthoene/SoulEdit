@@ -179,6 +179,8 @@ fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
     match outcome {
         Outcome::Reply(lines) => server.send(lines),
         Outcome::Edit(edit) => server.start(edit),
+        Outcome::Replay(replay) => server.replay(replay),
+        Outcome::ClearHistory(whose) => server.clear_history(whose),
         Outcome::Give { item, done, full } => {
             let given = server.give(&item)?;
             server.send(vec![if given { done } else { full }]);

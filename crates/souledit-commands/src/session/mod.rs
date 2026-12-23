@@ -11,7 +11,7 @@ use crate::Command;
 use crate::common::caller::Tables;
 
 pub use selection::{Selections, Which, explain as explain_selection};
-pub use store::{Sessions, Slot};
+pub use store::{History, Sessions, Slot};
 
 /// Who types commands and has a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

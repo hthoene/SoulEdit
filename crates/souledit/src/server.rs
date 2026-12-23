@@ -1,19 +1,22 @@
 //! The server as the sender of a command sees it.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::hash::{BuildHasher as _, RandomState};
 use std::ops::RangeInclusive;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use souledit_commands::common::caller::{Caller, Tables, View, WorldName};
 use souledit_commands::common::config::Problem;
 use souledit_commands::common::message::Message;
 use souledit_commands::common::overrides;
-use souledit_commands::session::Sender;
-use souledit_commands::{About, Host, NewEdit, Registry, State, edit};
+use souledit_commands::history::{self, NotLoaded, Steps};
+use souledit_commands::session::{History, Sender, Slot};
+use souledit_commands::{About, Host, NewEdit, NewReplay, Recording, Registry, State, edit};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::engine::{Progress, SessionId, Summary, Urgency};
+use souledit_core::history as core;
+use souledit_core::mask::Mask;
 use souledit_core::parse::Context;
 use soulshale_plugin::abi::worlds::{ray_hit, raytrace_flag};
 use soulshale_plugin::prelude::*;
@@ -23,6 +26,7 @@ use crate::common::exec;
 use crate::common::texts::Texts;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
+use crate::world::Allowed;
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -99,6 +103,8 @@ pub struct Server<P = Anywhere> {
     /// Who asks.
     pub sender: Sender,
     place: P,
+    /// Of the random choices of its edit.
+    seed: u64,
     context: OnceCell<Option<Context>>,
 }
 
@@ -107,28 +113,106 @@ pub struct Server<P = Anywhere> {
 struct Report {
     server: Server,
     outside: bool,
+    is_recorded: bool,
 }
+
+/// An undo or redo of one or more edits. Each step has a copy.
+#[derive(Debug)]
+struct Replaying {
+    shared: Arc<Shared>,
+    /// Who has typed it.
+    sender: Sender,
+    /// Whose edits.
+    slot: Arc<Slot>,
+    respects_regions: bool,
+    steps: Steps,
+}
+
+/// Tells how the steps of an undo or redo go.
+#[derive(Debug)]
+struct StepReport(Arc<Replaying>);
+
+/// Tells that a history is deleted.
+#[derive(Debug)]
+struct ClearReport(Server);
 
 impl Listener for Report {
     fn progress(&mut self, progress: &Progress, waiting: usize) {
-        if let Some(player) = self.server.player() {
-            let texts = &self.server.shared.texts;
-            // Fails only when the player has left.
-            let _ = player.action_bar(texts.text(edit::progress(progress, waiting)));
-        }
+        self.server.show_progress(progress, waiting);
     }
 
     fn finished(&mut self, summary: &Summary) {
-        self.server.send(edit::finished(summary, self.outside));
+        let lines = edit::finished(summary, self.outside, self.is_recorded);
+        self.server.send(lines);
+    }
+}
+
+impl Listener for StepReport {
+    fn progress(&mut self, progress: &Progress, waiting: usize) {
+        self.0.server().show_progress(progress, waiting);
+    }
+
+    fn finished(&mut self, summary: &Summary) {
+        if let Some(lines) = self.0.steps.finished(summary) {
+            self.0.server().send(lines);
+        }
+    }
+}
+
+impl Listener for ClearReport {
+    fn progress(&mut self, _: &Progress, _: usize) {}
+
+    fn finished(&mut self, summary: &Summary) {
+        self.0.send(history::cleared(&summary.end));
+    }
+}
+
+impl Replaying {
+    fn server(&self) -> Server {
+        Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+    }
+
+    /// The edit of the next step. Touches files.
+    fn prepare(&self) -> Option<Start> {
+        let running = self.shared.running.get()?;
+        let history = self.shared.state.sessions.history(&self.slot);
+        let found = Cell::new(None);
+        let allowed = |world: &str| {
+            let world = find_world(world).ok_or(NotLoaded)?;
+            found.set(Some(world.0));
+            let player = self.server().player().filter(|_| self.respects_regions);
+            Ok(player
+                .and_then(|player| Allowed::of(player.uuid(), world))
+                .map(|allowed| Box::new(allowed) as Box<dyn Mask>))
+        };
+        let replay = self.steps.prepare(history, &running.names(), allowed)?;
+        Some(Start {
+            world: found.get()?,
+            urgency: Urgency::Bulk,
+            operation: replay.operation,
+            limit: None,
+            recorder: Some(replay.recorder),
+        })
+    }
+}
+
+impl Running {
+    /// The names in the history.
+    fn names(&self) -> core::Tables {
+        core::Tables {
+            states: Arc::clone(&self.tables.states),
+            biomes: Arc::clone(&self.tables.biomes),
+        }
     }
 }
 
 impl<P: Place> Server<P> {
-    pub const fn new(shared: Arc<Shared>, sender: Sender, place: P) -> Self {
+    pub fn new(shared: Arc<Shared>, sender: Sender, place: P) -> Self {
         Self {
             shared,
             sender,
             place,
+            seed: random(),
             context: OnceCell::new(),
         }
     }
@@ -172,20 +256,108 @@ impl<P: Place> Server<P> {
         else {
             return self.send(vec![Message::new("common.edit.world-gone").arg(edit.world)]);
         };
+        let is_recorded = edit.recording.is_some();
+        let start = Start {
+            world,
+            urgency: Urgency::Bulk,
+            operation: edit.operation,
+            limit: edit.limit,
+            recorder: None,
+        };
+        let work = match edit.recording {
+            None => Work::Ready(start),
+            Some(recording) => self.recorded(start, edit.world, recording, running.names()),
+        };
         running.edits.submit(Order {
             session: session(self.sender),
-            work: Work::Ready(Start {
-                world,
-                urgency: Urgency::Bulk,
-                operation: edit.operation,
-                limit: edit.limit,
-                recorder: None,
-            }),
+            work,
             listener: Box::new(Report {
                 server: self.anywhere(),
                 outside: edit.outside,
+                is_recorded,
             }),
         });
+    }
+
+    /// The edit with a recorder. The first one of a session opens the history in the background.
+    fn recorded(
+        &self,
+        start: Start,
+        world: String,
+        recording: Recording,
+        names: core::Tables,
+    ) -> Work {
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let info = core::EditInfo {
+            id: u128::from(random()) << 64 | u128::from(random()),
+            player: session(self.sender).0,
+            time_ms: now.map_or(0, |now| u64::try_from(now.as_millis()).unwrap_or(u64::MAX)),
+            seed: self.seed,
+            bounds: recording.bounds,
+            world,
+            command: recording.command,
+        };
+        let with = move |history: &History| Start {
+            recorder: Some(Box::new(history.recorder(info, names, recording.keep))),
+            ..start
+        };
+        let slot = self.shared.state.sessions.get(self.sender);
+        if let Some(history) = slot.history() {
+            return Work::Ready(with(history));
+        }
+        let shared = Arc::clone(&self.shared);
+        Work::Prepare(Box::new(move || {
+            let history = shared.state.sessions.history(&slot)?;
+            Ok(Some(with(&history)))
+        }))
+    }
+
+    /// Orders an undo or redo, one step for each edit. They run among the edits of the one whose
+    /// they are.
+    pub fn replay(&self, replay: NewReplay) {
+        let Some(running) = self.shared.running.get() else {
+            return;
+        };
+        let all = Arc::new(Replaying {
+            shared: Arc::clone(&self.shared),
+            sender: self.sender,
+            slot: self.shared.state.sessions.get(replay.whose),
+            respects_regions: replay.respects_regions,
+            steps: Steps::new(replay.direction, replay.times),
+        });
+        for _ in 0..replay.times {
+            let step = Arc::clone(&all);
+            running.edits.submit(Order {
+                session: session(replay.whose),
+                work: Work::Prepare(Box::new(move || Ok(step.prepare()))),
+                listener: Box::new(StepReport(Arc::clone(&all))),
+            });
+        }
+    }
+
+    /// Orders that the history of a session is deleted after its edits so far.
+    pub fn clear_history(&self, whose: Sender) {
+        let Some(running) = self.shared.running.get() else {
+            return;
+        };
+        let shared = Arc::clone(&self.shared);
+        let slot = shared.state.sessions.get(whose);
+        running.edits.submit(Order {
+            session: session(whose),
+            work: Work::Prepare(Box::new(move || {
+                shared.state.sessions.history(&slot)?.clear()?;
+                Ok(None)
+            })),
+            listener: Box::new(ClearReport(self.anywhere())),
+        });
+    }
+
+    fn show_progress(&self, progress: &Progress, waiting: usize) {
+        if let Some(player) = self.player() {
+            let text = self.shared.texts.text(edit::progress(progress, waiting));
+            // Fails only when the player has left.
+            let _ = player.action_bar(text);
+        }
     }
 
     /// Answers the sender. What command blocks and entities get goes to the log.
@@ -237,12 +409,15 @@ impl<P: Place> Caller for Server<P> {
             let session = self.shared.state.sessions.get(self.sender);
             let world = session.with(|session| session.world.clone());
             let world = world.or_else(|| self.world()).unwrap_or_default();
-            // The standard library draws the keys of its hashers at random.
-            let seed = RandomState::new().hash_one(());
-            Some(session.with(|session| session.context(tables, &world, seed)))
+            Some(session.with(|session| session.context(tables, &world, self.seed)))
         });
         context.as_ref()
     }
+}
+
+/// A random number. The standard library draws the keys of its hashers at random.
+fn random() -> u64 {
+    RandomState::new().hash_one(())
 }
 
 /// The loaded world with this dimension.
@@ -383,9 +558,9 @@ impl<P: Place> Host for Server<P> {
         Some(Sender::Player(player.uuid().to_u128()))
     }
 
-    fn waiting(&self) -> usize {
+    fn waiting(&self, whose: Sender) -> usize {
         let running = self.shared.running.get();
-        running.map_or(0, |running| running.edits.waiting(session(self.sender)))
+        running.map_or(0, |running| running.edits.waiting(session(whose)))
     }
 
     fn cancel(&self, whose: Sender) -> Option<usize> {
