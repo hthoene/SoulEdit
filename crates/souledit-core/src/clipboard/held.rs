@@ -81,10 +81,23 @@ impl HeldClipboard {
 
     /// Its blocks as they are pasted, those that `filter` lets through.
     pub fn tile(&self, states: &Arc<StateTable>, filter: Filter) -> Box<dyn Tile> {
+        Box::new(Turned {
+            held: self.clone(),
+            axes: self.axes(),
+            states: Arc::clone(states),
+            filter,
+            matching: OnceLock::new(),
+            buffers: Buffers::default(),
+        })
+    }
+
+    /// For x, y and z of the turned box: the axis of the clipboard it comes from, where it starts
+    /// there and which way it goes.
+    pub(crate) fn axes(&self) -> [(Axis, i32, i32); 3] {
         let bounds = self.clipboard.bounds();
         let (min, max) = (bounds.min(), bounds.max());
         let back = self.turn.inverse();
-        let axes = [Direction::East, Direction::Up, Direction::South].map(|to| {
+        [Direction::East, Direction::Up, Direction::South].map(|to| {
             let from = back.direction(to);
             let axis = from.axis();
             let (low, high) = match axis {
@@ -96,14 +109,6 @@ impl HeldClipboard {
                 Direction::East | Direction::Up | Direction::South => (axis, low, 1),
                 Direction::West | Direction::Down | Direction::North => (axis, high, -1),
             }
-        });
-        Box::new(Turned {
-            held: self.clone(),
-            axes,
-            states: Arc::clone(states),
-            filter,
-            matching: OnceLock::new(),
-            buffers: Buffers::default(),
         })
     }
 }

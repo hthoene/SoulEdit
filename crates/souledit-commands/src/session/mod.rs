@@ -5,10 +5,10 @@ mod selection;
 mod store;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
-use souledit_core::clipboard::{Filter, HeldClipboard};
+use souledit_core::clipboard::{Clipboard, Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::parse::Context;
 
@@ -17,7 +17,7 @@ use crate::{Command, Tables};
 pub use binding::{Binding, Points};
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
-pub use store::{History, Sessions, Slot};
+pub use store::{History, Sessions, Slot, uuid};
 
 /// The state of one player or the console. A new part is a field here; what shall outlive the
 /// server is saved by itself, the rest gets `#[serde(skip)]`.
@@ -50,6 +50,9 @@ pub struct Session {
     /// What was copied last and how it is turned.
     #[serde(skip)]
     clipboard: Option<HeldClipboard>,
+    /// The clipboard that came from a schematic, and where this is.
+    #[serde(skip)]
+    schematic: Option<(Weak<Clipboard>, String)>,
 }
 
 impl Session {
@@ -67,6 +70,28 @@ impl Session {
     /// Replaces the clipboard. Edits that use the old one keep it.
     pub fn set_clipboard(&mut self, clipboard: Option<HeldClipboard>) {
         self.clipboard = clipboard;
+    }
+
+    /// Replaces the clipboard by the content of a schematic; `key` says of which.
+    pub fn load_clipboard(&mut self, held: HeldClipboard, key: String) {
+        self.schematic = Some((Arc::downgrade(&held.clipboard), key));
+        self.clipboard = Some(held);
+    }
+
+    /// The key of the schematic that the clipboard comes from.
+    pub fn schematic(&self) -> Option<&str> {
+        let (loaded, key) = self.schematic.as_ref()?;
+        let now = Arc::as_ptr(&self.clipboard.as_ref()?.clipboard);
+        (loaded.as_ptr() == now).then_some(key)
+    }
+
+    /// The schematic with one key has got another one.
+    pub fn move_schematic(&mut self, from: &str, to: String) {
+        if let Some((_, key)) = &mut self.schematic
+            && key == from
+        {
+            *key = to;
+        }
     }
 
     /// What the patterns and masks of an edit in `world` refer to.

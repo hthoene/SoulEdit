@@ -22,7 +22,8 @@ pub fn block_of(item: &ItemStack, states: &StateTable) -> Result<Option<StateId>
         return Ok(None);
     }
     let state = StateId::new(placed);
-    let Some((state, block)) = state.and_then(|state| Some((state, states.block_of(state)?))) else {
+    let Some((state, block)) = state.and_then(|state| Some((state, states.block_of(state)?)))
+    else {
         return Ok(None);
     };
     let named = match item.component(STATE) {

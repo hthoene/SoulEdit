@@ -1,7 +1,7 @@
 //! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
 //! and the defaults come from that.
 
-use soulkit::config::{Choice, Id, List, Rule, Switch, Value, Whole};
+use soulkit::config::{Choice, Id, List, Rule, Switch, Text, Value, Whole};
 use soulkit::message::Message;
 use soulkit::settings;
 
@@ -54,6 +54,7 @@ settings! {
         protection: Protection,
         engine: Engine,
         clipboard: Clipboard,
+        schematics: Schematics,
         wand: Wand,
         selection: Selecting,
         trace: Trace,
@@ -151,6 +152,18 @@ settings! {
         /// together at most. Players who have left keep theirs until half of it is used or the server
         /// restarts. 0 means 64, in the WASM build 16. Takes effect after a restart.
         memory_mb: u32 = 0 => MB,
+    }
+}
+
+settings! {
+    pub struct Schematics {
+        /// The folder of the schematics, from the folder of this file.
+        folder: String = "schematics".to_owned() => Text,
+        /// Whether every player has a folder of their own in it, named by their UUID. Those with
+        /// souledit.schematic.others also reach the folders of others, with the UUID before the name.
+        per_player: bool = false => Switch,
+        /// Whether links in the folder are followed, wherever they lead.
+        allow_symlinks: bool = false => Switch,
     }
 }
 
@@ -273,8 +286,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Forty settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 70);
+        // Forty-three settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 73);
     }
 
     #[test]

@@ -175,6 +175,74 @@ def clipboard_brush(server, tester):
     player.leave()
 
 
+def blocks_of_the_player(server, tester):
+    player = builder(server, tester, name="Holder")
+
+    def sets(line, block):
+        player.slowly(line)
+        expect(server, (20, -58, 20), block)
+
+    def refuses(line, *parts):
+        start = len(player.heard)
+        player.slowly(line)
+        time.sleep(0.5)
+        told = " ".join(" ".join(words) for _, words in player.heard[start:])
+        assert all(part in told for part in parts), f"{line}: {told}"
+
+    log = 'oak_log[block_state={axis:"x"}]'
+    for slot, item in (("weapon.offhand", log), ("hotbar.1", "gold_block"), ("hotbar.2", "wheat_seeds")):
+        player.give(slot, item)
+    player.give("hotbar.3", "water_bucket")
+    server.ask("setblock 18 -58 20 chest[facing=west]{Items:[{Slot:0b,id:diamond,count:3}]}", "Changed")
+    server.ask("setblock 19 -58 20 oak_log[axis=z]", "Changed")
+    player.slowly("//pos1 20,-58,20", "//pos2 20,-58,20")
+    sets("//set offhand", "oak_log[axis=x]")
+    sets("//set offhand[axis=z]", "oak_log[axis=z]")
+    # An item stands for the kind of block, whatever its state.
+    sets("//replace offhand slot2", "gold_block")
+    sets("//set slot3", "wheat[age=0]")
+    for line in ("//set hand", "//set slot4", "//set slot9"):
+        refuses(line, "There is no block")
+    stays(server, (20, -58, 20), "wheat[age=0]")
+    player.slowly("slot 1")
+    sets("//set hand", "gold_block")
+    player.slowly("slot 0")
+
+    # The block at the first position comes with its state and data.
+    player.slowly("//pos1 18,-58,20")
+    sets("//set pos1", "chest[facing=west]{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}")
+    player.slowly("/undo", "//pos1 19,-58,20")
+    sets("//replace !pos1 dirt", "dirt")
+    stays(server, (19, -58, 20), "oak_log[axis=z]")
+    refuses("//replace slot9 dirt", "There is no block")
+
+    # A brush and a tool keep what was there when they were bound.
+    player.slowly("/brush sphere slot2 0")
+    player.give("hotbar.1", "diamond_block")
+    player.slowly("use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo", "/mat slot2", "use main")
+    expect(server, AIM, "diamond_block")
+    player.slowly("/undo", "/repl slot2")
+    player.give("hotbar.1", "gold_block")
+    player.slowly("click main 0 -1 3")
+    expect(server, AIM, "diamond_block")
+    player.slowly("/undo", "/none")
+    expect(server, AIM, "grass_block")
+
+    # The console holds nothing, but may have a first position.
+    server.ask("forceload add 32 32 63 63", "force|marked")
+    server.ask("setblock 33 -58 33 oak_log[axis=x]", "Changed")
+    for line in ("//world overworld", "//pos1 33,-58,33", "//pos2 34,-58,33"):
+        server.say(line)
+    server.ask("//set hand", "hold items|hand")
+    run(server, "//set pos1")
+    expect(server, (34, -58, 33), "oak_log[axis=x]")
+    run(server, "//set air")
+    server.ask("fill 18 -58 20 20 -58 20 air", "filled")
+    player.leave()
+
+
 def count(server, selector):
     """How many entities there are."""
     answer = server.ask(f"execute if entity @e[{selector}]", r"Test (passed|failed)")
@@ -385,6 +453,61 @@ def heights(server, tester):
     player.leave()
 
 
+def other_plugins(server, tester):
+    """The probe reads and sets the selection of a player, as another plugin does."""
+    player = builder(server, tester, name="Selector")
+
+    def reads(expected):
+        found = server.ask(f"probe read {player.name}", "read: ").split("read: ")[1]
+        assert found == expected, f"read {found!r}, not {expected!r}"
+
+    def selects(text, done=True, who=player.name):
+        answer = server.ask(f"probe select {who} {text}", "selected: ")
+        assert answer.endswith(str(done).lower()), f"{text!r}: {answer}"
+
+    # The default of a new session.
+    reads("|")
+    player.slowly("//pos1 1,-60,2", "//pos2 -3,-58,4", "//drawsel on")
+    box = "cuboid minecraft:overworld 1,-60,2 -3,-58,4"
+    reads(f"{box}|")
+    time.sleep(0.5)
+    start = len(player.heard)
+    polygon = "poly2d minecraft:overworld -60 -58 0,0 6,0 0,6"
+    selects(polygon)
+    time.sleep(0.5)
+    assert sum(words[0] == "entity" for _, words in player.heard[start:]) > 9, "no outline of the selection another plugin has set"
+    reads(f"{polygon}|")
+    player.slowly("//set stone")
+    expect(server, (3, -58, 3), "stone")
+    stays(server, (4, -58, 4), "air")
+    player.slowly("/undo")
+    expect(server, (3, -58, 3), "air")
+
+    nobody = "00000000-0000-4000-8000-000000000001"
+    for text in ("other sphere", "cuboid", "cuboid moon 0,0,0 1,1,1", "cuboid a%20b 0,0,0 1,1,1", "poly2d x 0 1 0,0"):
+        selects(text, done=False)
+    selects(box, done=False, who=nobody)
+    selects("", done=False, who="x")
+    reads(f"{polygon}|")
+
+    # In another world, chosen or not.
+    nether = "cuboid minecraft:the_nether 0,40,0 1,41,1"
+    selects(nether)
+    reads(f"{polygon}|")
+    player.slowly("//world the_nether")
+    reads(f"{nether}|minecraft:the_nether")
+    player.slowly("//world")
+    # A player's command runs on the owner of their world.
+    start = len(player.heard)
+    player.slowly(f"/probe select {player.name} {box}")
+    assert player.wait_for("chat", start) == ["selected:", "true"]
+    player.slowly("//sel sphere", "//pos1 0,-60,0", "//pos2 3,-60,0")
+    reads("other sphere|")
+    selects("")
+    reads("|")
+    player.leave()
+
+
 def generation(server, _):
     """Each command that builds, and its undo, high above the ground or on the grass."""
     server.ask("forceload add 64 64 111 111", "force loaded")
@@ -437,8 +560,9 @@ def generation(server, _):
     found = changed(run(server, "//ores"))
     assert 500 < found < 5000, f"{found} blocks of ore"
     run(server, "//undo")
-    found = changed(run(server, "//ore deepslate sculk 20 10 50 -20 20"))
-    assert 100 < found < 300, f"{found} blocks in veins"
+    found = changed(run(server, "//ore deepslate sculk 20 100 50 -20 20"))
+    # 120 tries gave 1,456 to 2,167.
+    assert 1200 < found < 2500, f"{found} blocks in veins"
     assert changed(run(server, "//replace sculk deepslate")) == found, "veins of something else"
     run(server, "//set air")
 
@@ -493,6 +617,7 @@ CHECKS = [
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
     ("copy, turn, paste, cut and undo of a full chest", chests),
     ("the clipboard brush", clipboard_brush),
+    ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
     ("biomes and chunks from the console", biomes),
     ("removing mobs and things, and bringing them back", entities),
     ("the utility commands and their undo", utility),
@@ -502,6 +627,7 @@ CHECKS = [
     ("the super pickaxe", pickaxe),
     ("/thru and /jumpto", walls),
     ("/up, /ceil, /ascend, /descend and /unstuck", heights),
+    ("selections read and set by another plugin", other_plugins),
     ("shapes, formulas, plants and ores", generation),
 ]
 
@@ -777,6 +903,33 @@ def network(bench):
     bench.discard()
 
 
+def schematics(bench):
+    """A building of 10 million mixed blocks into a file, back into the clipboard and into the
+    world."""
+    server = bench.server(probe=True, solid=True)
+    select(server, SMALL)
+    run(server, "//set stone,dirt,oak_planks,andesite,diorite")
+    server.ask("//placement pos1", "position")
+    done = r"in your clipboard|is saved"
+    server.ask("//copy", done, 300)
+
+    def seconds(command):
+        start = time.monotonic()
+        server.ask(command, f"{done}|{CHANGED}", 300)
+        return time.monotonic() - start
+
+    server.settle()
+    bench.record("schematic", "without: longest", server.measure(lambda: time.sleep(3)).tick_max)
+    for command in ("/schem save big -f", "/schem load big", "//paste -o"):
+        server.settle()
+        edit = server.measure(lambda: seconds(command))
+        bench.record("schematic", f"{command}: time", edit.answer)
+        bench.record("schematic", f"{command}: longest", edit.tick_max)
+        bench.record("schematic", f"{command}: longest on the processor", edit.work_max)
+        bench.record("schematic", f"{command}: peak above before", edit.peak)
+    bench.discard()
+
+
 def wide_edits(bench, name, settings=None):
     """T1 and T6, and a move over itself, which keeps old content until it is read."""
     server = bench.server(probe=True, settings=settings, solid=True)
@@ -809,6 +962,7 @@ RUNS = {
     "brushes-beside": brushes_beside,
     "idle": idle,
     "network": network,
+    "schematics": schematics,
     "memory-bounds": memory_bounds,
     "engine-bounds": engine_bounds,
 }
@@ -856,5 +1010,4 @@ PROVISIONAL = ("T1", "T1 (grass)", "T2", "T3", "T3 (T2)", "T6", "T6 (T2)", "T7",
 # Scenarios that wait for a feature, by work package.
 OPEN = [
     ("bounds", "//deform over tens of millions of blocks", "13"),
-    ("load", "//schem load and //paste of a large file", "12"),
 ]

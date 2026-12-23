@@ -1,7 +1,9 @@
 //! Block entities between the server's form, one list per chunk with positions in the world, and
 //! ours, by section and block.
 
-use souledit_core::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag, parse, read_named};
+use souledit_core::common::nbt::{
+    Compound, EncodedCompound, Limits, NbtError, Tag, parse, read_named,
+};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::section::{BlockEntity, SectionContent};
 use soulkit_server::sdk::warn;

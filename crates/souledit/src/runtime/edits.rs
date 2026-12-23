@@ -15,10 +15,16 @@ use soulkit_server::sdk::{Ctx, Owner, WorldHandle, error, scheduler};
 
 use super::world::{Message, Over, WorldEdits};
 use super::{Listener, Order, Start, Work};
+use souledit_commands::Task;
 use soulkit_server::Background;
+use soulkit_server::target::by_target;
 
 /// The longest that a stop waits for running jobs.
 const STOP_WAIT: Duration = Duration::from_secs(2);
+
+/// How long a worker stays with a task before others get their turn. While the WASM build works,
+/// the worlds wait.
+const SLICE: Duration = by_target(Duration::from_millis(20), Duration::from_millis(2));
 
 /// How the edits of the server share its time and memory.
 #[derive(Clone, Copy, Debug)]
@@ -96,6 +102,27 @@ impl Edits {
         if let Some(edits) = edits {
             edits.read_now(ctx, &self.0.with_data);
         }
+    }
+
+    /// Works through a task in the background, in slices, and tells what it answers. Edits go
+    /// first; a stop drops the task.
+    pub fn work_through(
+        &self,
+        mut task: Box<dyn Task>,
+        tell: impl FnOnce(Vec<soulkit::message::Message>) + Send + 'static,
+    ) {
+        let this = self.clone();
+        self.0.background.run(false, move || {
+            let start = Instant::now();
+            while !this.0.stopping.load(Relaxed) {
+                if let Some(lines) = task.step() {
+                    return tell(lines);
+                }
+                if start.elapsed() >= SLICE {
+                    return this.work_through(task, tell);
+                }
+            }
+        });
     }
 
     /// How many edits of a session wait behind the running one.

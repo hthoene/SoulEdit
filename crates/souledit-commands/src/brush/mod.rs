@@ -241,7 +241,7 @@ pub fn stroke(
     let range = binding.range.map_or(farthest, |range| range.min(farthest));
     let caller = WithOwn {
         caller: call.host,
-        own: Some(context),
+        own: context.into(),
     };
     let stops = Kind::parse(&BlockMask, stops, &caller)?;
     let sight = call
@@ -249,7 +249,7 @@ pub fn stroke(
         .sight(range, &*stops.into_mask(&context_of(&caller)?.states))
         .filter(|sight| sight.is_hit || binding.range.is_some())
         .ok_or_else(|| Message::new("common.no-target").arg(range))?;
-    let Some(mut context) = caller.own else {
+    let Some(mut context) = caller.own.context else {
         return Ok(Outcome::nothing());
     };
     context.clicked = sight.state.or(context.clicked);
@@ -289,7 +289,7 @@ fn paint(
     context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
     let mut caller = WithOwn {
         caller: call.host,
-        own: Some(context),
+        own: context.into(),
     };
     let context = context_of(&caller)?;
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
@@ -308,7 +308,7 @@ fn paint(
     let mut stroked = (brush.stroke)(&mut given, call, &target)?;
     if let Some(mask) = &binding.mask {
         // The same context, so that its random choices are others than those of the arguments.
-        if let Some(context) = &mut caller.own {
+        if let Some(context) = &mut caller.own.context {
             context.captured = call.captured(binding.mask_captured.as_ref(), mask)?;
         }
         let mask = Kind::parse(&BlockMask, mask, &caller).map_err(|fault| fault.what)?;

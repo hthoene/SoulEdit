@@ -36,7 +36,7 @@ fn build(call: &Call<'_>, clicked: &Clicked<'_>, pattern: &str) -> Answer {
     let shared = Arc::clone(&context.shared);
     let caller = WithOwn {
         caller: call.host,
-        own: Some(context),
+        own: context.into(),
     };
     let pattern: Box<dyn Pattern> = Kind::parse(&BlockPattern, pattern, &caller)?;
     let region = call.region_of(clicked.world.clone(), Arc::new(BlockBox::new(at, at)))?;

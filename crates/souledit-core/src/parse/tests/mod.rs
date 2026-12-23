@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::{BlockContent, Context, Held, NoBlock, ParseError, ParseErrorKind};
 use crate::common::nbt::{Compound, EncodedCompound, Limits, SnbtErrorKind, Tag};
-use crate::common::pos::{BlockIndex, SectionPos};
+use crate::common::pos::{BlockIndex, BlockPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::testing::Rng;
 use crate::expr::ExprErrorKind;
@@ -292,12 +292,17 @@ fn a_mask_takes_the_kind_from_an_item_and_the_state_from_a_position() {
         blocks.look_up(held, || Ok(BlockContent { state, data: None }));
     }
     blocks.look_up(Held::Hand, || Err(NoBlock::NoPlayer));
+    let mut world = landscape(1).0;
+    let places = [(1, "x"), (2, "y"), (3, "z")].map(|(x, axis)| (BlockPos::new(x, 2, 3), axis));
+    for (at, axis) in places {
+        world.set_state(at, log(axis).unwrap());
+    }
     let logs = |text: &str| -> Vec<&str> {
+        let mut set = places.iter().map(|(at, _)| at.index()).collect();
         let mask = mask::parse(text, &context).unwrap();
-        let states = mask.only_states().unwrap();
-        let axes = ["x", "y", "z"].into_iter();
-        axes.filter(|axis| states.contains(log(axis).unwrap()))
-            .collect()
+        mask.retain(places[0].0.section(), &world, &mut set);
+        let matching = places.iter().filter(|(at, _)| set.contains(at.index()));
+        matching.map(|(_, axis)| *axis).collect()
     };
     assert_eq!(logs("offhand"), ["x", "y", "z"]);
     assert_eq!(logs("dirt,slot2[axis=z]"), ["z"]);

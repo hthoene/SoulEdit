@@ -1,0 +1,223 @@
+//! From a file to a clipboard.
+
+use std::fmt;
+use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::sync::Arc;
+
+use flate2::read::GzDecoder;
+
+use super::parts::{Bounds, Header, Packing, Parts};
+use super::{FORMATS, Format, FormatError, Outline};
+use crate::clipboard::Clipboard;
+use crate::common::biome::BiomeTable;
+use crate::common::nbt::Stream;
+use crate::common::state::StateTable;
+use crate::engine::Memory;
+
+/// No file is larger once it is unpacked. Bounds the time that a hostile one takes.
+const MOST_UNPACKED: u64 = 1 << 33;
+/// The bytes kept unpacked.
+const BUFFER: usize = 1 << 15;
+
+/// A file that is read twice.
+pub trait SchematicFile: Read + Seek + Send {}
+
+impl<F: Read + Seek + Send> SchematicFile for F {}
+
+/// Where the content of a file comes from.
+pub type Source = Stream<BufReader<GzDecoder<Box<dyn SchematicFile>>>>;
+
+/// What to load.
+pub struct LoadOrder {
+    /// The file.
+    pub file: Box<dyn SchematicFile>,
+    /// The only format it may have.
+    pub format: Option<&'static Format>,
+    /// The block states of this server.
+    pub states: Arc<StateTable>,
+    /// Its biomes.
+    pub biomes: Arc<BiomeTable>,
+    /// The memory of all clipboards.
+    pub memory: Arc<Memory>,
+    /// Bytes that may be used beyond its bound, since the clipboard that is replaced frees them.
+    pub spare: usize,
+    /// The largest volume.
+    pub max_volume: u64,
+    /// The most block entities.
+    pub max_block_entities: u64,
+}
+
+/// A file that was loaded.
+#[derive(Debug)]
+pub struct Loaded {
+    /// Its blocks, block entities and biomes.
+    pub clipboard: Clipboard,
+    /// Its format.
+    pub format: &'static Format,
+    /// Names this server does not know, at most ten. Blocks with such names are air now.
+    pub unknown: Vec<String>,
+    /// How many of them there are.
+    pub unknown_count: u32,
+    /// Entities in the file, which were left out.
+    pub entities: u64,
+    /// Whether the file is of a newer version of the game.
+    pub is_newer: bool,
+}
+
+/// A file on its way to a clipboard.
+#[derive(Debug)]
+pub struct Loading {
+    format: Option<&'static Format>,
+    bounds: Bounds,
+    /// `None` once it is over.
+    stage: Option<Stage>,
+}
+
+#[derive(Debug)]
+enum Stage {
+    Outline(Box<(Source, Outline)>),
+    Content(Box<Reading>),
+    Packing {
+        packing: Box<Packing>,
+        /// The rest of the answer.
+        loaded: (&'static Format, u64, bool),
+    },
+}
+
+/// A file whose content is read.
+#[derive(Debug)]
+struct Reading {
+    format: &'static Format,
+    source: Source,
+    header: Header,
+    parts: Parts,
+}
+
+impl Loading {
+    /// Begins to load a file.
+    pub fn new(order: LoadOrder) -> Result<Self, FormatError> {
+        Ok(Self {
+            format: order.format,
+            bounds: Bounds {
+                states: order.states,
+                biomes: order.biomes,
+                memory: order.memory,
+                spare: order.spare,
+                max_volume: order.max_volume,
+                max_block_entities: order.max_block_entities,
+            },
+            stage: Some(Stage::Outline(Box::new((
+                open(order.file)?,
+                Outline::default(),
+            )))),
+        })
+    }
+
+    /// Goes on for a millisecond or less. Answers the clipboard once it is there. After that, and
+    /// after an error, there is nothing more to do.
+    pub fn step(&mut self) -> Result<Option<Loaded>, FormatError> {
+        let Some(stage) = self.stage.take() else {
+            return Err(FormatError::Damaged);
+        };
+        let next = match stage {
+            Stage::Outline(mut both) => {
+                let (source, outline) = &mut *both;
+                if outline.step(source)? {
+                    let (source, outline) = *both;
+                    self.content(source, &outline)?
+                } else {
+                    Stage::Outline(both)
+                }
+            }
+            Stage::Content(mut reading) => {
+                let Reading {
+                    source,
+                    header,
+                    parts,
+                    ..
+                } = &mut *reading;
+                if header.content.step(source, parts)? {
+                    let entities = reading.header.entities;
+                    let loaded = (reading.format, entities, reading.parts.is_newer());
+                    let packing = Box::new(reading.parts.pack()?);
+                    Stage::Packing { packing, loaded }
+                } else {
+                    Stage::Content(reading)
+                }
+            }
+            Stage::Packing {
+                mut packing,
+                loaded,
+            } => {
+                if packing.step()? {
+                    let (clipboard, strange) = packing.finish()?;
+                    let (format, entities, is_newer) = loaded;
+                    return Ok(Some(Loaded {
+                        clipboard,
+                        format,
+                        unknown: strange.unknown,
+                        unknown_count: strange.unknown_count,
+                        entities,
+                        is_newer,
+                    }));
+                }
+                Stage::Packing { packing, loaded }
+            }
+        };
+        self.stage = Some(next);
+        Ok(None)
+    }
+
+    /// Begins with the content of a file whose outline is known.
+    fn content(&self, source: Source, outline: &Outline) -> Result<Stage, FormatError> {
+        let format = FORMATS.iter().find(|format| (format.recognises)(outline));
+        let format = *format.ok_or_else(|| foreign(outline))?;
+        if self.format.is_some_and(|wanted| wanted != format) {
+            return Err(FormatError::Other(format));
+        }
+        let header = (format.read)(outline)?;
+        let parts = Parts::new(&header, self.bounds.clone())?;
+        let mut file = source.into_source().into_inner().into_inner();
+        file.seek(SeekFrom::Start(0))?;
+        Ok(Stage::Content(Box::new(Reading {
+            format,
+            source: open(file)?,
+            header,
+            parts,
+        })))
+    }
+}
+
+fn open(file: Box<dyn SchematicFile>) -> Result<Source, FormatError> {
+    let unpacked = BufReader::with_capacity(BUFFER, GzDecoder::new(file));
+    Stream::open(unpacked, MOST_UNPACKED).map_err(|error| match error.into() {
+        // Whatever it is, it does not even begin like one.
+        FormatError::Damaged => FormatError::Unknown,
+        error => error,
+    })
+}
+
+/// What a file is that none of our formats recognises.
+fn foreign(outline: &Outline) -> FormatError {
+    if outline.has("Materials") && outline.has("Blocks") {
+        FormatError::Unread("legacy")
+    } else if outline.has("Regions") && outline.has("MinecraftDataVersion") {
+        FormatError::Unread("litematic")
+    } else {
+        FormatError::Unknown
+    }
+}
+
+impl fmt::Debug for LoadOrder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoadOrder")
+            .field("format", &self.format)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for dyn SchematicFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SchematicFile")
+    }
+}

@@ -3,10 +3,12 @@
 
 mod binary;
 mod snbt;
+mod stream;
 mod tag;
 
 pub use binary::{EncodedCompound, NbtError, read_named, write_named};
 pub use snbt::{SnbtError, SnbtErrorKind, parse, parse_prefix};
+pub use stream::{Event, Numbers, Stream, StreamWriter};
 pub use tag::{Compound, Tag};
 
 /// Bounds for data from outside.

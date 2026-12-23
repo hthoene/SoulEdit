@@ -15,7 +15,6 @@ use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::StateId;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
-use souledit_core::parse::Context;
 use souledit_core::sim::{SimWorld, states};
 use souledit_core::trace::Sight;
 use souledit_core::world::OldWorld as _;
@@ -28,8 +27,9 @@ use soulkit::message::Message;
 use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
 use crate::mobs::{MobKind, MobKinds};
+use crate::session::Session;
 use crate::{
-    COMMANDS, ChunkFacts, ChunkState, Click, Command, Host, Look, NewEdit, NewReplay, Outcome,
+    COMMANDS, ChunkFacts, ChunkState, Click, Command, Host, Look, NewEdit, NewReplay, Outcome, Own,
     RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run, taker,
 };
 
@@ -119,7 +119,9 @@ pub struct Server {
     pub replays: RefCell<Vec<NewReplay>>,
     /// Whose history was deleted.
     pub cleared: Cell<Option<Sender>>,
-    context: OnceCell<Option<Context>>,
+    /// Whether the last task had to wait for edits.
+    pub waited: Cell<bool>,
+    own: OnceCell<Own>,
     folder: PathBuf,
 }
 
@@ -148,7 +150,8 @@ impl Server {
             edits: RefCell::default(),
             replays: RefCell::default(),
             cleared: Cell::new(None),
-            context: OnceCell::new(),
+            waited: Cell::new(false),
+            own: OnceCell::new(),
             folder,
         };
         let slot = server.state.sessions.join(server.sender);
@@ -160,7 +163,7 @@ impl Server {
     #[must_use]
     pub fn again(self) -> Self {
         Self {
-            context: OnceCell::new(),
+            own: OnceCell::new(),
             ..self
         }
     }
@@ -219,6 +222,17 @@ impl Server {
             Outcome::Reply(messages) => messages,
             Outcome::Hint(message) => vec![message],
             Outcome::Later(job) => job(self),
+            Outcome::Work {
+                mut task,
+                after_edits,
+            } => {
+                self.waited.set(after_edits);
+                loop {
+                    if let Some(lines) = task.step() {
+                        break lines;
+                    }
+                }
+            }
             Outcome::Give { item, done, full } => vec![Message::text(item), done, full],
             Outcome::Move(there) => {
                 self.flies.set(there.flies);
@@ -286,13 +300,17 @@ impl Caller<SoulEdit> for Server {
     }
 
     fn worlds(&self) -> Vec<WorldName> {
-        Somebody::<SoulEdit>::console(None).worlds()
+        Somebody::<SoulEdit>::console(Own::default()).worlds()
     }
 
-    fn own(&self) -> &Option<Context> {
-        self.context.get_or_init(|| {
+    fn own(&self) -> &Own {
+        self.own.get_or_init(|| {
             let session = self.state.sessions.get(self.sender);
-            Some(session.with(|session| session.context(&tables(), "minecraft:overworld", 1)))
+            let context = |session: &Session| session.context(&tables(), "minecraft:overworld", 1);
+            Own {
+                context: Some(session.with(context)),
+                shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
+            }
         })
     }
 }

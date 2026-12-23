@@ -11,7 +11,7 @@ use soulkit::message::{Click, Message, Tone};
 use crate::limits::{Limit, Limits};
 use crate::session::{Slot, Waiting};
 use crate::settings::Settings;
-use crate::{Command, Failure, Host, Outcome, Reader, SoulEdit, State};
+use crate::{Command, Failure, Host, Outcome, Reader, Shelf, SoulEdit, State};
 
 /// How long a command waits for `//confirm`.
 const CONFIRM_MS: u64 = 30_000;
@@ -142,6 +142,11 @@ impl<'a> Call<'a> {
         Ok(self.context()?.captured.clone())
     }
 
+    /// The schematics as the sender sees them.
+    pub fn shelf(&self) -> Shelf {
+        self.state.shelf(self.sender, |node| self.host.may(node))
+    }
+
     /// Lets a command go on only after `//confirm`. `why` says what is about to happen.
     pub fn confirm(&self, why: impl FnOnce() -> Message) -> Result<(), Failure> {
         if self.confirmed {
@@ -154,7 +159,7 @@ impl<'a> Call<'a> {
 
 /// What the patterns and masks of a caller refer to.
 pub fn context_of(caller: &dyn Caller<SoulEdit>) -> Result<&Context, Message> {
-    let context = caller.own().as_ref();
+    let context = caller.own().context.as_ref();
     context.ok_or_else(|| Message::new("common.starting"))
 }
 

@@ -99,7 +99,7 @@ class Server:
     """A running server; its console output is kept in console.log and in `lines`.
 
     `settings` are values for config.toml, given as `section.key`; a wrong one ends the script. With
-    `probe`, `ticks()` knows every tick. `package` is the plugin to use instead of the one in dist/,
+    `probe`, `ticks()` knows every tick and `/probe` uses the plugin as another one does. `package` is the plugin to use instead of the one in dist/,
     None for a server without it. A `solid` world is stone up to near its top, so that edits below
     change no light.
     """
@@ -326,7 +326,7 @@ def test(builds):
 
 def try_build(wasm, tester):
     build = "WASM" if wasm else "native"
-    server = Server(wasm)
+    server = Server(wasm, probe=tester)
     # The parts, not the sentence: the console shows only the arguments of a plugin's text.
     parts = [VERSION, build, f"Soulshale {RELEASE} for Minecraft {GAME}"]
     server.ask(f"{ID} version", ".*".join(re.escape(part) for part in parts))

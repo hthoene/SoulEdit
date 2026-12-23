@@ -10,8 +10,10 @@
 - Edits load the chunks they need by themselves, without holding up ticks, and generate those that never were; `chunks.generate-missing = false` leaves them out.
 - Edits, undo and redo leave protected areas untouched when a protection plugin is installed, and tell you how many blocks were skipped. `region-restrictions` in `config.toml` switches this off, `souledit.bypass.regions` skips it for a player.
 - `//copy`, `//cut` and `//paste` copy, move and repeat builds, with the contents of chests and the texts of signs. `//rotate` and `//flip` turn and mirror them in between, `/clearclipboard` empties the clipboard, `//size -c` describes it, and the pattern `#clipboard` repeats it. The clipboard outlasts a relog, but not yet a restart. `clipboard.memory-mb` limits the memory for all of them.
+- `/schem save` and `/schem load` keep builds as files that other editors read, with the contents of chests and with biomes: Sponge versions 3 and 2 and Minecraft's structure files, version 1 for loading. `/schem list`, `/schem move` and `/schem delete` look after the files, `/schem formats` lists the formats. Entities are left out for now, and files of older versions of the game are loaded only if nothing in them has changed since. `[schematics]` in `config.toml` sets the folder, a folder for each player and links; `max-schematics` and `max-schematic-mb` limit what a player keeps.
 - `/brush clipboard` pastes the clipboard at every click, with `-r` turned at random.
 - `//drawsel` shows the outline of your selection. Only you see it, and no client mod is needed.
+- Other plugins can read a player's selection with the placeholders `souledit_selection` and `souledit_world` and set it with the event `souledit:select`, also in the WASM build.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
 - `/brush sphere`, `/brush cylinder` and `/brush smooth` bind a brush to the item in your hand; a right click works wherever you look, also while a huge edit runs. `/mask`, `/material`, `/size`, `/range` and `/tracemask` change the brush, `/brush none` removes it. Brushes are kept over a restart.
 - More brushes: `set` fills a shape, `surface`, `splatter` and `scatter` paint the ground, `raise`, `lower`, `gravity`, `erode`, `dilate`, `morph` and `blendball` shape terrain, `line` and `spline` draw from click to click, `forest` lets trees grow, `biome` sets the biome, `extinguish` puts out fires and `butcher` removes hostile mobs, others too with its flags.
@@ -33,6 +35,7 @@
 - `//fill` and `//fillr` fill holes, `//drain` removes water and lava, `/fixwater` and `/fixlava` make still sources of flowing ones.
 - `/removeabove`, `/removebelow` and `/removenear` remove blocks around you, `/replacenear` replaces them. `/snow`, `/thaw` and `/green` change the ground, `/extinguish` puts out fires.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.
+- Patterns and masks take blocks from the player: `hand`, `offhand` and `slot1` to `slot9` stand for the block of an item, `pos1` for the one at the first position, with its state and data. Brushes and tools keep the blocks they were given.
 - `/undo`, `/redo`, `/clearhistory` and `//cancel` suggest the players in the game and mark a name that is not among them.
 - Messages have the colours builders know from WorldEdit: results, hints, mistakes and lists are told apart at a glance. `[colors]` in `config.toml` changes the colour of each kind.
 - Settings are in `plugins/souledit/config.toml`. Texts can be changed and translated in `plugins/souledit/lang/`.

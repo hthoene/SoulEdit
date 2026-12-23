@@ -363,7 +363,7 @@ flowchart LR
 | History | the record being written | pool, flushed at the latest every 16 MiB |
 | Undo and redo | records on their way from file to world | pool |
 | Clipboard | packed sections; later larger ones on disk with a cache | 64 MiB for all players together (WASM 16), 4.4 |
-| Schematics | streams, never the whole file | 1 MiB per running load or save |
+| Schematics | streams, never the whole file | 1 MiB per running load or save, one per player |
 | Brush | its box, at most 32,768 positions plus reach | below 1 MiB, pool, always guaranteed |
 | Block tables | facts, names and properties of all states | 4 MiB **[A]**, once |
 | Player without activity | session with bindings and settings | 16 KiB **[A]**; offline players: nothing, only files |
@@ -504,7 +504,15 @@ Since Minecraft 26.4 the server keeps biomes **per block**. `chunks::write` acce
 
 ### 4.5 Schematics
 
-A format is a reader and a writer over a stream, with the clipboard's sections as source or target: nothing has to be unpacked as a whole. Every length from a file is checked against the limits before memory is reserved, also after unpacking. The version of the data decides about upgrading: same version loads directly; older ones need **[S8]**. `.schematic` uses a table of old block numbers that we derive ourselves from public documentation; the same table serves `query`, `type` and `data` in expressions.
+A format is a reader and a writer over a stream, with the clipboard's sections as source or target: nothing has to be unpacked as a whole. Every length from a file is checked against the limits before memory is reserved, also after unpacking.
+
+- **Two passes.** The first keeps only the small values of a file, its *outline*: a format recognises its files from it and finds sizes, version and palettes wherever they stand, since the order of values in a file is free. The second reads the content. A palette that comes behind its blocks costs nothing extra: sections hold the file's own numbers until they are packed.
+- **Steps.** Loading and saving are state machines whose steps take a millisecond or less (at most 32 KiB unpacked or 32 sections). The commands hand them on as a `Task`; the plugin works through it in the background in slices of 20 ms, WASM 2 ms, and edits go first.
+- **Memory:** below 0.5 MiB while saving; while loading the clipboard itself, counted in the memory of all clipboards, and as little beside it. No file is read beyond 8 GiB unpacked.
+- **10 million mixed blocks**, a file of 3.6 MB: saved in 0.2 s (0.2 to 0.5), loaded in 0.5 s (0.3 to 0.5); WASM 0.4 s (0.3 to 0.4) and 0.5 s (0.4 to 0.6). The world's thread worked at most 4 ms in any tick meanwhile, and no tick was longer than without it. The process grew by at most 19 MiB while loading, the new clipboard included **[M]**.
+- **Files:** a new one is written beside its place, synced and then renamed. Who has saved which file stands in `owners.json` of the same folder, read only when somebody saves, moves or deletes.
+
+The version of the data decides about upgrading: same version loads directly; older ones need **[S8]**. `.schematic` uses a table of old block numbers that we derive ourselves from public documentation; the same table serves `query`, `type` and `data` in expressions.
 
 ---
 
@@ -571,7 +579,7 @@ A session is a value behind one lock per player. The lock is held only to copy s
 
 A small module `placeholders` in the plugin crate, both directions through Soulshale's `services`, no dependency on any plugin:
 
-- **Offer:** namespace `souledit`. A provider may be called from any thread and must not wait. Each player therefore has a small status record of atomic numbers that engine and session update: selection volume and size, progress, waiting edits, last change count, limit. The provider only reads it.
+- **Offer:** namespace `souledit`. `souledit_selection` and `souledit_world` are there (7.4). A provider may be called from any thread and must not wait. Each player therefore has a small status record of atomic numbers that engine and session update: selection volume and size, progress, waiting edits, last change count, limit. The provider only reads it.
 - **Resolve:** only in texts admins can change, once per message and never per block. In language files `%` already marks arguments, and a pattern with any other `%` is shown as it stands. So our files use the form with braces, `{luckperms_prefix}`. When loading, a text with such a placeholder is marked. Only these are resolved for the player and rendered by us; all others go the usual way. Arguments are inserted **after** resolving, so that a player's input cannot contain a placeholder.
 
 ### 6.7 Protection plugins and SoulGuard
@@ -666,12 +674,18 @@ The last column is all we do for them. Nothing is built ahead of need.
 
 ### 7.4 An interface for other plugins
 
-Other plugins could add patterns, masks and brushes of their own. It makes sense, but not yet:
+**Selections, now.** Another plugin on the server, such as SoulGuard, reads and sets the selection of a player at once, on its own thread. Texts carry it (specification 6.3), not a table of functions: that works in the WASM build too, needs no `unsafe` on either side and no common version of a structure, and a text takes some microseconds once per typed command.
+
+- **Reading:** the placeholders `souledit_selection` and `souledit_world`. They read the session and make nothing for players who have none.
+- **Setting:** the event `souledit:select`. Its handler sets the selection, starts the outline and the saving as a command does, and marks the event as cancelled, which here means "done".
+- **Where:** `soulkit::selection` reads and writes the texts, for both sides. `souledit-commands::exchange` translates them from and to a `Selection`, the module `exchange` of the plugin crate connects that to the server. Without a question nothing runs.
+
+**Patterns, masks and brushes** of other plugins make sense, but not yet:
 
 - **When:** after SoulEdit 1.0, once our own additions have shown that the internal traits stay stable, and once a plugin author asks. An interface that is published can hardly be changed.
 - **How:** through Soulshale's `provide_service` as a versioned C table that works on **sections** (4096 states in, 4096 out), never per block. It is called in the background and gets no world access.
 - **Limits:** native only, since WASM plugins cannot use service tables. A slow or faulty addition would slow or break our jobs, so it needs a time limit per section.
-- **Until then:** other plugins can use our commands, ask for placeholders and hear about edits **[S2]**.
+- **Until then:** other plugins can use our commands, read and set selections, ask for placeholders and hear about edits **[S2]**.
 
 ---
 
@@ -729,15 +743,15 @@ The quick check runs the first five in the affected crates. Server tests and ben
 
 Reference: the machine of the measurements, empty flat or normal world, 20 ticks per second, default settings. Targets on CPU time and memory are binding; wall times need a quiet machine.
 
-**What holds today** are medians of three runs of `scripts/bench.py` on 2026-12-23, with the lowest and highest in brackets: Soulshale 0.1.0-beta.37, Ryzen 9 5950X shared with other work, load 16 to 50. T2, T6 of T2 and T7b come from an earlier run at a load of 24 to 40, T9 from one at 60 to 98. T5 at the front was measured on its own, at a load of 45, with the rule of 2.6; the other values are from before that rule. T1 to T3, T6, T7, T7b and T9 depend on how Soulshale writes and are **provisional** until **[S3]**. Load matters: at 46 to 108 the same T1 took 4.0 to 12.1 s.
+**What holds today** are medians of three runs of `scripts/bench.py` on 2026-12-23, with the lowest and highest in brackets: Soulshale 0.1.0-beta.37, Ryzen 9 5950X shared with other work, load 16 to 50. T2, T6 of T2 and T7b come from an earlier run at a load of 24 to 40, T9 from one at 60 to 98. T4 and T5 come from a run at a load of 17 to 54, with the rule of 2.6, the four players at the front from one at a load of 45; the other values are from before that rule. T1 to T3, T6, T7, T7b and T9 depend on how Soulshale writes and are **provisional** until **[S3]**. Load matters: at 46 to 108 the same T1 took 4.0 to 12.1 s.
 
 | | Target now | Derivation | With S3 |
 |---|---|---|---|
 | T1 `//set stone`, 10 million blocks, loaded chunks | goal: 5 s. What holds today: 3.8 s (3.2 to 4.0), with changing light 4.8 s (4.5 to 4.9), stone on grass 4.0 s (3.9 to 4.2) **[M]** | 10 M × 56 ns = 0.56 s, at 8 ms per tick 70 ticks = 3.5 s; with light 0.95 s, 6 s. The rest waits for the faster write in Soulshale **[S3]** | 1.5 s **[A]** |
 | T2 the same with 100 million | goal: 45 s. What holds today: 35 s (34 to 57); **missed with changing light: 66 s (50 to 69)** **[M]** | ten times T1; the rest as for T1 | 12 s **[A]** |
 | T3 tick time during T1 and T2 | goal: average at most 14 ms more, p95 below 40 ms, no tick above 50 ms because of us. What holds today: 12 to 14 ms more, p95 16 to 27 ms; the world's thread worked at most 31 ms in one tick. The longest tick took 39 ms in T1 and 263 ms in T2, where the thread waited for a processor **[M]** | 8 ms plus the follow-up of the write, which takes about as much again today; the rest as for T1 | same |
-| **T4 brush up to 30,000 blocks, nothing else running** | goal: visible after at most 2 ticks. **What holds today: p95 2 ticks, at most 3**; radius 15: median 80 ms, p95 108 ms, at most 151 ms **[M]** | section 2.5 | same |
-| **T5 the same brush while T2 runs** | goal: p95 at most 2 ticks, p99 at most 3. **What holds today next to the huge edit: p95 and p99 3 ticks**; median 80 ms, p95 113 ms, at most 191 ms **[M]**. **At its front, four players on 20 million blocks: p95 2 ticks, p99 3**; median 48 ms, p95 90 ms, at most 115 ms **[M]** | brushes first, reserved worker, no waiting where they meet (2.6). Before that a brush at the front waited for the huge edit: p95 1.8 s, at most 2.9 s **[M]** | same |
+| **T4 brush up to 30,000 blocks, nothing else running** | goal: visible after at most 2 ticks. **What holds today: p95 2 ticks, at most 3**; radius 15: median 82 ms, p95 109 ms (107 to 114), at most 137 ms. **WASM: p95 2 ticks, at most 5**; median 78 ms, p95 105 ms (101 to 169), at most 274 ms **[M]** | section 2.5 | same |
+| **T5 the same brush while T2 runs** | goal: p95 at most 2 ticks, p99 at most 3. **What holds today next to the huge edit: p95 and p99 3 ticks**; median 53 ms, p95 112 ms (106 to 120), at most 221 ms. **At its front at the same time: p95 2 ticks (2 to 3), p99 3**; median 51 ms, p95 106 ms (102 to 135), at most 288 ms. **WASM: next to it p95 and p99 3 ticks**, median 83 ms, p95 119 ms, at most 197 ms; **missed at its front: p95 4 ticks, p99 5**, median 95 ms, p95 177 ms (173 to 184), at most 278 ms **[M]**. **Four players at the front of 20 million blocks: p95 2 ticks, p99 3**; median 48 ms, p95 90 ms, at most 115 ms **[M]** | brushes first, reserved worker, no waiting where they meet (2.6). Before that a brush at the front waited for the huge edit: p95 1.8 s, at most 2.9 s **[M]** | same |
 | T6 `//undo` of T1 | goal: 5 s, as T1. What holds today: 3.3 s (3.2 to 3.6); of T2 36 s (31 to 58) **[M]** | no compute | |
 | T7 to T7c come second: they may not cost speed in T1 to T6 | | | |
 | **T7 peak memory of the server process** during T1, above the value before | goal: at most 64 MiB **[A]**. What holds today: 8 MiB (5 to 12) as long as no light changes; **missed with changing light: 129 MiB (126 to 139)**, up to 523 MiB on a busy machine **[M]** | the buffers and the chunks being worked on. The rest is one record in the server per block whose light changes; the goal needs smaller ones in Soulshale | |
@@ -746,7 +760,7 @@ Reference: the machine of the measurements, empty flat or normal world, 20 ticks
 | T7d allocations in the core per section, after warm-up | 0 for block operations | reused buffers | 0 |
 | T8 without work | goal: no task per tick, no event handler that allocates. What holds today: no call in 200 ticks with a player who stands still **[M]** | | |
 | T9 network, 10 million blocks | recorded, no target. What a player in the middle gets today: 0.02 bytes per block with changing light, 0.01 without, 0.08 for a mix of two blocks **[M]** | 2.2 bytes per block and player compressed; 5 to 8 KiB per chunk, 0.1 bytes per block, when whole chunks change, since those are sent once (2.4) **[M]** | the same |
-| T10 WASM | goal: half of the native speed, no callback above 25 ms. What holds today: T1 4.0 s (4.0 to 4.3), with changing light 5.0 s (5.0 to 6.4), T4 as native. In one of nine runs of T1 a callback took longer than 25 ms, at a load of 57 to 84 **[M]** | code at 60 to 80 % of native | |
+| T10 WASM | goal: half of the native speed, no callback above 25 ms. What holds today: T1 4.0 s (4.0 to 4.3), with changing light 5.0 s (5.0 to 6.4), T4 nearly as native, T5 slower at the front of the huge edit. In one of nine runs of T1 a callback took longer than 25 ms, at a load of 57 to 84 **[M]** | code at 60 to 80 % of native | |
 
 Core, per thread **[A]**: full section with one block below 1 µs; `//replace` with a state mask below 2 µs per section; random mix below 8 ns per block; neighbour mask below 2 ns; simple expression below 40 ns; history record below 15 µs per section.
 
