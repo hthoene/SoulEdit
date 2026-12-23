@@ -10,6 +10,7 @@ use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summa
 use souledit_core::op::Operation;
 use souledit_core::world::WorldError;
 
+use crate::common::fault::Fault;
 use crate::common::message::{Message, Tone};
 use crate::limits::{Limit, UNLIMITED};
 use crate::{Answer, Call, Failure, NewEdit, Outcome};
@@ -129,6 +130,10 @@ pub fn finished(summary: &Summary, outside: bool) -> Vec<Message> {
             .tone(Tone::Error),
     };
     let mut lines = vec![first];
+    if let End::Failed(Broken::Formula(failure)) = &summary.end {
+        let fault = Fault::new(failure.at.clone(), failure.what.clone().into());
+        lines.push(fault.mark("=", &failure.text));
+    }
     if summary.not_loaded > 0 {
         let what = Message::new("common.edit.not-loaded").arg(grouped(summary.not_loaded));
         lines.push(what.tone(Tone::Error));
@@ -145,6 +150,9 @@ fn why(failure: &Broken) -> Message {
         Broken::World(error) => Message::new("common.edit.why.refused").arg(error.to_string()),
         Broken::Record(RecordError::DiskFull) => Message::new("common.edit.why.disk-full"),
         Broken::Record(error) => Message::new("common.edit.why.no-history").arg(error.to_string()),
+        Broken::Formula(failure) => {
+            Message::new("common.edit.why.formula").arg(failure.what.clone())
+        }
         Broken::Panicked => Message::new("common.edit.why.bug"),
     }
 }
@@ -187,6 +195,9 @@ fn seconds(ns: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use souledit_core::common::shared;
+    use souledit_core::expr::ExprErrorKind;
+
     use crate::testing::english;
 
     use super::*;
@@ -213,10 +224,17 @@ mod tests {
             Broken::World(WorldError::Refused("x".to_owned())),
             Broken::Record(RecordError::DiskFull),
             Broken::Record(RecordError::TooLarge),
+            Broken::Formula(shared::Failure {
+                text: "queryRel(200*y,0,0,0,0)".to_owned(),
+                at: 0..23,
+                what: ExprErrorKind::TooFar.text(),
+            }),
             Broken::Panicked,
         ] {
             summary.end = End::Failed(failure);
-            assert!(lines(&summary, false)[0].contains("1,204,331"));
+            let lines = lines(&summary, false);
+            assert!(lines[0].contains("1,204,331"));
+            assert!(lines.len() == 2 || lines[1].contains("queryRel(200*y,0,0,0,0) ← here"));
         }
         for end in [End::LimitReached, End::Stopped, End::Cancelled] {
             summary.end = end;

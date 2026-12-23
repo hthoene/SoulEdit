@@ -206,7 +206,7 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 | `columns(n)` | whole columns, n blocks around | `//smooth`, `//overlay` | until the neighbouring columns are computed |
 | `area(b)` | anywhere in a box | `//deform`, overlapping `//move` | until no open column reads them |
 
-A reach can combine these, and says whether biomes are read; so the reach of operation, mask and pattern together loses nothing. The engine treats more than 16 blocks as a box around the bounds of the operation.
+A reach can combine these, and says whether biomes are read and whether the sections have to be computed in a fixed order (`in_order`, for formulas with memory shared by the whole edit); so the reach of operation, mask and pattern together loses nothing. The engine treats more than 16 blocks as a box around the bounds of the operation.
 
 **Keeping old sections.** Each old section carries the number of open columns that still read it. At zero it is freed. The world itself may be written as soon as its own section was read, because readers use the kept copy. With an area the kept copies can exceed the memory. Then the section is dropped from memory (2.9) and read back from the history file, which already contains it. With `//fast on` there is no history; the engine then writes such sections to a temporary file that is deleted with the edit.
 
@@ -294,6 +294,7 @@ Each world has a table of columns in use. An edit registers its columns, grown b
 | World unloaded | The write answers an error, the edit ends, the history stays. |
 | Chunk cannot be loaded | Three tries, then the column is skipped and named in the message. |
 | Disk full, write error | The edit stops before the next world change. Nothing is written without its history. |
+| A formula fails | Nothing computed after the failure is written. The edit ends before the next write; the message names the formula, the place in it and the blocks changed so far. |
 | Error or panic in a job | The job is caught, the edit ends as an error, the plugin goes on. Panics are bugs and are logged with the operation. On WASM a panic cannot be caught: the layer stops the plugin and starts it again, and the history covers what was written. |
 | Server stop | `disable` stops new work, waits at most 2 seconds for running jobs, writes the closing records and saves the sessions. |
 | Crash | Section 3.3. |
@@ -673,9 +674,9 @@ Reference: the machine of the measurements, empty flat or normal world, 20 ticks
 
 | | Target now | Derivation | With S3 |
 |---|---|---|---|
-| T1 `//set stone`, 10 million blocks, loaded chunks | 5 s, with changing light 7 s | 10 M × 56 ns = 0.56 s, at 8 ms per tick 70 ticks = 3.5 s; with light 0.95 s, 6 s. **Measured: 3.4 s, with light 5.0 to 7.3 s [M]** | 1.5 s **[A]** |
-| T2 the same with 100 million | 45 s, with changing light 75 s | ten times T1. **Measured: 37 s, with light 71 s; at a load above 40 the budget shrinks and it took 61 to 119 s [M]** | 12 s **[A]** |
-| T3 tick time during T1 and T2 | average at most 17 ms more, p95 below 40 ms, no tick above 50 ms because of us | 8 ms and as much again as follow-up. **Measured: 14 to 17 ms more, p95 16 to 37 ms, up to 65 ms on the busiest machine; our part of a tick took at most 12 ms of CPU [M]** | same |
+| T1 `//set stone`, 10 million blocks, loaded chunks | goal: 5 s. What holds today: 3.4 s, with changing light 5.0 to 7.3 s **[M]** | 10 M × 56 ns = 0.56 s, at 8 ms per tick 70 ticks = 3.5 s; with light 0.95 s, 6 s. The rest waits for the faster write in Soulshale **[S3]** | 1.5 s **[A]** |
+| T2 the same with 100 million | goal: 45 s. What holds today: 37 s, with changing light 71 s; at a load above 40 the budget shrinks and it took 61 to 119 s **[M]** | ten times T1; the rest as for T1 | 12 s **[A]** |
+| T3 tick time during T1 and T2 | goal: average at most 14 ms more, p95 below 40 ms, no tick above 50 ms because of us. What holds today: 14 to 17 ms more, p95 16 to 37 ms, up to 65 ms on the busiest machine; our part of a tick took at most 12 ms of CPU **[M]** | 8 ms plus the follow-up of the write, which takes about as much again today; the rest as for T1 | same |
 | **T4 brush up to 30,000 blocks, nothing else running** | visible after at most 2 ticks | section 2.5 | same |
 | **T5 the same brush while T2 runs** | p95 at most 2 ticks, p99 at most 3 | brushes first, reserved worker. **Reached next to the huge edit: median 44 ms, p95 95 ms, at most 131 ms [M]**; at its front see 2.6 | same |
 | T6 `//undo` of T1 | at most T1 | no compute | |

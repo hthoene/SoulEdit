@@ -1,8 +1,9 @@
 //! The jobs that run in the background, and what they report.
 
+use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::memory::Permit;
 use super::view::{OldColumn, View};
@@ -39,10 +40,24 @@ pub(super) struct Compute {
     pub permit: Permit,
 }
 
+/// The chunks of an edit that have to be computed one after another. Each of them has its job, but
+/// a job takes the chunk whose turn it is, and one that comes while another is at work leaves its
+/// share to that one. So no worker ever waits.
+#[derive(Debug, Default)]
+pub(super) struct Queue(Mutex<Turns>);
+
+#[derive(Debug, Default)]
+struct Turns {
+    waiting: VecDeque<Compute>,
+    /// Jobs that have come and whose chunk is not computed yet.
+    due: usize,
+    busy: bool,
+}
+
 #[derive(Debug)]
 pub(super) struct Computed {
     pub number: u64,
-    /// `Err` if the operation panicked.
+    /// `Err` if the operation failed or panicked, or something before it did.
     pub column: Result<Column, Failure>,
     /// The buffers that hold nothing any more.
     pub spare: Vec<SectionContent>,
@@ -91,6 +106,36 @@ fn guarded<T>(work: impl FnOnce() -> T) -> Result<T, Failure> {
     catch_unwind(AssertUnwindSafe(work)).map_err(|_| Failure::Panicked)
 }
 
+impl Queue {
+    fn turns(&self) -> MutexGuard<'_, Turns> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Adds the next chunk. A job that calls [`run`](Self::run) has to follow.
+    pub fn push(&self, compute: Compute) {
+        self.turns().waiting.push_back(compute);
+    }
+
+    /// The job of one chunk.
+    pub fn run(&self, report: impl Fn(Computed)) {
+        let mut turns = self.turns();
+        turns.due += 1;
+        if turns.busy {
+            return;
+        }
+        while turns.due > 0
+            && let Some(compute) = turns.waiting.pop_front()
+        {
+            turns.due -= 1;
+            turns.busy = true;
+            drop(turns);
+            report(compute.run());
+            turns = self.turns();
+        }
+        turns.busy = false;
+    }
+}
+
 impl Compute {
     pub fn run(self) -> Computed {
         let Self {
@@ -115,6 +160,11 @@ impl Compute {
                     }
                 }
                 Operation::Column(operation) => operation.compute(chunk, &view, &mut new),
+            })
+            // Without a failure by now, none has touched this chunk.
+            .and_then(|()| match operation.failure() {
+                Some(failure) => Err(Failure::Formula(failure.clone())),
+                None => Ok(()),
             })
         };
         if computed.is_ok() {
