@@ -4,11 +4,12 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::clipboard::{Clipboard, Copies, Copy};
 use crate::common::biome::{BiomeId, BiomeTable};
-use crate::common::nbt::{EncodedCompound, Limits, Tag, parse};
+use crate::common::nbt::{Compound, EncodedCompound, Limits, Tag, parse};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
-use crate::common::state::{DataVersion, Fact, StateId, StateTable, StateTableBuilder};
+use crate::common::state::{DataVersion, Fact, StateId, StateSet, StateTable, StateTableBuilder};
 use crate::common::testing::{Rng, block_states};
 use crate::engine::{
     Allowed, Edit, End, Engine, Executor, Failure, Memory, Piece, RecordError, Recorder, SessionId,
@@ -18,6 +19,7 @@ use crate::history::{
     Direction, EditInfo, Folder, History, HistoryError, KeepLimits, Storage, Tables,
 };
 use crate::op::{BlockOperation, Operation, Reach};
+use crate::pattern::Single;
 use crate::sim::{SimClock, SimDisk, SimExecutor, SimWorld, states};
 use crate::world::{Entity, OldWorld};
 
@@ -889,4 +891,121 @@ fn a_real_folder_keeps_the_history() {
     again.clear().unwrap();
     assert_eq!(Folder::new(&path).names().unwrap(), [""; 0]);
     std::fs::remove_dir(&path).unwrap();
+}
+
+/// Moves a box and leaves `left` behind.
+fn relocate(sim: &Sim, from: BlockBox, by: [i32; 3], left: &str) -> Operation {
+    let clipboard = Arc::new(Clipboard::new(from, from.min()));
+    let to = BlockBox::new(from.min().offset(by), from.max().offset(by));
+    let copies = Copies::new(
+        Arc::clone(&clipboard),
+        (by, 1),
+        to,
+        StateSet::new(),
+        (&sim.tables.states, Arc::default()),
+    );
+    let copy = Copy {
+        clipboard,
+        shape: Arc::new(from),
+        mask: None,
+        air: sim.id("air"),
+        cut: Some(Box::new(Single(sim.id(left)))),
+        copies: Some(copies),
+        memory: Arc::new(Memory::new(64 << 20)),
+        spare: 0,
+        max_block_entities: u64::MAX,
+        shared: Arc::default(),
+    };
+    copy.into_operation()
+}
+
+#[test]
+fn an_overlapping_move_of_full_chests_is_taken_back_and_repeated() {
+    // Leaving chests behind replaces some of them by empty ones of the same state.
+    for (seed, left) in (1..).zip(["air", "chest"]) {
+        let mut sim = Sim::new(seed);
+        sim.edit(area([0; 3], [31; 3]), seed);
+        let before = cells(&sim.world);
+        let from = area([3, 2, 4], [24, 25, 20]);
+        let by = [7, 5, 9];
+        let recorder = sim
+            .history
+            .recorder(info(99, from), sim.tables.clone(), ALL);
+        let operation = relocate(&sim, from, by, left);
+        sim.submit(operation, Box::new(recorder));
+        assert_eq!(sim.finish().end, End::Done);
+        let after = cells(&sim.world);
+        for at in all_blocks() {
+            let source = at.offset(by.map(|by| -by));
+            if from.contains(source) {
+                assert_eq!(after.blocks[number(at)], before.blocks[number(source)]);
+            } else if from.contains(at) {
+                let (state, data) = &after.blocks[number(at)];
+                assert_eq!(*state, sim.id(left));
+                let fresh = |data| data == &EncodedCompound::new(&Compound::new()).unwrap();
+                assert!(data.as_ref().is_none_or(fresh), "{at:?}");
+            } else {
+                assert_eq!(after.blocks[number(at)], before.blocks[number(at)]);
+            }
+        }
+        for _ in 0..2 {
+            assert!(sim.done(Undo));
+            assert_world(&sim, &before, "undo");
+            assert!(sim.done(Redo));
+            assert_world(&sim, &after, "redo");
+        }
+    }
+}
+
+#[test]
+fn a_move_far_away_and_its_undo_need_no_chunk_in_between() {
+    let mut sim = Sim::new(3);
+    let from = area([0, 0, 0], [40, 5, 5]);
+    for x in 5..60 {
+        for z in 5..60 {
+            sim.world.set_loaded(ChunkPos::new(x, z), false);
+        }
+    }
+    let recorder = sim
+        .history
+        .recorder(info(99, from), sim.tables.clone(), ALL);
+    let operation = relocate(&sim, from, [1000, 0, 1000], "sand");
+    sim.submit(operation, Box::new(recorder));
+    let moved = sim.finish();
+    assert_eq!((moved.end, moved.not_loaded), (End::Done, 0));
+    assert_eq!(moved.changed, from.volume());
+    let undone = sim.replay(Undo, None).unwrap().unwrap();
+    assert_eq!((undone.end, undone.not_loaded), (End::Done, 0));
+    assert_eq!(undone.changed, from.volume());
+}
+
+#[test]
+fn a_move_leaves_protected_positions_alone_on_both_sides() {
+    let mut sim = Sim::new(4);
+    sim.edit(area([0; 3], [31; 3]), 4);
+    let before = cells(&sim.world);
+    let (from, by) = (area([2, 2, 2], [9, 9, 9]), [15, 0, 0]);
+    let protected = area([8, 0, 0], [18, 31, 31]);
+    let recorder = sim
+        .history
+        .recorder(info(99, from), sim.tables.clone(), ALL);
+    let operation = relocate(&sim, from, by, "sand");
+    let allowed = Some(Box::new(Outside(protected)) as Box<dyn Allowed>);
+    sim.submit_allowed(operation, Box::new(recorder), allowed);
+    let summary = sim.finish();
+    assert!(summary.end == End::Done && summary.left_out > 0);
+    let after = cells(&sim.world);
+    for at in all_blocks() {
+        let source = at.offset(by.map(|by: i32| -by));
+        let expected = if !protected.contains(at) && from.contains(source) {
+            before.blocks[number(source)].clone()
+        } else if !protected.contains(at) && from.contains(at) {
+            (sim.id("sand"), None)
+        } else {
+            before.blocks[number(at)].clone()
+        };
+        assert_eq!(after.blocks[number(at)], expected, "{at:?}");
+    }
+    assert!(sim.done(Undo));
+    assert_world(&sim, &before, "undo");
 }

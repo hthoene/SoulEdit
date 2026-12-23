@@ -3,12 +3,11 @@
 use std::sync::Arc;
 
 use souledit_core::clipboard::{Clipboard, Copy, HeldClipboard, Missing};
-use souledit_core::common::state::Fact;
 use souledit_core::engine::Summary;
 use souledit_core::mask::MaskPlan;
 use souledit_core::pattern::Pattern;
 
-use super::not_yet;
+use super::{air, not_yet};
 use crate::common::message::{Message, Tone};
 use crate::edit::{self, Region, grouped};
 use crate::limits::Limit;
@@ -69,11 +68,7 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
     }
     let context = call.context()?;
     let states = &context.states;
-    let air = states
-        .find("air")
-        .map(|id| states.block(id).default_state());
-    let air = air.or_else(|| states.with_fact(Fact::Air).iter().next());
-    let air = air.ok_or_else(|| Message::new("common.starting"))?;
+    let air = air(states)?;
     let origin = call.host.position().unwrap_or_else(|| bounds.min());
     let old = call.session.with(|session| session.clipboard().cloned());
     let old_content = old.as_ref().and_then(|old| old.clipboard.content().ok());
@@ -90,6 +85,7 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
         mask: order.mask.map(|mask| mask.into_mask(states)),
         air,
         cut: order.cut,
+        copies: None,
         memory: Arc::clone(&call.state.clipboards),
         spare,
         max_block_entities,

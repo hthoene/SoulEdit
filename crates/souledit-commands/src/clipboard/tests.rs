@@ -3,99 +3,17 @@
 use std::sync::Arc;
 
 use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
-use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::common::section::{BlockEntity, SectionContent};
-use souledit_core::common::shape::Selection;
-use souledit_core::engine::{End, Summary};
-use souledit_core::op::{Operation, SearchStep};
+use souledit_core::common::section::BlockEntity;
+use souledit_core::engine::End;
 use souledit_core::pattern;
-use souledit_core::sim::{SimClock, SimWorld, states};
+use souledit_core::sim::{SimWorld, states};
 use souledit_core::trace::Sight;
-use souledit_core::world::{OldWorld, WorldAccess};
+use souledit_core::world::OldWorld;
 
-use crate::NewEdit;
 use crate::limits::UNRESTRICTED;
 use crate::session::Sender;
-use crate::testing::{Server, english, tables};
-
-const WORLD: &str = "minecraft:overworld";
-
-fn block(at: [i32; 3]) -> BlockPos {
-    BlockPos::new(at[0], at[1], at[2])
-}
-
-fn select(server: &Server, min: [i32; 3], max: [i32; 3]) {
-    let session = server.state.sessions.get(server.sender);
-    let area = BlockBox::new(block(min), block(max));
-    session.change(|s| *s.selections.of(WORLD) = Selection::Cuboid(area.into()));
-}
-
-fn empty() -> SimWorld {
-    let air = states().parse("air").unwrap();
-    SimWorld::new(-4..=19, air, SimClock::default())
-}
-
-fn put(world: &mut SimWorld, at: [i32; 3], state: &str) {
-    world.set_state(block(at), states().parse(state).unwrap());
-}
-
-fn at(world: &SimWorld, at: [i32; 3]) -> String {
-    states()
-        .text(world.state(block(at)).unwrap())
-        .to_string()
-        .replace("minecraft:", "")
-}
-
-/// Carries an edit out and answers what is told then.
-fn carry_out(edit: NewEdit, world: &mut SimWorld) -> Vec<String> {
-    let mut operation = edit.operation;
-    let mut changed = 0;
-    loop {
-        match operation {
-            Operation::Search(mut search) => {
-                let mut chunks = Vec::new();
-                operation = loop {
-                    match search.step(&chunks, world) {
-                        SearchStep::Read(next) => chunks = next,
-                        SearchStep::Go(next) => break next,
-                        SearchStep::Done => return tell(edit.tell, End::Done, 0),
-                    }
-                };
-            }
-            Operation::Block(block) => {
-                let old = world.clone();
-                for chunk in block.bounds().chunks() {
-                    for y in block.bounds().section_heights() {
-                        let mut new = [SectionContent::keep(y)];
-                        block.compute(chunk.section(y), &old, &mut new[0]);
-                        changed += world.write(chunk, &new).unwrap();
-                    }
-                }
-                return tell(edit.tell, End::Done, changed.into());
-            }
-            Operation::Column(_) => unreachable!(),
-        }
-    }
-}
-
-fn tell(tell: Option<crate::Tell>, end: End, changed: u64) -> Vec<String> {
-    let summary = Summary {
-        end,
-        changed,
-        left_out: 0,
-        not_loaded: 0,
-        took_ns: 1,
-    };
-    let lines = tell.unwrap().about(&summary);
-    lines.iter().map(english).collect()
-}
-
-/// Types a line, carries out its edit and answers what is told in the end.
-fn run(server: &Server, world: &mut SimWorld, line: &str) -> Vec<String> {
-    let told = server.type_line(line);
-    let edit = server.edits.borrow_mut().pop();
-    edit.map_or(told, |edit| carry_out(edit, world))
-}
+use crate::testing::world::{WORLD, at, block, carry_out, empty, put, run, select, tell};
+use crate::testing::{Server, tables};
 
 #[test]
 fn a_copy_is_pasted_turned_and_mirrored_from_where_the_player_stands() {

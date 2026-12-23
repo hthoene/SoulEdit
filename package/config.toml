@@ -53,9 +53,9 @@ memory-mb = 0
 workers = 0
 
 [clipboard]
-# Megabytes that the clipboards of all players take together at most. Players who have left keep
-# theirs until half of it is used or the server restarts. 0 means 64, in the WASM build 16.
-# Takes effect after a restart.
+# Megabytes that the clipboards of all players and the blocks of running //move and //stack take
+# together at most. Players who have left keep theirs until half of it is used or the server
+# restarts. 0 means 64, in the WASM build 16. Takes effect after a restart.
 memory-mb = 0
 
 [wand]

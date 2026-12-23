@@ -63,15 +63,40 @@ impl Shape for Cut {
 impl Call<'_> {
     /// The selection as the region of an edit.
     pub fn region(&self) -> Result<Region, Failure> {
+        self.region_from(|selected| selected)
+    }
+
+    /// What `change` makes of the selection as the region of an edit.
+    pub fn region_from(
+        &self,
+        change: impl FnOnce(Arc<dyn Shape>) -> Arc<dyn Shape>,
+    ) -> Result<Region, Failure> {
         let world = self.world()?;
         let shape = self
             .session
             .with(|session| session.selections.shape(&world))?;
-        self.region_of(world, shape)
+        self.region_of(world, change(shape))
     }
 
     /// A shape as the region of an edit, if it may be that large and lies inside the world.
     pub fn region_of(&self, world: String, shape: Arc<dyn Shape>) -> Result<Region, Failure> {
+        let region = self.inside(world, shape)?;
+        self.check_volume(region.shape.bounds().volume())?;
+        Ok(region)
+    }
+
+    /// Fails if an edit may not cover so many blocks.
+    pub fn check_volume(&self, volume: u64) -> Result<(), Failure> {
+        let most = self.limits().get(Limit::Volume);
+        if volume > most {
+            let what = Message::new("common.edit.too-large");
+            return Err(what.arg(grouped(volume)).arg(grouped(most)).into());
+        }
+        Ok(())
+    }
+
+    /// The part of a shape that lies inside the world, whatever its size.
+    pub fn inside(&self, world: String, shape: Arc<dyn Shape>) -> Result<Region, Failure> {
         let Some(heights) = self.host.heights(&world) else {
             return Err(Message::new("common.edit.world-gone").arg(world).into());
         };
@@ -87,11 +112,6 @@ impl Call<'_> {
         let Some(bounds) = whole.intersection(&inside) else {
             return Err(Message::new("common.edit.all-outside").into());
         };
-        let (volume, most) = (bounds.volume(), self.limits().get(Limit::Volume));
-        if volume > most {
-            let what = Message::new("common.edit.too-large");
-            return Err(what.arg(grouped(volume)).arg(grouped(most)).into());
-        }
         let outside = bounds != whole;
         let shape = if outside {
             Arc::new(Cut { shape, bounds })

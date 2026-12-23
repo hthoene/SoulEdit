@@ -38,17 +38,28 @@ impl BlockOperation for Paste {
 
     fn compute(&self, at: SectionPos, _: &dyn OldWorld, new: &mut SectionContent) {
         let set = BlockSet::from_box(at, &self.bounds);
-        if set.is_empty() {
-            return;
-        }
-        let start = at.bounds().min();
-        // The box is within the world, so what lies in it is near enough to its corner.
-        let axis = |own: i32, corner: i32| coordinates(|step| (own + step).wrapping_sub(corner));
-        let from = [
-            axis(start.x, self.corner.x),
-            axis(start.y, self.corner.y),
-            axis(start.z, self.corner.z),
-        ];
-        self.tile.fill(&from, &set, new);
+        put(&*self.tile, self.corner, (at, &set), new);
     }
+}
+
+/// Puts the part of a tile into a section that comes to lie on the blocks of `set`, all of which
+/// are inside the tile when its lowest corner is at `corner`.
+pub(super) fn put(
+    tile: &dyn Tile,
+    corner: BlockPos,
+    (at, set): (SectionPos, &BlockSet),
+    new: &mut SectionContent,
+) {
+    if set.is_empty() {
+        return;
+    }
+    let start = at.bounds().min();
+    // The set is within the world, so what lies in it is near enough to the corner.
+    let axis = |own: i32, corner: i32| coordinates(|step| (own + step).wrapping_sub(corner));
+    let from = [
+        axis(start.x, corner.x),
+        axis(start.y, corner.y),
+        axis(start.z, corner.z),
+    ];
+    tile.fill(&from, set, new);
 }

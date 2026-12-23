@@ -3,12 +3,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{Clipboard, ContentBuilder, Copy, Filter, HeldClipboard, Missing, Paste};
+use super::{Clipboard, ContentBuilder, Copies, Copy, Filter, HeldClipboard, Missing, Paste};
 use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
-use crate::common::section::{BlockEntity, SectionContent};
-use crate::common::shape::Shape;
-use crate::common::state::{Axis, Block, StateId, StateTable, Turn};
+use crate::common::section::{BlockEntity, BlockSet, SectionContent};
+use crate::common::shape::{Ellipsoid, Shape};
+use crate::common::state::{Axis, Block, Fact, StateId, StateSet, StateTable, Turn};
 use crate::common::testing::Rng;
 use crate::engine::Memory;
 use crate::mask;
@@ -16,7 +16,7 @@ use crate::op::{BlockOperation, Operation, SearchStep};
 use crate::parse::Context;
 use crate::pattern::Single;
 use crate::sim::{SimClock, SimWorld, landscape, states};
-use crate::world::OldWorld;
+use crate::world::{OldWorld, WorldAccess};
 
 fn area(min: [i32; 3], max: [i32; 3]) -> BlockBox {
     let [a, b] = [min, max].map(|[x, y, z]| BlockPos::new(x, y, z));
@@ -71,6 +71,7 @@ fn order(shape: impl Shape + 'static, origin: BlockPos, table: &StateTable) -> C
         mask: None,
         air: table.parse("air").unwrap(),
         cut: None,
+        copies: None,
         memory: Arc::new(Memory::new(1 << 30)),
         spare: 0,
         max_block_entities: u64::MAX,
@@ -410,5 +411,190 @@ struct Loaded<'a>(&'a SimWorld, ChunkPos);
 impl OldWorld for Loaded<'_> {
     fn section(&self, at: SectionPos) -> Option<&SectionContent> {
         self.0.section(at).filter(|_| at.chunk() == self.1)
+    }
+}
+
+/// Carries out a block operation, chunk by chunk as the engine does.
+fn carry_out(operation: Operation, world: &mut SimWorld) {
+    let Operation::Block(operation) = operation else {
+        panic!("copies are blocks");
+    };
+    let old = world.clone();
+    let bounds = operation.bounds();
+    let mut chunks = operation.chunks().unwrap_or(bounds.chunks().collect());
+    chunks.sort_unstable_by_key(|chunk| (chunk.x, chunk.z));
+    chunks.dedup();
+    for chunk in chunks {
+        for y in bounds.section_heights() {
+            let mut new = [SectionContent::keep(y)];
+            operation.compute(chunk.section(y), &old, &mut new[0]);
+            let entities = &new[0].block_entities;
+            let mut places: Vec<_> = entities.iter().map(|e| e.block.get()).collect();
+            places.sort_unstable();
+            places.dedup();
+            assert_eq!(places.len(), entities.len(), "one block has data twice");
+            world.write(chunk, &new).unwrap();
+        }
+    }
+}
+
+#[test]
+fn copies_equal_those_made_block_by_block_from_the_world_before() {
+    type Case = (
+        [i32; 3],
+        u32,
+        bool,
+        Option<&'static str>,
+        Option<&'static str>,
+    );
+    let cases: [Case; 14] = [
+        ([3, 0, 0], 1, false, None, Some("air")),
+        ([-5, 2, 1], 1, true, None, Some("stone")),
+        ([0, 1, 0], 1, false, None, Some("chest[facing=north]")),
+        (
+            [1, 0, 0],
+            1,
+            true,
+            Some("chest,stone"),
+            Some("chest[facing=north]"),
+        ),
+        ([0, 0, -7], 1, false, Some("!chest"), Some("air")),
+        ([200, 0, -300], 1, false, None, Some("air")),
+        ([0, 0, 0], 1, false, None, Some("stone")),
+        ([20, 0, 0], 4, false, None, None),
+        ([0, -11, 0], 3, true, None, None),
+        ([1, 0, 0], 40, true, None, None),
+        ([-2, 1, 3], 7, false, Some("chest"), None),
+        ([-2, 1, 3], 7, true, Some("chest"), None),
+        ([90, 0, 90], 5, true, None, None),
+        ([0, 0, 0], 2, false, Some("stone"), None),
+    ];
+    let table = Arc::new(states());
+    let airs = table.with_fact(Fact::Air);
+    let air = table.parse("air").unwrap();
+    let from = area([-9, 60, 5], [10, 70, 18]);
+    let round = Ellipsoid::new(BlockPos::new(0, 65, 11), [8.0, 5.0, 6.0]);
+    for (seed, (step, count, no_air, mask, left)) in (0..).zip(cases) {
+        let mut world = mixed(&table, from.grown(12), seed);
+        let mut rng = Rng::new(seed);
+        for at in blocks(from.grown(12)) {
+            if rng.below(2) == 0 {
+                world.set_state(at, air);
+            }
+        }
+        let shape: Arc<dyn Shape> = if seed % 2 == 0 {
+            Arc::new(from)
+        } else {
+            Arc::new(round)
+        };
+        let context = Context::new(Arc::clone(&table), landscape(1).1.biomes, from, 1);
+        let mask = || mask.map(|text| mask::parse(text, &context).unwrap());
+        let choice = mask();
+        let matches = |at: BlockPos| {
+            let mut set: BlockSet = [at.index()].into_iter().collect();
+            if let Some(mask) = &choice {
+                mask.retain(at.section(), &world, &mut set);
+            }
+            !set.is_empty()
+        };
+        let source: Vec<_> = blocks(from)
+            .filter(|at| shape.blocks_in(at.section()).contains(at.index()))
+            .map(|at| (at, matches(at), world.state(at).unwrap()))
+            .collect();
+        let mut expected = HashMap::new();
+        if let Some(left) = left {
+            for &(at, matches, state) in &source {
+                if matches && !(no_air && airs.contains(state)) {
+                    expected.insert(at, (table.parse(left).unwrap(), None));
+                }
+            }
+        }
+        for number in 1..=count.cast_signed() {
+            for &(at, matches, state) in &source {
+                let state = if matches { state } else { air };
+                if !(no_air && airs.contains(state)) {
+                    let data = data_at(&world, at).filter(|_| matches);
+                    expected.insert(at.offset(step.map(|step| step * number)), (state, data));
+                }
+            }
+        }
+
+        let first = BlockBox::new(from.min().offset(step), from.max().offset(step));
+        let far = step.map(|step| step * count.cast_signed());
+        let last = BlockBox::new(from.min().offset(far), from.max().offset(far));
+        let bounds = first.union(&last);
+        let mut copy = order(from, from.min(), &table);
+        copy.shape = shape;
+        copy.mask = mask();
+        copy.cut = left.map(|left| -> Box<dyn crate::pattern::Pattern> {
+            Box::new(Single(table.parse(left).unwrap()))
+        });
+        let skipped = if no_air {
+            airs.clone()
+        } else {
+            StateSet::new()
+        };
+        copy.copies = Some(Copies::new(
+            Arc::clone(&copy.clipboard),
+            (step, count),
+            bounds,
+            skipped,
+            (&table, Arc::default()),
+        ));
+        let before = world.clone();
+        let operation = run(copy, &world).unwrap();
+        assert_eq!(operation.chunks().is_some(), step[2].abs() >= 90, "{seed}");
+        carry_out(operation, &mut world);
+        // Fresh data and none are the same to a player.
+        let fresh = EncodedCompound::new(&Compound::new()).unwrap();
+        for at in blocks(from).chain(expected.keys().copied()) {
+            let old = (before.state(at).unwrap(), data_at(&before, at));
+            let expected = expected.get(&at).cloned().unwrap_or(old);
+            let data = data_at(&world, at).filter(|data| *data != fresh);
+            assert_eq!((world.state(at).unwrap(), data), expected, "{seed} {at:?}");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_taken_away_that_was_not_copied() {
+    let table = Arc::new(states());
+    let from = area([0, 0, 0], [31, 3, 3]);
+    let mut world = mixed(&table, from, 8);
+    let mut copy = order(from, from.min(), &table);
+    copy.cut = Some(Box::new(Single(table.parse("stone").unwrap())));
+    let to = area([0, 20, 0], [31, 23, 3]);
+    let copies = Copies::new(
+        Arc::clone(&copy.clipboard),
+        ([0, 20, 0], 1),
+        to,
+        StateSet::new(),
+        (&table, Arc::default()),
+    );
+    copy.copies = Some(copies);
+    let Operation::Search(mut search) = copy.into_operation() else {
+        unreachable!()
+    };
+    assert_eq!(search.bounds(), from.union(&to));
+    let SearchStep::Read(chunks) = search.step(&[], &world) else {
+        panic!("a copy reads first");
+    };
+    let loaded = Loaded(&world, chunks[0]);
+    let SearchStep::Go(operation) = search.step(&chunks, &loaded) else {
+        panic!("copies follow");
+    };
+    // The second chunk is loaded now.
+    let before = world.clone();
+    carry_out(operation, &mut world);
+    for at in blocks(from) {
+        let is_copied = at.section().chunk() == chunks[0];
+        let expected = if is_copied {
+            table.parse("stone").unwrap()
+        } else {
+            before.state(at).unwrap()
+        };
+        assert_eq!(world.state(at), Some(expected));
+        let copy = if is_copied { at } else { at.offset([0, 20, 0]) };
+        assert_eq!(world.state(at.offset([0, 20, 0])), before.state(copy));
     }
 }

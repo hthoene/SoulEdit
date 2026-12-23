@@ -15,7 +15,7 @@ use crate::common::pos::{BlockBox, ChunkPos, SECTION_BLOCKS, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::engine::{Change, End, RecordError, Recorder, Summary};
-use crate::op::{ColumnOperation, Operation, Reach};
+use crate::op::{ColumnOperation, Operation, Reach, is_sparse};
 use crate::world::{Entity, OldWorld};
 
 /// An undo or redo, ready to run as an edit. It needs no limit.
@@ -356,6 +356,11 @@ impl<S: Storage> ReplayOperation<S> {
 impl<S: Storage> ColumnOperation for ReplayOperation<S> {
     fn bounds(&self) -> BlockBox {
         self.bounds
+    }
+
+    fn chunks(&self) -> Option<Vec<ChunkPos>> {
+        let known = &self.shared.contents.chunks;
+        is_sparse(&self.bounds, known.len()).then(|| known.iter().map(|&(at, _)| at).collect())
     }
 
     fn reach(&self) -> Reach {

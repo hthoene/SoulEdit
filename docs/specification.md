@@ -543,7 +543,7 @@ As `//line`, but as a smooth curve through all points in order (centripetal Catm
 
 > **`//move [count=1] [offset=me] [pattern=air] [-s] [-a] [-e] [-b] [-m <mask>]`** · `souledit.region.move` · core · world · undo
 
-Moves the content of the region by `count` × `offset`. Source and target may overlap. Positions left behind get the pattern. `-s` moves the selection along, `-a` does not move air (the target keeps its blocks there), `-m` moves only matching blocks: the others stay where they are and count as air at the target, so with `-a` they change nothing there, `-e` takes entities along (not players), `-b` copies the biomes, those of the source stay. Block entities keep their data. The pattern after a direction: `//move 5 up stone`.
+Moves the content of the region by `count` × `offset`. Source and target may overlap. Positions left behind get the pattern. `-s` moves the selection along, `-a` does not move air (the target keeps its blocks there), `-m` moves only matching blocks: the others stay where they are and count as air at the target, so with `-a` they change nothing there, `-e` takes entities along (not players), `-b` copies the biomes, those of the source stay. Block entities keep their data. The pattern after a direction: `//move 5 up stone`. `count` below 1 is an error. Protected positions stay as they are on both sides, so a protected chest is copied but not taken away. If the blocks do not fit into the memory of the clipboards, nothing changes.
 
 > **`//stack [count=1] [offset=me] [-s] [-a] [-e] [-b] [-r] [-m <mask>]`** · `souledit.region.stack` · core · world · undo
 
@@ -1056,7 +1056,7 @@ The requirements that shape the architecture, collected from the areas above.
 
 ### 19.1 Reading and computing
 
-1. **The world before the edit.** Neighbour masks, `//move` and `//stack` over themselves, `//deform`, `//smooth`, `//hollow` and trees need the unchanged state, also across chunk borders, while other chunks of the same edit are already written. The engine therefore keeps the old sections until no open chunk reads them. Each operation states its **reach**: none (`//set`), a fixed number of blocks (neighbour masks: 1, trees: one chunk), whole columns (`//smooth`, `//overlay`), or anywhere in a box (`//deform`, `//move`).
+1. **The world before the edit.** Neighbour masks, `//move` and `//stack` over themselves, `//deform`, `//smooth`, `//hollow` and trees need the unchanged state, also across chunk borders, while other chunks of the same edit are already written. The engine therefore keeps the old sections until no open chunk reads them. Each operation states its **reach**: none (`//set`), a fixed number of blocks (neighbour masks: 1, trees: one chunk), whole columns (`//smooth`, `//overlay`), or anywhere in a box (`//deform`). `//move` and `//stack` read their source as a whole first.
 2. **Order does not matter.** Random numbers, noise and `#linear` are functions of seed and position. Only this allows chunks to be computed in parallel and results to be tested.
 3. **Section-wise evaluation.** Regions, masks and patterns answer for rows or whole sections, not only for single blocks; "whole section inside", "one block everywhere" and "nothing matches" have short cuts. Block tests are tables over state ids, built once per edit.
 4. **Four kinds of operation:** per block (set, replace, shapes, paste), per column (overlay, naturalize, smooth, snow), connected areas (hollow, drain, fill, deltree, fuzzy), and planned placement (trees, features, scatter). Each needs its own way through the chunks.
