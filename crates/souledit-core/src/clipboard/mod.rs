@@ -5,6 +5,7 @@
 //! through [`Tile`](crate::common::context::Tile), so a paste can also take them from elsewhere.
 
 mod content;
+mod copies;
 mod copy;
 mod held;
 mod paste;
@@ -12,6 +13,7 @@ mod paste;
 mod tests;
 
 pub use content::{Clipboard, Content, ContentBuilder, Missing};
+pub use copies::Copies;
 pub use copy::Copy;
 pub use held::{Filter, HeldClipboard};
 pub use paste::Paste;

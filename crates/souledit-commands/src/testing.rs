@@ -1,6 +1,8 @@
 //! Helpers for the tests of commands: a server, and texts as a player sees them. The tests of
 //! the lists are here too; they cover every command by themselves.
 
+pub mod world;
+
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;

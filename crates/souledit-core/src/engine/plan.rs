@@ -16,8 +16,11 @@ pub(super) struct ChunkArea {
 /// that few chunks lie between a chunk and its neighbours in the next row.
 #[derive(Debug)]
 pub(super) struct Plan {
-    /// The chunks it may change.
+    /// A rectangle around the chunks it may change.
     chunks: ChunkArea,
+    /// Their numbers in the rectangle, in order, if they are only a small part of it. The chunks
+    /// are then numbered by their places in this list.
+    only: Option<Vec<u64>>,
     /// The heights of the sections it may change, empty if they lie outside the world.
     pub heights: RangeInclusive<i32>,
     /// The heights of the sections it reads.
@@ -127,8 +130,17 @@ impl Plan {
         let heights = clamped(bounds.section_heights());
         let read = bounds.grown(if far { 0 } else { reach.blocks });
         let read = area.map_or(read, |area| read.union(&area));
+        let chunks = ChunkArea::of(&bounds);
+        let only = operation.chunks().map(|only| {
+            let inside = only.into_iter().filter(|&chunk| chunks.contains(chunk));
+            let mut numbers: Vec<_> = inside.map(|chunk| chunks.number(chunk)).collect();
+            numbers.sort_unstable();
+            numbers.dedup();
+            numbers
+        });
         Self {
-            chunks: ChunkArea::of(&bounds),
+            chunks,
+            only,
             read_heights: match reach {
                 Reach { columns: true, .. } => world.clone(),
                 _ => clamped(read.section_heights()),
@@ -151,7 +163,15 @@ impl Plan {
         let [x, z] = self.chunks.grown(self.near).size();
         let near = match self.near {
             0 => 0,
-            near => x.min(z) * (2 * u64::from(near.unsigned_abs()) + 1).min(x.max(z)),
+            near => {
+                let around = 2 * u64::from(near.unsigned_abs()) + 1;
+                let listed = self
+                    .only
+                    .as_ref()
+                    .map(|only| only.len() as u64 * around * around);
+                let rows = x.min(z) * around.min(x.max(z));
+                rows.min(listed.unwrap_or(u64::MAX))
+            }
         };
         (area + near) * self.read_heights.clone().count() as u64
     }
@@ -161,11 +181,15 @@ impl Plan {
         if self.heights.is_empty() {
             0
         } else {
-            self.chunks.len()
+            let only = self.only.as_ref().map(|only| only.len() as u64);
+            only.unwrap_or_else(|| self.chunks.len())
         }
     }
 
+    /// The chunk with a number below [`len`](Self::len).
     pub fn chunk(&self, number: u64) -> ChunkPos {
+        let listed = |only: &Vec<u64>| only.get(usize::try_from(number).ok()?).copied();
+        let number = self.only.as_ref().and_then(listed).unwrap_or(number);
         self.chunks.chunk(number)
     }
 
@@ -174,15 +198,23 @@ impl Plan {
         ChunkArea::around(chunk, self.near)
     }
 
-    /// The numbers of the first and the last chunk whose computing reads `chunk`.
+    /// The numbers of the first and the last chunk whose computing may read `chunk`.
     fn readers(&self, chunk: ChunkPos) -> Option<(u64, u64)> {
         let ChunkArea { min, max } = self.chunks;
+        if !self.chunks.grown(self.near).contains(chunk) {
+            return None;
+        }
         let around = ChunkArea::around(chunk, self.near);
-        self.chunks.grown(self.near).contains(chunk).then(|| {
-            let first = ChunkPos::new(around.min.x.max(min.x), around.min.z.max(min.z));
-            let last = ChunkPos::new(around.max.x.min(max.x), around.max.z.min(max.z));
-            (self.chunks.number(first), self.chunks.number(last))
-        })
+        let first = ChunkPos::new(around.min.x.max(min.x), around.min.z.max(min.z));
+        let last = ChunkPos::new(around.max.x.min(max.x), around.max.z.min(max.z));
+        let (first, last) = (self.chunks.number(first), self.chunks.number(last));
+        let Some(only) = &self.only else {
+            return Some((first, last));
+        };
+        // Also counts chunks of the list that lie beside the reach, which only holds more.
+        let first = only.partition_point(|&number| number < first) as u64;
+        let behind = only.partition_point(|&number| number <= last) as u64;
+        (first < behind).then(|| (first, behind - 1))
     }
 
     /// Whether no chunk from `next` on reads `chunk`.
@@ -210,11 +242,12 @@ impl Plan {
 
     /// Every chunk the edit reads or changes; some may come twice.
     pub fn all(&self) -> impl Iterator<Item = ChunkPos> {
-        let chunks = (self.len() > 0).then(|| self.chunks.grown(self.near));
-        chunks
-            .into_iter()
-            .chain(self.area)
-            .flat_map(ChunkArea::iter)
+        let is_listed = self.only.is_some();
+        let whole = (self.len() > 0 && !is_listed).then(|| self.chunks.grown(self.near));
+        let listed = 0..if is_listed { self.len() } else { 0 };
+        let around = listed.map(|number| self.needed(self.chunk(number)));
+        let areas = whole.into_iter().chain(around).chain(self.area);
+        areas.flat_map(ChunkArea::iter)
     }
 }
 
@@ -228,6 +261,23 @@ mod tests {
 
     #[derive(Debug)]
     struct Nothing(BlockBox, Reach);
+
+    /// Two chunks far from each other.
+    #[derive(Debug)]
+    struct Apart(Reach);
+
+    impl BlockOperation for Apart {
+        fn bounds(&self) -> BlockBox {
+            BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(1600, 9, 1600))
+        }
+        fn chunks(&self) -> Option<Vec<ChunkPos>> {
+            Some([100, 0, 100].map(|at| ChunkPos::new(at, at)).into())
+        }
+        fn reach(&self) -> Reach {
+            self.0
+        }
+        fn compute(&self, _: SectionPos, _: &dyn OldWorld, _: &mut SectionContent) {}
+    }
 
     impl BlockOperation for Nothing {
         fn bounds(&self) -> BlockBox {
@@ -278,6 +328,26 @@ mod tests {
         assert!(plan.is_untouched(outside, at(2, 0)) && !plan.is_untouched(outside, at(3, 0)));
         assert!(plan.holds(outside, at(9, 8)) && !plan.holds(outside, at(9, 9)));
         assert!(!plan.holds(ChunkPos::new(4, 1), at(0, 0)));
+    }
+
+    #[test]
+    fn what_lies_between_the_listed_chunks_is_left_out() {
+        for (near, count) in [(0, 1), (1, 9)] {
+            let operation = Operation::Block(Box::new(Apart(Reach::blocks(near))));
+            let plan = Plan::new(&operation, &(-4..=19));
+            let (one, two) = (ChunkPos::new(0, 0), ChunkPos::new(100, 100));
+            assert_eq!((plan.len(), plan.chunk(0), plan.chunk(1)), (2, one, two));
+            assert_eq!(plan.all().count(), 2 * count);
+            let at = |next, written| Position {
+                next,
+                written,
+                ..Position::default()
+            };
+            assert!(plan.holds(one, at(1, 0)) && !plan.holds(one, at(1, 1)));
+            assert!(plan.holds(two, at(2, 1)) && !plan.holds(two, at(2, 2)));
+            assert!(plan.is_untouched(two, at(1, 1)) && !plan.is_untouched(two, at(2, 1)));
+            assert!(!plan.holds(ChunkPos::new(50, 50), at(0, 0)));
+        }
     }
 
     #[test]
