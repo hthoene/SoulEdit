@@ -19,7 +19,7 @@ use crate::settings::FastMode;
 use crate::{Answer, Call, Failure, NewEdit, Outcome, Recording};
 
 /// The world ends this far from its middle along x and z.
-const WORLD_EDGE: i32 = 30_000_000;
+pub const WORLD_EDGE: i32 = 30_000_000;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const MB: u64 = 1 << 20;
@@ -141,6 +141,7 @@ impl Call<'_> {
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),
             outside: region.outside,
             recording: self.recording(region.shape.bounds()),
+            tell: None,
         }))
     }
 }

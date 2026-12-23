@@ -1,18 +1,21 @@
 //! `//sel`: clears the selection or chooses its shape.
 
 use souledit_core::common::shape::{Selection, SelectionKind};
+use souledit_core::mask;
 
+use crate::blocks::BlockMask;
 use crate::common::args::{Optional, Switch, arguments};
 use crate::common::caller::Caller;
 use crate::common::fault::Fault;
 use crate::common::kind::Kind;
 use crate::common::message::{Click, Message, Tone};
 use crate::common::suggest::Offers;
+use crate::session::Selections;
 use crate::{Command, Outcome, SenderKind};
 
 arguments! {
     struct Input {
-        shape: Option<SelectionKind> = Optional(OneShape),
+        shape: Option<Chosen> = Optional(OneShape),
         default: bool = Switch('d'),
     }
 }
@@ -29,12 +32,13 @@ pub const COMMAND: Command = Command {
         let input = Input::read(given)?;
         let world = call.world()?;
         let kind = call.session.change(|session| {
-            let selection = session.selections.of(&world);
-            *selection = match input.shape {
-                Some(kind) => selection.converted(kind),
-                None => Selection::new(selection.kind()),
-            };
-            let kind = selection.kind();
+            if let Some(chosen) = &input.shape {
+                chosen.choose(&mut session.selections, &world);
+            } else {
+                let selection = session.selections.of(&world);
+                *selection = Selection::new(selection.kind());
+            }
+            let kind = session.selections.of(&world).kind();
             if input.default {
                 session.selections.set_default(kind);
             }
@@ -47,9 +51,6 @@ pub const COMMAND: Command = Command {
         if input.default {
             lines.push(Message::new("selection.sel.default").arg(kind.name()));
         }
-        if input.shape == Some(SelectionKind::Fuzzy) {
-            lines.push(Message::new("selection.no-search").tone(Tone::Error));
-        }
         Ok(Outcome::Reply(lines))
     },
 };
@@ -58,16 +59,46 @@ pub const COMMAND: Command = Command {
 #[derive(Clone, Copy, Debug)]
 pub struct OneShape;
 
-impl Kind for OneShape {
-    type Value = SelectionKind;
+/// What stands in front of the mask.
+const FUZZY: &str = "fuzzy=";
 
-    fn parse(&self, text: &str, _: &dyn Caller) -> Result<SelectionKind, Fault> {
-        let (name, mask) = match text.split_once('=') {
-            Some((name, _)) => (name, true),
-            None => (text, false),
-        };
-        SelectionKind::parse(&name.to_ascii_lowercase())
-            .filter(|&kind| !mask || kind == SelectionKind::Fuzzy)
+/// A kind of selections.
+#[derive(Clone, Debug)]
+pub struct Chosen {
+    kind: SelectionKind,
+    /// The mask of a fuzzy one as typed.
+    mask: Option<String>,
+}
+
+impl Chosen {
+    /// Gives the selection of a world this kind.
+    pub fn choose(&self, selections: &mut Selections, world: &str) {
+        if self.kind == SelectionKind::Fuzzy {
+            selections.fuzzy_mask.clone_from(&self.mask);
+        }
+        let selection = selections.of(world);
+        *selection = selection.converted(self.kind);
+    }
+}
+
+impl Kind for OneShape {
+    type Value = Chosen;
+
+    fn parse(&self, text: &str, caller: &dyn Caller) -> Result<Chosen, Fault> {
+        if let Some((name, mask)) = text.split_at_checked(FUZZY.len())
+            && name.eq_ignore_ascii_case(FUZZY)
+        {
+            BlockMask.parse(mask, caller).map_err(|fault| {
+                let place = |at: usize| at.saturating_add(FUZZY.len());
+                Fault::new(place(fault.at.start)..place(fault.at.end), fault.what)
+            })?;
+            return Ok(Chosen {
+                kind: SelectionKind::Fuzzy,
+                mask: Some(mask.to_owned()),
+            });
+        }
+        SelectionKind::parse(&text.to_ascii_lowercase())
+            .map(|kind| Chosen { kind, mask: None })
             .ok_or_else(|| {
                 let lines = SelectionKind::ALL.iter().flat_map(|&kind| {
                     let click = Click::Run(format!("//sel {}", kind.name()));
@@ -78,7 +109,17 @@ impl Kind for OneShape {
             })
     }
 
-    fn suggest(&self, _: &dyn Caller, offers: &mut Offers<'_>) {
+    fn suggest(&self, caller: &dyn Caller, offers: &mut Offers<'_>) {
+        if let Some(typed) = offers.typed.strip_prefix(FUZZY)
+            && let Some(context) = caller.context()
+        {
+            let found = mask::suggest(typed, context);
+            offers.from(FUZZY.len() + found.from);
+            for text in &found.texts {
+                offers.add(text);
+            }
+            return;
+        }
         for kind in SelectionKind::ALL {
             offers.add(kind.name());
         }

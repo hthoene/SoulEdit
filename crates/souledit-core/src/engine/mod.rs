@@ -13,6 +13,7 @@ mod memory;
 mod plan;
 mod recorder;
 mod running;
+mod searching;
 mod sessions;
 mod slice;
 #[cfg(test)]

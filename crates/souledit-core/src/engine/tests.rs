@@ -21,6 +21,8 @@ use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
 use crate::world::{OldWorld, WorldError};
 
+mod search;
+
 const HEIGHTS: RangeInclusive<i32> = 0..=3;
 
 struct Shared(Rc<SimExecutor>);
