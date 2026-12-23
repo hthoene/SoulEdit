@@ -96,18 +96,22 @@ impl Expression {
 
     /// What it reads of the world.
     pub fn reach(&self, space: &Space) -> Reach {
-        if !self.looks.any {
-            return Reach::NONE;
-        }
-        if self.looks.unknown || self.looks.absolute && *space != Space::WORLD {
-            return Reach::blocks(MAX_DISTANCE.unsigned_abs());
-        }
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             reason = "a cast to a smaller number stops at its limits"
         )]
-        Reach::blocks(space.blocks(self.looks.near) as u32)
+        let blocks = if !self.looks.any {
+            0
+        } else if self.looks.unknown || self.looks.absolute && *space != Space::WORLD {
+            MAX_DISTANCE.unsigned_abs()
+        } else {
+            space.blocks(self.looks.near) as u32
+        };
+        Reach {
+            in_order: self.shares,
+            ..Reach::blocks(blocks)
+        }
     }
 
     /// The error of the operation with this number.

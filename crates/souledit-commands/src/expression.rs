@@ -15,12 +15,7 @@ pub struct Formula(pub Variables<'static>);
 
 /// What a player is told about a mistake in an expression.
 pub fn fault(error: ExprError) -> Fault {
-    let text = error.kind.text();
-    let what = text
-        .args
-        .into_iter()
-        .fold(Message::new(text.key), Message::arg);
-    Fault::new(error.at, what)
+    Fault::new(error.at, error.kind.text().into())
 }
 
 impl Kind for Formula {

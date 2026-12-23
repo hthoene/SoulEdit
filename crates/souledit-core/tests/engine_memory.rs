@@ -54,6 +54,7 @@ fn allocations(rows: i32) -> usize {
                 shape: Arc::new(bounds),
                 mask: None,
                 pattern: Box::new(Single(state(to))),
+                shared: Arc::default(),
             })),
             limit: None,
             recorder: None,

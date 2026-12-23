@@ -1,5 +1,7 @@
 //! `//set`: puts a pattern on the whole region.
 
+use std::sync::Arc;
+
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
 
@@ -27,6 +29,7 @@ pub const COMMAND: Command = Command {
             shape: region.shape.clone(),
             mask: None,
             pattern: Input::read(given)?.pattern,
+            shared: Arc::clone(&call.context()?.shared),
         };
         call.edit(region, Operation::Block(Box::new(fill)))
     },

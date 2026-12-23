@@ -17,8 +17,8 @@ use crate::engine::{
 };
 use crate::mask::{Mask, States};
 use crate::op::{BlockOperation, ColumnOperation, Fill, Operation, Reach};
-use crate::pattern::Single;
-use crate::sim::{SimClock, SimExecutor, SimWorld, states};
+use crate::pattern::{self, Single};
+use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
 use crate::world::{OldWorld, WorldError};
 
 const HEIGHTS: RangeInclusive<i32> = 0..=3;
@@ -146,6 +146,7 @@ fn fill(area: BlockBox, from: Option<&str>, to: &str) -> Operation {
         shape: Arc::new(area),
         mask,
         pattern: Box::new(Single(id(to))),
+        shared: Arc::default(),
     }))
 }
 
@@ -663,6 +664,124 @@ fn the_recorder_knows_the_true_old_content_before_the_world_changes() {
     assert!(corrected > 0);
 }
 
+/// Puts the blocks that a formula gives.
+fn formula(area: BlockBox, text: &str) -> Operation {
+    let context = landscape(1).1;
+    Operation::Block(Box::new(Fill {
+        shape: Arc::new(area),
+        mask: None,
+        pattern: pattern::parse(text, &context).unwrap(),
+        shared: context.shared,
+    }))
+}
+
+#[test]
+fn a_formula_that_fails_ends_the_edit_and_nothing_of_it_is_written() {
+    // 3 is dirt. The rows run along z, so the last ones fail.
+    let bounds = area([0, 0, 0], [799, 15, 79]);
+    for (workers, text) in [
+        (1, "=x<600?3:megabuf(-1)"),
+        (8, "=x<600?3:megabuf(-1)"),
+        (8, "=x<600?3:gmegabuf(-1)"),
+    ] {
+        let mut sim = Sim::new(workers, 1);
+        let log = recorded(&mut sim, formula(bounds, text), usize::MAX);
+        let summary = sim.finish().remove(0).summary;
+        let End::Failed(Failure::Formula(failure)) = &summary.end else {
+            panic!("{summary:?}");
+        };
+        assert_eq!(failure.text, text[1..]);
+        assert!(summary.changed > 100_000);
+        // The chunk of the first failure lies at 592 to 607.
+        let before = area([0, 0, 0], [591, 15, 79]);
+        assert_eq!(
+            count(&sim.world, before, id("dirt")) as u64,
+            summary.changed
+        );
+        assert_eq!(
+            count(&sim.world, bounds, id("dirt")) as u64,
+            summary.changed
+        );
+        let log = log.lock().unwrap();
+        assert_eq!(log.finished.as_ref(), Some(&summary));
+        for at in blocks(before).filter(|&at| sim.world.state(at) == Some(id("dirt"))) {
+            assert_eq!(log.old.get(&at), Some(&id("stone")));
+        }
+    }
+}
+
+#[test]
+fn a_failure_behind_the_limit_does_not_count() {
+    let mut sim = Sim::new(1, 1);
+    sim.engine.submit(Edit {
+        session: SessionId(1),
+        urgency: Urgency::Bulk,
+        operation: formula(area([0, 0, 0], [399, 63, 15]), "=x<64?3:megabuf(-1)"),
+        limit: Some(1000),
+        recorder: None,
+    });
+    // The first tick computes chunks before and behind the failure; the first one has enough.
+    let summary = sim.finish().remove(0).summary;
+    assert_eq!((summary.end, summary.changed), (End::LimitReached, 1000));
+}
+
+/// Every job on a thread of its own.
+struct Threads(SimClock);
+
+impl Executor for Threads {
+    const PIECE: Piece = Piece::Column;
+    fn workers(&self) -> usize {
+        8
+    }
+    fn run(&self, _: Urgency, job: impl FnOnce() + Send + 'static) {
+        std::thread::spawn(job);
+    }
+    fn now_ns(&self) -> u64 {
+        self.0.now_ns()
+    }
+}
+
+#[test]
+fn shared_memory_gives_the_same_blocks_for_any_workers() {
+    let bounds = area([-9, 3, -9], [90, 50, 90]);
+    // Counts the blocks. A section has not a multiple of 3, so the order of the sections shows.
+    let text = "=gmegabuf(0,gmegabuf(0)+1)%3<1?3:1";
+    let dirt = |world: &SimWorld| -> Vec<_> {
+        let dirt = Some(id("dirt"));
+        blocks(bounds).map(|at| world.state(at) == dirt).collect()
+    };
+    let run = |workers, seed| {
+        let mut sim = Sim::new(workers, seed);
+        sim.submit(1, Urgency::Bulk, formula(bounds, text));
+        assert_eq!(sim.finish()[0].summary.end, End::Done);
+        dirt(&sim.world)
+    };
+    let one = run(1, 0);
+    assert_eq!(
+        one.iter().filter(|&&dirt| dirt).count() as u64,
+        bounds.volume() / 3
+    );
+    assert!((1..5).all(|seed| run(8, seed) == one));
+
+    let clock = SimClock::default();
+    let mut world = SimWorld::new(HEIGHTS, id("stone"), clock.clone());
+    let memory = Arc::new(Memory::new(256 << 20));
+    let mut engine = Engine::new(Threads(clock), memory, Settings::default());
+    engine.submit(Edit {
+        session: SessionId(1),
+        urgency: Urgency::Bulk,
+        operation: formula(bounds, text),
+        limit: None,
+        recorder: None,
+    });
+    while !engine.is_idle() {
+        engine.slice(&mut world, 30_000_000);
+        std::thread::yield_now();
+    }
+    let same = dirt(&world) == one;
+    assert!(same, "real threads give other blocks");
+}
+
 #[test]
 fn nothing_is_written_that_could_not_be_recorded() {
     let mut sim = Sim::new(4, 1);
@@ -714,6 +833,7 @@ fn peak(length: i32, bytes: usize) -> usize {
         shape: Arc::new(bounds),
         mask: Some(Box::new(Wide(States::new(mask, &STATES)))),
         pattern: Box::new(Single(id("dirt"))),
+        shared: Arc::default(),
     };
     sim.submit(1, Urgency::Bulk, Operation::Block(Box::new(operation)));
     let mut most = 0;
