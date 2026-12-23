@@ -13,7 +13,7 @@ use soulkit::command::{help, suggest::Suggestions};
 use soulkit_server::register::{Runs, Source};
 use soulkit_server::sdk::abi::{events::interact, face, hand};
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{Concurrent, event, scheduler, server};
+use soulkit_server::sdk::{Concurrent, event, info, scheduler, server};
 
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Place, Server, Shared};
@@ -33,6 +33,9 @@ impl Runs<souledit_commands::SoulEdit, Handler> for Commands {
     ) -> Result<()> {
         let (shared, sender) = (&self.0, source.sender);
         let server = Server::new(Arc::clone(shared), sender, ctx);
+        if shared.state.settings().log.commands {
+            info!("{}: {} {line}", server.sender_name(), command.typed());
+        }
         let outcome = run(command, line, sender, &shared.state, &server);
         carry_out(&server, outcome)?;
         let slot = shared.state.sessions.get(sender);

@@ -115,7 +115,7 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 - An edit is computed off the tick and applied in slices within a time budget per tick. The command returns at once; the result message comes when the edit is done.
 - Edits of one session run one after another in the order given. `//undo` directly after a large `//set` waits its turn and then takes that edit back.
 - Edits of different sessions run at the same time, unless their areas overlap; then the later one waits, but only for the chunk columns the earlier one is working on. A brush does not wait for a larger edit: in each chunk column it counts as made before or after it, depending on how far that edit is there.
-- From two seconds on, the player sees the progress in the action bar (percentage, blocks per second, waiting edits).
+- From two seconds on (`progress.after-seconds`; `progress.show = false` switches it off), the player sees the progress in the action bar (percentage, blocks per second, waiting edits).
 - `//cancel` stops the running edit and drops the waiting ones. What was already written stays and is one normal history entry, so `//undo` cleans it up.
 - Log out: running edits finish. Server stop: the edit stops at a slice boundary, its history entry is completed first. Crash: the history on disk is written before the world changes, so the part already applied can be undone after the start.
 
@@ -140,6 +140,7 @@ These apply to every edit; entries only name what differs.
 | Console and a `player` command | Error: needs a player in the game. |
 | Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. Their history has the limits of `limits.default` and ends with the next start of the server. |
 | Permission missing | The command does not appear in suggestions and answers as unknown to that player. |
+| Permission named in `permissions.off` | Nobody has it, neither operators nor the console nor command blocks. `souledit.<area>.*` takes all below. |
 
 ### 2.9 Limits
 
@@ -496,7 +497,7 @@ Table of block kinds with number and percentage, most frequent first, then by na
 
 > **`//drawsel [on|off]`** · `souledit.selection.draw` · common · player · no undo
 
-Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points.
+Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points. `[outline]` names the blocks it is made of and the width of its lines.
 
 Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; not generated chunks count as empty and are named in the message.
 
@@ -536,7 +537,7 @@ Sets the middle of the bounding box: one block per axis of odd length, two per a
 
 > **`//naturalize`** · `souledit.region.naturalize` · common · world · undo
 
-In each column, counted from the uppermost block of natural ground (by default the tags `#dirt`, `#grass_blocks` and `#base_stone_overworld`; `naturalize.ground` takes blocks and `#tags`): the first becomes `grass_block`, the next three `dirt`, all deeper ones `stone`. Other blocks (ores, planks, plants) stay and count as depth, without starting anew. Water or solid blocks directly on top give `dirt` instead of `grass_block`.
+In each column, counted from the uppermost block of natural ground (by default the tags `#dirt`, `#grass_blocks` and `#base_stone_overworld`; `naturalize.ground` takes blocks and `#tags`): the first becomes `grass_block`, the next three `dirt`, all deeper ones `stone`. Other blocks (ores, planks, plants) stay and count as depth, without starting anew. `naturalize.top`, `soil`, `soil-depth` and `stone` choose other blocks and more or fewer layers. Water or solid blocks directly on top give `dirt` instead of `grass_block`.
 
 > **`//smooth [iterations=1] [mask]`** · `souledit.region.smooth` · core · world · undo
 
@@ -584,7 +585,7 @@ In each column of the region, with a chance of `density` percent (0 to 100, deci
 
 > **`//flora [density=10]`** · `souledit.region.flora` · common · world · undo
 
-As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#small_flowers` on grass; cactus and dead bushes on sand; fungi, roots and nether sprouts on nylium. No wither roses. A cactus only grows where it could stand.
+As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#small_flowers` on grass; cactus and dead bushes on sand; fungi, roots and nether sprouts on nylium. No wither roses (`plants.left-out`). A cactus only grows where it could stand.
 
 > **`//fall [pattern=air] [-m]`** · `souledit.region.fall` · rare · world · undo
 
@@ -712,7 +713,7 @@ As `//forest` in a square of `size` blocks to each side of the placement positio
 
 > **`/pumpkins [size=10]`** · `souledit.generation.pumpkins` · rare · world · undo
 
-Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around. They replace air, short grass and ferns.
+Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around. They replace air, short grass and ferns. `plants.pumpkin-density` is that share, `plants.height` how far above and below the position it looks for ground, also for `/forestgen`.
 
 > **`//ore <mask> <pattern> <size> <frequency> <rarity> <minY> <maxY>`** · `souledit.generation.ore` · rare · world · undo
 
@@ -841,7 +842,7 @@ Bound as brushes (11.1), to the kind of item in the hand. All `player`; those th
 | `/tool info` | `souledit.tool.info` | block with states, position, light here and above, biome, block entity (with `souledit.nbt` its data) | nothing | common |
 | `/tool none` (`unbind`) | none | removes the binding; for the wand items until the next `//wand` or `/tool selwand` | | core |
 
-`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker` and `info` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message. The right to a tool is asked at every click.
+`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker` and `info` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message (`tools.deltree-range`, `tools.deltree-max-blocks`). The right to a tool is asked at every click.
 
 One click does one thing, the first that applies: the bound tool or brush, the selection wand, the navigation wand, the super pickaxe.
 
@@ -983,7 +984,7 @@ Goes straight up, at most to right above the highest block of the world, then ho
 
 > **`/thru`** · `souledit.navigation.thru` · common
 
-Goes through the wall in view to the first free place behind it, through at most `navigation.max-wall` (6) blocks; the wall may begin as far away. Keeps the height, or uses the nearest ground within two blocks below. Nothing in the way or too thick: message.
+Goes through the wall in view to the first free place behind it, through at most `navigation.max-wall` (6) blocks; the wall may begin as far away. Keeps the height, or uses the nearest ground within two blocks below (`navigation.max-drop`). Nothing in the way or too thick: message.
 
 > **`/jumpto [world,x,y,z]`** (`/j`) · `souledit.navigation.jumpto` · common
 
@@ -1053,7 +1054,7 @@ Section 2.7. With `souledit.cancel.others`, `//cancel <player>`.
 
 > **`//confirm`** · `souledit.confirm` · common · any · no undo
 
-Runs the command that waits for confirmation, for 30 seconds. Waiting are `/delchunks` and, if `confirm.blocks` is set (default off), edits above that size.
+Runs the command that waits for confirmation, for 30 seconds (`confirm.seconds`). Waiting are `/delchunks` and, if `confirm.blocks` is set (default 0, off), edits that cover more blocks than that.
 
 > **`//world [world]`** · `souledit.world` · common · any · no undo
 
@@ -1069,7 +1070,9 @@ Lists the named patterns or masks with arguments and an example.
 
 > **`/souledit <help|version|reload|status>`** (`/se`, `/worldedit`, `/we`, `/fawe`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
 
-`version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+`version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+
+**`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is. With `log.commands = true` the server's log names every command with its sender.
 
 ## 19. What the engine has to provide
 
@@ -1150,6 +1153,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Mistakes show the typed line with the faulty place marked** (2.10), in the colours the game uses for that. WorldEdit names the argument in yellow and gold instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
 | **One colour for all titles of results and one for those of the help** (2.10), the line beside them as long as the English text needs. Lines about colours in WorldEdit that fit no kind, such as the gray titles of `/we version`, follow the kind. | Colours are settings by kind of message; only the server knows the length in the player's language. |
 | **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. | Many clicks would push everything else out of the chat. |
+| **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
+| **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 
 **Where the public documentation contradicts itself or says nothing,** we chose:

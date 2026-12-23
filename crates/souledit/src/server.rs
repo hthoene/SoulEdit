@@ -6,9 +6,10 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 
+use souledit_commands::blocks::narrow;
 use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
-use souledit_commands::session::{History, Sender, Slot};
+use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::{
     ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Recording, Registry, SoulEdit, State, Tables,
     Tell, edit,
@@ -454,7 +455,11 @@ impl<P: Place> Server<P> {
     }
 
     fn show_progress(&self, progress: &Progress, waiting: usize) {
-        self.hint(&edit::progress(progress, waiting));
+        let settings = &self.shared.state.settings().progress;
+        let from_ns = u64::from(settings.after_seconds) * 1_000_000_000;
+        if settings.show && progress.running_ns >= from_ns {
+            self.hint(&edit::progress(progress, waiting));
+        }
     }
 
     /// Shows a player a line above the hotbar.
@@ -475,6 +480,17 @@ impl<P: Place> Server<P> {
         Who::new(self.sender, self.place.owner())
     }
 
+    /// Who it is, for the log.
+    pub fn sender_name(&self) -> String {
+        let id = match self.sender {
+            Sender::Console => return "Console".to_owned(),
+            Sender::Block(_, at) => return format!("Command block at {at:?}"),
+            Sender::Player(id) | Sender::Entity(id) => id,
+        };
+        let player = who::online().into_iter().find(|player| player.id == id);
+        player.map_or_else(|| format!("{id:032x}"), |player| player.name)
+    }
+
     fn player(&self) -> Option<Player> {
         self.who().player()
     }
@@ -486,7 +502,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     }
 
     fn may(&self, node: &str) -> bool {
-        self.who().may(node)
+        !self.shared.state.settings().permissions.is_off(node) && self.who().may(node)
     }
 
     fn position(&self) -> Option<BlockPos> {
@@ -519,7 +535,12 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
             let session = self.shared.state.sessions.get(self.sender);
             let world = session.with(|session| session.world.clone());
             let world = world.or_else(|| self.world()).unwrap_or_default();
-            Some(session.with(|session| session.context(tables, &world, self.seed)))
+            let context = |session: &Session| session.context(tables, &world, self.seed);
+            let mut context = session.with(context);
+            narrow(&mut context, &self.shared.state.settings(), |node| {
+                self.may(node)
+            });
+            Some(context)
         })
     }
 

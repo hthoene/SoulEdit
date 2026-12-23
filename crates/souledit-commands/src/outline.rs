@@ -4,13 +4,13 @@
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::{Line, Selection};
 
+use crate::settings::Outline;
+
 /// Marks shown at most, whatever the selection is. Each is an entity on the client.
 pub const MAX_MARKS: usize = 400;
 
 /// Points marked at most.
 const MAX_POINTS: usize = 64;
-/// Width of a bar in blocks.
-const BAR_WIDTH: f32 = 0.06;
 /// Width of the cube around a marked block, a little more than the block.
 const CUBE_WIDTH: f32 = 1.04;
 
@@ -27,11 +27,11 @@ pub enum Mark {
 
 /// How to show a mark: a block that is stretched, turned and moved.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pose {
+pub struct Pose<'a> {
     /// Where it is centred.
     pub at: [f64; 3],
     /// The block.
-    pub block: &'static str,
+    pub block: &'a str,
     /// Its size along x, y and z before it is turned.
     pub scale: [f32; 3],
     /// How it is turned, as a quaternion (x, y, z, w).
@@ -101,16 +101,16 @@ fn visible(line: Line, eye: [f64; 3], reach: f64) -> Option<Line> {
 
 impl Mark {
     /// How to show it.
-    pub fn pose(&self) -> Pose {
+    pub fn pose<'a>(&self, settings: &'a Outline) -> Pose<'a> {
         match self {
-            Self::Bar(line) => bar(line),
-            Self::First(at) => cube(*at, "minecraft:lime_stained_glass"),
-            Self::Further(at) => cube(*at, "minecraft:light_blue_stained_glass"),
+            Self::Bar(line) => bar(line, settings),
+            Self::First(at) => cube(*at, &settings.first_block),
+            Self::Further(at) => cube(*at, &settings.point_block),
         }
     }
 }
 
-fn cube(at: BlockPos, block: &'static str) -> Pose {
+fn cube(at: BlockPos, block: &str) -> Pose<'_> {
     Pose {
         at: [at.x, at.y, at.z].map(|n| f64::from(n) + 0.5),
         block,
@@ -124,7 +124,8 @@ fn cube(at: BlockPos, block: &'static str) -> Pose {
     clippy::cast_possible_truncation,
     reason = "lengths and directions need no more digits"
 )]
-fn bar(line: &Line) -> Pose {
+fn bar<'a>(line: &Line, settings: &'a Outline) -> Pose<'a> {
+    let width = settings.line_width as f32;
     let way: [f64; 3] = std::array::from_fn(|i| line.to[i] - line.from[i]);
     let length = way.iter().map(|n| n * n).sum::<f64>().sqrt();
     // The bar lies along x and is turned the shortest way. Both ends look alike, so it never has
@@ -134,10 +135,10 @@ fn bar(line: &Line) -> Pose {
     let w = 1.0 + x;
     let norm = (w * w + y * y + z * z).sqrt();
     let rotation = [0.0, -z / norm, y / norm, w / norm].map(|n| n as f32);
-    let scale = [length as f32 + BAR_WIDTH, BAR_WIDTH, BAR_WIDTH];
+    let scale = [length as f32 + width, width, width];
     Pose {
         at: std::array::from_fn(|i| f64::midpoint(line.from[i], line.to[i])),
-        block: "minecraft:red_concrete",
+        block: &settings.line_block,
         scale,
         rotation,
         corner: turned(scale.map(|n| -n / 2.0), rotation),
@@ -232,7 +233,8 @@ mod tests {
         ];
         for to in ends {
             let line = Line { from: [0.0; 3], to };
-            let pose = bar(&line);
+            let settings = Outline::default();
+            let pose = bar(&line, &settings);
             // Both ends of the middle axis of the turned bar.
             for (x, end) in [(0.0, -1.0), (1.0, 1.0)] {
                 let inside = [x, 0.5, 0.5];

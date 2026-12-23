@@ -312,7 +312,12 @@ pub enum Failure {
     /// Something is wrong; the player is told what.
     Wrong(command::Failure),
     /// The player has to confirm it first; the message says why.
-    Confirm(Message),
+    Confirm {
+        /// What is about to happen.
+        why: Message,
+        /// How long it waits, in seconds.
+        seconds: u32,
+    },
     /// Another command shall run instead, which the player has confirmed.
     Confirmed(&'static Command, String),
 }

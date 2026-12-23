@@ -219,6 +219,14 @@ impl Call<'_> {
     /// Orders an edit, if not too many wait already.
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
         self.may_wait(self.sender)?;
+        let (volume, asks_from) = (region.shape.bounds().volume(), self.settings.confirm.blocks);
+        // Command blocks have nobody who could answer.
+        if asks_from > 0
+            && volume > asks_from
+            && matches!(self.sender, Sender::Console | Sender::Player(_))
+        {
+            self.confirm(|| Message::new("common.edit.confirm").arg(grouped(volume)))?;
+        }
         Ok(Outcome::Edit(self.new_edit(region, operation)))
     }
 

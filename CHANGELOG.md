@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New settings reach an existing `config.toml`: SoulEdit adds them at the start with explanation and default. Your values, comments and order stay.
+- Many more settings: blocks nobody may use (`blocks.disallowed`, `souledit.anyblock` allows them), permissions nobody has (`permissions.off`), commands in the log (`log.commands`), the look of the outline, the layers of `//naturalize`, when progress is shown, how long `//confirm` waits and from how many blocks on an edit asks for it, and the limits of `/tool deltree`, `/tool info`, `/thru`, `/forestgen`, `/pumpkins`, `//flora` and of waiting clicks.
+- Data of block entities in patterns, such as `chest{Items:[]}`, needs the permission `souledit.nbt`.
 - `/souledit version` shows version, build and server, `/souledit status` what the plugin is doing, `/souledit reload` reads settings and texts again.
 - `//help` lists the commands and explains each one; `/searchitem` finds blocks and items.
 - `//wand` gives the selection wand; `//pos1`, `//pos2`, `//pos`, `//hpos1`, `//hpos2` and `//chunk` select without it. `/toggleeditwand` switches the wand off and on.

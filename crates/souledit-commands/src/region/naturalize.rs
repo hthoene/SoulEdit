@@ -20,9 +20,10 @@ pub const COMMAND: Command =
                 Message::new("region.naturalize.unknown-ground").arg(name.as_str())
             })?);
         }
-        let state = |name| {
+        let settings = &call.settings.naturalize;
+        let state = |name: &str| {
             let state = table.find(name).map(|id| table.block(id).default_state());
-            state.ok_or_else(|| Message::new("common.starting"))
+            state.ok_or_else(|| Message::new("common.config.unknown-block").arg(name))
         };
         let mut covering = table.with_fact(Fact::Solid).clone();
         covering.unite(table.with_fact(Fact::Liquid));
@@ -30,9 +31,10 @@ pub const COMMAND: Command =
             shape: Arc::clone(&region.shape),
             ground,
             covering,
-            grass: state("minecraft:grass_block")?,
-            soil: state("minecraft:dirt")?,
-            stone: state("minecraft:stone")?,
+            grass: state(&settings.top)?,
+            soil: state(&settings.soil)?,
+            soil_depth: settings.soil_depth.cast_signed(),
+            stone: state(&settings.stone)?,
         };
         call.edit(region, Operation::Column(Box::new(naturalize)))
     })

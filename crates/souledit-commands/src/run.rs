@@ -13,9 +13,6 @@ use crate::session::{Slot, Waiting};
 use crate::settings::Settings;
 use crate::{Command, Failure, Host, Outcome, Reader, SoulEdit, State};
 
-/// How long a command waits for `//confirm`.
-const CONFIRM_MS: u64 = 30_000;
-
 /// What a command gets besides its arguments.
 #[derive(Clone)]
 pub struct Call<'a> {
@@ -111,7 +108,10 @@ impl<'a> Call<'a> {
         if self.confirmed {
             Ok(())
         } else {
-            Err(Failure::Confirm(why()))
+            Err(Failure::Confirm {
+                why: why(),
+                seconds: self.settings.confirm.seconds,
+            })
         }
     }
 }
@@ -150,13 +150,17 @@ pub(crate) fn prepare<'a>(
     state: &'a Arc<State>,
     host: &'a dyn Host,
 ) -> Result<Call<'a>, Failure> {
+    let settings = state.settings();
     match sender {
+        _ if settings.permissions.is_off(command.permission) => {
+            return Err(Message::new("common.unknown-command").into());
+        }
         Sender::Console | Sender::Player(_)
             if !command.asks_itself && !host.may(command.permission) =>
         {
             return Err(Message::new("common.unknown-command").into());
         }
-        Sender::Block(..) | Sender::Entity(_) if !state.settings().senders.command_blocks => {
+        Sender::Block(..) | Sender::Entity(_) if !settings.senders.command_blocks => {
             return Err(Message::new("common.no-command-blocks").into());
         }
         _ => {}
@@ -179,11 +183,11 @@ fn attempt(
     call.confirmed = confirmed;
     let mut reader = Reader::new(command.params, line, host)?;
     let answer = (command.run)(&mut reader, &call);
-    if let Err(Failure::Confirm(_)) = &answer {
+    if let Err(Failure::Confirm { seconds, .. }) = &answer {
         let waiting = Waiting {
             command,
             line: line.to_owned(),
-            until_ms: host.now_ms().saturating_add(CONFIRM_MS),
+            until_ms: host.now_ms().saturating_add(u64::from(*seconds) * 1_000),
         };
         call.session
             .change(|session| session.waiting = Some(waiting));
@@ -194,15 +198,13 @@ fn attempt(
 pub(crate) fn explain(command: &Command, line: &str, failure: Failure) -> Outcome {
     let lines = match failure {
         Failure::Wrong(failure) => command::run::explain(command, line, &failure),
-        Failure::Confirm(why) => {
+        Failure::Confirm { why, seconds } => {
             let click = Message::text("//confirm")
                 .tone(Tone::Command)
                 .click(Click::Run("//confirm".to_owned()));
             vec![
                 why.tone(Tone::Error),
-                Message::new("common.confirm")
-                    .arg(click)
-                    .arg(CONFIRM_MS / 1000),
+                Message::new("common.confirm").arg(click).arg(seconds),
             ]
         }
         // Only `//confirm` says so, and what it has confirmed is never `//confirm`.
@@ -260,7 +262,7 @@ mod tests {
         );
 
         server.run(&DELETE, "4");
-        server.now_ms += CONFIRM_MS + 1;
+        server.now_ms += 30_001;
         assert_eq!(
             server.type_line("//confirm"),
             ["Nothing waits for confirmation."]
@@ -269,6 +271,58 @@ mod tests {
         server.run(&DELETE, "5");
         server.denied.push("souledit.delete");
         assert_eq!(server.type_line("//confirm"), ["Unknown command."]);
+    }
+
+    #[test]
+    fn a_permission_can_be_taken_from_everybody() {
+        let mut server = Server::new("permissions-off");
+        assert_ne!(server.type_line("//size"), ["Unknown command."]);
+        server.configure(
+            "permissions.off = ['souledit.selection.*', 'souledit.version']\n\
+             senders.command-blocks = true",
+        );
+        assert_eq!(server.type_line("//size"), ["Unknown command."]);
+        let version = server.type_line("//help /souledit version");
+        assert_eq!(version, ["Unknown command."]);
+        server.sender = Sender::Block(0, [1, 2, 3]);
+        assert_eq!(server.type_line("/souledit version"), ["Unknown command."]);
+        server.sender = Sender::Player(1);
+        server.write(
+            "config.toml",
+            "permissions.off = ['souledit.*x', 'worldedit.wand']",
+        );
+        assert_eq!(server.type_line("/souledit reload").len(), 2);
+    }
+
+    #[test]
+    fn some_blocks_and_their_data_need_a_permission() {
+        let is_edited = |denied: &'static str, pattern: &str| {
+            let mut server = Server::new("disallowed");
+            server.configure("blocks.disallowed = ['dirt']");
+            server.denied.push(denied);
+            server.type_line(&format!("//sphere {pattern} 1"));
+            !server.edits.take().is_empty()
+        };
+        let (any_block, data) = ("souledit.anyblock", "souledit.nbt");
+        assert!(is_edited(data, "dirt") && is_edited(any_block, "stone"));
+        assert!(!is_edited(any_block, "dirt") && !is_edited(any_block, "5%stone,dirt"));
+        assert!(is_edited(any_block, "chest{a:1}") && !is_edited(data, "chest{a:1}"));
+    }
+
+    #[test]
+    fn a_large_edit_asks_if_the_settings_say_so() {
+        let server = Server::new("confirm-blocks");
+        server.configure("confirm = { blocks = 200, seconds = 7 }");
+        server.type_line("//sphere stone 2");
+        assert_eq!(server.edits.borrow().len(), 1);
+        let told = server.type_line("//sphere stone 5");
+        assert!(
+            told[0].contains("1,331") && told[1].contains('7'),
+            "{told:?}"
+        );
+        assert_eq!(server.edits.borrow().len(), 1);
+        server.type_line("//confirm");
+        assert_eq!(server.edits.borrow().len(), 2);
     }
 
     #[test]

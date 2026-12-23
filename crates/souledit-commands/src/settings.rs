@@ -1,7 +1,7 @@
 //! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
 //! and the defaults come from that.
 
-use soulkit::config::{Choice, Id, List, Rule, Switch, Value, Whole};
+use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Value, Whole};
 use soulkit::message::Message;
 use soulkit::settings;
 
@@ -45,6 +45,11 @@ settings! {
     /// line; nothing changes until the file is right.
     pub struct Settings {
         commands: Commands,
+        permissions: Permissions,
+        log: Log,
+        confirm: Confirm,
+        progress: Progress,
+        blocks: Blocks,
         senders: Senders,
         colors: Colors,
         session: Session,
@@ -56,6 +61,7 @@ settings! {
         clipboard: Clipboard,
         wand: Wand,
         selection: Selecting,
+        outline: Outline,
         trace: Trace,
         brush: Brushes,
         butcher: Butcher,
@@ -63,6 +69,7 @@ settings! {
         superpickaxe: SuperPickaxe,
         navigation: Navigation,
         naturalize: Naturalizing,
+        plants: Plants,
         ores: OreTable,
         limits: LimitGroups,
     }
@@ -74,6 +81,58 @@ settings! {
         /// the tools without /tool, such as /tree. A name another plugin has already taken stays with it.
         /// Takes effect after a restart.
         familiar_names: bool = true => Switch,
+    }
+}
+
+settings! {
+    pub struct Permissions {
+        /// Permissions nobody has, not even operators, the console and command blocks. Whoever types a
+        /// command that needs one is told that there is none, and the help leaves it out. With .* at the end
+        /// also all below: ["souledit.selection.draw", "souledit.brush.*"].
+        off: Vec<String> = Vec::new() => List(Node, 1_000),
+    }
+}
+
+impl Permissions {
+    /// Whether nobody has a permission.
+    pub fn is_off(&self, node: &str) -> bool {
+        self.off.iter().any(|off| match off.strip_suffix('*') {
+            Some(above) => node.starts_with(above),
+            None => node == off,
+        })
+    }
+}
+
+settings! {
+    pub struct Log {
+        /// Whether the server's log names every command of SoulEdit with who typed it.
+        commands: bool = false => Switch,
+    }
+}
+
+settings! {
+    pub struct Confirm {
+        /// Seconds within which //confirm has to follow a command that asks for it.
+        seconds: u32 = 30 => Whole(1, 3_600),
+        /// Edits that cover more blocks than this ask for it. 0 means that none does.
+        blocks: u64 = 0 => Whole(0, 1_000_000_000_000),
+    }
+}
+
+settings! {
+    pub struct Progress {
+        /// Whether players see above the hotbar how far a long edit is.
+        show: bool = true => Switch,
+        /// Seconds an edit has to run before they do.
+        after_seconds: u32 = 2 => Whole(0, 3_600),
+    }
+}
+
+settings! {
+    pub struct Blocks {
+        /// Blocks that nobody without the permission souledit.anyblock may use in a pattern, such as
+        /// ["bedrock", "#minecraft:beds"]. With # in front they are tags of the game.
+        disallowed: Vec<String> = Vec::new() => List(BlockOrTag, 10_000),
     }
 }
 
@@ -175,6 +234,20 @@ settings! {
 }
 
 settings! {
+    pub struct Outline {
+        /// The block the lines of //drawsel are made of. Changes of this section show with the next change
+        /// of the selection.
+        line_block: String = "minecraft:red_concrete".to_owned() => Id,
+        /// The block around the first point.
+        first_block: String = "minecraft:lime_stained_glass".to_owned() => Id,
+        /// The block around all other points.
+        point_block: String = "minecraft:light_blue_stained_glass".to_owned() => Id,
+        /// How thick the lines are, in blocks.
+        line_width: f64 = 0.06 => Decimal(0.01, 1.0),
+    }
+}
+
+settings! {
     pub struct Trace {
         /// How many blocks away a block may be that a player looks at, for commands such as //hpos1.
         max_range: u32 = 300 => Whole(1, 1000),
@@ -185,6 +258,9 @@ settings! {
     pub struct Brushes {
         /// Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush.
         allow_blocks: bool = true => Switch,
+        /// How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do
+        /// nothing. max-waiting of the limits holds too.
+        max_waiting: u32 = 10 => Whole(1, 1_000),
     }
 }
 
@@ -200,6 +276,12 @@ settings! {
         /// The blocks that /tool cycler works on, such as ["oak_stairs", "lever"]. With an empty list it
         /// works on all. The permission souledit.tool.cycler.any has the same effect for a single player.
         cycler_blocks: Vec<String> = Vec::new() => List(Id, 10_000),
+        /// How many blocks a tree may have that /tool deltree removes. A larger one stays.
+        deltree_max_blocks: u32 = 10_000 => Whole(1, 100_000),
+        /// How far from the clicked block, in each direction, it looks for the tree.
+        deltree_range: u32 = 64 => Whole(1, 128),
+        /// How many characters of a block's data /tool info shows.
+        info_max_length: u32 = 1_000 => Whole(0, 10_000),
     }
 }
 
@@ -218,6 +300,8 @@ settings! {
     pub struct Navigation {
         /// How thick a wall may be that /thru goes through, and how far away it may begin.
         max_wall: u32 = 6 => Whole(1, 64),
+        /// How many blocks lower than before the ground behind the wall may be.
+        max_drop: u32 = 2 => Whole(0, 64),
         /// What keeps players up after /ceil and /up: "glass" puts a block of glass below their feet,
         /// "flight" lets them fly, if they may; for others it is glass too.
         hold: Hold = Hold::Glass => HOLDS,
@@ -230,6 +314,51 @@ settings! {
         /// front the tags of the game.
         ground: Vec<String> = ["#minecraft:dirt", "#minecraft:grass_blocks", "#minecraft:base_stone_overworld"]
             .map(str::to_owned).into() => List(BlockOrTag, 100),
+        /// The block on top.
+        top: String = "minecraft:grass_block".to_owned() => Id,
+        /// The block below it.
+        soil: String = "minecraft:dirt".to_owned() => Id,
+        /// How many layers of that there are.
+        soil_depth: u32 = 3 => Whole(0, 64),
+        /// The block of all deeper layers.
+        stone: String = "minecraft:stone".to_owned() => Id,
+    }
+}
+
+settings! {
+    pub struct Plants {
+        /// How many blocks above and below you /forestgen and /pumpkins look for ground.
+        height: u32 = 10 => Whole(1, 256),
+        /// In how many percent of the columns with grass /pumpkins starts a patch.
+        pumpkin_density: f64 = 2.0 => Decimal(0.0, 100.0),
+        /// Flowers that //flora does not plant.
+        left_out: Vec<String> = vec!["minecraft:wither_rose".to_owned()] => List(Id, 1_000),
+    }
+}
+
+/// A permission of the plugin, or all below one with `.*` at the end.
+#[derive(Clone, Copy, Debug)]
+struct Node;
+
+impl Rule for Node {
+    type Value = String;
+
+    fn read(&self, value: &Value<'_>) -> Result<String, Message> {
+        let text = value.as_str().unwrap_or_default();
+        let node = text.strip_suffix(".*").unwrap_or(text);
+        let is_valid = |part: &str| {
+            let is_known =
+                |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b);
+            !part.is_empty() && part.bytes().all(is_known)
+        };
+        let is_ours = text.starts_with("souledit.") && node.split('.').all(is_valid);
+        is_ours
+            .then(|| text.to_owned())
+            .ok_or_else(|| Message::new("common.config.not-permission"))
+    }
+
+    fn write(&self, value: &String) -> String {
+        format!("\"{value}\"")
     }
 }
 
@@ -273,8 +402,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Forty settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 70);
+        // Sixty-three settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 93);
     }
 
     #[test]

@@ -10,9 +10,6 @@ use crate::common::shape::Shape;
 use crate::common::state::{StateId, StateSet};
 use crate::world::OldWorld;
 
-/// So many layers of soil lie below the highest block.
-const SOIL: i32 = 3;
-
 /// Turns the ground of a shape into grass, soil and stone, by the depth below the highest block
 /// of ground in each column.
 #[derive(Debug)]
@@ -27,6 +24,8 @@ pub struct Naturalize {
     pub grass: StateId,
     /// The blocks below it, and the highest one if it is covered.
     pub soil: StateId,
+    /// How many layers of them there are.
+    pub soil_depth: i32,
     /// All deeper ones.
     pub stone: StateId,
 }
@@ -55,7 +54,7 @@ impl ColumnOperation for Naturalize {
             };
             let mut ground = self.shape.blocks_in(at);
             content.blocks.retain_matching(&mut ground, &self.ground);
-            if at.bounds().max().y < lowest - SOIL {
+            if at.bounds().max().y < lowest - self.soil_depth {
                 section.blocks.fill_set(&ground, self.stone);
                 continue;
             }
@@ -73,7 +72,7 @@ impl ColumnOperation for Naturalize {
                             section.blocks.set(block, self.grass);
                         }
                     }
-                    1..=SOIL => soil.insert(block),
+                    depth if depth <= self.soil_depth => soil.insert(block),
                     _ => stone.insert(block),
                 }
             }

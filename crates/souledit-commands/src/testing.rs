@@ -26,7 +26,9 @@ use soulkit::files::Problem;
 use soulkit::message::Message;
 use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
+use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
+use crate::session::Session;
 use crate::{
     COMMANDS, ChunkFacts, ChunkState, Click, Command, Host, Look, NewEdit, NewReplay, Outcome,
     RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run, taker,
@@ -232,7 +234,8 @@ impl Caller<SoulEdit> for Server {
     }
 
     fn may(&self, node: &str) -> bool {
-        !self.denied.contains(&node)
+        let off = &self.state.settings().permissions;
+        !off.is_off(node) && !self.denied.contains(&node)
     }
 
     fn world(&self) -> Option<String> {
@@ -276,7 +279,10 @@ impl Caller<SoulEdit> for Server {
     fn own(&self) -> &Option<Context> {
         self.context.get_or_init(|| {
             let session = self.state.sessions.get(self.sender);
-            Some(session.with(|session| session.context(&tables(), "minecraft:overworld", 1)))
+            let context = |session: &Session| session.context(&tables(), "minecraft:overworld", 1);
+            let mut context = session.with(context);
+            narrow(&mut context, &self.state.settings(), |node| self.may(node));
+            Some(context)
         })
     }
 }

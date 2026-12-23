@@ -17,11 +17,6 @@ use crate::clipboard::air;
 use crate::trees::tagged;
 use crate::{Outcome, Tell};
 
-/// The most blocks of a tree.
-const MOST: u64 = 10_000;
-/// How far they are looked for on each side.
-const REACH: u32 = 64;
-
 /// What trees and huge mushrooms are made of.
 fn parts(table: &StateTable) -> StateSet {
     let mushrooms = ["red_mushroom_block", "brown_mushroom_block", "mushroom_stem"];
@@ -50,7 +45,7 @@ pub const TOOL: Tool = Tool::new(
     let mut holds = states.with_fact(Fact::Solid).clone();
     holds.subtract(&parts);
     let start = BlockBox::new(clicked.at, clicked.at);
-    let region = call.inside(clicked.world.clone(), Arc::new(start.grown(REACH)))?;
+    let region = call.inside(clicked.world.clone(), Arc::new(start.grown(call.settings.tools.deltree_range)))?;
     let shared = Arc::clone(&clicked.context.shared);
     let pattern = Single(air(states)?);
     let flood = Flood {
@@ -58,7 +53,7 @@ pub const TOOL: Tool = Tool::new(
         within: Arc::clone(&region.shape),
         through: Through::Matching(MaskPlan::states(parts).into_mask(states)),
         steps: Steps::Around,
-        limit: MOST,
+        limit: call.settings.tools.deltree_max_blocks.into(),
         holds_others: true,
         shared: Arc::clone(&shared),
     };

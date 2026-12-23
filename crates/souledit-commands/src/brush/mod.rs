@@ -30,8 +30,6 @@ use crate::{Answer, Call, Command, Failure, Group, NewEdit, Outcome, Param, Read
 /// `/brush …`
 static GROUP: Group = Group::new(&["brush", "br"]);
 
-/// So many clicks wait for the edit of an earlier one; more are dropped.
-const MOST_WAITING: usize = 10;
 /// What a view stops at.
 const TRACE_MASK: &str = "#existing";
 
@@ -193,7 +191,7 @@ pub fn binding(call: &Call<'_>, name: &str) -> Result<Binding, Message> {
 /// Whether so many clicks wait for the edit of an earlier one that more are dropped.
 pub fn is_busy(call: &Call<'_>) -> bool {
     let limit = usize::try_from(call.limits().get(Limit::Waiting)).unwrap_or(usize::MAX);
-    call.host.waiting(call.sender) >= limit.min(MOST_WAITING)
+    call.host.waiting(call.sender) >= limit.min(call.settings.brush.max_waiting as usize)
 }
 
 /// Whether a pattern or mask in a text can refer to the clipboard.

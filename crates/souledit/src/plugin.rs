@@ -3,6 +3,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use souledit_commands::blocks::unknown;
 use souledit_commands::settings::Engine;
 use souledit_commands::{Handler, RENAMED_TEXTS, State};
 use souledit_core::common::pos::ChunkPos;
@@ -103,15 +104,13 @@ impl ConcurrentPlugin for SoulEdit {
 
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
         let tables = tables::read()?;
+        let settings = self.shared.state.settings();
+        self.shared.texts.log(&unknown(&settings, &tables.states));
         let folder = data_dir()?.join("temp");
         let with_data = tables.states.with_fact(Fact::BlockEntity).clone();
         self.shared.running.get_or_init(|| Running {
             tables,
-            edits: Edits::new(
-                config(&self.shared.state.settings().engine),
-                with_data,
-                folder,
-            ),
+            edits: Edits::new(config(&settings.engine), with_data, folder),
         });
         self.names.keep_ours()?;
         players::start(&self.shared)

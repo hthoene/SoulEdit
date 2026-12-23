@@ -8,10 +8,68 @@ use souledit_core::pattern::{self, Pattern};
 
 use soulkit::command::caller::WithOwn;
 use soulkit::command::{Caller, Fault, Kind, Offers};
+use soulkit::files::Problem;
 use soulkit::message::Message;
 
 use crate::SoulEdit;
 use crate::run::context_of;
+use crate::settings::{FILE, Settings};
+
+/// Lets a player give data of block entities in patterns.
+const DATA: &str = "souledit.nbt";
+/// Lets a player use the blocks the settings forbid.
+const ANY_BLOCK: &str = "souledit.anyblock";
+
+/// Narrows a context to what a sender may use in patterns.
+pub fn narrow(context: &mut Context, settings: &Settings, may: impl Fn(&str) -> bool) {
+    context.allows_data = may(DATA);
+    let names = &settings.blocks.disallowed;
+    if !names.is_empty() && !may(ANY_BLOCK) {
+        for name in names {
+            let states = named_states(&context.states, name);
+            context.forbidden.unite(&states.unwrap_or_default());
+        }
+    }
+}
+
+/// The settings that name blocks and tags, each with one of those.
+fn named(settings: &Settings) -> impl Iterator<Item = (&'static str, &str)> {
+    let (ground, outline) = (&settings.naturalize, &settings.outline);
+    let single = [
+        ("naturalize.top", &ground.top),
+        ("naturalize.soil", &ground.soil),
+        ("naturalize.stone", &ground.stone),
+        ("outline.line-block", &outline.line_block),
+        ("outline.first-block", &outline.first_block),
+        ("outline.point-block", &outline.point_block),
+    ];
+    let lists = [
+        ("blocks.disallowed", &settings.blocks.disallowed),
+        ("naturalize.ground", &ground.ground),
+        ("plants.left-out", &settings.plants.left_out),
+        ("tools.cycler-blocks", &settings.tools.cycler_blocks),
+    ];
+    let lists = lists
+        .into_iter()
+        .flat_map(|(key, names)| names.iter().map(move |name| (key, name)));
+    let all = single.into_iter().chain(lists);
+    all.map(|(key, name)| (key, name.as_str()))
+}
+
+/// The blocks and tags an admin has set that the server does not have.
+pub fn unknown(settings: &Settings, table: &StateTable) -> Vec<Problem> {
+    let defaults = Settings::default();
+    let is_unknown = |&(key, name): &(&str, &str)| {
+        named_states(table, name).is_none() && !named(&defaults).any(|usual| usual == (key, name))
+    };
+    let problem = |(key, name): (&str, &str)| {
+        let what = Message::new("common.config.unknown-block").arg(name);
+        let mut problem = Problem::of(FILE, what);
+        key.clone_into(&mut problem.key);
+        problem
+    };
+    named(settings).filter(is_unknown).map(problem).collect()
+}
 
 /// Fire of both kinds.
 pub const FIRE: [&str; 2] = ["fire", "soul_fire"];

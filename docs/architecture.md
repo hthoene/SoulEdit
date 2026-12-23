@@ -558,7 +558,7 @@ A session is a value behind one lock per player. The lock is held only to copy s
 
 ### 6.4 Configuration
 
-`config.toml` is read once into typed settings with checks and defaults, and has a `config-version`. A wrong value names key and line. `/souledit reload` replaces the settings as a whole, or keeps the old ones if anything is wrong. Running edits keep theirs.
+`config.toml` is read once into typed settings with checks and defaults, and has a `config-version`. A wrong value names key and line. `/souledit reload` replaces the settings as a whole, or keeps the old ones if anything is wrong. Running edits keep theirs. Settings of a new version are added to the file at the start (SoulKit). What names blocks is compared with the server at the start and at each reload.
 
 ### 6.5 Texts
 

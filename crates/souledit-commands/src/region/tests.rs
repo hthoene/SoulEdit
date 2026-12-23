@@ -422,6 +422,13 @@ fn ground_becomes_grass_dirt_and_stone() {
     server.configure("naturalize.ground = [\"#mod:rock\"]");
     let told = run(&server, &mut world, "//naturalize");
     assert!(told[0].contains("#mod:rock"), "{told:?}");
+
+    server.configure("naturalize = { soil-depth = 1, stone = 'red_wool' }");
+    run(&server, &mut world, "//naturalize");
+    assert_eq!(
+        column(&world, 2),
+        format!("{grass} dirt red_wool red_wool red_wool red_wool")
+    );
 }
 
 #[test]

@@ -8,8 +8,6 @@ use crate::selection::shown;
 
 /// Lets a player see what block entities hold.
 const DATA: &str = "souledit.nbt";
-/// So much of that is shown, in characters.
-const MOST: usize = 1_000;
 
 pub const TOOL: Tool = Tool::new(
     binds(
@@ -39,7 +37,8 @@ pub const TOOL: Tool = Tool::new(
     }
     lines.push(Message::new("tool.info.biome").arg(look.biome).tone(Tone::Neutral));
     if let Some(mut data) = look.data {
-        if let Some((end, _)) = data.char_indices().nth(MOST) {
+        let most = call.settings.tools.info_max_length as usize;
+        if let Some((end, _)) = data.char_indices().nth(most) {
             data.truncate(end);
             data.push('…');
         }
