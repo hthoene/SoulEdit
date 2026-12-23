@@ -1,12 +1,14 @@
 //! Undo and redo: an operation that takes its blocks from the file of an edit, and a recorder that
 //! adds to this file what the world holds instead of what the edit had left there.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::content::{Value, read_entities, set_values};
 use super::file::{Contents, Journal, section_key};
 use super::frame::{Kind, Place, Record};
+use super::recorder::nobody;
 use super::{Direction, EditInfo, Entry, History, HistoryError, Tables};
 use crate::common::biome::BiomeId;
 use crate::common::bytes::Bytes;
@@ -14,13 +16,13 @@ use crate::common::pos::{BlockBox, ChunkPos, SECTION_BLOCKS, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::common::storage::Storage;
-use crate::engine::{Change, End, RecordError, Recorder, Summary};
-use crate::op::{ColumnOperation, Operation, Reach, is_sparse};
+use crate::engine::{Change, End, EntityChange, EntityTruth, RecordError, Recorder, Summary};
+use crate::op::{ColumnOperation, EntityOperation, Operation, Reach, is_sparse};
 use crate::world::{Entity, OldWorld};
 
 /// An undo or redo, ready to run as an edit. It needs no limit.
 #[derive(Debug)]
-pub struct Replay<S: Storage> {
+pub struct Replay {
     /// The edit it is about; its world is where this has to run.
     pub info: EditInfo,
     /// Changes the blocks.
@@ -28,13 +30,16 @@ pub struct Replay<S: Storage> {
     /// Marks the edit as taken back or repeated in the end.
     pub recorder: Box<dyn Recorder>,
     /// The entities to remove and to bring back.
-    pub entities: Entities<S>,
+    pub entities: Option<Box<dyn EntityOperation>>,
 }
 
-/// The entities of an edit, in parts of bounded size. They are removed before the blocks change
-/// and added after that, so each part is read twice.
+/// Removes the entities that the edit has added and brings back those it has removed, or the other
+/// way round.
 #[derive(Debug)]
-pub struct Entities<S: Storage>(Arc<Shared<S>>);
+struct ReplayEntities<S: Storage> {
+    shared: Arc<Shared<S>>,
+    to_add: Vec<Entity>,
+}
 
 /// The file of the edit, for all jobs together.
 #[derive(Debug)]
@@ -75,8 +80,8 @@ struct ReplayRecorder<S: Storage> {
     number: u32,
 }
 
-impl<S: Storage> Replay<S> {
-    pub(super) fn new(
+impl Replay {
+    pub(super) fn new<S: Storage>(
         history: History<S>,
         entry: Entry,
         direction: Direction,
@@ -85,9 +90,8 @@ impl<S: Storage> Replay<S> {
         tables: Tables,
     ) -> Self {
         let info = contents.info.clone();
-        // An edit of entities alone still has to be somewhere.
-        let corner = info.bounds.min();
-        let bounds = contents.bounds.unwrap_or(BlockBox::new(corner, corner));
+        let bounds = contents.bounds;
+        let has_entities = !contents.entities.is_empty();
         let shared = Arc::new(Shared {
             direction,
             is_mixed: entry.is_mixed,
@@ -97,10 +101,10 @@ impl<S: Storage> Replay<S> {
             failed: Mutex::default(),
             buffers: Mutex::default(),
         });
-        let operation = ReplayOperation {
-            shared: Arc::clone(&shared),
-            bounds,
-        };
+        let operation = bounds.map_or_else(Operation::nothing, |bounds| {
+            let shared = Arc::clone(&shared);
+            Operation::Column(Box::new(ReplayOperation { shared, bounds }))
+        });
         let recorder = ReplayRecorder {
             shared: Arc::clone(&shared),
             history,
@@ -108,31 +112,29 @@ impl<S: Storage> Replay<S> {
         };
         Self {
             info,
-            operation: Operation::Column(Box::new(operation)),
+            operation,
             recorder: Box::new(recorder),
-            entities: Entities(shared),
+            entities: has_entities.then(|| {
+                let to_add = Vec::new();
+                Box::new(ReplayEntities { shared, to_add }) as _
+            }),
         }
     }
 }
 
-impl<S: Storage> Entities<S> {
-    /// The number of parts.
-    pub fn parts(&self) -> usize {
-        self.0.contents.entities.len()
+impl<S: Storage> EntityOperation for ReplayEntities<S> {
+    fn removed(&mut self) -> Result<Vec<Entity>, RecordError> {
+        let [added, removed] = self.shared.entities()?;
+        let (to_remove, to_add) = match self.shared.direction {
+            Direction::Undo => (added, removed),
+            Direction::Redo => (removed, added),
+        };
+        self.to_add = to_add;
+        Ok(to_remove)
     }
 
-    /// The entities to remove and those to add of a part. Touches files.
-    pub fn read(&self, part: usize) -> Result<[Vec<Entity>; 2], HistoryError> {
-        let mut record = Record::default();
-        let Some(&place) = self.0.contents.entities.get(part) else {
-            return Ok([Vec::new(), Vec::new()]);
-        };
-        self.0.load(&mut record, place)?;
-        let [added, removed] = read_entities(Bytes(&record.raw)).ok_or(HistoryError::Damaged)?;
-        Ok(match self.0.direction {
-            Direction::Undo => [added, removed],
-            Direction::Redo => [removed, added],
-        })
+    fn added(&mut self) -> Result<Vec<Entity>, RecordError> {
+        Ok(std::mem::take(&mut self.to_add))
     }
 }
 
@@ -145,6 +147,30 @@ impl<S: Storage> Shared<S> {
     fn load(&self, record: &mut Record, place: Place) -> Result<(), HistoryError> {
         record.load(lock(&self.journal).file(), place)?;
         record.unpack()
+    }
+
+    /// The entities that the edit has added and those that it has removed.
+    fn entities(&self) -> Result<[Vec<Entity>; 2], HistoryError> {
+        let mut lists = [Vec::<Entity>::new(), Vec::new()];
+        let mut places = [HashMap::new(), HashMap::new()];
+        let mut record = Record::default();
+        for &place in &self.contents.entities {
+            self.load(&mut record, place)?;
+            let read = read_entities(Bytes(&record.raw)).ok_or(HistoryError::Damaged)?;
+            for ((list, places), read) in lists.iter_mut().zip(&mut places).zip(read) {
+                for entity in read {
+                    let place = *places.entry(entity.uuid).or_insert(list.len());
+                    match list.get_mut(place) {
+                        Some(known) => *known = entity,
+                        None => list.push(entity),
+                    }
+                }
+            }
+        }
+        for list in &mut lists {
+            list.retain(|entity| !entity.data.is_empty());
+        }
+        Ok(lists)
     }
 
     fn fail(&self, error: RecordError) {
@@ -391,6 +417,39 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
                 None => Ok(()),
             }
         })
+    }
+
+    fn record_entities(&mut self, _: EntityChange, _: &[Entity]) -> Result<(), RecordError> {
+        // The file has them.
+        Ok(())
+    }
+
+    fn correct_entities(
+        &mut self,
+        change: EntityChange,
+        truths: &[EntityTruth],
+    ) -> Result<(), RecordError> {
+        if change == EntityChange::Added {
+            // Those that are not added are there, or never will be.
+            return Ok(());
+        }
+        let is_mixed = self.shared.is_mixed;
+        let entities: Vec<_> = truths
+            .iter()
+            .filter_map(|truth| match truth {
+                EntityTruth::Was(entity) => Some(entity.clone()),
+                // Otherwise an earlier undo or redo may have removed it.
+                EntityTruth::Gone(uuid) if !is_mixed => Some(nobody(*uuid)),
+                EntityTruth::Gone(_) | EntityTruth::Untouched(_) => None,
+            })
+            .collect();
+        let known_as = match self.shared.direction {
+            Direction::Undo => EntityChange::Added,
+            Direction::Redo => EntityChange::Removed,
+        };
+        let mut journal = lock(&self.shared.journal);
+        journal.add_entities(known_as, &entities, &self.shared.tables)?;
+        journal.commit(u64::MAX)
     }
 
     fn flush(&mut self) -> Result<(), RecordError> {

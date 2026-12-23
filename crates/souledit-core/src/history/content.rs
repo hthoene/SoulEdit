@@ -13,6 +13,7 @@ use crate::common::pos::{BlockIndex, SECTION_BLOCKS};
 use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::engine::Change;
+use crate::engine::EntityChange;
 use crate::world::Entity;
 
 /// More than the data of one block entity or entity ever takes in memory.
@@ -199,8 +200,13 @@ impl Writer {
         }
     }
 
-    /// Appends entities.
-    pub fn put_entities(added: &[Entity], removed: &[Entity], out: &mut Vec<u8>) {
+    /// Appends entities that an edit adds or removes. One without data stands for one that is not
+    /// there: the edit did not add it, or there was none to remove.
+    pub fn put_entities(change: EntityChange, entities: &[Entity], out: &mut Vec<u8>) {
+        let (added, removed) = match change {
+            EntityChange::Added => (entities, &[][..]),
+            EntityChange::Removed => (&[][..], entities),
+        };
         for entities in [added, removed] {
             let count = u32::try_from(entities.len()).unwrap_or(u32::MAX);
             out.extend_from_slice(&count.to_le_bytes());

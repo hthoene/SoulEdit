@@ -1,5 +1,6 @@
 //! Operations: what an edit computes. The engine decides when and where.
 
+mod entities;
 mod fall;
 mod fill;
 mod flood;
@@ -11,6 +12,7 @@ mod search;
 mod smooth;
 mod whole;
 
+pub use entities::{EntityOperation, Within};
 pub use fall::FallingFill;
 pub use fill::Fill;
 pub use flood::{Flood, Reached, Steps, Through};
@@ -99,6 +101,11 @@ pub(crate) fn is_sparse(bounds: &BlockBox, count: usize) -> bool {
 }
 
 impl Operation {
+    /// Changes no blocks, for an edit of entities alone.
+    pub fn nothing() -> Self {
+        Self::Search(Box::new(search::Nothing))
+    }
+
     /// The blocks it may look at as such or change.
     pub fn bounds(&self) -> BlockBox {
         match self {

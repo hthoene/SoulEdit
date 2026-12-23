@@ -3,6 +3,7 @@
 mod access;
 mod block_entities;
 mod chunks;
+mod entities;
 mod protection;
 
 pub use access::{Arrivals, LiveWorld};

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::allowed::leave_out;
+use super::entities::EntityJob;
 use super::memory::{Memory, Permit};
 use super::searching::Search;
 use super::view::{OldColumn, View, ViewCache};
@@ -30,6 +31,7 @@ pub(super) enum Content {
     Computed(Box<Computed>),
     Packed(Box<Packing>),
     Recorded(Box<Record>, Result<(), Failure>),
+    Entities(Box<EntityJob>, Result<(), Failure>),
     Closed(Summary),
 }
 

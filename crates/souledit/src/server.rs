@@ -200,6 +200,7 @@ impl Replaying {
             world: world.0,
             urgency: Urgency::Bulk,
             operation: replay.operation,
+            entities: replay.entities,
             limit: None,
             generate: self.shared.state.settings().generate_missing,
             // Of the one who has typed it, not of the one whose edits they are.
@@ -281,6 +282,7 @@ impl<P: Place> Server<P> {
             world: world.0,
             urgency: edit.urgency,
             operation: edit.operation,
+            entities: edit.entities,
             limit: edit.limit,
             generate: edit.generate,
             allowed: self.allowed(world),

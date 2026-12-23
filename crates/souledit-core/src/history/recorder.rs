@@ -1,18 +1,20 @@
 //! Writes the history of an edit while it runs.
 
-use super::content::Writer;
 use super::file::{Ending, Journal, section_key};
 use super::frame::{Head, Kind};
 use super::{EditInfo, History, KeepLimits, Tables};
+use crate::common::nbt::EncodedCompound;
 use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::storage::Storage;
-use crate::engine::{Change, End, Failure, RecordError, Recorder, Summary};
+use crate::engine::{
+    Change, End, EntityChange, EntityTruth, Failure, RecordError, Recorder, Summary,
+};
 use crate::world::Entity;
 
 /// Content for one record. More sections of a chunk go into another one, which bounds the memory
 /// for reading.
-const RECORD_BYTES: usize = 1 << 20;
+pub(super) const RECORD_BYTES: usize = 1 << 20;
 
 /// Keeps what an edit replaces. The file is made with the first change, so an edit that changes
 /// nothing leaves no trace.
@@ -31,8 +33,9 @@ struct Open<S: Storage> {
     journal: Journal<S::File>,
     /// Whether the file has a place in its folder that survives a power failure.
     is_listed: bool,
-    /// Sections and records of entities that are in the file.
+    /// Sections that are in the file.
     parts: usize,
+    has_entities: bool,
 }
 
 impl<S: Storage> EditRecorder<S> {
@@ -63,27 +66,12 @@ impl<S: Storage> EditRecorder<S> {
                 journal,
                 is_listed: false,
                 parts: 0,
+                has_entities: false,
             });
         }
         self.file
             .as_mut()
             .ok_or_else(|| RecordError::Failed("no file".to_owned()))
-    }
-
-    /// Takes entities that the edit is about to add or remove. Touches files.
-    pub fn record_entities(
-        &mut self,
-        added: &[Entity],
-        removed: &[Entity],
-    ) -> Result<(), RecordError> {
-        let limit = self.limits.bytes;
-        let tables = self.tables.clone();
-        let open = self.open()?;
-        Writer::put_entities(added, removed, &mut open.journal.raw);
-        open.journal.add(Head::new(Kind::Entities), &tables)?;
-        open.journal.commit(limit)?;
-        open.parts += 1;
-        Ok(())
     }
 }
 
@@ -123,6 +111,33 @@ impl<S: Storage> Recorder for EditRecorder<S> {
         journal.commit(limit)
     }
 
+    fn record_entities(
+        &mut self,
+        change: EntityChange,
+        entities: &[Entity],
+    ) -> Result<(), RecordError> {
+        let limit = self.limits.bytes;
+        let tables = self.tables.clone();
+        let open = self.open()?;
+        open.journal.add_entities(change, entities, &tables)?;
+        open.journal.commit(limit)?;
+        open.has_entities = true;
+        Ok(())
+    }
+
+    fn correct_entities(
+        &mut self,
+        change: EntityChange,
+        truths: &[EntityTruth],
+    ) -> Result<(), RecordError> {
+        let entity = |truth: &EntityTruth| match truth {
+            EntityTruth::Was(entity) => entity.clone(),
+            EntityTruth::Gone(uuid) | EntityTruth::Untouched(uuid) => nobody(*uuid),
+        };
+        let entities: Vec<_> = truths.iter().map(entity).collect();
+        self.record_entities(change, &entities)
+    }
+
     fn flush(&mut self) -> Result<(), RecordError> {
         let Some(open) = &mut self.file else {
             return Ok(());
@@ -141,8 +156,10 @@ impl<S: Storage> Recorder for EditRecorder<S> {
         };
         // After a failed call `unwritten` also names sections that never came here.
         let is_exact = !matches!(summary.end, End::Failed(Failure::Record(_)));
-        let nothing_written = is_exact && summary.changed == 0 && unwritten.len() >= open.parts;
-        if open.parts == 0 || nothing_written {
+        let nothing_written = is_exact
+            && (summary.changed, summary.entities) == (0, 0)
+            && unwritten.len() >= open.parts;
+        if (open.parts == 0 && !open.has_entities) || nothing_written {
             self.history.discard(open.number)?;
             self.file = None;
             return Ok(());
@@ -174,6 +191,15 @@ impl<S: Storage> Recorder for EditRecorder<S> {
             return written.and(flushed).and(added);
         }
         Ok(())
+    }
+}
+
+/// Stands for an entity that is not there.
+pub(super) fn nobody(uuid: u128) -> Entity {
+    Entity {
+        uuid,
+        pos: [0.0; 3],
+        data: EncodedCompound::empty(),
     }
 }
 

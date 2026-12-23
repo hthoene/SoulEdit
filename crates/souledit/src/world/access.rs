@@ -1,26 +1,37 @@
 //! A world of the server as the engine sees it.
 
+use std::collections::HashSet;
 use std::ops::RangeInclusive;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use souledit_core::common::pos::{ChunkPos, SectionPos};
 use souledit_core::common::section::SectionContent;
 use souledit_core::common::state::StateSet;
-use souledit_core::world::{WorldAccess, WorldError};
+use souledit_core::world::{Entity, WorldAccess, WorldError};
 use soulshale_plugin::abi::chunks::chunk_state;
 use soulshale_plugin::{Ctx, Error, ErrorCode, World, WorldHandle, error, raw};
 
 use super::block_entities;
 use super::chunks::{self, Buffers};
+use super::entities;
 
 /// From so many changed blocks on, players get the whole chunk again instead of each block.
 /// Compressed, a changed block takes 2.2 bytes and a chunk of the ground some 8 to 20 KiB; the
 /// server's work is the same.
 const REFRESH_FROM: u32 = 6_144;
 
-/// Requests for chunks that have ended, and whether the chunk was there. The server tells them
-/// between slices.
-pub type Arrivals = Mutex<Vec<(ChunkPos, bool)>>;
+/// What the server tells about chunks between slices.
+#[derive(Debug, Default)]
+pub struct Arrivals(Mutex<Arrived>);
+
+#[derive(Debug, Default)]
+struct Arrived {
+    /// Requests that have ended, and whether the chunk was there.
+    ended: Vec<(ChunkPos, bool)>,
+    /// Requested chunks whose entities have not come: the server adds them up to two ticks after
+    /// the blocks.
+    without_entities: HashSet<ChunkPos>,
+}
 
 /// A world during a call on its owner.
 #[derive(Debug)]
@@ -32,6 +43,25 @@ pub struct LiveWorld<'a> {
     with_data: &'a StateSet,
     buffers: &'a mut Buffers,
     arrivals: &'a Arc<Arrivals>,
+}
+
+impl Arrivals {
+    /// The entities of a chunk have come.
+    pub fn entities_came(&self, chunk: ChunkPos) {
+        self.lock().without_entities.remove(&chunk);
+    }
+
+    fn end(&self, chunk: ChunkPos, is_there: bool) {
+        let mut arrived = self.lock();
+        arrived.ended.push((chunk, is_there));
+        if !is_there {
+            arrived.without_entities.remove(&chunk);
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Arrived> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl<'a> LiveWorld<'a> {
@@ -66,6 +96,12 @@ impl<'a> LiveWorld<'a> {
                 chunk.x, section.y, chunk.z,
             )))
         })
+    }
+
+    fn has_entities(&self, chunk: ChunkPos) -> Result<(), WorldError> {
+        let is_there = is_loaded(self.ctx, self.world, chunk)
+            && !self.arrivals.lock().without_entities.contains(&chunk);
+        is_there.then_some(()).ok_or(WorldError::NotLoaded(chunk))
     }
 }
 
@@ -110,8 +146,9 @@ impl WorldAccess for LiveWorld<'_> {
 
     fn request(&mut self, chunk: ChunkPos, generate: bool) {
         let (world, arrivals) = (self.world, Arc::clone(self.arrivals));
+        arrivals.lock().without_entities.insert(chunk);
         let ended = move |ctx: &Ctx<'_>| {
-            arrive(&arrivals, chunk, is_loaded(ctx, world, chunk));
+            arrivals.end(chunk, is_loaded(ctx, world, chunk));
             Ok(())
         };
         if let Err(e) = World(world).request_chunk(chunk.x, chunk.z, generate, ended) {
@@ -119,12 +156,48 @@ impl WorldAccess for LiveWorld<'_> {
                 "the server does not load chunk {} {}: {e}",
                 chunk.x, chunk.z
             );
-            arrive(self.arrivals, chunk, false);
+            self.arrivals.end(chunk, false);
         }
     }
 
     fn arrived(&mut self) -> Vec<(ChunkPos, bool)> {
-        std::mem::take(&mut *self.arrivals.lock().unwrap_or_else(PoisonError::into_inner))
+        std::mem::take(&mut self.arrivals.lock().ended)
+    }
+
+    fn loaded_chunks(&self) -> Vec<ChunkPos> {
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "x is packed into the low half, z into the high one"
+        )]
+        let unpack = |packed: i64| ChunkPos::new(packed as i32, (packed >> 32) as i32);
+        raw::values(|out| raw::chunks::loaded(self.ctx, self.world, out))
+            .unwrap_or_else(|e| {
+                error!("the server does not tell the loaded chunks: {e}");
+                Vec::new()
+            })
+            .into_iter()
+            .map(unpack)
+            .collect()
+    }
+
+    fn entities(&mut self, chunk: ChunkPos) -> Result<Vec<Entity>, WorldError> {
+        self.has_entities(chunk)?;
+        let middle = i32::midpoint(*self.heights.start(), *self.heights.end()) << 4;
+        entities::read(self.ctx, self.world, chunk, middle).map_err(|e| failure(chunk, &e))
+    }
+
+    fn remove_entity(&mut self, entity: &Entity) -> Result<Option<Entity>, WorldError> {
+        let removed = entities::remove(self.ctx, self.world, entity.uuid);
+        let removed = removed.map_err(|e| failure(entity.chunk(), &e))?;
+        if removed.is_none() {
+            self.has_entities(entity.chunk())?;
+        }
+        Ok(removed)
+    }
+
+    fn add_entity(&mut self, entity: &Entity) -> Result<bool, WorldError> {
+        self.has_entities(entity.chunk())?;
+        entities::add(self.ctx, self.world, entity).map_err(|e| failure(entity.chunk(), &e))
     }
 
     fn release(&mut self, chunk: ChunkPos) {
@@ -136,11 +209,6 @@ impl WorldAccess for LiveWorld<'_> {
             );
         }
     }
-}
-
-fn arrive(arrivals: &Arrivals, chunk: ChunkPos, is_there: bool) {
-    let mut arrivals = arrivals.lock().unwrap_or_else(PoisonError::into_inner);
-    arrivals.push((chunk, is_there));
 }
 
 fn is_loaded(ctx: &Ctx<'_>, world: WorldHandle, chunk: ChunkPos) -> bool {

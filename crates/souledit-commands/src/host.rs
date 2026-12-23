@@ -6,7 +6,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
-use souledit_core::op::Operation;
+use souledit_core::op::{EntityOperation, Operation};
 use souledit_core::trace::Sight;
 
 use crate::Command;
@@ -116,6 +116,8 @@ pub struct NewEdit {
     pub world: String,
     /// What it does.
     pub operation: Operation,
+    /// What it does to entities.
+    pub entities: Option<Box<dyn EntityOperation>>,
     /// The most blocks it may change.
     pub limit: Option<u64>,
     /// Whether chunks that never were are generated.

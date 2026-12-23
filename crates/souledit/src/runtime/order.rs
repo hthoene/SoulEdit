@@ -5,7 +5,7 @@ use std::fmt;
 use souledit_core::engine::{
     Allowed, Progress, RecordError, Recorder, SessionId, Summary, Urgency,
 };
-use souledit_core::op::Operation;
+use souledit_core::op::{EntityOperation, Operation};
 use soulshale_plugin::WorldHandle;
 
 /// An edit of a session, started when the earlier ones are over.
@@ -40,6 +40,8 @@ pub struct Start {
     pub urgency: Urgency,
     /// What it does.
     pub operation: Operation,
+    /// What it does to entities.
+    pub entities: Option<Box<dyn EntityOperation>>,
     /// The most blocks it may change.
     pub limit: Option<u64>,
     /// Whether chunks that never were are generated.

@@ -240,7 +240,7 @@ impl<S: Storage> History<S> {
         &self,
         direction: Direction,
         tables: &Tables,
-    ) -> Result<Option<Replay<S>>, HistoryError> {
+    ) -> Result<Option<Replay>, HistoryError> {
         let Some(entry) = self.next(direction) else {
             return Ok(None);
         };
