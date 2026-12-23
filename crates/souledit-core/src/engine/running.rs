@@ -1,6 +1,6 @@
 //! One edit while it runs: what it has read, computed, recorded and written.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -96,9 +96,10 @@ pub(super) struct Running {
     /// Whether there is a recorder at all, also while a job has it.
     recorded: bool,
     recorder: Option<Box<dyn Recorder>>,
-    corrections: VecDeque<Correction>,
-    /// A chunk waits for its correction, and all behind it.
-    correcting: bool,
+    corrections: Vec<Correction>,
+    /// The numbers of chunks that had to wait for a correction and are not written yet, while
+    /// those behind them went on.
+    late: BTreeSet<u64>,
     /// What the recorder has and the world will not get.
     unwritten: Vec<SectionPos>,
 
@@ -226,8 +227,8 @@ impl Running {
             entities: edit.entities.map(EntityWork::new),
             recorded: edit.recorder.is_some(),
             recorder: edit.recorder,
-            corrections: VecDeque::new(),
-            correcting: false,
+            corrections: Vec::new(),
+            late: BTreeSet::new(),
             unwritten: Vec::new(),
 
             area_columns: Vec::new(),
@@ -282,7 +283,13 @@ impl Running {
     /// Whether later edits have to leave the chunk alone.
     pub fn holds(&self, chunk: ChunkPos) -> bool {
         let lets_others = |search: &Searching| !search.holds_others;
-        !self.search.as_ref().is_some_and(lets_others) && self.plan.holds(chunk, self.position)
+        // All before the first late chunk are written.
+        let written = self.late.first().copied();
+        let position = Position {
+            written: written.unwrap_or(self.position.written),
+            ..self.position
+        };
+        !self.search.as_ref().is_some_and(lets_others) && self.plan.holds(chunk, position)
     }
 
     /// Whether later edits have to leave the entities of a chunk alone.
@@ -421,8 +428,7 @@ impl Running {
         {
             return Some(Step::Read);
         }
-        let may_write = !self.correcting && self.waits_to_write.is_none();
-        (may_write && !self.ready.is_empty()).then_some(Step::Write)
+        (self.waits_to_write.is_none() && !self.ready.is_empty()).then_some(Step::Write)
     }
 
     /// What reading these chunks and computing one takes.
@@ -520,7 +526,7 @@ impl Running {
         if view.column(chunk).is_none() {
             tools.give_view(view);
             self.not_loaded.insert(chunk);
-            self.arrive(tools, number, Column::empty(chunk));
+            self.arrive(tools, number, Column::empty(number, chunk));
             return Ok(());
         }
         let heights = self.plan.heights.clone();
@@ -778,7 +784,7 @@ impl Running {
         };
         let record = Record {
             recorder,
-            correction: self.corrections.pop_front(),
+            corrections: std::mem::take(&mut self.corrections),
             columns: std::mem::take(&mut self.to_record),
             flush: self.urgency == Urgency::Bulk,
         };
@@ -799,15 +805,15 @@ impl Running {
         self.jobs -= 1;
         self.recorder = Some(record.recorder);
         self.ready.extend(record.columns);
-        if let Some(correction) = record.correction {
-            if let Some(mut column) = correction.column {
-                self.correcting = false;
+        // Their turn came before that of all that are ready.
+        for Correction { old, column, .. } in record.corrections.into_iter().rev() {
+            if let Some(mut column) = column {
                 let known = &mut column.corrected;
-                known.retain(|section| correction.old.iter().all(|new| new.y != section.y));
-                known.extend(correction.old);
+                known.retain(|section| old.iter().all(|new| new.y != section.y));
+                known.extend(old);
                 self.ready.push_front(column);
             } else {
-                tools.give_all(correction.old);
+                tools.give_all(old);
             }
         }
         if let Err(failure) = result {
@@ -859,10 +865,9 @@ impl Running {
                     let chunk = column.chunk;
                     column.corrections += 1;
                     if column.corrections <= MAX_CORRECTIONS {
-                        self.correcting = true;
+                        self.late.insert(column.number);
                         let column = Some(column);
-                        self.corrections
-                            .push_front(Correction { chunk, old, column });
+                        self.corrections.push(Correction { chunk, old, column });
                         self.record(tools);
                         return Ok(());
                     }
@@ -889,7 +894,7 @@ impl Running {
             self.ready.push_front(column);
         }
         if let Some(correction) = correction {
-            self.corrections.push_back(correction);
+            self.corrections.push(correction);
             self.record(tools);
         }
         Ok(())
@@ -964,6 +969,7 @@ impl Running {
         column: Column,
     ) {
         self.position.written += 1;
+        self.late.remove(&column.number);
         if self.loads {
             tools.loading.release(world, column.chunk);
         }

@@ -435,7 +435,7 @@ flowchart TD
 The history must be on disk before the world changes, yet the old content must be that of the last moment, and the world's thread must never wait for a disk. The plan solves this with a comparison: the content read for computing is recorded ahead of time, and directly before writing the section is read once more and compared, within one uninterrupted step. The extra read costs 2 ns per block **[M]**.
 
 - In almost every case nothing changed, and the section is written.
-- If something did (a player built there, a chest was emptied, redstone), the true content is recorded as a correction and the section comes again in the next tick.
+- If something did (a player built there, a chest was emptied, redstone), the true content is recorded as a correction and the section comes again in the next tick. Only its chunk waits; those behind it are written meanwhile. This matters where it happens in nearly every chunk: grass under fresh stone turns to dirt while the edit runs.
 - After three rounds, for example at a redstone clock, it is written at once, and the correction follows directly.
 - Block entities are part of the comparison. Otherwise a player could empty a chest between reading and writing, and undo would bring the items back a second time.
 - Reading returns the block entities of the whole chunk, whichever sections were asked for. The adapter filters them by height, and replaces only those in written sections.

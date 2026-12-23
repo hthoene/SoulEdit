@@ -96,6 +96,7 @@ pub(super) struct Computed {
 /// The new sections of a chunk on their way into the world.
 #[derive(Debug)]
 pub(super) struct Column {
+    pub number: u64,
     pub chunk: ChunkPos,
     /// Only sections in which something changes, the lowest one first.
     pub sections: Vec<SectionContent>,
@@ -119,7 +120,7 @@ pub(super) struct Column {
 #[derive(Debug)]
 pub(super) struct Record {
     pub recorder: Box<dyn Recorder>,
-    pub correction: Option<Correction>,
+    pub corrections: Vec<Correction>,
     pub columns: Vec<Column>,
     pub flush: bool,
 }
@@ -197,7 +198,7 @@ impl Compute {
             mut new,
             permit,
         } = self;
-        let mut column = Column::empty(chunk);
+        let mut column = Column::empty(number, chunk);
         column.permit = Some(permit);
         let mut spare = Vec::new();
         let computed = if cancelled.load(Relaxed) {
@@ -279,8 +280,9 @@ fn drop_unchanged(
 }
 
 impl Column {
-    pub const fn empty(chunk: ChunkPos) -> Self {
+    pub const fn empty(number: u64, chunk: ChunkPos) -> Self {
         Self {
+            number,
             chunk,
             sections: Vec::new(),
             changed: Vec::new(),
@@ -341,7 +343,7 @@ impl Record {
     }
 
     fn record(&mut self) -> Result<(), super::RecordError> {
-        if let Some(Correction { chunk, old, .. }) = &self.correction {
+        for Correction { chunk, old, .. } in &self.corrections {
             self.recorder.correct(*chunk, old)?;
         }
         for column in &self.columns {
