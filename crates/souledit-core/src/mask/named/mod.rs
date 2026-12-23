@@ -19,4 +19,5 @@ crate::parse::named! {
     biome,
     with_state,
     random,
+    expression,
 }

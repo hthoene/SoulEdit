@@ -19,10 +19,12 @@ mod state;
 #[cfg(test)]
 mod testing;
 
+mod expression;
 mod general;
 pub mod history;
 mod region;
 mod selection;
+mod utility;
 
 pub use common::spec::{CommandSpec, Group, Root, SenderKind};
 pub use host::{
@@ -43,6 +45,7 @@ pub const AREAS: &[(&str, &[&Command])] = &[
     ("history", history::COMMANDS),
     ("region", region::COMMANDS),
     ("selection", selection::COMMANDS),
+    ("utility", utility::COMMANDS),
 ];
 
 /// Every command.

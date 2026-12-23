@@ -3,6 +3,7 @@
 use std::fmt;
 
 use super::{RecordError, Recorder, Urgency};
+use crate::common::shared;
 use crate::op::Operation;
 use crate::world::WorldError;
 
@@ -65,6 +66,8 @@ pub enum Failure {
     World(WorldError),
     /// The old content could not be kept, so the world was not changed any further.
     Record(RecordError),
+    /// A formula in a mask or pattern could not go on.
+    Formula(shared::Failure),
     /// The operation panicked, which is a bug in it.
     Panicked,
 }
@@ -102,6 +105,13 @@ impl fmt::Display for Failure {
         match self {
             Self::World(error) => write!(f, "the world could not be changed: {error}"),
             Self::Record(error) => write!(f, "the old blocks could not be kept: {error}"),
+            Self::Formula(failure) => {
+                write!(
+                    f,
+                    "the formula {} failed: {}",
+                    failure.text, failure.what.key
+                )
+            }
             Self::Panicked => f.write_str("the operation panicked"),
         }
     }

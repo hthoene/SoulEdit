@@ -59,14 +59,7 @@ fn read<T>(
     let Some(context) = caller.context() else {
         return Err(Fault::all(text, Message::new("common.starting")));
     };
-    parse(text, context).map_err(|error| {
-        let text = error.kind.text();
-        let what = text
-            .args
-            .into_iter()
-            .fold(Message::new(text.key), Message::arg);
-        Fault::new(error.at, what)
-    })
+    parse(text, context).map_err(|error| Fault::new(error.at, error.kind.text().into()))
 }
 
 fn offer(

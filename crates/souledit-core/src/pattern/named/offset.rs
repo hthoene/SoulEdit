@@ -1,10 +1,11 @@
 //! `#offset`: what a pattern puts at a shifted position.
 
+use crate::common::buffers::Buffers;
 use crate::common::pos::SectionPos;
 use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::parse::{MAX_DISTANCE, Named};
-use crate::pattern::gather::{Buffers, Source, copy_pattern, for_sources, place};
+use crate::pattern::gather::{Source, copy_pattern, for_sources, place};
 use crate::pattern::{Pattern, PatternPlan, pattern};
 use crate::world::OldWorld;
 
@@ -31,7 +32,7 @@ pub const NAMED: Named<PatternPlan> = Named {
         let shifted = Shifted {
             pattern: plan.into_pattern(reader.context()),
             offset,
-            buffers: Buffers::new(),
+            buffers: Buffers::default(),
         };
         Ok(PatternPlan::looking(Box::new(shifted), looks))
     },

@@ -174,7 +174,8 @@ A pattern answers, for each position, which block goes there.
 ```ebnf
 pattern   = choice , { "," , choice } ;
 choice    = [ number , "%" ] , element ;
-element   = block | random-state | tag | apply | clipboard | named | biome | group ;
+element   = block | random-state | tag | apply | clipboard | named | biome | group
+          | "=" , expression ;
 
 block     = ( block-id | "hand" | "offhand" | "pos1" | "slot" , digits ) ,
             [ states ] , [ snbt-compound ] , { "|" , text } ;
@@ -212,6 +213,7 @@ Ids without a namespace mean `minecraft:`. Input is not case-sensitive, except i
 | `^##stairs` | As `^kind`, with a random kind of the tag per position. |
 | `#clipboard`, `#clipboard@[2,0,1]` | The clipboard repeated endlessly in all directions, aligned to the lowest corner of the edit, optionally shifted. Includes block entities. |
 | `$desert`, `#biome[desert]` | Sets only the biome of the position (section 14 on its resolution). |
+| `=y%2<1?1:3` | The block with the old number (before 1.13) that an expression over world coordinates `x`, `y`, `z` gives, here stone and dirt. The expression may assign the data value to `data`: `=data=14;35` is red wool. The block stays where the number is below 0 or belongs to no block, and where `blocks.disallowed` forbids the block. The expression ends as in masks (4.1). |
 
 Two choices side by side can combine block and biome: `#all[stone][$desert]` applies all of its arguments at every position.
 
@@ -262,7 +264,7 @@ group   = "[" , mask , "]" ;
 - A **comma** means "or", a **space** or `&` means "and". "Or" binds tighter: `stone,dirt >air` is (stone or dirt) and above air.
 - A **prefix** applies to everything after it up to the end of its term: `!dirt,stone` is neither dirt nor stone, `stone,!dirt` is stone or not dirt. A bracket directly behind it limits it: `![dirt],stone` is anything but dirt, or stone.
 - Mask strings of both originals keep their meaning. In WorldEdit a comma lists blocks and a space means "and"; in FAWE a comma means "or" and `&` means "and"; both hold here side by side, for example `!dirt,stone,grass_block` and `>[stone,dirt],#light[0][5],$jungle`.
-- An **expression** runs to the next space or comma outside its brackets. An expression with spaces goes in brackets: `=(y < 64)`.
+- An **expression** runs to the next space, comma, `]` or single `&` outside its brackets. An expression with spaces goes in brackets: `=(y < 64)`.
 - As a command argument a mask with spaces needs quotes: `//replace "stone <air" dirt`.
 
 ### 4.2 Meaning
@@ -335,7 +337,7 @@ expr       = operators of 5.2 over number | name | call | "(" , expr , ")" ;
 call       = name , "(" , [ expr , { "," , expr } ] , ")" ;
 ```
 
-Two statements need the `;` between them unless the first ends with `}`. The value of a program is that of `return`, otherwise of the last statement executed. Numbers: `1`, `.5`, `2.5e-3`. Names are case-sensitive.
+Two statements need the `;` between them unless the first ends with `}`. The value of a program is that of `return`, otherwise of the last statement executed. Numbers: `1`, `.5`, `2.5e-3`. Names are case-sensitive. An `if` whose branch is missing and a loop that never runs keep the value of the statement before. A `return` without a value gives 0. In `for (i = 1, 5)` both ends are computed once, and changing `i` in the body does not change the number of repeats.
 
 ### 5.2 Operators, tightest first
 
@@ -358,21 +360,23 @@ Two statements need the `;` between them unless the first ends with `}`. The val
 - Above 0 is true, everything else (also NaN) is false; comparisons give 1 or 0. `&&`, `||` and `?:` evaluate only what they need.
 - `~=` holds when the difference is at most 0.000001 times the larger magnitude (at least 1).
 - `~`, `<<` and `>>` work on 32-bit integers. `!` directly before `=` is always read as `!=`.
-- Assigning creates a variable; reading an unknown one is an error. Constants `pi`, `e`, `true`, `false` cannot be assigned.
+- `!` behind a value is the factorial of its whole part; a number below 0 has none (NaN).
+- Assigning creates a variable; reading an unknown one is an error. A variable that a branch or loop skipped is 0. Constants `pi`, `e`, `true`, `false` cannot be assigned.
 - Division by zero gives infinity or NaN and counts as "not part of the shape", never as an error.
 
 ### 5.3 Functions
 
 - **Numbers:** `abs acos asin atan atan2(y,x) cbrt ceil cos cosh exp floor ln log log10 max min rint round sin sinh sqrt tan tanh`; `max` and `min` take two or more values; `log` is the natural logarithm; angles in radians.
-- **Variables:** `rotate(x,y,angle)` turns the pair in place, `swap(x,y)` exchanges it. Arguments must be variables.
+- **Variables:** `rotate(x,y,angle)` turns the pair in place, `swap(x,y)` exchanges it. Arguments must be variables; the value of both is 0.
 - **Random:** `random()` in [0, 1), `randint(n)` whole number in [0, n). Both follow rule 2 of section 2.6.
 - **Noise:** `perlin(seed,x,y,z,frequency,octaves,persistence)`, `voronoi(seed,x,y,z,frequency)`, `ridgedmulti(seed,x,y,z,frequency,octaves)`. Our own implementations: values lie in the usual range but are not number for number those of other programs.
-- **World:** `query(x,y,z,type,data)`, `queryRel(dx,dy,dz,type,data)`, `queryAbs(x,y,z,type,data)` return whether the block has this pre-1.13 number and data value; -1 matches everything; a variable given for `type` or `data` receives the value. Blocks without an old number report -1. Air is 0, which covers the most common use.
-- **Memory:** `megabuf(i)`, `megabuf(i,v)` and `closest(x,y,z,index,count,stride)` on a buffer of 65,536 numbers per evaluation. The variants with `g` in front (`gmegabuf`, `gclosest`) share a buffer for the whole edit; because the engine computes in parallel, an expression that writes to it is computed on one thread.
+- **World:** `query(x,y,z,type,data)`, `queryRel(dx,dy,dz,type,data)`, `queryAbs(x,y,z,type,data)` return whether the block has this pre-1.13 number and data value; -1 matches everything; a variable given for `type` or `data` receives the value, and one that was not assigned before matches everything. The coordinates of `query` are those of the expression, `queryAbs` always takes those of the world. Blocks without an old number report -1 for both. So does `data` for blocks whose data value only told how they stood (stairs, doors, torches …). Air is 0, also above and below the world. Blocks can be at most 128 blocks away.
+- **Memory:** `megabuf(i)`, `megabuf(i,v)` and `closest(x,y,z,index,count,stride)` on a buffer of 65,536 numbers per evaluation; another index is an error. `closest` gives the index of the nearest point, -1 if `count` is 0. The variants with `g` in front (`gmegabuf`, `gclosest`) share a buffer for the whole edit; an edit with such an expression is computed section by section in a fixed order, so it gives the same result on every run.
 
 ### 5.4 Limits
 
-- Each loop runs at most 256 times per entry and one evaluation at most 100,000 steps. Exceeding it stops the edit with an error before anything is written, or ends it as incomplete if writing has begun.
+- Each loop runs at most 256 times per entry and one evaluation at most 100,000 steps: a pass of a loop counts as many as it has operations, `perlin` and `ridgedmulti` one per octave, `closest` one per point. Exceeding it stops the edit with an error before anything is written, or ends it as incomplete if writing has begun.
+- Brackets, signs and statements go at most 100 levels deep (some constructs count twice), and an expression has at most 255 variables, 512 different numbers and about 16,000 operations.
 - An expression is checked completely before the edit starts; errors name the character position.
 
 ### 5.5 Coordinates in shapes
@@ -887,7 +891,7 @@ Removes entities other than mobs: `items`, `xp`, `arrows` (all projectiles), `bo
 
 > **`//calc <expression>`** (`//calculate`, `//eval`, `//evaluate`, `//solve`) · `souledit.utility.calc` · common · any · no undo
 
-Shows the result of an expression, off the tick, with up to 12 significant digits. World functions are errors here.
+Shows the result of an expression, off the tick, with up to 12 significant digits, whole numbers in full; from 10^15 on and below 0.000001 with an exponent. World functions are errors here.
 
 > **`//help [-s] [-p <page>] [command]`** · `souledit.help` · core · any · no undo
 
@@ -1107,6 +1111,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Undo and redo leave out areas the player may not edit now** (17). The originals do not document what they do. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
+| **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
@@ -1126,6 +1131,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `convex` with points in one line or plane: one block thick, because hardly any block centre lies exactly on it.
 - `/unstuck`: the nearest free place above, not the highest of the column.
 - `//hollow 0`: the same as 1.
+- The pattern `=`: that its result is a number is documented, but not which one. We take the old block number, as `query` and `//generate` do.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
 
 ## 21. Later, with reasons
@@ -1153,7 +1159,7 @@ Not in the first version. Everything here can come later, except for switches of
 | `/we tz` | Only needed for dates of snapshots (open question 1). |
 | `//wea`, `//wer` (allowed region, bypass) | Come with SoulGuard; the seam is planned (19.4). |
 | Angles other than multiples of 90 for `//rotate`, `//revolve` with other counts than 1 and 3 | Blocks have no such directions, so the result has gaps; WorldEdit itself advises against it. |
-| Patterns `=` (expression), `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | Rare. `#clipboard`, `#light` and `/[min][max]` cover the common cases. |
+| Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | Rare. `#clipboard`, `#light` and `/[min][max]` cover the common cases. |
 | FAWE's further brush arguments: `/brush height`; image, rotation, height scale, `-l` and `-s` of `flatten` and `cliff`; rotation and height scale of `stencil`; tension, bias, continuity and quality of `surfacespline`; `-a` of `copypaste`; joining whole objects with `spline` | Fine-tuning of rare brushes. `heightmap` does the work of `height`. |
 | `/scroll clipboard`, `/scroll visual`, `/savebrush -g`, `-h` of the brush settings for the off hand | Need several clipboards, the preview, or shared presets first. |
 | `/schem delete *` | Deletes every file at once, without a way back. |

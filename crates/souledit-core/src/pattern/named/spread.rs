@@ -1,11 +1,12 @@
 //! `#spread`: what a pattern puts at a random position nearby.
 
+use crate::common::buffers::Buffers;
 use crate::common::pos::{BlockIndex, BlockPos, SECTION_BLOCKS, SectionPos};
 use crate::common::random::PositionRandom;
 use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::parse::{MAX_DISTANCE, Named};
-use crate::pattern::gather::{Buffers, copy_pattern};
+use crate::pattern::gather::copy_pattern;
 use crate::pattern::{Pattern, PatternPlan, pattern};
 use crate::world::OldWorld;
 
@@ -33,7 +34,7 @@ pub const NAMED: Named<PatternPlan> = Named {
             pattern: plan.into_pattern(context),
             grid,
             random: context.random(),
-            buffers: Buffers::new(),
+            buffers: Buffers::default(),
         };
         Ok(PatternPlan::looking(Box::new(spread), looks))
     },

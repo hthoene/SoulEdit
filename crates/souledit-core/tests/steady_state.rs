@@ -27,6 +27,10 @@ fn sections_need_no_memory_once_the_buffers_exist() {
         ),
         ("#spread[9][2][9][#existing]", "%50 $plains"),
         (
+            "=data=y%2;x>3?1:35",
+            "=a=x*z;a+sin(y)<9&&query(x,y-1,z,1,0)",
+        ),
+        (
             "#mask[~stone][#linear[stone,dirt]][#l3d[stone,sand]]",
             "#region,|water",
         ),

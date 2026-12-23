@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::Sender;
 
 use super::budget::{Cost, units};
-use super::compute::{Column, Compute, Computed, Content, Correction, Record, Report, close};
+use super::compute::{
+    Column, Compute, Computed, Content, Correction, Queue, Record, Report, close,
+};
 use super::memory::Memory;
 use super::plan::{ChunkArea, Plan, Position};
 use super::view::{Grid, OldColumn, View};
@@ -58,6 +60,8 @@ pub(super) struct Running {
     /// The time it took on the world's thread, to share the budget fairly.
     pub spent_ns: u64,
     operation: Arc<Operation>,
+    /// Only if its chunks have to be computed one after another.
+    in_order: Option<Arc<Queue>>,
     plan: Plan,
     position: Position,
     /// Chunks to go through; fewer than planned once the limit is reached.
@@ -112,6 +116,17 @@ impl<E: Executor> Tools<E> {
         });
     }
 
+    /// Has the next chunk of a queue computed.
+    fn run_next(&self, edit: EditId, urgency: Urgency, queue: Arc<Queue>) {
+        let reports = self.reports.clone();
+        self.executor.run(urgency, move || {
+            queue.run(|computed| {
+                let content = Content::Computed(Box::new(computed));
+                let _ = reports.send(Report { edit, content });
+            });
+        });
+    }
+
     fn give_all(&mut self, sections: impl IntoIterator<Item = SectionContent>) {
         for section in sections {
             self.pool.give(section);
@@ -156,6 +171,7 @@ impl Running {
             session: edit.session,
             urgency: edit.urgency,
             spent_ns: 0,
+            in_order: edit.operation.reach().in_order.then(Arc::default),
             operation: Arc::new(edit.operation),
             position: Position::default(),
             chunks: plan.len(),
@@ -336,9 +352,14 @@ impl Running {
         };
         self.jobs += 1;
         self.computing += 1;
-        tools.run(self.id, self.urgency, || {
-            Content::Computed(Box::new(compute.run()))
-        });
+        if let Some(queue) = &self.in_order {
+            queue.push(compute);
+            tools.run_next(self.id, self.urgency, Arc::clone(queue));
+        } else {
+            tools.run(self.id, self.urgency, || {
+                Content::Computed(Box::new(compute.run()))
+            });
+        }
         Ok(())
     }
 
@@ -383,6 +404,8 @@ impl Running {
         self.computing -= 1;
         tools.give_all(spare);
         match column {
+            // Behind the block at which the limit ends the edit.
+            Err(_) if number >= self.chunks => {}
             Err(failure) => self.end_early(tools, End::Failed(failure)),
             Ok(column) if self.end.is_some() || number >= self.chunks => tools.give_column(column),
             Ok(mut column) => {
@@ -488,6 +511,13 @@ impl Running {
         world: &mut impl WorldAccess,
         left_ns: u64,
     ) -> Result<(), WorldError> {
+        if !self.limit_reached
+            && let Some(failure) = self.operation.failure()
+        {
+            let failure = Failure::Formula(failure.clone());
+            self.end_early(tools, End::Failed(failure));
+            return Ok(());
+        }
         let Some(mut column) = self.ready.pop_front() else {
             return Ok(());
         };
