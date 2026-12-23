@@ -8,7 +8,7 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 
 | Mark | Meaning |
 |---|---|
-| **[M]** | Measured. The figures are preliminary: Soulshale beta.37, Ryzen 9 5950X, machine under heavy load. CPU times are reliable, wall times rough. |
+| **[M]** | Measured with Soulshale beta.37 on a Ryzen 9 5950X under heavy load: CPU times are reliable, wall times rough. |
 | **[A]** | Assumption, not measured. Section 11 lists all of them with the ticket that confirms them. |
 | **[S1]** … | Needs something from Soulshale, section 8. |
 
@@ -234,7 +234,7 @@ Neighbour masks shift bit sets: `>grass_block` is the set of grass blocks moved 
 
 ### 2.4 Writing and the time budget
 
-Facts **[M]**: 56 ns per changed block (16 sections of mixed blocks per call), 7 ns per unchanged one, 73 to 89 ns when light changes. The same tick then needs about half of that again for light, sending and other follow-up. A single section per call costs 83 ns per block.
+Facts **[M]**: 56 ns per changed block (16 sections of mixed blocks per call), 7 ns per unchanged one, 73 to 89 ns when light changes. With all follow-up on other threads (light, sending) a block costs 108 to 111 ns without players and 137 to 158 ns with one player watching. A single section per call costs 83 ns per block.
 
 | Setting | Default | Reason |
 |---|---|---|
@@ -479,7 +479,7 @@ Both come from the same crates. The seam is one module of the plugin crate, chos
 - The server's command tree only knows the name and one argument "rest of the line". Our own parser handles quotes, brackets, flags and positions for error marks.
 - Handlers get a snapshot of session and sender and return an `Outcome`.
 - Suggestions are answered off the tick (`ASYNC_SUGGEST`). They only read the session and the tables.
-- Names that start with `/` or consist of symbols still have to be tried on a server **[S11]**.
+- Names that start with `/` or consist of symbols work, suggestions included **[M]**.
 
 ### 6.2 Sessions
 
@@ -618,7 +618,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |
 | **S9** | Permission answer with three values | `souledit.preset.builder` | **new** | list of nodes in the documentation |
 | **S10** | Delete chosen chunks | `/delchunks` | found in the specification | command missing |
-| **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | being tried | nothing is planned around a failure; each finding becomes a report |
+| **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**; the off hand is untested | - |
 | **S12** | Rotate or mirror a single block state | nothing, checks our tables | **new** | own tables |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
 | **S14** | Time left in the tick of a world | a more precise budget | found in the measurements | control by the last tick time |
@@ -629,7 +629,7 @@ No workarounds on our side: a command that waits is not registered.
 - **S12:** clipboards, rotating builds and structure tools need "this state, turned by 90 degrees". The server has the logic for templates, but plugins have to write their own table for every property and maintain it for every game version.
 - **S13:** `plan_feature` copies an area of 48 × 48 × height blocks and builds nine chunks anew for every single tree. A forest has hundreds of trees on the same area. Useful: a list of origins and seeds per call.
 
-**Observations worth reporting:** placing a template of 64³ blocks makes the following tick take 450 ms **[M]**. Two reported errors concern us as well: `NOT_FOUND` instead of `NOT_LOADED` for chunks, and captures with old block entities.
+**Observations worth reporting:** capturing a template of 64³ blocks takes 56 ms and placing it 62 to 162 ms, each in one call that cannot be split **[M]**. Two reported errors concern us as well: `NOT_FOUND` instead of `NOT_LOADED` for chunks, and captures with old block entities.
 
 ---
 
@@ -662,12 +662,12 @@ Reference: the machine of the measurements, empty flat or normal world, 20 ticks
 | **T5 the same brush while T2 runs** | p95 at most 2 ticks, p99 at most 3 | brushes first, reserved worker | same |
 | T6 `//undo` of T1 | at most T1 | no compute | |
 | T7 to T7c come second: they may not cost speed in T1 to T6 | | | |
-| **T7 peak memory of the server process** during T1, above the value before | at most 64 MiB **[A]** | about 8 MiB in the pool, buffers, changed chunks until they are saved | |
+| **T7 peak memory of the server process** during T1, above the value before | at most 64 MiB **[A]**, not reachable yet when light changes | about 8 MiB in the pool, buffers, changed chunks until they are saved. Today 16.8 million blocks peak at 137 to 209 MiB for the whole server, with light changes at 687 to 1072 MiB **[M]** | |
 | **T7b the same during T2, and T2 in unloaded chunks** | at most 128 MiB **[A]**, and not more for 200 million | bounded pool and held chunks | |
 | T7c memory of the plugin without work | at most 8 MiB, plus 16 KiB per player online **[A]** | 2.9 | |
 | T7d allocations in the core per section, after warm-up | 0 for block operations | reused buffers | 0 |
 | T8 without work | no task per tick, no event handler that allocates | | |
-| T9 network, 10 million blocks | recorded, no target | about 2 bytes per block and player **[M]** | below 0.2 **[A]** |
+| T9 network, 10 million blocks | recorded, no target | about 4 bytes per block and player, 0.8 with `chunks::refresh` after a write that replaces most of a chunk (before compression) **[M]** | below 0.2 **[A]** |
 | T10 WASM | half of the native speed, no callback above 25 ms | code at 60 to 80 % of native | |
 
 Core, per thread **[A]**: full section with one block below 1 µs; `//replace` with a state mask below 2 µs per section; random mix below 8 ns per block; neighbour mask below 2 ns; simple expression below 40 ns; history record below 15 µs per section.
@@ -772,7 +772,7 @@ Brushes thus start directly after the first working edit, with nothing left to m
 
 ## 11. Open assumptions
 
-The figures marked **[M]** are preliminary.
+The figures marked **[M]** are CPU times of a busy machine.
 
 | Assumption | Matters for | Confirmed by |
 |---|---|---|

@@ -8,8 +8,12 @@ fi
 export CARGO_TERM_COLOR=${CARGO_TERM_COLOR:-auto}
 ID=$(python3 scripts/project.py id)
 
+# Two cargo calls that start side by side would both try to create it.
+TARGET=${CARGO_TARGET_DIR:-target}
+mkdir -p "$TARGET"
+
 # A target directory of its own lets the WASM build run beside the native one.
-wasm() { CARGO_TARGET_DIR=target/wasm cargo "$1" --locked --target wasm32-wasip2 -p "$ID" "${@:2}"; }
+wasm() { CARGO_TARGET_DIR=$TARGET/wasm cargo "$1" --locked --target wasm32-wasip2 -p "$ID" "${@:2}"; }
 
 # Runs a command and prints its name and time; its output only when it fails.
 step() {
