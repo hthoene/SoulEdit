@@ -96,6 +96,17 @@ pub fn states() -> StateTable {
             &[("axis", &["y", "x", "z"])],
         ),
         ("minecraft:fire", &[], &[]),
+        ("minecraft:pumpkin", &[Solid, FullCube], &[]),
+        (
+            "minecraft:carved_pumpkin",
+            &[Solid, FullCube],
+            &[("facing", SIDES)],
+        ),
+        (
+            "minecraft:oak_leaves",
+            &[Solid, FullCube],
+            &[("persistent", &["false", "true"])],
+        ),
         (
             "minecraft:snow",
             &[],

@@ -193,11 +193,11 @@ An operation says what it needs; the engine decides when and where it runs. Ther
 | Driver | For | The operation answers | Way through the world |
 |---|---|---|---|
 | **Block** | set, replace, walls, shapes, paste, generate, deform, the second half of move and stack | the new section for one section position | columns in sweep order, all in parallel |
-| **Column** | overlay, lay, naturalize, smooth, snowsmooth, flora, fall | the new column of a chunk from the top down | as Block; smoothing first needs only the heights of the neighbours |
+| **Column** | overlay, lay, naturalize, smooth, snowsmooth, flora, fall, ore | the new column of a chunk from the top down | as Block; smoothing first needs only the heights of the neighbours |
 | **Search** | copy, count, the first half of move and stack, everything built on flood | after each step, which chunks it wants to see next | the engine reads up to 64 chunks at once and hands them over; the search ends with a result, with an operation that changes the world, or both |
 | - **Flood** | hollow, drain, fill, fixwater, deltree, fuzzy selection | which blocks of a section can be entered | a search from section to section with one bit per block; the result is a set of blocks that a Block operation then fills |
 | **Box** | morph, scatter, small things of several passes | all new sections at once | a Block operation that reads its whole box (`area`): the first worker computes all, the others take their section from it. So a brush click needs no tick more than others |
-| **Placement** | forests, trees, features, ore | the blocks of all things that start in a chunk, which may lie up to its `spread` beyond | as Column: the first worker that needs the things of a chunk computes them, the chunks around use them too, then they are dropped. Small ones read everything around at once, as Box does. Trees come from Soulshale's `plan_feature`, which works on a copy and thus in the background |
+| **Placement** | forests, trees, features, pumpkin patches | the blocks of all things that start in a chunk, which may lie up to its `spread` beyond | as Column: the first worker that needs the things of a chunk computes them, the chunks around use them too, then they are dropped. Small ones read everything around at once, as Box does. Trees come from Soulshale's `plan_feature`, which works on a copy and thus in the background |
 
 **Reach** is part of the operation:
 

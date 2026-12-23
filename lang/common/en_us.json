@@ -1,6 +1,7 @@
 {
   "souledit.common.config.not-block": "Must be a block such as \"minecraft:stone\" or a tag such as \"#minecraft:dirt\".",
   "souledit.common.config.not-id": "Must be an id such as \"minecraft:wooden_axe\".",
+  "souledit.common.config.not-ore": "Must be a list as behind //ore: [\"mask\", \"pattern\", size, frequency, rarity, minY, maxY].",
   "souledit.common.confirm": "Type %s within %s seconds to go on.",
   "souledit.common.edit.all-outside": "All of it lies above or below the world.",
   "souledit.common.edit.cancelled": "Cancelled. %s blocks are changed already.",
@@ -36,6 +37,7 @@
   "souledit.common.no-command-blocks": "SoulEdit's commands are switched off for command blocks and functions (command-blocks in config.toml).",
   "souledit.common.no-target": "You look at no block within %s blocks.",
   "souledit.common.not-others": "You may only do this with your own edits.",
+  "souledit.common.one-origin": "Only one of -r, -o and -c can be used at a time.",
   "souledit.common.selection.few-points": "This shape needs at least %s points; %s are set. Add more with right clicks or //pos2.",
   "souledit.common.selection.fixed-place": "This shape cannot be moved.",
   "souledit.common.selection.fixed-size": "This shape cannot grow or shrink.",
@@ -51,6 +53,7 @@
   "souledit.common.selection.too-small": "Less than one block would be left. The selection stays as it is.",
   "souledit.common.session-loading": "Your session is still being loaded. Try again in a moment.",
   "souledit.common.starting": "The server is still starting. Try again in a moment.",
+  "souledit.common.trees-grown": "Trees: %s",
   "souledit.common.unknown-biome": "There is no biome %s.",
   "souledit.common.unknown-tree": "There is no tree %s. Press Tab for a list."
 }

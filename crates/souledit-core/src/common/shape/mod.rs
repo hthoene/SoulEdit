@@ -5,9 +5,11 @@
 //! makes a [`Region`] when one is asked for. A new kind of selection is a file here and its line
 //! in the list below.
 
+mod cone;
 mod hull;
 mod outline;
 mod path;
+mod pyramid;
 mod round;
 mod rows;
 mod selection;
@@ -19,6 +21,7 @@ use std::fmt::Debug;
 use super::pos::{BlockBox, ChunkPos, SectionPos};
 use super::section::BlockSet;
 
+pub use cone::Cone;
 pub use convex::ConvexSelection;
 pub use cuboid::CuboidSelection;
 pub use cylinder::{Cylinder, CylinderSelection};
@@ -29,6 +32,7 @@ pub use hull::Hull;
 pub use outline::Line;
 pub use path::Path;
 pub use polygon::{Polygon, PolygonSelection};
+pub use pyramid::Pyramid;
 pub use selection::{Click, SelectionError};
 pub use shell::Shell;
 pub use sides::{Along, Sides};

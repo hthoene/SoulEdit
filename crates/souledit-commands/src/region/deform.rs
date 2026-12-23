@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::expr::{Formula, Space, Variables};
+use souledit_core::expr::{Formula, Variables};
 use souledit_core::op::Deform;
 use soulkit::arguments;
 use soulkit::command::{Required, Switch};
@@ -12,7 +12,7 @@ use soulkit::message::Message;
 use crate::clipboard::pasting::finished;
 use crate::clipboard::{air, held};
 use crate::edit::WORLD_EDGE;
-use crate::expression::{self, fault};
+use crate::expression::{self, Coordinates, fault};
 use crate::{Command, Outcome, SoulEdit, Tell};
 
 const VARIABLES: Variables<'static> = Variables {
@@ -31,36 +31,17 @@ arguments! {
     }
 }
 
-impl Input {
-    /// The coordinates of the formula in a box. `origin` is where `-o` counts from.
-    fn space(&self, area: &BlockBox, origin: BlockPos) -> Space {
-        if self.world {
-            Space::WORLD
-        } else if self.placement {
-            Space::around(origin)
-        } else if self.center {
-            Space::centered(area)
-        } else {
-            Space::filling(area)
-        }
-    }
-}
-
 pub const COMMAND: Command = Command::with(&["/deform"], "souledit.region.deform", |given, call| {
     let region = call.region()?;
     let input = Input::read(given)?;
-    if [input.world, input.placement, input.center].map(u8::from).iter().sum::<u8>() > 1 {
-        return Err(Message::new("region.deform.one-origin").into());
-    }
-    let area = call.session.with(|session| session.selections.shape(&region.world))?;
-    let (area, low) = (area.bounds(), region.shape.bounds().min());
-    let origin = if input.placement {
-        call.placement(&region.world)?
-    } else {
-        low
+    let coordinates = Coordinates {
+        world: input.world,
+        placement: input.placement,
+        center: input.center,
     };
+    let area = call.session.with(|session| session.selections.shape(&region.world))?;
+    let space = coordinates.space(&area.bounds(), || call.placement(&region.world))?;
     let context = call.context()?;
-    let space = input.space(&area, origin);
     let formula = Formula::parse(&input.expression, space, &[], context);
     let heights = call.host.heights(&region.world);
     let heights =
@@ -79,7 +60,7 @@ pub const COMMAND: Command = Command::with(&["/deform"], "souledit.region.deform
     }
     let held = held(call)?;
     let origin = held.clipboard.origin();
-    let space = input.space(&held.bounds_at(origin), origin);
+    let space = coordinates.space(&held.bounds_at(origin), || Ok(origin))?;
     let operation = deform.from_clipboard(&held, space, &context.states);
     call.may_wait(call.sender)?;
     let mut edit = call.new_edit(region, operation);

@@ -673,7 +673,7 @@ Cylinder from the placement position upwards, a negative height goes downwards; 
 
 > **`//cone <pattern> <radii> [height=1] [-h] [thickness=1]`** · `souledit.generation.cone` · rare · world · undo
 
-Cone with its base at the placement position and its radius shrinking evenly to a tip. Hollow keeps a wall of `thickness` blocks, open below. A negative height points down.
+Cone with its base at the placement position and its radius shrinking evenly to a tip: it would be 0 one layer above the last one. Hollow keeps the blocks up to `thickness` steps away from the outside, open below. A negative height points down.
 
 > **`//pyramid <pattern> <size> [-h]`**, **`//hpyramid <pattern> <size>`** · `souledit.generation.pyramid` · common · world · undo
 
@@ -681,7 +681,7 @@ Pyramid of `size` layers; the lowest has a side of 2 × size - 1, each further o
 
 > **`//generate [-h] [-r|-o|-c] <pattern> <expression>`** (`//gen`, `//g`) · `souledit.generation.shape` · common · world · undo
 
-Tests every block of the selection with the expression (`x`, `y`, `z` after section 5.5) and sets the pattern where the result is above 0. `-h` keeps only blocks with a neighbour outside the shape (the edge of the selection does not count as outside). The variables `type` and `data` start with the old number of the pattern's block or -1; an expression that assigns them chooses the block by its old number, others get the pattern.
+Tests every block of the selection with the expression (`x`, `y`, `z` after section 5.5) and sets the pattern where the result is above 0. `-h` keeps only blocks with a neighbour outside the shape (the edge of the selection does not count as outside). The variables `type` and `data` start with the old number of the pattern's block or -1; where the expression changes them (also through `query`) they choose the block by its old number, elsewhere, and for numbers without a block, the pattern counts.
 
 > **`//generatebiome [-h] [-r|-o|-c] <biome> <expression>`** (`//genbiome`, `//gb`) · `souledit.generation.biome` · rare · world · undo
 
@@ -695,15 +695,15 @@ As `//forest` in a square of `size` blocks to each side of the placement positio
 
 > **`/pumpkins [size=10]`** · `souledit.generation.pumpkins` · rare · world · undo
 
-Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around.
+Pumpkin patches in such a square: at about 2 % of the columns with grass, a patch of a few pumpkins with random faces, some of them carved, with leaves around. They replace air, short grass and ferns.
 
 > **`//ore <mask> <pattern> <size> <frequency> <rarity> <minY> <maxY>`** · `souledit.generation.ore` · rare · world · undo
 
-Veins in the selection: per chunk `frequency` attempts, each with a chance of `rarity` percent, of about `size` blocks between the heights, only in blocks that match the mask.
+Veins in the selection: per chunk `frequency` attempts, each with a chance of `rarity` percent, of about `size` blocks between the heights, only in blocks that match the mask. `size` and `frequency` go up to 1,000.
 
 > **`//ores`** · `souledit.generation.ore` · rare · world · undo
 
-`//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`).
+`//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`): a name and the arguments of `//ore` for each kind of vein.
 
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
@@ -1123,6 +1123,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
+| **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
@@ -1136,6 +1137,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/brush clipboard -m`: pastes what matches, as `//paste`, not the opposite.
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
+- `//cone`: the last layer is no point but as wide as the slope has it there, so that all layers shrink alike.
+- `//ores` and `/pumpkins`: the numbers of the default table and the look of the patches are our own.
 - `//fill` with a horizontal direction: the first layer stands upright, across the direction, so that it fills a tunnel. `//fillr` with a `depth` beyond the radius goes that deep.
 - `/snow`, `/thaw` and `/green`: `height` counts up and down from the position, and only the cylinder decides what is the surface, so they also work below a high roof. `/green` leaves out dirt below water.
 - `//size` of very large round, polygonal and convex shapes: estimated, because counting would hold up the tick.
