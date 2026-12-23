@@ -1,0 +1,16 @@
+//! Commands that build shapes and let things grow.
+
+use soulkit::area;
+
+use crate::Command;
+
+mod building;
+mod formula;
+
+area! { Command:
+    cone, cyl, forestgen, generate, generatebiome, hcyl, hpyramid, hsphere, ore, ores, pumpkins,
+    pyramid, sphere,
+}
+
+#[cfg(test)]
+mod tests;
