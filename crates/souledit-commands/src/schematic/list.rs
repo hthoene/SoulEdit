@@ -229,7 +229,7 @@ impl List {
             lines.push(Message::new("schematic.list.nothing").tone(Tone::Quiet));
         }
         if is_cut {
-            lines.push(Message::new("schematic.list.cut").arg(self.found.len()).tone(Tone::Marked));
+            lines.push(Message::new("schematic.list.cut").arg(self.found.len()).tone(Tone::Error));
         }
         lines
     }
@@ -246,7 +246,7 @@ impl List {
         let data = self.shelf.path(&found.key).ok().and_then(|path| fs::metadata(path).ok());
         let bytes = data.map_or(0, |data| data.len());
         Message::new("schematic.list.line")
-            .arg(Message::text(name).tone(Tone::Accent))
+            .arg(Message::text(name).tone(Tone::Saved))
             .arg(size(bytes))
             .arg(format_of(name).unwrap_or_default())
             .click(Click::Suggest(load))

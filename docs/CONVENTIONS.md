@@ -159,7 +159,10 @@ similar_names = "allow"
 
 ## Configuration, texts, permissions
 
-- `config.toml` is read into typed settings with defaults and checks. Every key has a comment in the default file. The file has a `config-version`.
+- **As much as possible is a setting:** limits, defaults, behaviour, messages, colours, and switching features off. Whoever writes a fixed value asks whether a server operator might want another one; then it goes into `config.toml`. The default is what the original does.
+- **No settings** are values that protect data or bound the memory, unless every value the check admits is safe. A comment at the value says so.
+- **Settings cost nothing on hot paths:** they are read once per command or edit and handed on.
+- `config.toml` is read into typed settings with defaults and checks. Every key has a comment in the default file. The file has a `config-version`. Settings of a new version are added to existing files; what an admin has written stays.
 - A wrong value never stops the server: the message names key and line, the old or default value stays in force.
 - No text for players in code. Every key exists in a file `en_us.json` below `lang/`; a test checks this.
 - Every action has a permission node with a safe default, checked when it is carried out and not only when it is set up.

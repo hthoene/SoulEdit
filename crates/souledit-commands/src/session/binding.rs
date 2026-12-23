@@ -16,11 +16,17 @@ pub struct Binding {
     pub line: String,
     /// Which blocks it may change.
     pub mask: Option<String>,
+    /// What was there when the mask was set. As `captured`.
+    #[serde(skip)]
+    pub mask_captured: Option<Captured>,
     /// What the view stops at.
     pub trace_mask: Option<String>,
+    /// What was there when that was set. As `captured`.
+    #[serde(skip)]
+    pub trace_captured: Option<Captured>,
     /// How far the view reaches; `None` for as far as the settings allow.
     pub range: Option<u32>,
-    /// What was there when it was bound. It does not outlive the server; what is there at the
+    /// What was there when the arguments were given. It does not outlive the server; what is there at the
     /// click counts then.
     #[serde(skip)]
     pub captured: Option<Captured>,

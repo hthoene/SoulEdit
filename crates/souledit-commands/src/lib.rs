@@ -9,6 +9,7 @@
 
 pub mod blocks;
 mod click;
+mod colors;
 pub mod edit;
 pub mod exchange;
 mod host;
@@ -25,7 +26,9 @@ mod state;
 mod testing;
 mod trees;
 
+mod biome;
 mod brush;
+mod chunk;
 mod clipboard;
 mod expression;
 mod general;
@@ -41,8 +44,8 @@ mod utility;
 
 pub use click::{Click, Taker, click, taker};
 pub use host::{
-    Answer, Failure, Host, Job, Look, Move, NewEdit, NewReplay, Outcome, Recording, Registry,
-    Tables, Task, Tell,
+    Answer, ChunkFacts, ChunkState, Failure, Host, Job, Look, Move, NewEdit, NewReplay, Outcome,
+    Recording, Registry, Tables, Task, Tell,
 };
 pub use run::{Call, run};
 pub use schematic::Shelf;
@@ -100,7 +103,9 @@ pub type Param = args::Param<SoulEdit>;
 
 /// The commands of each area, which has a folder here and in `lang/`.
 pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
+    biome::COMMANDS,
     brush::COMMANDS,
+    chunk::COMMANDS,
     clipboard::COMMANDS,
     general::COMMANDS,
     generation::COMMANDS,

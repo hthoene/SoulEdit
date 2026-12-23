@@ -2,12 +2,14 @@
 
 mod connected;
 mod nearby;
+mod removing;
 
 use soulkit::area;
 
 use crate::Command;
 
 area! { Command:
+    butcher,
     calc,
     drain,
     extinguish,
@@ -16,6 +18,7 @@ area! { Command:
     fixlava,
     fixwater,
     green,
+    remove,
     removeabove,
     removebelow,
     removenear,
@@ -24,5 +27,7 @@ area! { Command:
     thaw,
 }
 
+#[cfg(test)]
+mod removing_tests;
 #[cfg(test)]
 mod tests;

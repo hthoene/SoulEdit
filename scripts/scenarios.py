@@ -175,6 +175,152 @@ def clipboard_brush(server, tester):
     player.leave()
 
 
+def blocks_of_the_player(server, tester):
+    player = builder(server, tester, name="Holder")
+
+    def sets(line, block):
+        player.slowly(line)
+        expect(server, (20, -58, 20), block)
+
+    def refuses(line, *parts):
+        start = len(player.heard)
+        player.slowly(line)
+        time.sleep(0.5)
+        told = " ".join(" ".join(words) for _, words in player.heard[start:])
+        assert all(part in told for part in parts), f"{line}: {told}"
+
+    log = 'oak_log[block_state={axis:"x"}]'
+    for slot, item in (("weapon.offhand", log), ("hotbar.1", "gold_block"), ("hotbar.2", "wheat_seeds")):
+        player.give(slot, item)
+    player.give("hotbar.3", "water_bucket")
+    server.ask("setblock 18 -58 20 chest[facing=west]{Items:[{Slot:0b,id:diamond,count:3}]}", "Changed")
+    server.ask("setblock 19 -58 20 oak_log[axis=z]", "Changed")
+    player.slowly("//pos1 20,-58,20", "//pos2 20,-58,20")
+    sets("//set offhand", "oak_log[axis=x]")
+    sets("//set offhand[axis=z]", "oak_log[axis=z]")
+    # An item stands for the kind of block, whatever its state.
+    sets("//replace offhand slot2", "gold_block")
+    sets("//set slot3", "wheat[age=0]")
+    for line in ("//set hand", "//set slot4", "//set slot9"):
+        refuses(line, "There is no block")
+    stays(server, (20, -58, 20), "wheat[age=0]")
+    player.slowly("slot 1")
+    sets("//set hand", "gold_block")
+    player.slowly("slot 0")
+
+    # The block at the first position comes with its state and data.
+    player.slowly("//pos1 18,-58,20")
+    sets("//set pos1", "chest[facing=west]{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}")
+    player.slowly("/undo", "//pos1 19,-58,20")
+    sets("//replace !pos1 dirt", "dirt")
+    stays(server, (19, -58, 20), "oak_log[axis=z]")
+    refuses("//replace slot9 dirt", "There is no block")
+
+    # A brush and a tool keep what was there when they were bound.
+    player.slowly("/brush sphere slot2 0")
+    player.give("hotbar.1", "diamond_block")
+    player.slowly("use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo", "/mat slot2", "use main")
+    expect(server, AIM, "diamond_block")
+    player.slowly("/undo", "/repl slot2")
+    player.give("hotbar.1", "gold_block")
+    player.slowly("click main 0 -1 3")
+    expect(server, AIM, "diamond_block")
+    player.slowly("/undo", "/none")
+    expect(server, AIM, "grass_block")
+
+    # The console holds nothing, but may have a first position.
+    server.ask("forceload add 32 32 63 63", "force|marked")
+    server.ask("setblock 33 -58 33 oak_log[axis=x]", "Changed")
+    for line in ("//world overworld", "//pos1 33,-58,33", "//pos2 34,-58,33"):
+        server.say(line)
+    server.ask("//set hand", "hold items|hand")
+    run(server, "//set pos1")
+    expect(server, (34, -58, 33), "oak_log[axis=x]")
+    run(server, "//set air")
+    server.ask("fill 18 -58 20 20 -58 20 air", "filled")
+    player.leave()
+
+
+def count(server, selector):
+    """How many entities there are."""
+    answer = server.ask(f"execute if entity @e[{selector}]", r"Test (passed|failed)")
+    return int(answer.rsplit(" ", 1)[1]) if "passed" in answer else 0
+
+
+def has_biome(server, at, biome):
+    x, y, z = at
+    answer = server.ask(f"execute if biome {x} {y} {z} {biome}", r"Test (passed|failed)")
+    return "passed" in answer
+
+
+def biomes(server, _):
+    server.ask("forceload add 100 100 131 131", "force loaded")
+    for line in ("//world overworld", "//pos1 101,-60,101", "//pos2 121,-50,111"):
+        server.say(line)
+    inside, outside = (121, -50, 111), (121, -49, 111)
+    before = server.ask("/biomeinfo", r"100\.00 %")
+    for line, biome, changed in (
+        ("//setbiome desert", "desert", "2,541 "),
+        ("//replacebiome #is_overworld jungle", "jungle", "2,541 "),
+        ("//replacebiome desert,ice_spikes plains", "jungle", "0 "),
+        ("//undo", "desert", "2,541 "),
+    ):
+        answer = run(server, line)
+        assert re.search(rf"(^|\W){changed}blocks", answer), answer
+        assert has_biome(server, inside, biome), f"no {biome} after {line}"
+        assert not has_biome(server, outside, biome), f"{biome} outside after {line}"
+    server.ask("/biomeinfo", r"100\.00 % minecraft:desert")
+    run(server, "//undo")
+    assert server.ask("/biomeinfo", r"100\.00 %").split("%")[1] == before.split("%")[1]
+    server.ask("/biomelist cherry", "minecraft:cherry_grove")
+    server.ask("/listchunks", r"7, 6 \(r\.0\.0\.mca\)")
+
+
+def entities(server, tester):
+    player = builder(server, tester, name="Farmer")
+    # A peaceful world has no monsters.
+    server.ask("difficulty easy", "Easy|easy")
+    still = "NoAI:1b,PersistenceRequired:1b"
+    for kind, x, data in (
+        ("husk", 5, still),
+        ("husk", 30, still),
+        ("cow", 5, still),
+        ("item", 6, "Item:{id:diamond,count:3}"),
+        ("chest_minecart", 7, "Items:[{Slot:0b,id:diamond,count:5}]"),
+        ("item_frame", 8, "Item:{id:diamond,count:1},Fixed:1b"),
+    ):
+        server.ask(f"summon {kind} {x} -60 5 {{Tags:[t],{data}}}", "Summoned")
+    for line, kind, left in (
+        ("/butcher 10", "husk", 1),
+        ("/butcher 10 -a", "cow", 0),
+        ("/remove items 10", "item", 0),
+        ("/remove minecarts 10", "chest_minecart", 0),
+        ("/remove itemframes 10", "item_frame", 0),
+    ):
+        before = count(server, f"type={kind},tag=t")
+        player.slowly(line)
+        time.sleep(0.5)
+        assert count(server, f"type={kind},tag=t") == left, line
+        # Nothing drops what it held.
+        assert count(server, "type=item") <= 1, f"{line} has dropped something"
+        player.slowly("//undo")
+        time.sleep(0.5)
+        assert count(server, f"type={kind},tag=t") == before, f"//undo of {line}"
+    found = server.ask("data get entity @e[type=chest_minecart,limit=1] Items", "entity data")
+    assert "count: 5" in found, found
+    server.say("//world overworld")
+    server.ask("/butcher", "[1-9] mobs removed")
+    assert count(server, "type=husk,tag=t") == 0
+    start = len(server.lines)
+    player.slowly("/chunkinfo")
+    server.say("kill @e[tag=t]")
+    server.ask("difficulty peaceful", "Peaceful|peaceful")
+    player.leave()
+    assert not any("ERROR" in line for line in server.lines[start:]), server.lines[start:]
+
+
 def tools(server, tester):
     player = builder(server, tester, name="Tooler")
     click, hit, on_top = "click main 0 -1 3", "break 0 -1 3", (0, -60, 3)
@@ -493,6 +639,9 @@ CHECKS = [
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
     ("copy, turn, paste, cut and undo of a full chest", chests),
     ("the clipboard brush", clipboard_brush),
+    ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
+    ("biomes and chunks from the console", biomes),
+    ("removing mobs and things, and bringing them back", entities),
     ("counting and trimming", reading),
     ("the utility commands and their undo", utility),
     ("clicks of the other hand", off_hand),

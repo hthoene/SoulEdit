@@ -10,7 +10,8 @@ use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 
 use souledit_core::common::biome::BiomeTable;
-use souledit_core::common::pos::BlockPos;
+use souledit_core::common::context::{BlockContent, NoBlock};
+use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::StateId;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
@@ -28,8 +29,8 @@ use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
-    COMMANDS, Click, Command, Host, Look, NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader,
-    Registry, SoulEdit, State, Tables, click, run, taker,
+    COMMANDS, ChunkFacts, ChunkState, Click, Command, Host, Look, NewEdit, NewReplay, Outcome, Own,
+    RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run, taker,
 };
 
 static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -44,7 +45,10 @@ static ENGLISH: LazyLock<English> = LazyLock::new(|| {
 pub fn tables() -> Tables {
     Tables {
         states: Arc::new(states()),
-        biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
+        biomes: Arc::new(
+            BiomeTable::new(["minecraft:plains", "minecraft:desert"])
+                .with_tag("minecraft:is_dry", ["minecraft:desert"]),
+        ),
         entity_types: Arc::new([]),
     }
 }
@@ -91,6 +95,10 @@ pub struct Server {
     pub cancelled: Cell<Option<Sender>>,
     /// The item in the hand.
     pub held: Option<&'static str>,
+    /// The blocks of the items in the slots.
+    pub items: Vec<(&'static str, &'static str)>,
+    /// Which slots and blocks were read.
+    pub read: RefCell<Vec<String>>,
     /// Where the view ends.
     pub sight: Option<Sight>,
     /// Whether the sneak key is held.
@@ -130,6 +138,8 @@ impl Server {
             waiting: 0,
             cancelled: Cell::new(None),
             held: None,
+            items: Vec::new(),
+            read: RefCell::default(),
             sight: None,
             sneaking: false,
             may_fly: false,
@@ -147,6 +157,15 @@ impl Server {
         let slot = server.state.sessions.join(server.sender);
         server.state.load_session(&slot, SystemTime::now()).unwrap();
         server
+    }
+
+    /// The same server at a later command or click: what the texts refer to is asked again.
+    #[must_use]
+    pub fn again(self) -> Self {
+        Self {
+            own: OnceCell::new(),
+            ..self
+        }
     }
 
     /// Replaces `config.toml` and reloads it.
@@ -343,6 +362,23 @@ impl Host for Server {
         self.held.map(str::to_owned)
     }
 
+    fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock> {
+        self.read.borrow_mut().push(slot.to_owned());
+        if !matches!(self.sender, Sender::Player(_)) {
+            return Err(NoBlock::NoPlayer);
+        }
+        let item = self.items.iter().find(|(place, _)| *place == slot);
+        let (_, block) = item.ok_or(NoBlock::Empty)?;
+        let state = states().parse(block).unwrap();
+        Ok(BlockContent { state, data: None })
+    }
+
+    fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent> {
+        self.read.borrow_mut().push(world.to_owned());
+        let state = self.world.state(at).filter(|_| world == world::WORLD)?;
+        Some(BlockContent { state, data: None })
+    }
+
     fn may_fly(&self) -> bool {
         self.may_fly
     }
@@ -361,6 +397,15 @@ impl Host for Server {
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {
         Some(-64..=319)
+    }
+
+    fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts> {
+        (at == ChunkPos::new(0, -1)).then(|| ChunkFacts {
+            state: ChunkState::AllTicks,
+            block_entities: 3,
+            entities: 12,
+            inhabited: Box::new(|| Some(20 * (2 * 3_600 + 5 * 60 + 7))),
+        })
     }
 
     fn waiting(&self, _: Sender) -> usize {

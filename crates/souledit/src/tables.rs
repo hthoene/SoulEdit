@@ -12,6 +12,7 @@ use soulkit_server::sdk::{BlockPos, Error, Key, Result, block_type, raw, registr
 use soulkit_server::sdk::{registry_tags, tag_entries};
 
 const BLOCKS: &str = "minecraft:block";
+const BIOMES: &str = "minecraft:worldgen/biome";
 const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
 
 /// Asks the server for all names. Takes some ten milliseconds; the answer holds until data packs
@@ -20,11 +21,18 @@ pub fn read() -> Result<Tables> {
     let entity_types = registry_entries("minecraft:entity_type")?;
     Ok(Tables {
         states: Arc::new(states()?),
-        biomes: Arc::new(BiomeTable::new(registry_entries(
-            "minecraft:worldgen/biome",
-        )?)),
+        biomes: Arc::new(biomes()?),
         entity_types: entity_types.into_iter().map(Into::into).collect(),
     })
+}
+
+fn biomes() -> Result<BiomeTable> {
+    let mut table = BiomeTable::new(registry_entries(BIOMES)?);
+    for tag in registry_tags(BIOMES)? {
+        let entries = tag_entries(BIOMES, &tag)?;
+        table = table.with_tag(&tag, entries.iter().map(String::as_str));
+    }
+    Ok(table)
 }
 
 fn states() -> Result<StateTable> {

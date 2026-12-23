@@ -6,6 +6,7 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 
+use crate::common::biome::BiomeId;
 use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, SectionContent};
@@ -17,6 +18,7 @@ use crate::engine::{
 };
 use crate::mask::{Mask, States};
 use crate::op::{BlockOperation, ColumnOperation, Fill, Operation, Reach};
+use crate::pattern::named::SetBiome;
 use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
 use crate::world::{Entity, OldWorld, WorldError};
@@ -570,6 +572,45 @@ fn what_is_not_allowed_stays_and_is_counted() {
     assert_eq!(summary.left_out, asked.volume() - inside);
     let is_dirt = |&at: &BlockPos| sim.world.state(at) == Some(id("dirt"));
     assert!(blocks(asked).all(|at| is_dirt(&at) == allowed.contains(at)));
+}
+
+#[test]
+fn changed_biomes_count_as_changes() {
+    let mut sim = Sim::new(4, 1);
+    let bounds = area([0, 0, 0], [40, 20, 9]);
+    let desert = BiomeId::new(1).unwrap();
+    let set = |limit| Edit {
+        session: SessionId(1),
+        urgency: Urgency::Bulk,
+        operation: Operation::Block(Box::new(Fill {
+            shape: Arc::new(bounds),
+            mask: None,
+            pattern: Box::new(SetBiome(desert)),
+            shared: Arc::default(),
+        })),
+        entities: None,
+        limit,
+        generate: true,
+        allowed: None,
+        breaker: None,
+        recorder: None,
+    };
+    sim.engine.submit(set(Some(5_000)));
+    let summary = sim.finish().remove(0).summary;
+    assert_eq!((summary.end, summary.changed), (End::LimitReached, 5_000));
+    let count = |sim: &Sim| {
+        let biome = |at: BlockPos| {
+            let content = sim.world.section(at.section()).unwrap();
+            content.biomes.as_ref().unwrap().get(at.index())
+        };
+        blocks(bounds).filter(|&at| biome(at) == desert).count()
+    };
+    assert_eq!(count(&sim), 5_000);
+    sim.engine.submit(set(None));
+    assert_eq!(sim.finish()[0].summary.changed, bounds.volume() - 5_000);
+    // Nothing is left to do.
+    sim.engine.submit(set(None));
+    assert_eq!(sim.finish()[0].summary.changed, 0);
 }
 
 /// Panics in one of its sections.

@@ -120,7 +120,7 @@ impl Load {
         self.slot
             .change(|session| session.load_clipboard(held, name.key));
         let paste = Message::text("//paste")
-            .tone(Tone::Accent)
+            .tone(Tone::Command)
             .click(Click::Suggest("//paste".to_owned()));
         let mut lines = vec![
             Message::new("schematic.load.done")
@@ -129,7 +129,7 @@ impl Load {
                 .arg(loaded.format.name())
                 .arg(paste),
         ];
-        let mut tell = |what: Message| lines.push(what.tone(Tone::Marked));
+        let mut tell = |what: Message| lines.push(what.tone(Tone::Error));
         if loaded.unknown_count > 0 {
             let more = u32::try_from(loaded.unknown.len()).unwrap_or(u32::MAX);
             let names = loaded.unknown.join(", ");

@@ -22,10 +22,11 @@ impl BiomeId {
     }
 }
 
-/// The names of all biomes, in the order of the server's numbers.
+/// The names of all biomes, in the order of the server's numbers, and their tags.
 #[derive(Clone, Debug, Default)]
 pub struct BiomeTable {
     names: Vec<Box<str>>,
+    tags: Vec<(Box<str>, Vec<BiomeId>)>,
 }
 
 impl BiomeTable {
@@ -33,7 +34,29 @@ impl BiomeTable {
     pub fn new<S: Into<Box<str>>>(names: impl IntoIterator<Item = S>) -> Self {
         Self {
             names: names.into_iter().map(Into::into).collect(),
+            tags: Vec::new(),
         }
+    }
+
+    /// The same with a tag of the biomes with these names. Unknown ones are left out.
+    #[must_use]
+    pub fn with_tag<'a>(mut self, tag: &str, names: impl IntoIterator<Item = &'a str>) -> Self {
+        let biomes = names.into_iter().filter_map(|name| self.find(name));
+        let biomes = biomes.collect();
+        self.tags.push((tag.into(), biomes));
+        self
+    }
+
+    /// The names of all tags.
+    pub fn tags(&self) -> impl Iterator<Item = &str> {
+        self.tags.iter().map(|(name, _)| &**name)
+    }
+
+    /// The biomes of a tag; without a namespace it is one of `minecraft:`.
+    pub fn tag(&self, name: &str) -> Option<&[BiomeId]> {
+        let mut tags = self.tags.iter();
+        let (_, biomes) = tags.find(|(known, _)| is_called(known, name))?;
+        Some(biomes)
     }
 
     /// All names, listed by number.
@@ -48,14 +71,13 @@ impl BiomeTable {
 
     /// The biome of a name; without a namespace it is one of `minecraft:`.
     pub fn find(&self, name: &str) -> Option<BiomeId> {
-        let at = self.names.iter().position(|known| {
-            **known == *name
-                || known
-                    .strip_prefix("minecraft:")
-                    .is_some_and(|short| short == name)
-        })?;
+        let at = self.names.iter().position(|known| is_called(known, name))?;
         BiomeId::new(u32::try_from(at).ok()?)
     }
+}
+
+fn is_called(known: &str, name: &str) -> bool {
+    known == name || known.strip_prefix("minecraft:") == Some(name)
 }
 
 #[cfg(test)]
@@ -70,5 +92,11 @@ mod tests {
         assert_eq!(name("mod:plains"), Some("mod:plains"));
         assert_eq!(name("marsh"), None);
         assert_eq!(table.name(BiomeId::KEEP), None);
+        let table = table.with_tag("minecraft:is_wet", ["mod:marsh", "mod:gone"]);
+        assert_eq!(
+            table.tag("is_wet"),
+            table.find("mod:marsh").as_ref().map(std::slice::from_ref)
+        );
+        assert_eq!(table.tag("is_dry"), None);
     }
 }

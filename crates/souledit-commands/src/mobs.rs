@@ -54,6 +54,24 @@ pub struct Mobs {
     pub armor_stands: bool,
 }
 
+impl Mobs {
+    /// The same with all that are friendly on land, also those with a name, if `friendly`.
+    #[must_use]
+    pub fn with_friendly(mut self, friendly: bool) -> Self {
+        for flag in [
+            &mut self.pets,
+            &mut self.traders,
+            &mut self.golems,
+            &mut self.animals,
+            &mut self.ambient,
+            &mut self.named,
+        ] {
+            *flag |= friendly;
+        }
+        self
+    }
+}
+
 impl EntityFilter for Mobs {
     fn takes(&self, data: &Compound) -> bool {
         let Some(Tag::String(id)) = data.get("id") else {

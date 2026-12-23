@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use soulkit::config::reloaded;
-use soulkit::message::Message;
+use soulkit::message::{Message, Tone};
 
 use crate::{Command, Outcome, };
 
@@ -13,7 +13,7 @@ pub const COMMAND: Command = Command::with(&["reload"], "souledit.reload", |_, c
         Ok(Outcome::Later(Box::new(move |host| {
             let mut lines = reloaded(&state.reload(), &host.reload_texts());
             if state.settings().commands.familiar_names != names {
-                lines.push(Message::new("general.reload.restart"));
+                lines.push(Message::new("general.reload.restart").tone(Tone::Quiet));
             }
             lines
         })))

@@ -7,7 +7,7 @@ use super::GROUP;
 use crate::{Command, Outcome};
 
 pub const COMMAND: Command = Command::with(&["formats", "listformats", "f"], "souledit.schematic.formats", |_, _| {
-        let mut lines = vec![Message::new("schematic.formats.title").tone(Tone::Accent)];
+        let mut lines = vec![Message::new("schematic.formats.title").heading()];
         lines.extend(FORMATS.iter().map(|format| {
             let use_for = if format.is_written() {
                 Message::new("schematic.formats.both")

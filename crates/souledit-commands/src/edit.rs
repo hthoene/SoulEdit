@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use souledit_core::common::section::BlockSet;
-use souledit_core::common::shape::{Selection, Shape};
+use souledit_core::common::shape::Shape;
 use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary, Urgency};
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
@@ -192,12 +192,11 @@ impl Call<'_> {
                 position.ok_or_else(|| Message::new("common.needs-placement"))?
             }
             Anchor::Pos1 => self.session.with(|session| {
-                let selection = session.selections.get(world);
-                let selection = selection.ok_or_else(|| Message::new("common.selection.none"))?;
-                let first = match selection {
-                    Selection::Cuboid(corners) => corners.first,
-                    other => other.points().first().copied(),
-                };
+                let selections = &session.selections;
+                if selections.get(world).is_none() {
+                    return Err(Message::new("common.selection.none"));
+                }
+                let first = selections.first(world);
                 first.ok_or_else(|| Message::new("common.selection.no-first"))
             })?,
             Anchor::Min => bounds()?.min(),
@@ -314,7 +313,9 @@ pub fn result(summary: &Summary) -> Option<Message> {
         End::LimitReached => Message::new("common.edit.limit-reached")
             .arg(changed)
             .tone(Tone::Error),
-        End::Stopped => Message::new("common.edit.stopped").arg(changed),
+        End::Stopped => Message::new("common.edit.stopped")
+            .arg(changed)
+            .tone(Tone::Error),
         End::Failed(failure) => Message::new("common.edit.failed")
             .arg(why(failure))
             .arg(changed)

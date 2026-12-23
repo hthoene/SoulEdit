@@ -51,6 +51,8 @@ pub enum ParseErrorKind {
     EmptyTag(String),
     /// The server has no such biome.
     UnknownBiome(String),
+    /// The server has no such tag of biomes.
+    UnknownBiomeTag(String),
     /// The server has no such kind of entity.
     UnknownEntity(String),
     /// There is no pattern of this name.
@@ -105,6 +107,10 @@ pub enum ParseErrorKind {
     TooManyLines(usize),
     /// There is no block at the named place.
     NothingHeld(Held),
+    /// Only players hold items.
+    NoHands,
+    /// The block at the first position cannot be read from where the sender is.
+    FirstPositionAway,
     /// There is no clipboard.
     NoClipboard,
     /// There is no selection.
@@ -133,6 +139,9 @@ impl ParseErrorKind {
             Self::UnknownTag(name) => ("pattern-mask.error.unknown-tag", vec![name.clone()]),
             Self::EmptyTag(name) => ("pattern-mask.error.empty-tag", vec![name.clone()]),
             Self::UnknownBiome(name) => ("pattern-mask.error.unknown-biome", vec![name.clone()]),
+            Self::UnknownBiomeTag(name) => {
+                ("pattern-mask.error.unknown-biome-tag", vec![name.clone()])
+            }
             Self::UnknownEntity(name) => ("pattern-mask.error.unknown-entity", vec![name.clone()]),
             Self::UnknownPattern(name) => {
                 ("pattern-mask.error.unknown-pattern", vec![name.clone()])
@@ -186,6 +195,8 @@ impl ParseErrorKind {
             Self::NothingHeld(Held::FirstPosition) => {
                 ("pattern-mask.error.no-first-position", vec![])
             }
+            Self::NoHands => ("pattern-mask.error.no-hands", vec![]),
+            Self::FirstPositionAway => ("pattern-mask.error.first-position-away", vec![]),
             Self::NoClipboard => ("pattern-mask.error.no-clipboard", vec![]),
             Self::NoSelection => ("pattern-mask.error.no-selection", vec![]),
             Self::NoClickedBlock => ("pattern-mask.error.no-clicked-block", vec![]),

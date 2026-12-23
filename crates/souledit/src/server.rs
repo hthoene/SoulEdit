@@ -10,11 +10,12 @@ use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Slot};
 use souledit_commands::{
-    Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State, Tables, Task,
-    Tell, edit,
+    ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State,
+    Tables, Task, Tell, edit,
 };
-use souledit_core::common::pos::BlockPos;
-use souledit_core::common::state::{StateId, StateSet};
+use souledit_core::common::context::{BlockContent, NoBlock};
+use souledit_core::common::pos::{BlockPos, ChunkPos};
+use souledit_core::common::state::{Fact, StateId, StateSet};
 use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
@@ -22,15 +23,16 @@ use souledit_core::op::TreePlanner;
 use souledit_core::trace::{Ray, Sight, trace};
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
-use soulkit::message::Message;
+use soulkit::message::{Message, Tone};
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{registry_entries, scheduler, server};
+use soulkit_server::sdk::{registry_entries, scheduler, server, warn};
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
+use crate::items;
 use crate::outline::Drawn;
 use crate::runtime::{Edits, Listener, Order, Start, Work};
-use crate::world::{Buffers, LiveWorld, Mobs, Protection, Trees};
+use crate::world::{self, Buffers, LiveWorld, Mobs, Protection, Trees};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -59,8 +61,10 @@ pub struct Running {
 }
 
 impl Shared {
-    /// Reads the texts an admin has changed. Touches files.
+    /// Reads the texts an admin has changed and takes the colours of the settings. Touches files.
     pub fn read_texts(&self) -> Vec<Problem> {
+        self.texts
+            .use_palette(self.state.settings().colors.palette());
         self.texts.read(&self.state.texts())
     }
 }
@@ -299,7 +303,11 @@ impl<P: Place> Server<P> {
             return Ok(());
         };
         let Some(world) = worlds::find(&world) else {
-            self.send(vec![Message::new("common.edit.world-gone").arg(world)]);
+            self.send(vec![
+                Message::new("common.edit.world-gone")
+                    .arg(world)
+                    .tone(Tone::Error),
+            ]);
             return Ok(());
         };
         let from = player.position()?;
@@ -337,7 +345,11 @@ impl<P: Place> Server<P> {
     pub fn start(&self, edit: NewEdit) {
         let (Some(world), Some(running)) = (worlds::find(&edit.world), self.shared.running.get())
         else {
-            return self.send(vec![Message::new("common.edit.world-gone").arg(edit.world)]);
+            return self.send(vec![
+                Message::new("common.edit.world-gone")
+                    .arg(edit.world)
+                    .tone(Tone::Error),
+            ]);
         };
         let is_recorded = edit.recording.is_some();
         let start = Start {
@@ -672,6 +684,30 @@ impl<P: Place> Host for Server<P> {
         held.kind().ok()?.name().ok()
     }
 
+    fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock> {
+        let player = self.player().ok_or(NoBlock::NoPlayer)?;
+        let (ctx, running) = self
+            .place
+            .owner()
+            .zip(self.shared.running.get())
+            .ok_or(NoBlock::Empty)?;
+        let item = ctx.player(player.uuid()).slot(slot);
+        let block = item.and_then(|item| items::block_of(&item, &running.tables.states));
+        let state = block.inspect_err(|e| warn!("the item in {slot} tells nothing: {e}"));
+        let state = state.ok().flatten().ok_or(NoBlock::Empty)?;
+        Ok(BlockContent { state, data: None })
+    }
+
+    fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent> {
+        let world = self.place.owner()?.world(worlds::find(world)?.0);
+        let state = StateId::new(world.block(block_pos(at)).ok()?.0)?;
+        let states = &self.shared.running.get()?.tables.states;
+        let has_data = states.with_fact(Fact::BlockEntity).contains(state);
+        let data = has_data.then(|| world.block_entity(block_pos(at)).ok());
+        let data = data.flatten().and_then(|text| world::block_data(&text));
+        Some(BlockContent { state, data })
+    }
+
     fn may_fly(&self) -> bool {
         let (Some(ctx), Some(player)) = (self.place.owner(), self.player()) else {
             return false;
@@ -701,6 +737,15 @@ impl<P: Place> Host for Server<P> {
             heights = Some(info.min_y..=info.min_y.saturating_add(height) - 1);
         });
         info.ok().and(heights)
+    }
+
+    fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts> {
+        let (ctx, player) = (self.place.owner()?, self.player()?);
+        let world = player.position().ok()?.world;
+        let facts = world::of_chunk(ctx, world, at);
+        facts
+            .inspect_err(|e| warn!("a chunk tells nothing: {e}"))
+            .ok()?
     }
 
     fn waiting(&self, whose: Sender) -> usize {

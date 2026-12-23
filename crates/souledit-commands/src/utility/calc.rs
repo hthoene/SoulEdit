@@ -31,7 +31,7 @@ pub const COMMAND: Command = Command::with(&["/calc", "/calculate", "/eval", "/e
             Ok(value) => {
                 let value = shown(value);
                 let click = Click::Copy(value.clone());
-                let value = Message::text(value).tone(Tone::Accent).click(click);
+                let value = Message::text(value).click(click);
                 vec![Message::new("utility.calc.result").arg(text).arg(value)]
             }
             Err(error) => {

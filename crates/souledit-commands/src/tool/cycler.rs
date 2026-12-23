@@ -6,7 +6,7 @@ use souledit_core::common::pos::BlockBox;
 use souledit_core::common::state::{Block, Property};
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern;
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use super::{Clicked, Tool, Use, binds, edit, remember};
 use crate::{Call, Outcome, Tell};
@@ -88,5 +88,5 @@ pub const TOOL: Tool = Tool::new(
         binding.property = Some(property.name().to_owned());
     });
     let value = block.value(clicked.state, property).unwrap_or_default();
-    Ok(Outcome::Hint(shown(property, value).tone(Tone::Accent)))
+    Ok(Outcome::Hint(shown(property, value)))
 }));

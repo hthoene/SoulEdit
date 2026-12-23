@@ -105,10 +105,10 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 3. **Blocks are set silently:** no neighbour updates, no drops, no block-placed effects. Sand floats, water does not flow and fences keep their connections until something updates them. FAWE works this way, WorldEdit runs the updates. `side-effects.neighbors = true` in the configuration makes that the default for everybody, `//perf neighbors on` switches it for one session, `//update` catches up on a selection.
 4. **Light, heightmaps and points of interest** always follow the new blocks.
 5. **Block entities:** a new block gets fresh data, or the data of the pattern or clipboard. The data of the replaced block goes to history; containers do not drop their contents. If only the state changes and the block stays the same kind (`^[facing=east]`), its data is kept.
-6. A position whose new block equals the old one (state and block entity data) is **not a change**: it does not count for limits, history or the result message.
+6. A position whose new block equals the old one (state and block entity data) and whose biome stays the same is **not a change**: it does not count for limits, history or the result message. A position where only the biome changes is one.
 7. Players inside newly placed blocks are not moved; `/unstuck` helps.
 8. The global mask, the tool's mask, the allowed area of protection plugins and the world height apply to every edit, on top of the command's own mask.
-9. **Protected areas:** positions the player may not break and place blocks at stay as they are, in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
+9. **Protected areas:** positions the player may not break and place blocks at stay as they are, in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about. For an entity the question is whether the player may damage it, besides the block it stands in. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
 
 ### 2.7 Running, waiting, cancelling
 
@@ -166,6 +166,23 @@ Operators have `souledit.limit.unrestricted` by default; everybody else gets `li
 
 All texts are our own, live in a language file in English. An admin can change single texts or add a language; each player then gets the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are resolved before the arguments of the message are inserted.
 
+**Colours** follow the kind of message, as builders know them from WorldEdit, watched there on a server. Each is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. The console gets none.
+
+| Setting | Default | What has it |
+|---|---|---|
+| `result` | light_purple | what a command or a click has done or found: positions, sizes, results of edits, switches, entries of lists that are results |
+| `error` | red | what went wrong or was left out, and the usage after it; the faulty place is also underlined |
+| `hint` | gray | hints and explanations, such as the help of one command |
+| `heading` | light_purple | titles of lists |
+| `heading-line` | yellow | the lines on both sides of a title and of the page number; `none` leaves them out |
+| `description` | white | what stands behind a name in the help and in the list of shapes, titles of the help and of `//perf`, the side effect in force |
+| `label` | yellow | what a value belongs to, the page number, the brackets of a usage, the block in `/tool info` |
+| `value` | gold | numbers that stand out in their line, such as shares and pages |
+| `name` | gold | names in lists and commands with their arguments, most of them to click on |
+| `command` | aqua | commands a message offers to type or click |
+| `place` | blue | the position in `/tool info` |
+| `schematic` | dark_green | names of schematics |
+
 ## 3. Patterns
 
 A pattern answers, for each position, which block goes there.
@@ -203,8 +220,8 @@ Ids without a namespace mean `minecraft:`. Input is not case-sensitive, except i
 | `spruce_stairs[facing=west,half=top]` | With these states. An unknown state or value is an error that lists the valid ones. |
 | `chest{…}` | With this block entity data (SNBT), merged over the fresh data. Needs `souledit.nbt`. Blocks without a block entity refuse it. |
 | `oak_sign\|Line 1\|\|Line 3` | Sign text, front side, up to four lines. `player_head\|Name` sets the skin, `spawner\|squid` the mob. No `souledit.nbt` needed: only plain text, never click actions. A line ends at `\|`, `,` or `]`; a backslash before one of them makes it part of the text. |
-| `hand`, `offhand`, `slot5` | The block of the held item or of hotbar slot 1 to 9, default states. States and data in the pattern go on top. No block in the hand: error. |
-| `pos1` | The block at the first position, with states and data. |
+| `hand`, `offhand`, `slot5` | The block of the held item or of hotbar slot 1 to 9, in its default state with the values the item itself names (`minecraft:block_state`). States and data in the pattern go on top. No block in the hand, or no player: error. |
+| `pos1` | The block at the first position of the selection in the world of the edit, with states and data. No first position, or a block that cannot be read now, because its chunk is not loaded or belongs to a world out of reach: error. |
 | `stone,dirt,andesite` | Random with equal shares. |
 | `70%stone,30%dirt` | Weighted; weights are shares of their sum, whatever it is. Without a weight, a choice counts 1. A single weighted choice (`5%dirt`) is not valid, as in WorldEdit; the error points to the mask `%5`. |
 | `*oak_log` | A random state of the block for each position. Fixed states are kept: `*oak_stairs[half=top]`. |
@@ -253,7 +270,7 @@ and     = " " , { " " } | "&" ;
 term    = prefix , ( args , [ "," , term ] | term ) | atom , [ "," , term ] ;
 prefix  = "!" | ">" | "<" | "~" | "|" ;
 args    = group , { "[" , number , "]" } ;
-atom    = block-id , [ states ] | "##" , tag-id | "^" , [ "=" ] , states
+atom    = ( block-id | "hand" | "offhand" | "pos1" | "slot" , digits ) , [ states ] | "##" , tag-id | "^" , [ "=" ] , states
         | "%" , number | "$" , biome-id | "=" , expression
         | "#" , name , { "[" , argument , "]" }
         | "/" , "[" , bound , "]" , "[" , bound , "]"
@@ -274,6 +291,8 @@ group   = "[" , mask , "]" ;
 |---|---|---|
 | `oak_fence` | The block in any state. | core |
 | `oak_fence[east=true]` | Only with these states; others may be anything. | core |
+| `hand`, `offhand`, `slot5` | The kind of block of the item (3.2), in any state unless states are named. | common |
+| `pos1` | The block at the first position in exactly its state; states named here go on top. | common |
 | `##planks` | Any block of the tag. | core |
 | `!m` | What `m` does not match. | core |
 | `>m`, `<m` | The block directly above (below) a block that matches `m`. | core |
@@ -743,7 +762,7 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 
 ### 11.1 How brushes work
 
-- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none. They outlast a restart; what a brush took over from the session when it was bound (the selection, the clipboard) does not. The wands cannot become brushes.
+- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none. They outlast a restart; what a brush took over from the player when it was bound (the selection, the clipboard, the blocks of `hand`, `offhand`, `slot5` and `pos1`) does not: after a restart, what is there at the click counts. `/material`, `/size`, `/mask` and `/tracemask` take over only what their own text names. The wands cannot become brushes.
 - **Right click** (block or air) finds the target and applies the brush. **Left click** runs the brush's second action, where the entry names one, otherwise nothing; with a separate brush on left click (`/secondary`) it applies that one. The click itself never breaks, places or uses anything.
 - The **target** is the first block in the view direction that the trace mask matches, up to `range`. No hit within `range`: if the player has set a range themselves, the point at that distance, otherwise the message that no block is in sight.
 - One click is one edit and one history entry. While a click is still computed, further clicks wait (up to 10, then they are dropped).
@@ -910,11 +929,13 @@ Removes fire and soul fire in the cube of `/removenear`.
 
 > **`/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
 
-Removes hostile mobs in a cylinder over the full height; without a radius (or -1) in all loaded chunks of the world, unless `butcher.default-radius` says otherwise. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players and mobs of other plugins that mark them as protected stay. Undo restores the mobs with their data.
+Removes hostile mobs in a cylinder over the full height; without a radius (or -1) in all loaded chunks of the world, unless `butcher.default-radius` says otherwise. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players stay, and so do NPCs that a plugin has spawned (nobody can take them away), and mobs a protection plugin does not let the player damage (2.6.9); the message gives the number of the latter. Something that carries a rider which is not meant stays as well. Undo restores the mobs with their data.
+
+For a player whose `max-radius` is limited, no radius and -1 mean that radius instead of all loaded chunks. A larger one is an error.
 
 > **`/remove <type> <radius>`** (`/rem`, `/rement`) · `souledit.utility.remove` · common · world · undo
 
-Removes entities other than mobs: `items`, `xp`, `arrows` (all projectiles), `boats`, `minecarts`, `tnt`, `fallingblocks`, `paintings`, `itemframes`, `armorstands`, `endcrystals`, `displays`, `all`. Radius as `/butcher`, -1 for all loaded chunks. Item frames go with their content, without drops.
+Removes entities other than mobs: `items`, `xp`, `arrows` (all projectiles), `boats`, `minecarts`, `tnt`, `fallingblocks`, `paintings`, `itemframes`, `armorstands`, `endcrystals`, `displays`, `all`. The singular works too, and `drops`, `orbs` and `projectiles`. Radius as `/butcher`, -1 for all loaded chunks. What stays there, stays here too: a boat with a cow in it is not removed. Item frames and chest minecarts go with their content, without drops.
 
 > **`//calc <expression>`** (`//calculate`, `//eval`, `//evaluate`, `//solve`) · `souledit.utility.calc` · common · any · no undo
 
@@ -936,11 +957,11 @@ Sets the biome of the selection, with `-p` of the block the player is in. Player
 
 > **`//replacebiome <from> <biome> [-p]`** · `souledit.biome.replace` · common · world · undo
 
-The same, only where the mask `from` matches. Biomes may stand in it without `$`: `plains`, a tag `#is_forest`, or several with commas.
+The same, only where the mask `from` matches. Biomes may stand in it without `$`: `plains`, a tag `#is_forest`, or several with commas. Everything else is read as a mask.
 
 > **`/biomeinfo [-t] [-p]`** · `souledit.biome.info` · common · any · no undo
 
-The biomes in the selection with their shares; `-t` the biome at the target block, `-p` at the player.
+The biomes in the selection with their shares, the largest first; `-t` the biome at the target block, `-p` at the player. It is counted off the tick, after the running edits of the session, and never generates chunks.
 
 > **`/biomelist [filter] [-p <page>]`** (`/biomels`) · `souledit.biome.list` · common · any · no undo
 
@@ -956,7 +977,7 @@ Chunk coordinates, region file, load state, block entities, entities, and time p
 
 > **`/listchunks [-p <page>]`** · `souledit.chunk.list` · rare · any · no undo
 
-The chunks the selection touches.
+The chunks the selection touches, each with its region file; at most 1,048,576.
 
 > **`/delchunks [-o <time>]`** · `souledit.chunk.delete` · rare · world · not undoable
 
@@ -1138,15 +1159,21 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Undo and redo leave out areas the player may not edit now** (17), as every edit does (2.6). The originals do not document what undo does there. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
 | **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
+| **`/butcher` without a radius reaches as far as `max-radius` for players with that limit** (13), and so does -1 there and in `/remove`. Without the limit, as for operators, it is all loaded chunks, as in the originals. | The limit would mean nothing if leaving out the radius lifted it. |
+| **`/butcher` and `/remove` leave out what the player may not damage** (13), and NPCs of plugins. | Loss of data: animals in protected areas, shopkeepers and the like. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |
+| **`pos1` needs a block that can be read at once** (3.2): in a loaded chunk that the player's surroundings reach. The originals load the chunk. | Tick time: loading a chunk for one word of a command would hold up the server. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
+| **Mistakes show the typed line with the faulty place marked** (2.10), in the colours the game uses for that. WorldEdit names the argument in yellow and gold instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
+| **One colour for all titles of results and one for those of the help** (2.10), the line beside them as long as the English text needs. Lines about colours in WorldEdit that fit no kind, such as the gray titles of `/we version`, follow the kind. | Colours are settings by kind of message; only the server knows the length in the player's language. |
+| **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. | Many clicks would push everything else out of the chat. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 
 **Where the public documentation contradicts itself or says nothing,** we chose:
@@ -1203,6 +1230,7 @@ Not in the first version. Everything here can come later, except for switches of
 | Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | Rare. `#clipboard`, `#light` and `/[min][max]` cover the common cases. |
 | FAWE's further brush arguments: `/brush height`; image, rotation, height scale, `-l` and `-s` of `flatten` and `cliff`; rotation and height scale of `stencil`; tension, bias, continuity and quality of `surfacespline`; `-a` of `copypaste`; joining whole objects with `spline` | Fine-tuning of rare brushes. `heightmap` does the work of `height`. |
 | `/scroll clipboard`, `/scroll visual`, `/savebrush -g`, `-h` of the brush settings for the off hand | Need several clipboards, the preview, or shared presets first. |
+| Explanations when pointing at something clickable ("click to copy", what a side effect does) | Only colours and clicks are there so far; every text to show needs a key of its own. |
 | `/schem delete *` | Deletes every file at once, without a way back. |
 | Numbers for blocks (`1`, `35:14`) in patterns and masks | Gone from the game since 1.13. The error names the block meant, if the table for old schematics exists. |
 

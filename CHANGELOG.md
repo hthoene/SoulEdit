@@ -21,6 +21,9 @@
 - `/tool` binds tools to the item in your hand: `tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker`, `lrbuild`, `info`, `selwand`, `farwand` and `navwand`. `/tool none` removes them. The short names, such as `/tree`, work too unless `commands.familiar-names` is off.
 - `//` switches the super pickaxe on, with which a left click breaks blocks at once; `/superpickaxe single`, `area` and `recursive` choose how many. Broken blocks drop their items unless the settings say otherwise.
 - `/thru` goes through a wall and `/jumpto` to the block in view. `//wand -n` gives a wand that does both.
+- `//setbiome` and `//replacebiome` change biomes block by block, `/biomeinfo` shows those of the selection, `/biomelist` all of the server. Changed biomes count for `max-changes` and in the messages.
+- `/butcher` removes hostile mobs, others too with its flags, and `/remove` things such as items, arrows and boats; `/undo` brings them back with their data. NPCs of plugins stay, and so do mobs a protection plugin guards, also with the brush `butcher`. `butcher.default-radius` sets the radius when none is typed.
+- `/chunkinfo` tells about the chunk you are in, `/listchunks` lists those of the selection.
 - `/ascend` and `/descend` go up and down by floors, `/ceil` goes to the ceiling and `/up` straight up. Glass below your feet or flight keeps you there; `navigation.hold` in `config.toml` says which, `-g` and `-f` choose for once. `/unstuck` gets you out of a block.
 - `/undo` also takes back biomes set with the pattern `$<biome>`.
 - `//walls` and `//faces` set the sides of the selection, `//overlay` covers its surface. `//move` moves the selected blocks and `//stack` repeats them, with the contents of chests and the texts of signs.
@@ -33,5 +36,7 @@
 - `//fill` and `//fillr` fill holes, `//drain` removes water and lava, `/fixwater` and `/fixlava` make still sources of flowing ones.
 - `/removeabove`, `/removebelow` and `/removenear` remove blocks around you, `/replacenear` replaces them. `/snow`, `/thaw` and `/green` change the ground, `/extinguish` puts out fires.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.
+- Patterns and masks take blocks from the player: `hand`, `offhand` and `slot1` to `slot9` stand for the block of an item, `pos1` for the one at the first position, with its state and data. Brushes and tools keep the blocks they were given.
 - `/undo`, `/redo`, `/clearhistory` and `//cancel` suggest the players in the game and mark a name that is not among them.
+- Messages have the colours builders know from WorldEdit: results, hints, mistakes and lists are told apart at a glance. `[colors]` in `config.toml` changes the colour of each kind.
 - Settings are in `plugins/souledit/config.toml`. Texts can be changed and translated in `plugins/souledit/lang/`.

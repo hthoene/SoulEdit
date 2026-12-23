@@ -270,7 +270,7 @@ impl Save {
                 .arg(super::list::size(bytes)),
         ];
         if content.is_ok_and(souledit_core::clipboard::Content::has_biomes) && !what.format.keeps_biomes {
-            lines.push(Message::new("schematic.save.no-biomes").tone(Tone::Marked));
+            lines.push(Message::new("schematic.save.no-biomes").tone(Tone::Error));
         }
         lines.extend(marked.err().map(|error| failed(&error)));
         Ok(lines)

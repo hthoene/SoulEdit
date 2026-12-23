@@ -4,7 +4,7 @@ use soulkit::arguments;
 use soulkit::command::Optional;
 use soulkit::command::caller::OnlinePlayer;
 use soulkit::command::kind::OnePlayer;
-use soulkit::message::Message;
+use soulkit::message::{Message, Tone};
 
 use crate::{Command, Outcome, SoulEdit};
 
@@ -21,7 +21,7 @@ pub const COMMAND: Command = Command::with(&["/cancel"], "souledit.cancel", |giv
         let whose = call.whose(Input::read(given)?.player, OTHERS)?;
         // The running edit tells its result itself.
         let lines = match call.host.cancel(whose) {
-            None => vec![Message::new("general.cancel.nothing")],
+            None => vec![Message::new("general.cancel.nothing").tone(Tone::Error)],
             Some(0) if whose == call.sender => Vec::new(),
             Some(0) => vec![Message::new("general.cancel.done")],
             Some(waiting) => vec![Message::new("general.cancel.waiting").arg(waiting)],

@@ -1,0 +1,14 @@
+{
+  "souledit.biome.biomeinfo.flag-p": "The biome you are in.",
+  "souledit.biome.biomeinfo.flag-t": "The biome of the block you look at.",
+  "souledit.biome.biomeinfo.help": "Shows which biomes the selection has and how much of each.",
+  "souledit.biome.biomeinfo.share": "%s %% %s (%s)",
+  "souledit.biome.biomeinfo.title": "Biomes of %s blocks",
+  "souledit.biome.biomelist.flag-p": "Shows this page.",
+  "souledit.biome.biomelist.found": "Biomes: %s",
+  "souledit.biome.biomelist.help": "Lists the biomes of this server, also those of data packs; with words only those whose id contains them.",
+  "souledit.biome.replacebiome.flag-p": "Only changes the block you are in.",
+  "souledit.biome.replacebiome.help": "Sets the biome where the selection has certain others.",
+  "souledit.biome.setbiome.flag-p": "Only changes the block you are in.",
+  "souledit.biome.setbiome.help": "Sets the biome of the selection."
+}

@@ -393,9 +393,9 @@ flowchart LR
 - **Before and after the blocks:** what is removed goes first, so no painting falls off its wall and drops itself. What is added comes when all blocks are there.
 - **Nothing is lost or doubled:** the entities are recorded before the world changes. An entity lives on until its turn, so the server's answer at the moment of removal counts: if it had changed, or was gone, the record is corrected. An edit that ends early names those it did not come to. An entity whose id is in the world already is never added a second time.
 - **Contents do not drop:** the server drops what a chest minecart holds when it is removed. The adapter reads it, then empties its slots (`inventories.set_slots`) and only then removes it.
-- **Riders** belong to the entity they ride, with all their data. Players are never touched.
+- **Riders** belong to the entity they ride, with all their data. An entity stays if one of its riders is not to be removed. Players are never touched, nor are NPCs of plugins, which are neither saved nor could be brought back.
 - **Unloaded chunks** are loaded as for blocks, or passed over for commands that mean loaded chunks only (`Within::Loaded`). The server adds the entities of a chunk up to two ticks after its blocks; the engine waits for `EntitiesLoad`.
-- **Protection and time:** the allowed area (6.7) counts for the block an entity stands in. 16 entities make a step within the tick's budget.
+- **Protection and time:** the allowed area (6.7) counts for the block an entity stands in, and `Allowed::may_remove` asks about the entity itself. 16 entities make a step within the tick's budget.
 
 ---
 
@@ -575,6 +575,7 @@ A session is a value behind one lock per player. The lock is held only to copy s
 - Keys in code without the plugin's name (`general.version`), texts in `lang/<area>/en_us.json`, in English only. The package script merges the areas into one file, so that tickets do not collide in one large file.
 - Soulshale renders a plugin's keys in the language of each player. Admins override single texts or add a language in `plugins/souledit/lang/<locale>.json`. The console is no player, so its texts are filled in by us.
 - Errors of parsers carry a position; the message shows the input with the place marked.
+- **Colours:** a message names its kind with a `Tone` of SoulKit, never a colour. `commands/colors.rs` has the settings of `[colors]` and gives each tone its colour; `Shared::read_texts` hands the palette over at the start and at a reload. Which kind has which colour is in section 2.10 of the specification.
 
 ### 6.6 Placeholders
 
@@ -590,7 +591,7 @@ SoulEdit asks Soulshale's standard contract for protection, not SoulGuard direct
 | Stage | Question | Cost |
 |---|---|---|
 | No provider | none | nothing |
-| Today | `may` per changed position, in the background, first "break", then "place" | grows with the edit, never on the tick |
+| Today | `may` per changed position, in the background, first "break", then "place"; per entity to be removed also "damage" | grows with the edit, never on the tick |
 | With `may_area` **[S2]** | once for the whole selection, then per column only where the answer is mixed, as a `BlockSet` | next to nothing |
 
 The engine asks, not the commands: an edit carries an `engine::Allowed`, which the jobs of stage 4 ask after comparing with the old blocks, so only about positions that would change. What it refuses is left out before recording and writing and counted in the summary. `Server::allowed` in the adapter gives it to every edit, brush, undo and redo; `protection.region-restrictions = false` or `souledit.bypass.regions` leaves it away.
@@ -628,6 +629,8 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 The line is a small macro that declares the module and adds it to the list, for example `area! { set, replace, walls }`. Texts go into `lang/<area>/`.
 
 **A command** is `Command::with(names, permission, |given, call| …)`, then what differs from the default: `.within(&GROUP)`, `.text("region.walls")`, `.takes(Input::PARAMS)`, `.player()`, `.familiar(names)`. Its arguments are a structure of `arguments! { struct Input for SoulEdit { … } }`. There is no other form.
+
+**The tone of its messages:** a result has none, it gets its colour as a whole. Everything returned as an error becomes red by itself; what is only told, but went wrong, gets `Tone::Error`. Hints get `Tone::Quiet`, titles `.heading()`, descriptions in lists `Tone::Neutral`. Parts of a line get a tone only where it helps to read a list: `Label`, `Value`, `Accent` for names to click, `Command` for a command to type. Lists in pages come from `page`, which does this for the title and the page number. A new kind of message is a tone in SoulKit and a setting in `commands/colors.rs`.
 
 ### 7.2 What comes for free
 
