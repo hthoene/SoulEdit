@@ -75,7 +75,7 @@ max-waiting = 10
 # Radius of generation and utility commands.
 max-radius = 256
 # Size of brushes.
-max-brush-radius = 15
+max-brush-radius = 6
 # Passes of smoothing.
 max-iterations = 20
 # Volume of a clipboard or a loaded schematic.

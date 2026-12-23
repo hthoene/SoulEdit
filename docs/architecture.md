@@ -124,6 +124,7 @@ They stay in our three crates until a second plugin really needs them. To keep t
 | `Operation` | commands and engine | what to compute, with its bounds and reach (2.2) |
 | `OldWorld` | engine and operations, masks, patterns | the world before the edit, asked by section |
 | `Shape`, `Mask`, `Pattern` | the areas and operations | one call per section (2.3) |
+| `Selection`, `Region` | sessions, commands and shapes | clicked points and their changes; a shape made from them, with volume and outline |
 | `Outcome` | commands and adapter | what a command wants: an edit, a query, a change of the session, a message, a teleport |
 | `Host` | commands and adapter | permissions, view, held item, online players, texts, protection |
 

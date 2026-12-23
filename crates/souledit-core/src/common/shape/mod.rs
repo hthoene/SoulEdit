@@ -42,8 +42,8 @@ pub trait Shape: Debug + Send + Sync {
 
 /// A shape somebody can select: it has a size and an outline.
 pub trait Region: Shape {
-    /// The number of blocks. Exact for everything an edit can reasonably cover; far larger shapes
-    /// are estimated closely, so that the answer never takes more than a few milliseconds.
+    /// The number of blocks. Exact for usual sizes; where counting would take more than a few
+    /// milliseconds it is estimated closely.
     fn volume(&self) -> u64;
 
     /// Lines that show the shape, at most a few hundred whatever its size.
