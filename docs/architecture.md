@@ -313,6 +313,7 @@ An edit simply tries to read. Only when a chunk is not there does it ask for it 
 - **Letting go.** A written chunk that was loaded for an edit is saved and unloaded at once instead of after the delay. At most 512 such chunks stay for other reasons, for example because they were only read.
 - **Chunks that do not come.** Without `chunks.generate-missing`, and always for reading commands, a chunk that never was is left out after one request; one that cannot be loaded after three. The message gives their number.
 - **New chunks** come at the server's speed, 138 per second in the measurement **[M]**, on a flat world.
+- **Whole edits**, 1,024 chunks with 2,048 changed blocks each, flat world, a player elsewhere, machine at a load of 35 to 50 **[M]**: 100 chunks per second if they are new, 110 for `//set` and 160 for `/undo` if they come from disk, p95 of the ticks 14 to 20 ms (72 ms for the undo right after generating). Without a player 84 per second from disk. At a load of 60 to 100 it takes two to five times as long.
 
 ### 2.9 Memory model
 
@@ -332,7 +333,7 @@ flowchart LR
 - **Back pressure:** no permits, no further read. All queues between the stages lie inside the pool, so neither a slow disk nor a slow world can let one of them grow.
 - **Reading only as far ahead as needed:** the engine reads at most what it can write in the next 10 ticks. At 140,000 blocks per tick that is some 20 full columns, typically below 8 MiB.
 - **Cost of a column:** reserved with the worst case, 8 KiB per section for the old and as much for the new content. An edit whose waiting old sections take more than a quarter of the pool, that is 64 MiB or 8,192 sections, packs them, always in the background and never on the world's thread, and the difference is returned at once. Usual terrain needs 4 bits per block, 2 KiB per section; a section of one state needs 32 bytes. All smaller edits, and what is computed right away, are not packed at all and cost nothing extra.
-- **To disk** go packed sections as soon as those in memory take three quarters of the pool, that is for `//deform` over some hundred million blocks. The last quarter always remains for work in progress, so such an edit cannot block itself or others. Each edit has its own file in `plugins/souledit/temp/`, deleted with the edit; what a crash leaves goes with the next start. Jobs read single sections back when they need them, mostly from the system's cache of the disk.
+- **To disk** go packed sections as soon as those in memory take three quarters of the pool, that is for `//deform` over some hundred million blocks. The last quarter always remains for work in progress, so such an edit cannot block itself or others. Each edit has its own file in `plugins/souledit/temp/`, deleted with the edit; what a crash leaves goes with the next start. Jobs read single sections back when they need them, mostly from the system's cache of the disk. On a real server with `memory-mb = 16`, `//smooth 20` over 33 million random blocks put 10 MiB into the file, took 6 s, and the server did not grow **[M]**.
 - *Alternative: the history file.* It holds a section only once its change is computed, while an area is read as a whole before that, and nothing with `//fast on`.
 - **How the bounds are chosen:** N2 runs T1, T2, T5 and a large `//move` with 32 to 512 MiB, read-ahead of 5 to 40 ticks and 64 to 1,024 held chunks. The default is the smallest value that is at most 2 % slower than the best one. The numbers here are starting values **[A]**.
 - **No blockade:** every running edit is guaranteed the few columns its reach needs at once. If that is not possible for one more edit, it waits instead of starting.
@@ -722,7 +723,7 @@ Reference: the machine of the measurements, empty flat or normal world, 20 ticks
 | T6 `//undo` of T1 | at most T1 | no compute | |
 | T7 to T7c come second: they may not cost speed in T1 to T6 | | | |
 | **T7 peak memory of the server process** during T1, above the value before | goal: at most 64 MiB **[A]**. What holds today: 5 MiB as long as no light changes, 180 to 420 MiB with changing light **[M]** | the buffers and the chunks being worked on. The rest is one record in the server per block whose light changes; the goal needs smaller ones in Soulshale | |
-| **T7b the same during T2, and T2 in unloaded chunks** | goal: at most 128 MiB **[A]**, and not more for 200 million. What holds today in loaded chunks: 7 MiB as long as no light changes, up to 2.6 GiB with changing light **[M]** | our own part is bounded and does not grow with the edit; the rest as for T7. Unloaded chunks follow with 6b | |
+| **T7b the same during T2, and T2 in unloaded chunks** | goal: at most 128 MiB **[A]**, and not more for 200 million. What holds today in loaded chunks: 7 MiB as long as no light changes, up to 2.6 GiB with changing light **[M]** | our own part is bounded and does not grow with the edit; the rest as for T7. In 1,024 unloaded chunks: 5 to 10 MiB from disk, 60 MiB if they are new **[M]** | |
 | T7c memory of the plugin without work | at most 8 MiB, plus 16 KiB per player online **[A]** | 2.9 | |
 | T7d allocations in the core per section, after warm-up | 0 for block operations | reused buffers | 0 |
 | T8 without work | no task per tick, no event handler that allocates | | |
@@ -838,12 +839,12 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 | The write cost of 56 ns, with light up to 95 ns, and as much again as follow-up hold on a quiet machine and in normal terrain | budget, T1 to T3 | final measurements, N2 |
 | 8 ms budget and 40 ms target are good defaults | T3 | N2 with players |
 | The fast bulk write brings a factor of about 3 or more | T1, T2, T9 "with S3" | N3 |
-| Loading saved chunks from disk is fast enough for 64 requests in flight | edits outside the view distance | not measured; 6b |
+| Loading saved chunks from disk is fast enough for 64 requests in flight | edits outside the view distance | 110 to 160 chunks per second on a busy machine **[M]** (2.8), much slower than writing them; whether more requests help shows a quiet machine, N2 |
 | One tree costs below 2 ms with a limited height | `//forest`; in the background, so only its speed | 13 |
 | The speed of the core per block or section (9.2) | T1, T4 | N1 and 9a |
 | All WASM figures; those measured are not usable yet | T10, defaults for WASM | 6c |
 | Memory figures of 2.9 and T7: tables, sessions, and what a chunk costs in the server | T7, defaults | N1, N2 |
-| Chunks can be unloaded quickly after writing | T7b | 6b |
+| Chunks can be unloaded quickly after writing | T7b | yes: 1,024 chunks cost 5 to 10 MiB **[M]**; N2 for 100 million blocks |
 | Clicks in the air, biomes without rejoining | 16a, 14a | measurements |
 | A few hundred client-only entities per player are harmless | outline | 8b |
 
