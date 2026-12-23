@@ -1,5 +1,7 @@
 //! Commands that move the player, and the clicks of the wand to move with.
 
+mod floors;
+mod hold;
 mod room;
 #[cfg(test)]
 mod tests;
@@ -8,7 +10,10 @@ use soulkit::area;
 
 use crate::{Answer, Call, Command};
 
-area! { Command: jumpto, thru }
+area! { Command: ascend, ceil, descend, jumpto, thru, unstuck, up }
+
+/// No world of the game is taller.
+const TALLEST: i32 = 4064;
 
 /// The permission a click with the wand needs.
 pub const fn wand_permission(is_left: bool) -> &'static str {

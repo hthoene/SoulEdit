@@ -47,6 +47,9 @@ pub trait Host: Caller<SoulEdit> {
     /// The id of the item in the player's main hand; `None` if it is empty.
     fn held(&self) -> Option<String>;
 
+    /// Whether the player may fly.
+    fn may_fly(&self) -> bool;
+
     /// Whether the player holds the sneak key.
     fn is_sneaking(&self) -> bool;
 
@@ -123,14 +126,34 @@ pub enum Outcome {
         /// What the player is told when there is no free slot.
         full: Message,
     },
-    /// Put the player into the middle of a block, with the feet at its bottom. They look where
-    /// they looked before.
-    Move {
-        /// The id of the world.
-        world: String,
-        /// The block.
-        to: BlockPos,
-    },
+    /// Take the player elsewhere.
+    Move(Move),
+}
+
+/// Puts a player into the middle of a block, with the feet at its bottom. They look where they
+/// looked before.
+#[derive(Clone, Debug)]
+pub struct Move {
+    /// The id of the world.
+    pub world: String,
+    /// The block.
+    pub to: BlockPos,
+    /// Whether they fly there; only for those who may.
+    pub flies: bool,
+    /// What they are told then.
+    pub told: Option<Message>,
+}
+
+impl Move {
+    /// To a block, and nothing else.
+    pub const fn to(world: String, to: BlockPos) -> Self {
+        Self {
+            world,
+            to,
+            flies: false,
+            told: None,
+        }
+    }
 }
 
 /// An edit a command has asked for.
@@ -163,6 +186,8 @@ pub struct NewEdit {
     pub recording: Option<Recording>,
     /// What is told when it is over, in place of [`finished`](crate::edit::finished).
     pub tell: Option<Tell>,
+    /// Where the player goes when it is over, unless something of it was left out.
+    pub then: Option<Move>,
 }
 
 /// Makes the answer from the result of an edit.
@@ -233,7 +258,7 @@ impl std::fmt::Debug for Outcome {
             Self::Hint(line) => f.debug_tuple("Hint").field(line).finish(),
             Self::Later(_) => f.write_str("Later"),
             Self::Give { item, .. } => f.debug_tuple("Give").field(item).finish(),
-            Self::Move { to, .. } => f.debug_tuple("Move").field(to).finish(),
+            Self::Move(there) => there.fmt(f),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
             Self::Replay(replay) => f.debug_tuple("Replay").field(replay).finish(),
             Self::ClearHistory(whose) => f.debug_tuple("ClearHistory").field(whose).finish(),
