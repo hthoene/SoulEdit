@@ -276,7 +276,7 @@ impl<T: Copy + Eq> Section<T> {
     }
 
     /// The blocks whose value `matches`, see [`retain_where`](Self::retain_where).
-    fn blocks_where(&self, matches: impl Fn(T) -> bool) -> BlockSet {
+    pub fn blocks_where(&self, matches: impl Fn(T) -> bool) -> BlockSet {
         let mut set = BlockSet::FULL;
         self.retain_where(&mut set, matches);
         set
