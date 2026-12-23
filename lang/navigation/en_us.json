@@ -1,8 +1,25 @@
 {
+  "souledit.navigation.ascend.done": "Floors up: %s.",
+  "souledit.navigation.ascend.help": "Takes you up by floors.",
+  "souledit.navigation.ascend.none": "There is no floor above you.",
+  "souledit.navigation.ceil.flag-f": "Keeps you there by flight, if you may fly.",
+  "souledit.navigation.ceil.flag-g": "Keeps you there on a block of glass.",
+  "souledit.navigation.ceil.help": "Takes you up to the ceiling.",
+  "souledit.navigation.ceil.none": "There is no ceiling above you.",
+  "souledit.navigation.ceil.too-low": "The ceiling is too low for that.",
+  "souledit.navigation.descend.done": "Floors down: %s.",
+  "souledit.navigation.descend.help": "Takes you down by floors.",
+  "souledit.navigation.descend.none": "There is no floor below you.",
   "souledit.navigation.jumpto.help": "Takes you to the block you look at, or to coordinates.",
   "souledit.navigation.jumpto.no-room": "There is no free place above this block.",
   "souledit.navigation.jumpto.place": "x,y,z or world,x,y,z; ~ counts from your position",
   "souledit.navigation.thru.help": "Takes you through the wall in front of you.",
   "souledit.navigation.thru.no-wall": "There is no wall in front of you.",
-  "souledit.navigation.thru.too-thick": "There is no free place behind at most %s blocks of wall."
+  "souledit.navigation.thru.too-thick": "There is no free place behind at most %s blocks of wall.",
+  "souledit.navigation.unstuck.free": "You are not stuck.",
+  "souledit.navigation.unstuck.help": "Gets you out of a block, to the next free place above.",
+  "souledit.navigation.up.blocked": "There is a block in the way above you.",
+  "souledit.navigation.up.flag-f": "Keeps you there by flight, if you may fly.",
+  "souledit.navigation.up.flag-g": "Keeps you there on a block of glass.",
+  "souledit.navigation.up.help": "Takes you straight up and keeps you there."
 }

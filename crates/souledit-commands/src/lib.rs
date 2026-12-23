@@ -40,8 +40,8 @@ mod utility;
 
 pub use click::{Click, Taker, click, taker};
 pub use host::{
-    Answer, Failure, Host, Job, Look, NewEdit, NewReplay, Outcome, Recording, Registry, Tables,
-    Task, Tell,
+    Answer, Failure, Host, Job, Look, Move, NewEdit, NewReplay, Outcome, Recording, Registry,
+    Tables, Task, Tell,
 };
 pub use run::{Call, run};
 pub use schematic::Shelf;

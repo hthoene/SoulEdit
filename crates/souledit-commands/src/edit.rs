@@ -256,6 +256,7 @@ impl Call<'_> {
             drops: false,
             recording: self.recording(region.shape.bounds()),
             tell: None,
+            then: None,
             world: region.world,
         }
     }
@@ -294,6 +295,11 @@ pub fn finished_quietly(summary: &Summary) -> Option<Message> {
     } else {
         result(summary)
     }
+}
+
+/// Whether an edit did all that was meant.
+pub fn is_complete(summary: &Summary) -> bool {
+    summary.end == End::Done && summary.left_out == 0 && summary.not_loaded == 0
 }
 
 /// How an edit ended; `None` for one that was cancelled before it ran.
