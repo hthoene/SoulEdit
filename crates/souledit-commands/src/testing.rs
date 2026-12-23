@@ -67,7 +67,7 @@ pub struct Server {
 impl Server {
     pub fn new(name: &str) -> Self {
         let folder = folder(name);
-        let (state, problems) = State::open(folder.clone());
+        let (state, problems) = State::open(folder.clone(), 64 << 20);
         assert_eq!(problems, []);
         let server = Self {
             state: Arc::new(state),

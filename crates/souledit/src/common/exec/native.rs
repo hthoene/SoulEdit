@@ -2,6 +2,9 @@
 
 use std::thread::available_parallelism;
 
+/// The memory for all clipboards together, in bytes, unless configured.
+pub const DEFAULT_CLIPBOARDS: usize = 64 << 20;
+
 /// The memory for all running edits together, in bytes, unless configured.
 pub const DEFAULT_MEMORY: usize = 256 << 20;
 

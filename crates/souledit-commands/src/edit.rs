@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use souledit_core::common::pos::{BlockBox, BlockPos, SectionPos};
 use souledit_core::common::section::BlockSet;
-use souledit_core::common::shape::Shape;
+use souledit_core::common::shape::{Selection, Shape};
 use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary, Urgency};
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
@@ -14,7 +14,7 @@ use souledit_core::world::WorldError;
 use crate::common::fault::Fault;
 use crate::common::message::{Message, Tone};
 use crate::limits::{Limit, UNLIMITED};
-use crate::session::Sender;
+use crate::session::{Anchor, Sender};
 use crate::settings::{FastMode, Settings};
 use crate::{Answer, Call, Failure, NewEdit, Outcome, Recording};
 
@@ -138,6 +138,43 @@ impl Call<'_> {
         })
     }
 
+    /// Where commands build that build "where you are": the place `/placement` has chosen.
+    pub fn placement(&self, world: &str) -> Result<BlockPos, Failure> {
+        let placement = self.session.with(|session| session.placement);
+        let bounds = || -> Result<BlockBox, Failure> {
+            let shape = self.session.with(|session| session.selections.shape(world));
+            Ok(shape?.bounds())
+        };
+        let at = match placement.anchor {
+            Anchor::Player => {
+                let position = self.host.position();
+                position.ok_or_else(|| Message::new("common.needs-placement"))?
+            }
+            Anchor::Pos1 => self.session.with(|session| {
+                let selection = session.selections.get(world);
+                let selection = selection.ok_or_else(|| Message::new("common.selection.none"))?;
+                let first = match selection {
+                    Selection::Cuboid(corners) => corners.first,
+                    other => other.points().first().copied(),
+                };
+                first.ok_or_else(|| Message::new("common.selection.no-first"))
+            })?,
+            Anchor::Min => bounds()?.min(),
+            Anchor::Max => bounds()?.max(),
+            Anchor::Center => {
+                let (min, max) = (bounds()?.min(), bounds()?.max());
+                BlockPos::new(
+                    i32::midpoint(min.x, max.x),
+                    i32::midpoint(min.y, max.y),
+                    i32::midpoint(min.z, max.z),
+                )
+            }
+            Anchor::World => BlockPos::new(0, 0, 0),
+            Anchor::Here([x, y, z]) => BlockPos::new(x, y, z),
+        };
+        Ok(at.offset(placement.offset))
+    }
+
     /// Orders an edit, if not too many wait already.
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
         self.may_wait(self.sender)?;
@@ -158,7 +195,9 @@ impl Call<'_> {
         }
     }
 
-    fn new_edit(&self, region: Region, operation: Operation) -> NewEdit {
+    /// An edit with the limits and the history of the sender. Ask [`may_wait`](Self::may_wait)
+    /// before.
+    pub fn new_edit(&self, region: Region, operation: Operation) -> NewEdit {
         NewEdit {
             operation,
             limit: Some(self.change_limit()).filter(|&limit| limit != UNLIMITED),

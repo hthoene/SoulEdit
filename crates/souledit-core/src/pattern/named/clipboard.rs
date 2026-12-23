@@ -2,12 +2,11 @@
 
 use std::sync::Arc;
 
-use crate::common::buffers::Buffers;
 use crate::common::pos::{BlockPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::parse::{Named, ParseErrorKind, Tile};
-use crate::pattern::gather::{Source, copy, for_sources, place};
+use crate::pattern::gather::coordinates;
 use crate::pattern::{Pattern, PatternPlan};
 use crate::world::OldWorld;
 
@@ -41,7 +40,6 @@ pub const NAMED: Named<PatternPlan> = Named {
         Ok(PatternPlan::other(Repeat {
             start: context.area.min().offset(shift),
             tile,
-            buffers: Buffers::default(),
         }))
     },
 };
@@ -51,7 +49,6 @@ struct Repeat {
     tile: Arc<dyn Tile>,
     /// Where the lowest corner of one of the repetitions lies.
     start: BlockPos,
-    buffers: Buffers<SectionContent>,
 }
 
 impl Pattern for Repeat {
@@ -62,25 +59,18 @@ impl Pattern for Repeat {
     fn fill(&self, at: SectionPos, _: &dyn OldWorld, set: &BlockSet, new: &mut SectionContent) {
         let corner = at.bounds().min();
         let axis = |own: i32, start: i32, size: u32| {
-            Source::new(|step| {
+            coordinates(|step| {
                 let distance = i64::from(own) + i64::from(step) - i64::from(start);
                 let in_tile = distance.rem_euclid(i64::from(size.max(1)));
                 i32::try_from(in_tile).unwrap_or(i32::MAX)
             })
         };
         let [width, height, length] = self.tile.size();
-        let sources = [
+        let from = [
             axis(corner.x, self.start.x, width),
             axis(corner.y, self.start.y, height),
             axis(corner.z, self.start.z, length),
         ];
-        let make = || SectionContent::keep(0);
-        self.buffers.lend(make, |buffer| {
-            for_sources(&sources, set, |there, part| {
-                buffer.reset(there.y);
-                self.tile.read(there, buffer);
-                copy(buffer, part, |block| place(&sources, block), new);
-            });
-        });
+        self.tile.fill(&from, set, new);
     }
 }

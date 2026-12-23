@@ -8,6 +8,9 @@ pub const UNLIMITED: u64 = u64::MAX;
 /// The permission that lifts all limits but [`ALWAYS`].
 pub const UNRESTRICTED: &str = "souledit.limit.unrestricted";
 
+/// The size of brushes everybody may have by default; also that of a brush without a size.
+pub const DEFAULT_BRUSH_RADIUS: f64 = 6.0;
+
 /// Hold for everybody: nobody looks after what is left on the disk.
 const ALWAYS: [Limit; 2] = [Limit::HistoryDays, Limit::HistoryMb];
 

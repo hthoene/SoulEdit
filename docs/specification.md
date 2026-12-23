@@ -601,7 +601,7 @@ Pastes so that the placement position takes the role of the origin. `-o` pastes 
 
 > **`//rotate <y> [x=0] [z=0]`** · `souledit.clipboard.rotate` · core · any · no undo
 
-Turns the clipboard around its origin, clockwise seen from above, from east, from south. Only multiples of 90; other angles come later (section 21). Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
+Turns the clipboard around its origin, clockwise seen from above, from east, from south. First around the vertical axis, then around x, then around z. Only multiples of 90; other angles come later (section 21). Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
 
 > **`//flip [direction=me]`** (`//mirror`) · `souledit.clipboard.flip` · core · any (console with a direction) · no undo
 
@@ -611,7 +611,11 @@ Mirrors through the origin across the plane at right angles to the direction; st
 
 Empties the clipboard and frees its memory and file.
 
-Without a clipboard, `//paste`, `//rotate` and `//flip` are errors. The clipboard has the limits `max-clipboard`, `max-entities` and `max-block-entities`; too large a copy is refused before it starts. Copies made while an earlier edit runs wait for it.
+Without a clipboard, `//paste`, `//rotate` and `//flip` are errors. The clipboard has the limits `max-clipboard`, `max-entities` and `max-block-entities`; too large a copy is refused before it starts. Copies made while an earlier edit runs wait for it. `//paste`, `//rotate` and `//flip` can be typed at once after a copy; if the copy does not come to its end, the old clipboard is back and nothing is pasted.
+
+A clipboard also has to fit into the memory for all clipboards (`clipboard.memory-mb`, 64 MB, WASM 16); otherwise the copy stops and the old one stays. Players who have left keep theirs until half of that memory is used.
+
+**So far:** clipboards are only in memory and end with a restart of the server. `-e` and `-b` have no effect yet: the commands say so and do the rest, the brush refuses them.
 
 **The engine provides:** block states with a rotation and mirror rule for each property; block entity data that carries no position; entities relative to the origin; a clipboard larger than memory (in sections, on disk).
 
@@ -719,7 +723,7 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 
 ### 11.1 How brushes work
 
-- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none. They outlast a restart; what a brush took over from the session when it was bound (the selection) does not. The wands cannot become brushes.
+- `/brush <type> …` (`/br`) binds a brush to the kind of item in the main hand (any state, any name). The empty hand and blocks used for building with `brush.allow-blocks = false` are errors. A new binding replaces the old one. Bindings belong to the player, not to the item: others holding the same item have none. They outlast a restart; what a brush took over from the session when it was bound (the selection, the clipboard) does not. The wands cannot become brushes.
 - **Right click** (block or air) finds the target and applies the brush. **Left click** runs the brush's second action, where the entry names one, otherwise nothing; with a separate brush on left click (`/secondary`) it applies that one. The click itself never breaks, places or uses anything.
 - The **target** is the first block in the view direction that the trace mask matches, up to `range`. No hit within `range`: if the player has set a range themselves, the point at that distance, otherwise the message that no block is in sight.
 - One click is one edit and one history entry. While a click is still computed, further clicks wait (up to 10, then they are dropped).
@@ -759,7 +763,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `sphere` (`s`) | `<pattern> [radius=2] [-h] [-f]` | Sphere as `//sphere` around the target. `-h` hollow, `-f` lets its blocks fall onto the ground: each comes to rest on the highest solid block below it or on the one that fell before. | core |
 | `cylinder` (`cyl`, `c`) | `<pattern> [radius=2] [height=1] [-h]` | As `//cyl`, from the target upwards, with a negative height downwards. `-h` only the wall. The height counts as brush size too. | core |
 | `set` | `<shape> [radius=5] <pattern>` | Fills the shape. | common |
-| `clipboard` (`copy`) | `[-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]` | Pastes the clipboard as it was when binding, centred on the target and standing on it; `-o` relative to its origin instead; `-r` random quarter turn per click. Other flags as `//paste`. No size setting. | core |
+| `clipboard` (`copy`) | `[-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]` | Pastes the clipboard as it was when binding, centred on the target and standing on it; `-o` relative to its origin instead; `-r` random quarter turn per click. Other flags as `//paste`. No size setting; half of the longest side counts as its radius for `max-brush-radius`. After a restart it pastes what is in the clipboard at the click. | core |
 | `smooth` | `[radius=2] [iterations=4] [mask]` | `//smooth` in a cube around the target. | core |
 | `snowsmooth` | `[radius=2] [iterations=4] [-l <blocks=1>] [-m <mask>]` | `//snowsmooth` in a cube. | rare |
 | `gravity` (`grav`) | `[radius=5] [-h <height>]` | Lets blocks fall as `//fall`, from target + radius down to target - radius; `-h` takes that height above and below instead. | common |
