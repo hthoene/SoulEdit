@@ -309,7 +309,7 @@ Each world has a table of columns in use. An edit registers its columns, grown b
 
 An edit simply tries to read. Only when a chunk is not there does it ask for it and for the next ones, 64 chunks ahead; so loaded chunks cost nothing extra. At most 64 requests per world are in flight (WASM 16) through `World::request_chunk`; edits that load at the same time share them. Meanwhile the edit writes what it has, and other edits go on.
 
-- **No tickets.** The server keeps a chunk for its unload delay after the request, 100 ticks by default, and an edit gets to it much sooner. If a chunk is gone before its turn, also between reading and writing, it is asked for again and the edit waits for it. So nothing has to be taken back when an edit ends, and no chunk starts to tick for us: a plugin ticket makes a chunk tick its entities and pulls its neighbours in.
+- **No tickets.** The server promises a chunk only for the callback of the request. With players in the world it keeps it for `unload-delay` (40 to 100 ticks); without any, it lets go of a chunk after a few ticks while requests are open, often before the edit has recorded and written it. The edit then asks once more for all chunks that wait to be written, together, and goes on when they are there. So nothing has to be taken back when an edit ends, and no chunk starts to tick for us: a plugin ticket makes a chunk tick its entities and pulls its neighbours in. Loading these chunks a second time costs speed; a hold without ticking is asked for (S17).
 - **Letting go.** A written chunk that was loaded for an edit is saved and unloaded at once instead of after the delay. At most 512 such chunks stay for other reasons, for example because they were only read.
 - **Chunks that do not come.** Without `chunks.generate-missing`, and always for reading commands, a chunk that never was is left out after one request; one that cannot be loaded after three. The message gives their number.
 - **New chunks** come at the server's speed, 138 per second in the measurement **[M]**, on a flat world.
@@ -437,7 +437,7 @@ flowchart TD
 The history must be on disk before the world changes, yet the old content must be that of the last moment, and the world's thread must never wait for a disk. The plan solves this with a comparison: the content read for computing is recorded ahead of time, and directly before writing the section is read once more and compared, within one uninterrupted step. The extra read costs 2 ns per block **[M]**.
 
 - In almost every case nothing changed, and the section is written.
-- If something did (a player built there, a chest was emptied, redstone), the true content is recorded as a correction and the section comes again in the next tick.
+- If something did (a player built there, a chest was emptied, redstone), the true content is recorded as a correction and the section comes again in the next tick. Only its chunk waits; those behind it are written meanwhile. This matters where it happens in nearly every chunk: grass under fresh stone turns to dirt while the edit runs.
 - After three rounds, for example at a redstone clock, it is written at once, and the correction follows directly.
 - Block entities are part of the comparison. Otherwise a player could empty a chest between reading and writing, and undo would bring the items back a second time.
 - Reading returns the block entities of the whole chunk, whichever sections were asked for. The adapter filters them by height, and replaces only those in written sections.
@@ -671,6 +671,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S5** | Entities in bulk | speed of `//copy -e`, `/butcher` | found in the measurements | single calls, 12 µs per spawn **[M]** |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
 | **S16** | `NOT_LOADED` instead of `NOT_FOUND` for a chunk that is not loaded | edits in chunks that have to be loaded | fixed on Soulshale's `dev`, not in beta.37 | on beta.37 such an edit stops with "the world was unloaded" |
+| **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | **new** | such chunks are loaded twice |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |

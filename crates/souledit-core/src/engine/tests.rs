@@ -740,6 +740,29 @@ fn the_recorder_knows_the_true_old_content_before_the_world_changes() {
     assert!(corrected > 0);
 }
 
+#[test]
+fn a_chunk_that_waits_for_its_correction_holds_up_only_edits_that_need_it() {
+    let mut sim = Sim::new(4, 1);
+    let bounds = area([0, 0, 0], [15, 15, 63]);
+    let log = recorded(&mut sim, fill(bounds, Some("stone"), "sand"), usize::MAX);
+    let first = area([0, 0, 0], [15, 15, 15]);
+    sim.submit(2, Urgency::Bulk, fill(first, Some("sand"), "oak_log"));
+    sim.tick(0);
+    let (built, behind) = (BlockPos::new(3, 3, 3), BlockPos::new(3, 3, 60));
+    sim.world.set_state(built, id("dirt"));
+    // One slice sends all to the recorder, the next one writes.
+    for _ in 0..2 {
+        sim.executor.run_all();
+        sim.tick(0);
+    }
+    assert_eq!(sim.world.state(built), Some(id("dirt")));
+    assert_eq!(sim.world.state(behind), Some(id("sand")));
+    sim.finish();
+    assert_eq!(log.lock().unwrap().corrected, 1);
+    assert_eq!(log.lock().unwrap().old[&built], id("dirt"));
+    assert_eq!(sim.world.state(built), Some(id("oak_log")));
+}
+
 /// Puts the blocks that a formula gives.
 fn formula(area: BlockBox, text: &str) -> Operation {
     let context = landscape(1).1;
