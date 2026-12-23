@@ -5,6 +5,6 @@ mod block_entities;
 mod chunks;
 mod protection;
 
-pub use access::LiveWorld;
+pub use access::{Arrivals, LiveWorld};
 pub use chunks::Buffers;
 pub use protection::Protection;

@@ -1,6 +1,6 @@
 //! A world in memory.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::RangeInclusive;
 
 use super::SimClock;
@@ -23,7 +23,15 @@ pub struct SimWorld {
     /// Stands for every section that was never written.
     untouched: SectionContent,
     sections: HashMap<SectionPos, SectionContent>,
+    /// Requests that end from one slice to the next.
+    pub loads_per_slice: usize,
     unloaded: HashSet<ChunkPos>,
+    never_generated: HashSet<ChunkPos>,
+    broken: HashSet<ChunkPos>,
+    requests: VecDeque<(ChunkPos, bool)>,
+    /// Loaded by a request and not released.
+    kept: HashSet<ChunkPos>,
+    most_kept: usize,
 }
 
 impl SimWorld {
@@ -40,7 +48,13 @@ impl SimWorld {
             clock,
             untouched,
             sections: HashMap::new(),
+            loads_per_slice: 8,
             unloaded: HashSet::new(),
+            never_generated: HashSet::new(),
+            broken: HashSet::new(),
+            requests: VecDeque::new(),
+            kept: HashSet::new(),
+            most_kept: 0,
         }
     }
 
@@ -51,6 +65,23 @@ impl SimWorld {
         } else {
             self.unloaded.insert(chunk);
         }
+    }
+
+    /// Unloads a chunk that only a request that generates brings back.
+    pub fn set_never_generated(&mut self, chunk: ChunkPos) {
+        self.unloaded.insert(chunk);
+        self.never_generated.insert(chunk);
+    }
+
+    /// Unloads a chunk that no request brings back.
+    pub fn set_broken(&mut self, chunk: ChunkPos) {
+        self.unloaded.insert(chunk);
+        self.broken.insert(chunk);
+    }
+
+    /// How many chunks that were loaded by requests are not released, and the most there were.
+    pub fn kept(&self) -> (usize, usize) {
+        (self.kept.len(), self.most_kept)
     }
 
     /// Changes a block as a player would, at no cost: its block entity is gone.
@@ -139,6 +170,36 @@ impl WorldAccess for SimWorld {
         }
         self.clock.advance_ns(self.write_ns * u64::from(changed));
         Ok(changed)
+    }
+
+    fn is_loaded(&self, chunk: ChunkPos) -> bool {
+        !self.unloaded.contains(&chunk)
+    }
+
+    fn request(&mut self, chunk: ChunkPos, generate: bool) {
+        self.requests.push_back((chunk, generate));
+    }
+
+    fn arrived(&mut self) -> Vec<(ChunkPos, bool)> {
+        let count = self.loads_per_slice.min(self.requests.len());
+        let ended: Vec<_> = self.requests.drain(..count).collect();
+        let load = |(chunk, generate)| {
+            if generate {
+                self.never_generated.remove(&chunk);
+            }
+            if !self.never_generated.contains(&chunk) && !self.broken.contains(&chunk) {
+                self.unloaded.remove(&chunk);
+                self.kept.insert(chunk);
+                self.most_kept = self.most_kept.max(self.kept.len());
+            }
+            (chunk, !self.unloaded.contains(&chunk))
+        };
+        ended.into_iter().map(load).collect()
+    }
+
+    fn release(&mut self, chunk: ChunkPos) {
+        self.kept.remove(&chunk);
+        self.unloaded.insert(chunk);
     }
 }
 

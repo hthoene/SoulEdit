@@ -254,6 +254,7 @@ impl Sim {
             urgency: Urgency::Bulk,
             operation,
             limit: None,
+            generate: true,
             allowed,
             recorder: Some(recorder),
         });
@@ -963,7 +964,7 @@ fn a_move_far_away_and_its_undo_need_no_chunk_in_between() {
     let from = area([0, 0, 0], [40, 5, 5]);
     for x in 5..60 {
         for z in 5..60 {
-            sim.world.set_loaded(ChunkPos::new(x, z), false);
+            sim.world.set_broken(ChunkPos::new(x, z));
         }
     }
     let recorder = sim

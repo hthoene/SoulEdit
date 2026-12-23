@@ -21,8 +21,10 @@ use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
 use crate::world::{OldWorld, WorldError};
 
+mod loading;
 mod placement;
 mod search;
+mod waiting;
 
 const HEIGHTS: RangeInclusive<i32> = 0..=3;
 
@@ -56,9 +58,13 @@ impl Sim {
     }
 
     fn with_memory(workers: usize, seed: u64, bytes: usize) -> Self {
+        Self::with(workers, seed, Memory::new(bytes))
+    }
+
+    fn with(workers: usize, seed: u64, memory: Memory) -> Self {
         let clock = SimClock::default();
         let executor = Rc::new(SimExecutor::new(workers, clock.clone(), seed));
-        let memory = Arc::new(Memory::new(bytes));
+        let memory = Arc::new(memory);
         let mut world = SimWorld::new(HEIGHTS, id("stone"), clock.clone());
         (world.read_ns, world.write_ns) = (8_000, 60);
         Self {
@@ -81,6 +87,7 @@ impl Sim {
             urgency,
             operation,
             limit: None,
+            generate: true,
             allowed: None,
             recorder: None,
         });
@@ -103,6 +110,7 @@ impl Sim {
             self.tick(16);
             finished.extend(self.engine.take_finished());
             if self.engine.is_idle() {
+                self.executor.run_all();
                 assert_eq!(self.memory.used(), 0);
                 return finished;
             }
@@ -436,6 +444,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             urgency: Urgency::Bulk,
             operation,
             limit: Some(123_456),
+            generate: true,
             allowed: None,
             recorder: None,
         });
@@ -472,14 +481,14 @@ fn a_stop_ends_everything_once_the_jobs_are_back() {
 }
 
 #[test]
-fn chunks_that_are_not_loaded_are_left_out_and_counted() {
+fn chunks_that_cannot_be_loaded_are_left_out_and_counted() {
     let mut sim = Sim::new(4, 1);
     let bounds = area([0, 0, 0], [79, 15, 79]);
-    sim.world.set_loaded(ChunkPos::new(2, 3), false);
+    sim.world.set_broken(ChunkPos::new(2, 3));
     sim.submit(1, Urgency::Bulk, fill(bounds, None, "dirt"));
     // Another one goes while its content waits.
     sim.tick(100);
-    sim.world.set_loaded(ChunkPos::new(4, 4), false);
+    sim.world.set_broken(ChunkPos::new(4, 4));
     let summary = sim.finish().remove(0).summary;
     assert_eq!((summary.end, summary.not_loaded), (End::Done, 2));
     assert_eq!(summary.changed, bounds.volume() - 2 * 4096);
@@ -516,11 +525,15 @@ fn what_is_not_allowed_stays_and_is_counted() {
         fill(area([48, 0, 0], [99, 20, 40]), None, "dirt"),
     );
     sim.finish();
+    // The same holds in chunks that have to be loaded or generated first.
+    sim.world.set_loaded(ChunkPos::new(1, 1), false);
+    sim.world.set_never_generated(ChunkPos::new(3, 2));
     sim.engine.submit(Edit {
         session: SessionId(1),
         urgency: Urgency::Bulk,
         operation: fill(bounds, None, "dirt"),
         limit: None,
+        generate: true,
         allowed: Some(Box::new(Inside(allowed))),
         recorder: None,
     });
@@ -659,6 +672,7 @@ fn recorded(sim: &mut Sim, operation: Operation, fail_after: usize) -> Arc<Mutex
         urgency: Urgency::Bulk,
         operation,
         limit: None,
+        generate: true,
         allowed: None,
         recorder: Some(Box::new(TestRecorder {
             log: Arc::clone(&log),
@@ -768,6 +782,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         urgency: Urgency::Bulk,
         operation: formula(area([0, 0, 0], [399, 63, 15]), "=x<64?3:megabuf(-1)"),
         limit: Some(1000),
+        generate: true,
         allowed: None,
         recorder: None,
     });
@@ -823,6 +838,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         urgency: Urgency::Bulk,
         operation: formula(bounds, text),
         limit: None,
+        generate: true,
         allowed: None,
         recorder: None,
     });

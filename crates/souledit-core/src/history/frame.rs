@@ -11,9 +11,9 @@ use lz4_flex::block::{
 };
 
 use super::HistoryError;
-use super::bytes::Bytes;
-use super::storage::StoredFile;
+use crate::common::bytes::Bytes;
 use crate::common::pos::ChunkPos;
+use crate::common::storage::StoredFile;
 
 /// The version of the format. Another one is refused.
 const VERSION: u16 = 1;

@@ -8,17 +8,19 @@ use std::sync::mpsc::Sender;
 
 use super::budget::{Cost, units};
 use super::compute::{
-    Column, Compute, Computed, Content, Correction, Queue, Record, Report, close,
+    Column, Compute, Computed, Content, Correction, Packing, Queue, Record, Report, Waits, close,
 };
-use super::memory::Memory;
+use super::loading::{Loading, Missing};
+use super::memory::{Memory, SECTION_BYTES};
 use super::plan::{ChunkArea, Plan, Position};
 use super::searching::{Columns, Search, Searching};
-use super::view::{Grid, OldColumn, View};
+use super::view::{Grid, OldColumn, View, ViewCache};
+use super::waiting::Shelf;
 use super::{
     Allowed, Edit, EditId, End, Executor, Failure, Progress, Recorder, SessionId, Summary, Urgency,
 };
 use crate::common::biome::BiomeId;
-use crate::common::pos::{ChunkPos, SECTION_BLOCKS, SectionPos};
+use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::{Section, SectionContent, SectionPool};
 use crate::op::{Operation, SearchStep};
 use crate::world::{WorldAccess, WorldError};
@@ -30,8 +32,6 @@ const MAX_COMPUTING: u32 = 64;
 const MAX_SECTIONS: usize = 16;
 /// So often a chunk waits for the recorder because something else keeps changing it.
 const MAX_CORRECTIONS: u8 = 3;
-/// What a section takes in memory, apart from its palette.
-const SECTION_BYTES: usize = SECTION_BLOCKS * size_of::<u16>();
 
 /// What all edits of an engine work with.
 #[derive(Debug)]
@@ -41,6 +41,7 @@ pub(super) struct Tools<E> {
     pub pool: SectionPool,
     pub memory: Arc<Memory>,
     pub cost: Cost,
+    pub loading: Loading,
 }
 
 /// What an edit can do next on the world's thread.
@@ -48,6 +49,14 @@ pub(super) struct Tools<E> {
 pub(super) enum Step {
     Read,
     Write,
+}
+
+/// What came of reading a chunk.
+enum Found {
+    /// Its content, `None` if the edit goes on without it.
+    Chunk(Option<Arc<OldColumn>>),
+    /// It has to be loaded first.
+    Later,
 }
 
 #[derive(Debug)]
@@ -94,6 +103,10 @@ pub(super) struct Running {
     area: Option<Arc<Grid>>,
     /// Old chunks that chunks to come still read.
     window: Columns,
+    /// Where old chunks go that wait for long, only if there are so many that they are packed.
+    shelf: Option<Arc<Shelf>>,
+    /// Chunks that are being packed.
+    packing: u32,
     /// Computed chunks behind one that is not, from the number `sequenced` on.
     arrived: VecDeque<Option<Column>>,
     sequenced: u64,
@@ -106,6 +119,16 @@ pub(super) struct Running {
     queued_units: u64,
     /// The units of a chunk, on average over the last ones.
     chunk_units: u64,
+
+    generate: bool,
+    /// Whether it has come upon a chunk that was not loaded. From then on it asks for them ahead.
+    pub loads: bool,
+    /// Whether it cannot read on before the next slice, because a chunk is not there.
+    waits_to_read: bool,
+    /// The same for writing, with the chunk.
+    waits_to_write: Option<ChunkPos>,
+    /// Chunks that will not come.
+    missing: HashSet<ChunkPos>,
 
     counted: u64,
     changed: u64,
@@ -171,7 +194,13 @@ impl<E: Executor> Tools<E> {
 }
 
 impl Running {
-    pub fn new(id: EditId, edit: Edit, world: &impl WorldAccess, started_ns: u64) -> Self {
+    pub fn new(
+        id: EditId,
+        edit: Edit,
+        world: &impl WorldAccess,
+        memory: &Arc<Memory>,
+        started_ns: u64,
+    ) -> Self {
         let heights = world.heights();
         let mut running = Self {
             id,
@@ -200,6 +229,8 @@ impl Running {
             area_columns: Vec::new(),
             area: None,
             window: Columns::new(),
+            shelf: None,
+            packing: 0,
             arrived: VecDeque::new(),
             sequenced: 0,
             to_record: Vec::new(),
@@ -208,18 +239,23 @@ impl Running {
             computing: 0,
             queued_units: 0,
             chunk_units: 0,
+            generate: edit.generate,
+            loads: false,
+            waits_to_read: false,
+            waits_to_write: None,
+            missing: HashSet::new(),
             counted: 0,
             changed: 0,
             left_out: 0,
             not_loaded: HashSet::new(),
             started_ns,
         };
-        running.begin(edit.operation);
+        running.begin(edit.operation, memory);
         running
     }
 
     /// Starts with an operation, the first one or what a search has led to.
-    fn begin(&mut self, operation: Operation) {
+    fn begin(&mut self, operation: Operation, memory: &Arc<Memory>) {
         self.plan = Plan::new(&operation, &self.heights);
         let operation = match operation {
             Operation::Search(search) => {
@@ -233,6 +269,10 @@ impl Running {
         self.chunk_units = self.plan.heights.clone().count() as u64 * units(4096);
         self.in_order = operation.reach().in_order.then(Arc::default);
         self.operation = Some(Arc::new(operation));
+        let waiting = self.plan.waiting_sections() * SECTION_BYTES as u64;
+        self.shelf = memory
+            .is_much(waiting)
+            .then(|| Arc::new(Shelf::new(Arc::clone(memory))));
     }
 
     /// Whether later edits have to leave the chunk alone.
@@ -269,9 +309,50 @@ impl Running {
         {
             _ if self.chunks == 0 => None,
             Some(area) => Some(ChunkArea::around(area.chunk(self.position.area), 0)),
+            // The last ones are being packed.
+            None if self.plan.area.is_some() && self.area.is_none() => None,
             None => (self.position.next < self.chunks)
                 .then(|| self.plan.needed(self.plan.chunk(self.position.next))),
         }
+    }
+
+    /// A new slice: chunks may have come. Some never will.
+    pub fn try_again(&mut self, missing: &[Missing]) {
+        self.waits_to_read = false;
+        self.waits_to_write = None;
+        if self.loads {
+            let ours = missing.iter().filter(|m| m.generate == self.generate);
+            self.missing.extend(ours.map(|m| m.chunk));
+        }
+    }
+
+    /// Asks for up to `most` chunks that it needs next and that are not loaded.
+    pub fn request(&self, loading: &mut Loading, world: &mut impl WorldAccess, most: usize) {
+        if self.end.is_some() || self.closing {
+            return;
+        }
+        let area = self
+            .plan
+            .area
+            .filter(|area| self.position.area < area.len());
+        let ahead: Box<dyn Iterator<Item = ChunkPos>> = match (&self.search, area) {
+            (Some(search), _) => Box::new(search.to_read.iter().rev().copied()),
+            (None, Some(area)) => {
+                Box::new((self.position.area..area.len()).map(move |number| area.chunk(number)))
+            }
+            (None, None) => {
+                let numbers = self.position.next..self.chunks;
+                let needed = numbers.flat_map(|n| self.plan.needed(self.plan.chunk(n)).iter());
+                let area = self.area.as_ref().map(|grid| grid.area);
+                Box::new(needed.filter(move |&at| !area.is_some_and(|area| area.contains(at))))
+            }
+        };
+        let mut seen = HashSet::new();
+        let next = ahead.filter(|chunk| {
+            !self.window.contains_key(chunk) && !self.missing.contains(chunk) && seen.insert(*chunk)
+        });
+        let chunks = self.waits_to_write.into_iter().chain(next.take(most));
+        loading.request(world, chunks, self.generate);
     }
 
     /// What to do next, given the edits that go before this one and the writing time it may read
@@ -288,19 +369,24 @@ impl Running {
         }
         if let Some(search) = &self.search {
             search.operation.as_ref()?;
+            if self.waits_to_read {
+                return None;
+            }
             let Some(&chunk) = search.to_read.last() else {
                 return Some(Step::Read);
             };
             let bytes = self.plan.read_heights.clone().count() * SECTION_BYTES;
-            let fits = search.columns.is_empty() || memory.has(bytes);
+            // The first edit goes on whatever the others hold, so they never block each other.
+            let fits = search.columns.is_empty() || earlier.is_empty() || memory.has(bytes);
             let is_free = !earlier.iter().any(|edit| edit.holds(chunk));
             return (fits && is_free).then_some(Step::Read);
         }
         let queued = self.queued_units + u64::from(self.computing) * self.chunk_units;
         let wanted = self.urgency == Urgency::Interactive || cost.ns(queued) < ahead_ns;
         // With nothing on its way it goes on whatever the others hold.
-        let alone = self.position.next == self.position.written;
+        let alone = self.position.next == self.position.written && self.packing == 0;
         if wanted
+            && !self.waits_to_read
             && self.computing < MAX_COMPUTING
             && let Some(chunks) = self.next_reads()
             && (alone || memory.has(self.bytes_for(chunks)))
@@ -310,7 +396,8 @@ impl Running {
         {
             return Some(Step::Read);
         }
-        (!self.correcting && !self.ready.is_empty()).then_some(Step::Write)
+        let may_write = !self.correcting && self.waits_to_write.is_none();
+        (may_write && !self.ready.is_empty()).then_some(Step::Write)
     }
 
     /// What reading these chunks and computing one takes.
@@ -318,11 +405,18 @@ impl Running {
         let new = chunks
             .iter()
             .filter(|chunk| !self.window.contains_key(chunk));
-        let read = new.count() * self.plan.read_heights.clone().count();
-        (read + self.plan.heights.clone().count()) * SECTION_BYTES
+        let read = new.count() * self.plan.read_heights.clone().count() * SECTION_BYTES;
+        // Packed chunks take up to half as much again for a moment, and what is unpacked of them
+        // for the recorder as much as the new content.
+        let new = self.plan.heights.clone().count() * SECTION_BYTES;
+        if self.shelf.is_some() {
+            read + read / 2 + 2 * new
+        } else {
+            read + new
+        }
     }
 
-    /// Reads what the next chunk needs and has it computed.
+    /// Reads what the next chunk needs and has it computed, once all of that is loaded.
     pub fn read<E: Executor>(
         &mut self,
         tools: &mut Tools<E>,
@@ -339,13 +433,16 @@ impl Running {
             .area
             .filter(|area| self.position.area < area.len())
         {
-            let column = self.read_chunk(tools, world, area.chunk(self.position.area))?;
+            let chunk = area.chunk(self.position.area);
+            let Found::Chunk(column) = self.read_chunk(tools, world, chunk)? else {
+                return Ok(());
+            };
+            if let Some(column) = &column {
+                self.pack(tools, Waits::Area(self.area_columns.len()), column);
+            }
             self.area_columns.push(column);
             self.position.area += 1;
-            if self.position.area == area.len() {
-                let columns = std::mem::take(&mut self.area_columns);
-                self.area = Some(Arc::new(Grid { area, columns }));
-            }
+            self.end_area();
             return Ok(());
         }
         let number = self.position.next;
@@ -362,13 +459,22 @@ impl Running {
             } else if let Some(known) = self.window.get(&at) {
                 known.clone()
             } else {
-                let column = self.read_chunk(tools, world, at)?;
+                let Found::Chunk(column) = self.read_chunk(tools, world, at)? else {
+                    continue;
+                };
                 if needed.len() > 1 {
+                    if let Some(column) = &column {
+                        self.pack(tools, Waits::Window(at), column);
+                    }
                     self.window.insert(at, column.clone());
                 }
                 column
             };
             columns.push(column);
+        }
+        if self.waits_to_read {
+            // What was read stays in the window.
+            return Ok(());
         }
         self.position.next += 1;
         for at in needed.iter() {
@@ -384,6 +490,7 @@ impl Running {
                 columns,
             },
             area: self.area.clone(),
+            unpacked: ViewCache::default(),
         };
         if view.column(chunk).is_none() {
             tools.give_view(view);
@@ -393,6 +500,7 @@ impl Running {
         }
         let heights = self.plan.heights.clone();
         let new: Vec<_> = heights.map(|y| tools.pool.take(y)).collect();
+        let kept = new.len() * if self.shelf.is_some() { 2 } else { 1 };
         let compute = Compute {
             number,
             chunk,
@@ -400,7 +508,7 @@ impl Running {
             allowed: self.allowed.clone(),
             cancelled: Arc::clone(&self.cancelled),
             view,
-            permit: tools.memory.take(new.len() * SECTION_BYTES),
+            permit: tools.memory.take(kept * SECTION_BYTES),
             new,
         };
         self.jobs += 1;
@@ -416,13 +524,74 @@ impl Running {
         Ok(())
     }
 
-    /// Reads a chunk, `None` if it is not loaded.
+    /// The area is complete once all its chunks are read and none is being packed.
+    fn end_area(&mut self) {
+        if let Some(area) = self.plan.area
+            && self.position.area == area.len()
+            && self.packing == 0
+            && self.area.is_none()
+        {
+            let columns = std::mem::take(&mut self.area_columns);
+            self.area = Some(Arc::new(Grid { area, columns }));
+        }
+    }
+
+    /// Has an old chunk packed that waits for others, if there are many of them.
+    fn pack<E: Executor>(&mut self, tools: &Tools<E>, waits: Waits, open: &Arc<OldColumn>) {
+        let Some(shelf) = self.shelf.clone() else {
+            return;
+        };
+        let memory = Arc::clone(&tools.memory);
+        let packing = Packing {
+            waits,
+            open: Arc::clone(open),
+            reserve: Some(tools.memory.take(open.sections.len() * SECTION_BYTES / 2)),
+            packed: None,
+        };
+        self.jobs += 1;
+        self.packing += 1;
+        tools.run(self.id, self.urgency, move || {
+            Content::Packed(Box::new(packing.run(&memory, &shelf)))
+        });
+    }
+
+    /// Takes a packed chunk back.
+    pub fn packed<E: Executor>(&mut self, tools: &mut Tools<E>, packing: Packing) {
+        self.jobs -= 1;
+        self.packing -= 1;
+        let Packing {
+            waits,
+            open,
+            packed,
+            ..
+        } = packing;
+        match packed {
+            Some(Ok(packed)) => {
+                let place = match waits {
+                    Waits::Area(number) => self.area_columns.get_mut(number),
+                    Waits::Window(chunk) => self.window.get_mut(&chunk),
+                };
+                if let Some(place) = place {
+                    tools.give_old(place.replace(Arc::new(packed)));
+                }
+            }
+            Some(Err(failure)) => self.end_early(tools, End::Failed(failure)),
+            None => {}
+        }
+        tools.give_old(Some(open));
+        self.end_area();
+    }
+
+    /// Reads a chunk, or notes that it has to be loaded.
     fn read_chunk<E: Executor>(
-        &self,
+        &mut self,
         tools: &mut Tools<E>,
         world: &mut impl WorldAccess,
         at: ChunkPos,
-    ) -> Result<Option<Arc<OldColumn>>, WorldError> {
+    ) -> Result<Found, WorldError> {
+        if self.missing.contains(&at) {
+            return Ok(Found::Chunk(None));
+        }
         let heights = self.plan.read_heights.clone();
         let mut sections: Vec<_> = heights.map(|y| tools.pool.take(y)).collect();
         if self.plan.biomes {
@@ -431,14 +600,19 @@ impl Running {
             }
         }
         match world.read(at, &mut sections) {
-            Ok(()) => Ok(Some(Arc::new(OldColumn {
+            Ok(()) => Ok(Found::Chunk(Some(Arc::new(OldColumn {
                 _permit: tools.memory.take(sections.len() * SECTION_BYTES),
                 sections,
-            }))),
+                packed: None,
+            })))),
             Err(error) => {
                 tools.give_all(sections);
                 match error {
-                    WorldError::NotLoaded(_) => Ok(None),
+                    WorldError::NotLoaded(_) => {
+                        self.loads = true;
+                        self.waits_to_read = true;
+                        Ok(Found::Later)
+                    }
                     error => Err(error),
                 }
             }
@@ -451,14 +625,18 @@ impl Running {
         tools: &mut Tools<E>,
         world: &mut impl WorldAccess,
     ) -> Result<(), WorldError> {
-        let next = self.search.as_mut().and_then(|search| search.to_read.pop());
+        let next = self.search.as_ref().and_then(|s| s.to_read.last().copied());
         let column = match next {
-            Some(chunk) => Some((chunk, self.read_chunk(tools, world, chunk)?)),
+            Some(chunk) => match self.read_chunk(tools, world, chunk)? {
+                Found::Chunk(column) => Some((chunk, column)),
+                Found::Later => return Ok(()),
+            },
             None => None,
         };
         let Some(search) = &mut self.search else {
             return Ok(());
         };
+        search.to_read.pop();
         search.columns.extend(column);
         if search.to_read.is_empty()
             && let Some(job) = search.job()
@@ -497,7 +675,7 @@ impl Running {
                     search.ask(chunks);
                 }
             }
-            Ok(SearchStep::Go(operation)) => self.begin(operation),
+            Ok(SearchStep::Go(operation)) => self.begin(operation, &tools.memory),
             Ok(SearchStep::Done) => self.search = None,
             Err(failure) => self.end_early(tools, End::Failed(failure)),
         }
@@ -521,7 +699,8 @@ impl Running {
             Ok(column) if self.end.is_some() || number >= self.chunks => tools.give_column(column),
             Ok(mut column) => {
                 if self.recorded && !column.sections.is_empty() {
-                    column.old = view.column(column.chunk).cloned();
+                    let old = view.column(column.chunk);
+                    column.old = old.filter(|old| old.packed.is_none()).cloned();
                 }
                 let units: u64 = column.changed.iter().map(|&changed| units(changed)).sum();
                 self.queued_units += units;
@@ -633,7 +812,7 @@ impl Running {
             return Ok(());
         };
         if column.is_written() {
-            self.written(tools, column);
+            self.written(tools, world, column);
             return Ok(());
         }
         let waiting = &column.changed[column.written..];
@@ -665,7 +844,7 @@ impl Running {
                     let column = None;
                     correction = Some(Correction { chunk, old, column });
                 }
-                Err(error) => return self.leave_out(tools, column, error),
+                Err(error) => return self.not_written(tools, world, column, error),
             }
         }
         // The world does not count blocks of which only the data changes.
@@ -675,12 +854,12 @@ impl Running {
         tools.cost.learn(cost, tools.executor.now_ns() - before);
         match result {
             Ok(_) => self.changed += u64::from(changed),
-            Err(error) => return self.leave_out(tools, column, error),
+            Err(error) => return self.not_written(tools, world, column, error),
         }
         self.queued_units -= cost;
         column.written += count;
         if column.is_written() {
-            self.written(tools, column);
+            self.written(tools, world, column);
         } else {
             self.ready.push_front(column);
         }
@@ -724,10 +903,12 @@ impl Running {
         result.map(|()| different)
     }
 
-    /// A chunk that was unloaded in the meantime is left out; other errors end the edit.
-    fn leave_out<E: Executor>(
+    /// A chunk that was unloaded in the meantime is loaded again, and left out if that fails.
+    /// Other errors end the edit.
+    fn not_written<E: Executor>(
         &mut self,
         tools: &mut Tools<E>,
+        world: &mut impl WorldAccess,
         column: Column,
         error: WorldError,
     ) -> Result<(), WorldError> {
@@ -735,18 +916,32 @@ impl Running {
             tools.give_column(column);
             return Err(error);
         }
+        if !self.missing.contains(&column.chunk) {
+            self.loads = true;
+            self.waits_to_write = Some(column.chunk);
+            self.ready.push_front(column);
+            return Ok(());
+        }
         self.not_loaded.insert(column.chunk);
         if self.recorded {
             self.unwritten.extend(column.unwritten());
         }
         let rest = &column.changed[column.written..];
         self.queued_units -= rest.iter().map(|&changed| units(changed)).sum::<u64>();
-        self.written(tools, column);
+        self.written(tools, world, column);
         Ok(())
     }
 
-    fn written<E: Executor>(&mut self, tools: &mut Tools<E>, column: Column) {
+    fn written<E: Executor>(
+        &mut self,
+        tools: &mut Tools<E>,
+        world: &mut impl WorldAccess,
+        column: Column,
+    ) {
         self.position.written += 1;
+        if self.loads {
+            tools.loading.release(world, column.chunk);
+        }
         self.left_out += u64::from(column.left_out);
         tools.give_column(column);
     }
@@ -791,7 +986,16 @@ impl Running {
         for column in self.area_columns.drain(..) {
             tools.give_old(column);
         }
-        tools.give_area(self.area.take());
+        match self.shelf.take() {
+            // Freeing so much and deleting the file takes a while.
+            Some(shelf) => {
+                let area = self.area.take();
+                tools
+                    .executor
+                    .run(Urgency::Bulk, move || drop((area, shelf)));
+            }
+            None => tools.give_area(self.area.take()),
+        }
         let summary = Summary {
             end: match self.end.clone() {
                 Some(end) => end,

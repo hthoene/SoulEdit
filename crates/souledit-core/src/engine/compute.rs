@@ -6,14 +6,16 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::allowed::leave_out;
-use super::memory::Permit;
+use super::memory::{Memory, Permit};
 use super::searching::Search;
-use super::view::{OldColumn, View};
+use super::view::{OldColumn, View, ViewCache};
+use super::waiting::{Packed, Shelf};
 use super::{Allowed, Change, EditId, End, Failure, Recorder, Summary};
 use crate::common::pos::{BlockIndex, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::StateId;
 use crate::op::{Operation, SearchStep};
+use crate::world::OldWorld;
 
 /// What a job tells the engine.
 #[derive(Debug)]
@@ -26,8 +28,29 @@ pub(super) struct Report {
 pub(super) enum Content {
     Searched(Box<Search>, Result<SearchStep, Failure>),
     Computed(Box<Computed>),
+    Packed(Box<Packing>),
     Recorded(Box<Record>, Result<(), Failure>),
     Closed(Summary),
+}
+
+/// Packs an old chunk that has to wait.
+#[derive(Debug)]
+pub(super) struct Packing {
+    pub waits: Waits,
+    pub open: Arc<OldColumn>,
+    /// For the packed form, so that it fits in beside the other one.
+    pub reserve: Option<Permit>,
+    /// `None` until the job has run.
+    pub packed: Option<Result<OldColumn, Failure>>,
+}
+
+/// Where an old chunk waits.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Waits {
+    /// Under this number in the area that is read as a whole.
+    Area(usize),
+    /// Among those around the chunks to be computed.
+    Window(ChunkPos),
 }
 
 /// Computes the new sections of a chunk.
@@ -82,7 +105,8 @@ pub(super) struct Column {
     pub written: usize,
     /// What they replace, for the recorder.
     pub old: Option<Arc<OldColumn>>,
-    /// Old sections that something else has changed after they were read.
+    /// Old sections in place of those in `old`: something else has changed them after they were
+    /// read, or the chunk was packed.
     pub corrected: Vec<SectionContent>,
     /// How often that happened.
     pub corrections: u8,
@@ -142,6 +166,23 @@ impl Queue {
     }
 }
 
+impl Packing {
+    pub fn run(mut self, memory: &Arc<Memory>, shelf: &Arc<Shelf>) -> Self {
+        self.reserve = None;
+        let packed = guarded(|| Packed::new(&self.open.sections, memory, shelf));
+        self.packed = Some(match packed {
+            Ok(Ok((packed, permit))) => Ok(OldColumn {
+                sections: Vec::new(),
+                packed: Some(packed),
+                _permit: permit,
+            }),
+            Ok(Err(error)) => Err(Failure::Record(error)),
+            Err(failure) => Err(failure),
+        });
+        self
+    }
+}
+
 impl Compute {
     pub fn run(self) -> Computed {
         let Self {
@@ -150,7 +191,7 @@ impl Compute {
             operation,
             allowed,
             cancelled,
-            view,
+            mut view,
             mut new,
             permit,
         } = self;
@@ -164,6 +205,7 @@ impl Compute {
                 Operation::Block(operation) => {
                     for section in &mut new {
                         operation.compute(chunk.section(section.y), &view, section);
+                        view.trim();
                     }
                 }
                 Operation::Column(operation) => operation.compute(chunk, &view, &mut new),
@@ -176,6 +218,7 @@ impl Compute {
                 None => Ok(()),
             })
         };
+        let is_packed = view.column(chunk).is_some_and(|old| old.packed.is_some());
         let computed = computed.and_then(|()| {
             guarded(|| {
                 column.sections.reserve_exact(new.len());
@@ -185,6 +228,9 @@ impl Compute {
                         drop_unchanged(&view, chunk, allowed.as_deref(), &mut section);
                     column.left_out += left_out;
                     if changed > 0 || section.biomes.is_some() {
+                        if is_packed && let Some(old) = view.section(chunk.section(section.y)) {
+                            column.corrected.push(old.clone());
+                        }
                         column.sections.push(section);
                         column.changed.push(changed);
                     } else {
@@ -193,6 +239,8 @@ impl Compute {
                 }
             })
         });
+        let computed = computed.and_then(|()| view.failure().map_or(Ok(()), Err));
+        view.unpacked = ViewCache::default();
         Computed {
             number,
             column: computed.map(|()| column),
@@ -210,7 +258,7 @@ fn drop_unchanged(
     allowed: Option<&dyn Allowed>,
     new: &mut SectionContent,
 ) -> (u32, u32) {
-    let Some(old) = view.column(chunk).and_then(|column| column.section(new.y)) else {
+    let Some(old) = view.section(chunk.section(new.y)) else {
         return (0, 0);
     };
     let mut changed = new.blocks.keep_unchanged(&old.blocks);

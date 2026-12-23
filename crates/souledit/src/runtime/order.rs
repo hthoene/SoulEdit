@@ -42,6 +42,8 @@ pub struct Start {
     pub operation: Operation,
     /// The most blocks it may change.
     pub limit: Option<u64>,
+    /// Whether chunks that never were are generated.
+    pub generate: bool,
     /// Where it may change something; everywhere without one.
     pub allowed: Option<Box<dyn Allowed>>,
     /// Who keeps the old content.

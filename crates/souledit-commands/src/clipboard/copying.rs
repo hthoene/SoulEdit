@@ -94,6 +94,7 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
     let mut edit = call.new_edit(region, copy.into_operation());
     if !is_cut {
         edit.recording = None;
+        edit.generate = false;
     }
     let replaced = Replaced {
         slot: Arc::clone(&call.session),

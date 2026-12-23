@@ -2,7 +2,7 @@
 
 /// Bytes read from the front. Every function answers `None` when they end too early.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Bytes<'a>(pub &'a [u8]);
+pub(crate) struct Bytes<'a>(pub &'a [u8]);
 
 impl<'a> Bytes<'a> {
     pub fn take(&mut self, count: usize) -> Option<&'a [u8]> {
@@ -58,7 +58,7 @@ impl<'a> Bytes<'a> {
 
 /// Appends bytes with their length before them, the counterpart of [`Bytes::block`]. Nothing here
 /// comes near 4 GiB; if it did, reading would find the file damaged.
-pub(super) fn put_block(out: &mut Vec<u8>, bytes: &[u8]) {
+pub(crate) fn put_block(out: &mut Vec<u8>, bytes: &[u8]) {
     let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
     out.extend_from_slice(&length.to_le_bytes());
     out.extend_from_slice(bytes);
