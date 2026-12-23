@@ -1,0 +1,26 @@
+[package]
+name = "souledit-core"
+description = "SoulEdit's data types and edit engine, independent of the server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The simulated world and random input, for the tests of this and other crates.
+testing = []
+
+[dev-dependencies]
+alloc-counter.workspace = true
+criterion.workspace = true
+# Switches the feature on for the tests and benchmarks of this crate.
+souledit-core = { path = ".", features = ["testing"] }
+
+[[bench]]
+name = "section"
+harness = false
+
+[lints]
+workspace = true

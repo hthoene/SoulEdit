@@ -1,1 +1,46 @@
 # SoulEdit
+
+World editing for [Soulshale](https://soulshale.org) servers: the commands Minecraft builders know, as a native plugin written in Rust. Its goal is that even huge edits do not hold up the server's ticks.
+
+**State:** at the beginning. The plugin loads and answers `/souledit version`; the edit commands follow.
+
+## Install
+
+SoulEdit needs Soulshale 0.1.0-beta.37 or newer. Install **one** of the two builds and restart the server:
+
+| File | Copy it into | Runs on |
+|---|---|---|
+| `souledit.soul` (native, the fast one) | `plugins/` | the system it was built on |
+| `souledit.wasm` (WebAssembly, in a sandbox) | `plugins/wasm/` | every system |
+
+| Command | Permission | Default | What it does |
+|---|---|---|---|
+| `/souledit version` (`/se version`) | `souledit.version` | operators | shows version, build and server |
+
+## Build
+
+You need [Rust](https://rustup.rs) (the toolchain of `rust-toolchain.toml` installs itself), git, bash and Python 3.11 or newer.
+
+```sh
+scripts/package.sh            # dist/souledit.soul and dist/souledit.wasm
+scripts/server.py run         # a test server with the plugin; add --wasm for the other build
+```
+
+## Develop
+
+```sh
+scripts/quick-check.sh        # before every push; needs cargo-deny (cargo install --locked cargo-deny)
+scripts/check.sh              # everything, with both packages
+scripts/server.py test        # both builds on a real server
+scripts/bench.sh              # speed, tick time, peak memory (Linux)
+```
+
+- [Conventions](docs/CONVENTIONS.md): the rules for code, texts and changes
+- [Architecture](docs/architecture.md): crates, edit engine, how something new is added
+- [Specification](docs/specification.md): what every command does
+
+A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json` and `de.json`. Registration, permission and packaging follow from that.
+
+## Licence
+
+[Apache License 2.0](LICENSE). SoulEdit is not affiliated with Mojang, Microsoft or any other world editing plugin.

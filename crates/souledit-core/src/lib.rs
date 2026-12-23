@@ -1,0 +1,13 @@
+//! SoulEdit's data types and edit engine. Knows neither the server nor threads nor clocks, so
+//! everything here is tested without a server.
+
+#![forbid(unsafe_code)]
+
+pub mod common;
+pub mod engine;
+pub mod mask;
+pub mod op;
+pub mod pattern;
+#[cfg(any(test, feature = "testing"))]
+pub mod sim;
+pub mod world;

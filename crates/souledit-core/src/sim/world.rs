@@ -1,0 +1,203 @@
+//! A world in memory.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
+
+use super::SimClock;
+use crate::common::biome::BiomeId;
+use crate::common::pos::{BlockIndex, BlockPos, ChunkPos, SectionPos};
+use crate::common::section::{BlockEntity, Section, SectionContent};
+use crate::common::state::StateId;
+use crate::world::{OldWorld, WorldAccess, WorldError};
+
+/// A world in memory whose sections are uniform until something is written. It serves as the live
+/// world, and a clone of it as the world before an edit.
+#[derive(Clone, Debug)]
+pub struct SimWorld {
+    /// What reading a section costs on the clock.
+    pub read_ns: u64,
+    /// What a changed block costs on the clock.
+    pub write_ns: u64,
+    heights: RangeInclusive<i32>,
+    clock: SimClock,
+    /// Stands for every section that was never written.
+    untouched: SectionContent,
+    sections: HashMap<SectionPos, SectionContent>,
+    unloaded: HashSet<ChunkPos>,
+}
+
+impl SimWorld {
+    /// A world of `filling` between two heights in sections, both included. All chunks are loaded
+    /// and calls cost no time.
+    pub fn new(heights: RangeInclusive<i32>, filling: StateId, clock: SimClock) -> Self {
+        let mut untouched = SectionContent::keep(0);
+        untouched.blocks.fill(filling);
+        untouched.biomes = BiomeId::new(0).map(Section::uniform);
+        Self {
+            read_ns: 0,
+            write_ns: 0,
+            heights,
+            clock,
+            untouched,
+            sections: HashMap::new(),
+            unloaded: HashSet::new(),
+        }
+    }
+
+    /// Loads or unloads a chunk. Its content stays.
+    pub fn set_loaded(&mut self, chunk: ChunkPos, loaded: bool) {
+        if loaded {
+            self.unloaded.remove(&chunk);
+        } else {
+            self.unloaded.insert(chunk);
+        }
+    }
+
+    /// Changes a block as a player would, at no cost: its block entity is gone.
+    pub fn set_state(&mut self, at: BlockPos, state: StateId) {
+        let content = self.content_mut(at.section());
+        content.blocks.set(at.index(), state);
+        content.block_entities.retain(|e| e.block != at.index());
+    }
+
+    /// Gives a block a block entity, at no cost.
+    pub fn set_block_entity(&mut self, at: BlockPos, data: BlockEntity) {
+        let entities = &mut self.content_mut(at.section()).block_entities;
+        entities.retain(|e| e.block != data.block);
+        entities.push(data);
+    }
+
+    fn content(&self, at: SectionPos) -> &SectionContent {
+        self.sections.get(&at).unwrap_or(&self.untouched)
+    }
+
+    fn content_mut(&mut self, at: SectionPos) -> &mut SectionContent {
+        self.sections.entry(at).or_insert_with(|| SectionContent {
+            y: at.y,
+            ..self.untouched.clone()
+        })
+    }
+
+    fn check(&self, chunk: ChunkPos, sections: &[SectionContent]) -> Result<(), WorldError> {
+        if self.unloaded.contains(&chunk) {
+            return Err(WorldError::NotLoaded(chunk));
+        }
+        match sections.iter().find(|s| !self.heights.contains(&s.y)) {
+            Some(outside) => Err(WorldError::OutsideWorld(chunk.section(outside.y))),
+            None => Ok(()),
+        }
+    }
+}
+
+impl WorldAccess for SimWorld {
+    fn heights(&self) -> RangeInclusive<i32> {
+        self.heights.clone()
+    }
+
+    fn read(&mut self, chunk: ChunkPos, into: &mut [SectionContent]) -> Result<(), WorldError> {
+        self.check(chunk, into)?;
+        for section in into {
+            let content = self.content(chunk.section(section.y));
+            section.blocks.copy_from(&content.blocks);
+            section.block_entities.clone_from(&content.block_entities);
+            if let (Some(into), Some(from)) = (&mut section.biomes, &content.biomes) {
+                into.copy_from(from);
+            }
+            self.clock.advance_ns(self.read_ns);
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, chunk: ChunkPos, sections: &[SectionContent]) -> Result<u32, WorldError> {
+        self.check(chunk, sections)?;
+        let mut changed = 0;
+        for new in sections {
+            let content = self.content_mut(chunk.section(new.y));
+            for block in BlockIndex::all() {
+                let state = new.blocks.get(block);
+                if state != StateId::KEEP && state != content.blocks.get(block) {
+                    content.blocks.set(block, state);
+                    content.block_entities.retain(|e| e.block != block);
+                    changed += 1;
+                }
+                if let (Some(to), Some(from)) = (&mut content.biomes, &new.biomes)
+                    && from.get(block) != BiomeId::KEEP
+                {
+                    to.set(block, from.get(block));
+                }
+            }
+            for entity in &new.block_entities {
+                content.block_entities.retain(|e| e.block != entity.block);
+                content.block_entities.push(entity.clone());
+            }
+        }
+        self.clock.advance_ns(self.write_ns * u64::from(changed));
+        Ok(changed)
+    }
+}
+
+impl OldWorld for SimWorld {
+    fn section(&self, at: SectionPos) -> Option<&SectionContent> {
+        self.heights.contains(&at.y).then(|| self.content(at))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::nbt::{Compound, EncodedCompound};
+    use crate::sim::states;
+
+    #[test]
+    fn writing_changes_only_what_is_not_keep() {
+        let table = states();
+        let [stone, dirt] = ["stone", "dirt"].map(|name| table.parse(name).unwrap());
+        let clock = SimClock::default();
+        let mut world = SimWorld::new(0..=1, stone, clock.clone());
+        world.write_ns = 50;
+        let chunk = ChunkPos::new(2, -1);
+        let (kept, changed) = (
+            chunk.section(1).block(BlockIndex::at(1, 2, 3)),
+            BlockIndex::at(4, 5, 6),
+        );
+        let entity = |block| BlockEntity {
+            block,
+            data: EncodedCompound::new(&Compound::new()).unwrap(),
+        };
+        world.set_block_entity(kept, entity(kept.index()));
+        world.set_block_entity(chunk.section(1).block(changed), entity(changed));
+
+        let mut new = SectionContent::keep(1);
+        new.blocks.set(changed, dirt);
+        assert_eq!(world.write(chunk, &[new]), Ok(1));
+        assert_eq!(clock.now_ns(), 50);
+
+        let mut read = [SectionContent::keep(1)];
+        world.read(chunk, &mut read).unwrap();
+        assert_eq!(
+            (
+                read[0].blocks.get(changed),
+                read[0].blocks.get(kept.index())
+            ),
+            (dirt, stone)
+        );
+        assert_eq!(read[0].block_entities, [entity(kept.index())]);
+    }
+
+    #[test]
+    fn missing_chunks_and_heights_are_errors_and_change_nothing() {
+        let mut world = SimWorld::new(0..=1, StateId::new(0).unwrap(), SimClock::default());
+        let chunk = ChunkPos::new(0, 0);
+        let mut new = [SectionContent::keep(0), SectionContent::keep(2)];
+        new[0].blocks.fill(StateId::new(1).unwrap());
+        let outside = Err(WorldError::OutsideWorld(chunk.section(2)));
+        assert_eq!(world.write(chunk, &new), outside);
+        assert_eq!(world.state(BlockPos::new(0, 0, 0)), StateId::new(0));
+        assert_eq!(world.state(BlockPos::new(0, 32, 0)), None);
+        world.set_loaded(chunk, false);
+        assert_eq!(
+            world.read(chunk, &mut new[..1]),
+            Err(WorldError::NotLoaded(chunk))
+        );
+    }
+}
