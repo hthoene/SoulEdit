@@ -43,7 +43,7 @@ pub(super) struct Position {
     pub area: u64,
     /// The next chunk to compute; what it needs of all before it is read.
     pub next: u64,
-    /// Chunks that are written.
+    /// All chunks before this one are written.
     pub written: u64,
 }
 
@@ -198,6 +198,16 @@ impl Plan {
         ChunkArea::around(chunk, self.near)
     }
 
+    /// The number of a chunk that the edit may change.
+    pub fn number(&self, chunk: ChunkPos) -> Option<u64> {
+        let number =
+            (self.len() > 0 && self.chunks.contains(chunk)).then(|| self.chunks.number(chunk))?;
+        let Some(only) = &self.only else {
+            return Some(number);
+        };
+        only.binary_search(&number).ok().map(|place| place as u64)
+    }
+
     /// The numbers of the first and the last chunk whose computing may read `chunk`.
     fn readers(&self, chunk: ChunkPos) -> Option<(u64, u64)> {
         let ChunkArea { min, max } = self.chunks;
@@ -222,7 +232,7 @@ impl Plan {
         self.readers(chunk).is_none_or(|(_, last)| last < next)
     }
 
-    fn in_area(&self, chunk: ChunkPos) -> bool {
+    pub fn in_area(&self, chunk: ChunkPos) -> bool {
         self.area.is_some_and(|area| area.contains(chunk))
     }
 
@@ -232,12 +242,9 @@ impl Plan {
         area_open && self.in_area(chunk) || !self.is_read_before(chunk, position.written)
     }
 
-    /// Whether an edit at `position` has not looked at the chunk yet.
-    pub fn is_untouched(&self, chunk: ChunkPos, position: Position) -> bool {
-        let area = position.area == 0 || !self.in_area(chunk);
-        area && self
-            .readers(chunk)
-            .is_none_or(|(first, _)| first >= position.next)
+    /// Whether no chunk before `next` reads `chunk`.
+    pub fn is_read_from(&self, chunk: ChunkPos, next: u64) -> bool {
+        self.readers(chunk).is_none_or(|(first, _)| first >= next)
     }
 
     /// Every chunk the edit reads or changes; some may come twice.
@@ -323,9 +330,10 @@ mod tests {
             ..Position::default()
         };
         let (corner, outside) = (ChunkPos::new(0, 0), ChunkPos::new(3, 1));
-        assert!(plan.is_untouched(corner, at(0, 0)) && !plan.is_untouched(corner, at(1, 0)));
+        assert!(plan.is_read_from(corner, 0) && !plan.is_read_from(corner, 1));
         assert!(plan.holds(corner, at(9, 4)) && !plan.holds(corner, at(9, 5)));
-        assert!(plan.is_untouched(outside, at(2, 0)) && !plan.is_untouched(outside, at(3, 0)));
+        assert!(plan.is_read_from(outside, 2) && !plan.is_read_from(outside, 3));
+        assert_eq!((plan.number(corner), plan.number(outside)), (Some(0), None));
         assert!(plan.holds(outside, at(9, 8)) && !plan.holds(outside, at(9, 9)));
         assert!(!plan.holds(ChunkPos::new(4, 1), at(0, 0)));
     }
@@ -345,7 +353,11 @@ mod tests {
             };
             assert!(plan.holds(one, at(1, 0)) && !plan.holds(one, at(1, 1)));
             assert!(plan.holds(two, at(2, 1)) && !plan.holds(two, at(2, 2)));
-            assert!(plan.is_untouched(two, at(1, 1)) && !plan.is_untouched(two, at(2, 1)));
+            assert!(plan.is_read_from(two, 1) && !plan.is_read_from(two, 2));
+            assert_eq!(
+                (plan.number(two), plan.number(ChunkPos::new(50, 50))),
+                (Some(1), None)
+            );
             assert!(!plan.holds(ChunkPos::new(50, 50), at(0, 0)));
         }
     }

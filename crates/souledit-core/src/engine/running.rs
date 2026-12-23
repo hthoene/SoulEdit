@@ -1,10 +1,14 @@
 //! One edit while it runs: what it has read, computed, recorded and written.
 
+mod guests;
+
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::Sender;
+
+use guests::{Guest, Pending};
 
 use super::budget::{Cost, units};
 use super::compute::{
@@ -49,6 +53,8 @@ pub(super) struct Tools<E> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {
     Read,
+    /// Reads for a chunk out of turn.
+    ReadEarly,
     Write,
     Entities,
 }
@@ -82,6 +88,19 @@ pub(super) struct Running {
     allowed: Option<Arc<dyn Allowed>>,
     plan: Plan,
     position: Position,
+    /// Whether it has read anything.
+    begun: bool,
+    /// Chunks behind the first unwritten one that are written.
+    written_beyond: BTreeSet<u64>,
+    /// Chunks that are computed out of turn, until the count in the order of the plan passes them.
+    early: BTreeSet<u64>,
+    /// Chunks that will be among them once they are read.
+    wanted: VecDeque<u64>,
+    /// Chunks of the area to be read once more, because a guest changes them.
+    read_again: Vec<u64>,
+    guests: Vec<Guest>,
+    /// Whether it is itself a guest and comes after another edit in some chunks.
+    pub is_guest: bool,
     /// Chunks to go through; fewer than planned once the limit is reached.
     chunks: u64,
     limit: Option<u64>,
@@ -97,9 +116,6 @@ pub(super) struct Running {
     recorded: bool,
     recorder: Option<Box<dyn Recorder>>,
     corrections: Vec<Correction>,
-    /// The numbers of chunks that had to wait for a correction and are not written yet, while
-    /// those behind them went on.
-    late: BTreeSet<u64>,
     /// What the recorder has and the world will not get.
     unwritten: Vec<SectionPos>,
 
@@ -114,6 +130,8 @@ pub(super) struct Running {
     /// Computed chunks behind one that is not, from the number `sequenced` on.
     arrived: VecDeque<Option<Column>>,
     sequenced: u64,
+    /// How many chunks have passed the count.
+    counted_chunks: u64,
     to_record: Vec<Column>,
     ready: VecDeque<Column>,
 
@@ -218,6 +236,13 @@ impl Running {
             in_order: None,
             allowed: edit.allowed.map(Arc::from),
             position: Position::default(),
+            begun: false,
+            written_beyond: BTreeSet::new(),
+            early: BTreeSet::new(),
+            wanted: VecDeque::new(),
+            read_again: Vec::new(),
+            guests: Vec::new(),
+            is_guest: false,
             chunks: 0,
             limit: edit.limit,
             limit_reached: false,
@@ -228,7 +253,6 @@ impl Running {
             recorded: edit.recorder.is_some(),
             recorder: edit.recorder,
             corrections: Vec::new(),
-            late: BTreeSet::new(),
             unwritten: Vec::new(),
 
             area_columns: Vec::new(),
@@ -238,6 +262,7 @@ impl Running {
             packing: 0,
             arrived: VecDeque::new(),
             sequenced: 0,
+            counted_chunks: 0,
             to_record: Vec::new(),
             ready: VecDeque::new(),
             jobs: 0,
@@ -283,13 +308,7 @@ impl Running {
     /// Whether later edits have to leave the chunk alone.
     pub fn holds(&self, chunk: ChunkPos) -> bool {
         let lets_others = |search: &Searching| !search.holds_others;
-        // All before the first late chunk are written.
-        let written = self.late.first().copied();
-        let position = Position {
-            written: written.unwrap_or(self.position.written),
-            ..self.position
-        };
-        !self.search.as_ref().is_some_and(lets_others) && self.plan.holds(chunk, position)
+        !self.search.as_ref().is_some_and(lets_others) && self.plan.holds(chunk, self.position)
     }
 
     /// Whether later edits have to leave the entities of a chunk alone.
@@ -302,17 +321,6 @@ impl Running {
         self.entities
             .as_ref()
             .filter(|work| !work.lets_blocks_change())
-    }
-
-    /// Whether an urgent edit of these chunks may go before this one.
-    pub fn lets_pass(&self, chunks: &[ChunkPos]) -> bool {
-        let position = self.position;
-        chunks.iter().all(|&chunk| {
-            // Nobody knows what a search has seen.
-            let is_open = self.end.is_none() && self.search.is_none();
-            let untouched = self.urgency == Urgency::Bulk && is_open;
-            !self.holds(chunk) || untouched && self.plan.is_untouched(chunk, position)
-        })
     }
 
     /// Every chunk it reads or changes.
@@ -332,6 +340,9 @@ impl Running {
         {
             _ if self.chunks == 0 => None,
             Some(area) => Some(ChunkArea::around(area.chunk(self.position.area), 0)),
+            None if let (Some(area), Some(&number)) = (self.plan.area, self.read_again.last()) => {
+                Some(ChunkArea::around(area.chunk(number), 0))
+            }
             // The last ones are being packed.
             None if self.plan.area.is_some() && self.area.is_none() => None,
             None => (self.position.next < self.chunks)
@@ -372,6 +383,11 @@ impl Running {
                 Box::new(needed.filter(move |&at| !area.is_some_and(|area| area.contains(at))))
             }
         };
+        let early = self.early_reads().into_iter();
+        let early = early.flat_map(ChunkArea::iter);
+        let area = self.plan.area.into_iter();
+        let again = area.flat_map(|area| self.read_again.iter().map(move |&n| area.chunk(n)));
+        let ahead = early.chain(again).chain(ahead);
         let mut seen = HashSet::new();
         let next = ahead.filter(|chunk| {
             !self.window.contains_key(chunk) && !self.missing.contains(chunk) && seen.insert(*chunk)
@@ -384,17 +400,36 @@ impl Running {
         loading.request(world, chunks, self.generate);
     }
 
-    /// What to do next, given the edits that go before this one and the writing time it may read
-    /// ahead.
+    /// What to do next, given the edits that go before and after this one and the writing time it
+    /// may read ahead.
     pub fn next_step(
         &self,
         earlier: &[Self],
+        later: &[Self],
         ahead_ns: u64,
         memory: &Memory,
         cost: &Cost,
     ) -> Option<Step> {
-        if self.end.is_some() || self.closing {
+        if self.closing {
             return None;
+        }
+        // A guest reads what others bring and has them write first.
+        let later: &[Self] = if self.is_guest { later } else { &[] };
+        let is_away = |chunk| {
+            later
+                .iter()
+                .any(|e| matches!(e.pending(chunk), Pending::Away))
+        };
+        let may_write = || {
+            let waits = |(chunk, heights): (ChunkPos, Vec<i32>)| {
+                later.iter().any(|edit| edit.makes_wait(chunk, &heights))
+            };
+            let is_ready = !self.waits_to_write && !self.ready.is_empty();
+            is_ready && (later.is_empty() || !self.next_heights().is_some_and(waits))
+        };
+        if self.end.is_some() {
+            // Only what a guest has seen already.
+            return may_write().then_some(Step::Write);
         }
         if let Some(work) = self.entities_first() {
             let is_held = work.next_chunk().is_some_and(|chunk| {
@@ -415,25 +450,33 @@ impl Running {
             let bytes = self.plan.read_heights.clone().count() * SECTION_BYTES;
             // The first edit goes on whatever the others hold, so they never block each other.
             let fits = search.columns.is_empty() || earlier.is_empty() || memory.has(bytes);
-            let is_free = !earlier.iter().any(|edit| edit.holds(chunk));
+            let is_free = !earlier.iter().any(|edit| edit.holds(chunk)) && !is_away(chunk);
             return (fits && is_free).then_some(Step::Read);
         }
+        // With nothing on its way it goes on whatever the others hold.
+        let alone = self.has_nothing_under_way() && self.packing == 0;
+        let fits = |chunks| alone || memory.has(self.bytes_for(chunks));
+        let is_free = |chunk| {
+            // What it knows already it does not read again, and guests come after it where it has
+            // begun.
+            let is_held = |edit: &Self| edit.holds(chunk) && !self.is_host_of(edit.id, chunk);
+            self.has_copy(chunk) || !earlier.iter().any(is_held) && !is_away(chunk)
+        };
         let queued = self.queued_units + u64::from(self.computing) * self.chunk_units;
         let wanted = self.urgency == Urgency::Interactive || cost.ns(queued) < ahead_ns;
-        // With nothing on its way it goes on whatever the others hold.
-        let alone = self.position.next == self.position.written && self.packing == 0;
-        if wanted
-            && !self.waits_to_read
-            && self.computing < MAX_COMPUTING
-            && let Some(chunks) = self.next_reads()
-            && (alone || memory.has(self.bytes_for(chunks)))
-            && !chunks
-                .iter()
-                .any(|chunk| earlier.iter().any(|edit| edit.holds(chunk)))
+        let (next, step) = match self.early_reads() {
+            Some(chunks) => (Some(chunks), Step::ReadEarly),
+            None if wanted && self.computing < MAX_COMPUTING => (self.next_reads(), Step::Read),
+            None => (None, Step::Read),
+        };
+        if !self.waits_to_read
+            && let Some(chunks) = next
+            && fits(chunks)
+            && chunks.iter().all(is_free)
         {
-            return Some(Step::Read);
+            return Some(step);
         }
-        (!self.waits_to_write && !self.ready.is_empty()).then_some(Step::Write)
+        may_write().then_some(Step::Write)
     }
 
     /// What reading these chunks and computing one takes.
@@ -452,14 +495,18 @@ impl Running {
         }
     }
 
-    /// Reads what the next chunk needs and has it computed, once all of that is loaded.
+    /// Reads what the next chunk needs, or one out of turn, and has it computed, once all of that
+    /// is loaded. A guest needs the edits after it.
     pub fn read<E: Executor>(
         &mut self,
         tools: &mut Tools<E>,
         world: &mut impl WorldAccess,
+        later: &[Self],
+        step: Step,
     ) -> Result<(), WorldError> {
+        self.begun = true;
         if self.search.is_some() {
-            return self.read_for_search(tools, world);
+            return self.read_for_search(tools, world, later);
         }
         let Some(operation) = self.operation.clone() else {
             return Ok(());
@@ -470,7 +517,7 @@ impl Running {
             .filter(|area| self.position.area < area.len())
         {
             let chunk = area.chunk(self.position.area);
-            let Found::Chunk(column) = self.read_chunk(tools, world, chunk)? else {
+            let Found::Chunk(column) = self.read_chunk(tools, world, later, chunk)? else {
                 return Ok(());
             };
             if let Some(column) = &column {
@@ -481,7 +528,24 @@ impl Running {
             self.end_area();
             return Ok(());
         }
-        let number = self.position.next;
+        if let (Some(area), Some(&number)) = (self.plan.area, self.read_again.last()) {
+            let chunk = area.chunk(number);
+            let Found::Chunk(column) = self.read_chunk(tools, world, later, chunk)? else {
+                return Ok(());
+            };
+            self.read_again.pop();
+            let place = usize::try_from(number).unwrap_or(usize::MAX);
+            if let Some(column) = &column {
+                self.pack(tools, Waits::Area(place), column);
+            }
+            if let Some(old) = self.area_columns.get_mut(place) {
+                *old = column;
+            }
+            self.end_area();
+            return Ok(());
+        }
+        let early = self.wanted.front().filter(|_| step == Step::ReadEarly);
+        let number = early.copied().unwrap_or(self.position.next);
         let chunk = self.plan.chunk(number);
         let needed = self.plan.needed(chunk);
         let mut columns = Vec::with_capacity(usize::try_from(needed.len()).unwrap_or(0));
@@ -495,7 +559,7 @@ impl Running {
             } else if let Some(known) = self.window.get(&at) {
                 known.clone()
             } else {
-                let Found::Chunk(column) = self.read_chunk(tools, world, at)? else {
+                let Found::Chunk(column) = self.read_chunk(tools, world, later, at)? else {
                     continue;
                 };
                 if needed.len() > 1 {
@@ -512,14 +576,12 @@ impl Running {
             // What was read stays in the window.
             return Ok(());
         }
-        self.position.next += 1;
-        for at in needed.iter() {
-            if self.plan.is_read_before(at, self.position.next)
-                && let Some(column) = self.window.remove(&at)
-            {
-                tools.give_old(column);
-            }
+        if number == self.position.next {
+            self.advance(tools);
+        } else {
+            self.early.insert(number);
         }
+        self.wanted.retain(|&wanted| wanted != number);
         let view = View {
             near: Grid {
                 area: needed,
@@ -549,21 +611,46 @@ impl Running {
         };
         self.jobs += 1;
         self.computing += 1;
+        let urgency = if step == Step::ReadEarly {
+            Urgency::Interactive
+        } else {
+            self.urgency
+        };
         if let Some(queue) = &self.in_order {
             queue.push(compute);
-            tools.run_next(self.id, self.urgency, Arc::clone(queue));
+            tools.run_next(self.id, urgency, Arc::clone(queue));
         } else {
-            tools.run(self.id, self.urgency, || {
+            tools.run(self.id, urgency, || {
                 Content::Computed(Box::new(compute.run()))
             });
         }
         Ok(())
     }
 
+    /// The next chunk is read, and so are those behind it that came out of turn. What nobody reads
+    /// any more is given back.
+    fn advance<E: Executor>(&mut self, tools: &mut Tools<E>) {
+        loop {
+            let needed = self.plan.needed(self.plan.chunk(self.position.next));
+            self.position.next += 1;
+            for at in needed.iter() {
+                if self.plan.is_read_before(at, self.position.next)
+                    && let Some(column) = self.window.remove(&at)
+                {
+                    tools.give_old(column);
+                }
+            }
+            if !self.early.contains(&self.position.next) {
+                return;
+            }
+        }
+    }
+
     /// The area is complete once all its chunks are read and none is being packed.
     fn end_area(&mut self) {
         if let Some(area) = self.plan.area
             && self.position.area == area.len()
+            && self.read_again.is_empty()
             && self.packing == 0
             && self.area.is_none()
         {
@@ -607,7 +694,10 @@ impl Running {
                     Waits::Area(number) => self.area_columns.get_mut(number),
                     Waits::Window(chunk) => self.window.get_mut(&chunk),
                 };
-                if let Some(place) = place {
+                // Perhaps it was given up or read again meanwhile.
+                if let Some(place) = place
+                    && place.as_ref().is_some_and(|old| Arc::ptr_eq(old, &open))
+                {
                     tools.give_old(place.replace(Arc::new(packed)));
                 }
             }
@@ -623,6 +713,7 @@ impl Running {
         &mut self,
         tools: &mut Tools<E>,
         world: &mut impl WorldAccess,
+        later: &[Self],
         at: ChunkPos,
     ) -> Result<Found, WorldError> {
         if self.missing.contains(&at) {
@@ -636,11 +727,18 @@ impl Running {
             }
         }
         match world.read(at, &mut sections) {
-            Ok(()) => Ok(Found::Chunk(Some(Arc::new(OldColumn {
-                _permit: tools.memory.take(sections.len() * SECTION_BYTES),
-                sections,
-                packed: None,
-            })))),
+            Ok(()) => {
+                for edit in later.iter().filter(|_| self.is_guest) {
+                    if let Pending::Here(column) = edit.pending(at) {
+                        column.lay_over(&mut sections);
+                    }
+                }
+                Ok(Found::Chunk(Some(Arc::new(OldColumn {
+                    _permit: tools.memory.take(sections.len() * SECTION_BYTES),
+                    sections,
+                    packed: None,
+                }))))
+            }
             Err(error) => {
                 tools.give_all(sections);
                 match error {
@@ -660,10 +758,11 @@ impl Running {
         &mut self,
         tools: &mut Tools<E>,
         world: &mut impl WorldAccess,
+        later: &[Self],
     ) -> Result<(), WorldError> {
         let next = self.search.as_ref().and_then(|s| s.to_read.last().copied());
         let column = match next {
-            Some(chunk) => match self.read_chunk(tools, world, chunk)? {
+            Some(chunk) => match self.read_chunk(tools, world, later, chunk)? {
                 Found::Chunk(column) => Some((chunk, column)),
                 Found::Later => return Ok(()),
             },
@@ -748,35 +847,55 @@ impl Running {
     }
 
     /// Puts a chunk in its place and passes on all that have no gap before them. Counting here,
-    /// in the order of the plan, ends every run at the same block.
+    /// in the order of the plan, ends every run at the same block. Only a chunk that a guest waits
+    /// for is counted out of turn.
     fn arrive<E: Executor>(&mut self, tools: &mut Tools<E>, number: u64, column: Column) {
-        let place = usize::try_from(number - self.sequenced).unwrap_or(usize::MAX);
-        if self.arrived.len() <= place {
-            self.arrived.resize_with(place + 1, || None);
-        }
-        self.arrived[place] = Some(column);
-        while let Some(Some(mut column)) = self.arrived.pop_front_if(|column| column.is_some()) {
-            self.sequenced += 1;
-            let mut total: u64 = column.changed.iter().copied().map(u64::from).sum();
-            let left = self.limit.map_or(u64::MAX, |limit| limit - self.counted);
-            if total > left {
-                column.cut(left);
-                total = left;
-                self.limit_reached = true;
-                self.chunks = self.sequenced;
-                self.cancelled.store(true, Relaxed);
-                for column in self.arrived.drain(..).flatten() {
-                    tools.give_column(column);
-                }
+        if number < self.sequenced || self.early.contains(&number) {
+            self.count(tools, column);
+        } else {
+            let place = usize::try_from(number - self.sequenced).unwrap_or(usize::MAX);
+            if self.arrived.len() <= place {
+                self.arrived.resize_with(place + 1, || None);
             }
-            self.counted += total;
-            if self.recorded {
-                self.to_record.push(column);
+            self.arrived[place] = Some(column);
+        }
+        while self.sequenced < self.chunks {
+            let is_counted = self.early.remove(&self.sequenced);
+            if is_counted {
+                self.arrived.pop_front();
+                self.sequenced += 1;
+            } else if let Some(Some(column)) = self.arrived.pop_front_if(|c| c.is_some()) {
+                self.sequenced += 1;
+                self.count(tools, column);
             } else {
-                self.ready.push_back(column);
+                break;
             }
         }
         self.record(tools);
+    }
+
+    /// Counts the blocks of a chunk, up to the limit, and passes it on.
+    fn count<E: Executor>(&mut self, tools: &mut Tools<E>, mut column: Column) {
+        let mut total: u64 = column.changed.iter().copied().map(u64::from).sum();
+        let left = self.limit.map_or(u64::MAX, |limit| limit - self.counted);
+        if total > left {
+            column.cut(left);
+            total = left;
+            self.limit_reached = true;
+            self.chunks = self.sequenced;
+            self.wanted.clear();
+            self.cancelled.store(true, Relaxed);
+            for column in self.arrived.drain(..).flatten() {
+                tools.give_column(column);
+            }
+        }
+        self.counted += total;
+        self.counted_chunks += 1;
+        if self.recorded {
+            self.to_record.push(column);
+        } else {
+            self.ready.push_back(column);
+        }
     }
 
     /// Hands everything that waits for the recorder to it, unless it is still busy.
@@ -794,7 +913,12 @@ impl Running {
             flush: self.urgency == Urgency::Bulk,
         };
         self.jobs += 1;
-        tools.run(self.id, self.urgency, || {
+        let urgency = if self.guests.is_empty() {
+            self.urgency
+        } else {
+            Urgency::Interactive
+        };
+        tools.run(self.id, urgency, || {
             let (record, result) = record.run();
             Content::Recorded(Box::new(record), result)
         });
@@ -838,15 +962,28 @@ impl Running {
         left_ns: u64,
     ) -> Result<(), WorldError> {
         if !self.limit_reached
+            && self.end.is_none()
             && let Some(failure) = self.operation.as_ref().and_then(|op| op.failure())
         {
             let failure = Failure::Formula(failure.clone());
             self.end_early(tools, End::Failed(failure));
             return Ok(());
         }
-        let Some(mut column) = self.ready.pop_front() else {
+        let Some(column) = self.ready.pop_front() else {
             return Ok(());
         };
+        self.write_part(tools, world, column, (MAX_SECTIONS, left_ns))
+    }
+
+    /// Writes at most so many of the next sections of a chunk in at most this time, but one in any
+    /// case.
+    fn write_part<E: Executor>(
+        &mut self,
+        tools: &mut Tools<E>,
+        world: &mut impl WorldAccess,
+        mut column: Column,
+        (most, left_ns): (usize, u64),
+    ) -> Result<(), WorldError> {
         if column.is_written() {
             self.written(tools, world, column);
             return Ok(());
@@ -854,7 +991,7 @@ impl Running {
         let waiting = &column.changed[column.written..];
         let mut cost = 0;
         let mut count = 0;
-        for &changed in waiting.iter().take(MAX_SECTIONS) {
+        for &changed in waiting.iter().take(most.min(MAX_SECTIONS)) {
             if count > 0 && tools.cost.ns(cost + units(changed)) > left_ns {
                 break;
             }
@@ -870,7 +1007,6 @@ impl Running {
                     let chunk = column.chunk;
                     column.corrections += 1;
                     if column.corrections <= MAX_CORRECTIONS {
-                        self.late.insert(column.number);
                         let column = Some(column);
                         self.corrections.push(Correction { chunk, old, column });
                         self.record(tools);
@@ -951,7 +1087,7 @@ impl Running {
             tools.give_column(column);
             return Err(error);
         }
-        if !self.missing.contains(&column.chunk) {
+        if !self.missing.contains(&column.chunk) && self.end.is_none() {
             self.loads = true;
             self.waits_to_write = true;
             self.ready.push_front(column);
@@ -961,8 +1097,7 @@ impl Running {
         if self.recorded {
             self.unwritten.extend(column.unwritten());
         }
-        let rest = &column.changed[column.written..];
-        self.queued_units -= rest.iter().map(|&changed| units(changed)).sum::<u64>();
+        self.queued_units -= column.units_left();
         self.written(tools, world, column);
         Ok(())
     }
@@ -973,9 +1108,11 @@ impl Running {
         world: &mut impl WorldAccess,
         column: Column,
     ) {
-        self.position.written += 1;
-        self.late.remove(&column.number);
-        if self.loads {
+        self.written_beyond.insert(column.number);
+        while self.written_beyond.remove(&self.position.written) {
+            self.position.written += 1;
+        }
+        if self.loads && !self.has_guest_at(column.chunk) {
             tools.loading.release(world, column.chunk);
         }
         self.left_out += u64::from(column.left_out);
@@ -1017,6 +1154,7 @@ impl Running {
         if let Some(work) = &mut self.entities {
             work.done(job, self.end.is_some());
         }
+        self.record(tools);
     }
 
     /// Has the next job for the entities done, if it is time for it.
@@ -1046,6 +1184,14 @@ impl Running {
 
     /// Ends the edit before it is complete. What waits is dropped; jobs come back first.
     pub fn end_early<E: Executor>(&mut self, tools: &mut Tools<E>, end: End) {
+        if matches!(
+            end,
+            End::Stopped | End::Failed(Failure::World(_) | Failure::Record(_))
+        ) {
+            // Nothing more can be written, not even what guests have seen.
+            self.guests.clear();
+        }
+        self.wanted.clear();
         if self.end.is_none() && !self.closing {
             self.end = Some(end);
             self.cancelled.store(true, Relaxed);
@@ -1057,19 +1203,38 @@ impl Running {
         self.go_on_with_entities(tools);
     }
 
+    /// Drops what waits, but not what a guest may have built upon.
     fn drop_waiting<E: Executor>(&mut self, tools: &mut Tools<E>) {
-        let arrived = self.arrived.drain(..).flatten();
-        for column in arrived.chain(self.to_record.drain(..)) {
+        for column in self.arrived.drain(..).flatten() {
             tools.give_column(column);
         }
-        let corrected = self.corrections.iter_mut().filter_map(|c| c.column.take());
-        for column in self.ready.drain(..).chain(corrected) {
+        let to_record = std::mem::take(&mut self.to_record).into_iter();
+        let (to_record, dropped) = to_record.partition(|column| self.has_guest_at(column.chunk));
+        self.to_record = to_record;
+        for column in dropped {
+            tools.give_column(column);
+        }
+        let ready = std::mem::take(&mut self.ready).into_iter();
+        let (ready, mut dropped): (Vec<_>, Vec<_>) =
+            ready.partition(|column| self.has_guest_at(column.chunk));
+        self.ready = ready.into();
+        for at in 0..self.corrections.len() {
+            let column = &mut self.corrections[at].column;
+            let column = column.take();
+            match column {
+                Some(column) if !self.has_guest_at(column.chunk) => dropped.push(column),
+                column => self.corrections[at].column = column,
+            }
+        }
+        for column in dropped {
             if self.recorded {
                 self.unwritten.extend(column.unwritten());
             }
             tools.give_column(column);
         }
-        self.queued_units = 0;
+        let corrected = self.corrections.iter().filter_map(|c| c.column.as_ref());
+        let left = self.ready.iter().chain(&self.to_record).chain(corrected);
+        self.queued_units = left.map(Column::units_left).sum();
     }
 
     /// Whether nothing is left to do but to close it.
@@ -1080,8 +1245,11 @@ impl Running {
 
     /// Whether there is nothing more to do for the blocks.
     fn blocks_are_done(&self) -> bool {
-        let is_written = self.search.is_none() && self.position.written == self.chunks;
-        let done = self.end.is_some() || is_written;
+        let is_written = self.search.is_none()
+            && self.sequenced == self.chunks
+            && self.written_chunks() == self.counted_chunks;
+        let has_ended = self.end.is_some() && self.ready.is_empty() && self.to_record.is_empty();
+        let done = has_ended || is_written;
         done && self.jobs == 0 && self.corrections.is_empty()
     }
 
@@ -1132,7 +1300,7 @@ impl Running {
             id: self.id,
             session: self.session,
             changed: self.changed,
-            done: self.position.written,
+            done: self.written_chunks(),
             chunks: self.chunks,
             running_ns: now_ns - self.started_ns,
         }

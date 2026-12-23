@@ -72,6 +72,12 @@ impl Budget {
         self.current_ns
     }
 
+    /// The time that interactive edits get at least. They are small and somebody waits for them,
+    /// so after slow ticks only the others step back further.
+    pub(super) const fn least_urgent_ns(&self) -> u64 {
+        self.settings.budget_ns / 2
+    }
+
     /// The writing time that may be read ahead.
     pub(super) fn ahead_ns(&self) -> u64 {
         self.current_ns * u64::from(self.settings.read_ahead_ticks)

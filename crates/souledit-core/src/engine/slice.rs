@@ -114,21 +114,14 @@ impl<E: Executor> Engine<E> {
 
     /// The work of a tick. `last_tick_ns` is the length of the tick before.
     pub fn slice(&mut self, world: &mut impl WorldAccess, last_tick_ns: u64) {
-        let start = self.tools.executor.now_ns();
         let budget = self.budget.after_tick(last_tick_ns);
         self.start_new(world);
         let missing = self.tools.loading.collect(world);
         for edit in &mut self.running {
             edit.try_again(&missing);
         }
-        // However many brushes there are, the others keep a quarter.
-        let bulk = self
-            .running
-            .iter()
-            .any(|edit| edit.urgency == Urgency::Bulk);
-        let urgent = if bulk { budget / 4 * 3 } else { budget };
-        self.work(world, Urgency::Interactive, start + urgent);
-        self.work(world, Urgency::Bulk, start + budget);
+        self.pass_again();
+        self.work(world, budget);
         self.request(world);
         self.settle();
         if self.is_idle() {
@@ -148,12 +141,15 @@ impl<E: Executor> Engine<E> {
     /// Starts interactive edits at once and reads what they need, so that they are computed when
     /// the next slice comes. For the event in which they were ordered; writes nothing.
     pub fn read_interactive(&mut self, world: &mut impl WorldAccess) {
+        self.collect();
         self.start_new(world);
+        // Behind them come the edits that have to compute something out of turn for them.
         for at in 0..self.running.len() {
-            while self.running[at].urgency == Urgency::Interactive
-                && self.next_step(at) == Some(Step::Read)
+            while let Some(step) = self.next_step(at)
+                && (step == Step::ReadEarly
+                    || step == Step::Read && self.running[at].urgency == Urgency::Interactive)
             {
-                self.step(at, Step::Read, world, 0);
+                self.step(at, step, world, 0);
             }
         }
     }
@@ -185,57 +181,113 @@ impl<E: Executor> Engine<E> {
             .iter()
             .filter(|other| other.urgency == edit.urgency);
         edit.spent_ns = others.map(|other| other.spent_ns).min().unwrap_or(0);
-        let mut place = self.running.len();
+        self.place(edit, self.running.len());
+    }
+
+    /// Puts an edit at a place, an interactive one before the larger edits there that let it pass.
+    fn place(&mut self, mut edit: Running, mut place: usize) {
         if edit.urgency == Urgency::Interactive {
-            // It goes before a larger edit that has not come to its chunks yet: before all of its
-            // chunks or none, so the order stays one line.
             let chunks = edit.all_chunks();
-            while place > 0 && self.running[place - 1].lets_pass(&chunks) {
+            while let Some((other, earlier)) = self.running[..place].split_last_mut()
+                && let Some(way) = other.way_for(&edit, &chunks, earlier)
+            {
+                other.let_pass(&mut self.tools, &mut edit, &chunks, way);
                 place -= 1;
             }
         }
         self.running.insert(place, edit);
     }
 
+    /// Lets interactive edits try once more that could not pass before.
+    fn pass_again(&mut self) {
+        for at in 1..self.running.len() {
+            if self.running[at].may_pass_now() {
+                let edit = self.running.remove(at);
+                self.place(edit, at);
+            }
+        }
+    }
+
     fn next_step(&self, at: usize) -> Option<Step> {
         let (earlier, rest) = self.running.split_at(at);
+        let (edit, later) = rest.split_first()?;
         let bulk = self
             .running
             .iter()
             .filter(|edit| edit.urgency == Urgency::Bulk);
         let ahead_ns = self.budget.ahead_ns() / (bulk.count() as u64).max(1);
-        rest.first()?
-            .next_step(earlier, ahead_ns, &self.tools.memory, &self.tools.cost)
+        let Tools { memory, cost, .. } = &self.tools;
+        edit.next_step(earlier, later, ahead_ns, memory, cost)
     }
 
-    /// Lets the edits of one urgency take turns until the time is over or nothing can be done.
-    fn work(&mut self, world: &mut impl WorldAccess, urgency: Urgency, until: u64) {
+    /// Lets the edits take turns until the time is over or nothing can be done: first the
+    /// interactive ones and what they wait for.
+    fn work(&mut self, world: &mut impl WorldAccess, budget: u64) {
+        // However many brushes there are, the others keep a quarter.
+        let has_bulk = self.running.iter().any(|e| e.urgency == Urgency::Bulk);
+        let share = if has_bulk { budget / 4 * 3 } else { budget };
+        let urgent = share.max(self.budget.least_urgent_ns());
+        // After slow ticks the interactive ones may take more than the whole budget.
+        let least = if urgent > share { budget - share } else { 0 };
+        let (mut urgent_spent, mut bulk_spent) = (0, 0);
         loop {
             self.collect();
             let now = self.tools.executor.now_ns();
-            if now >= until {
-                return;
-            }
-            let steps = (0..self.running.len())
-                .filter(|&at| self.running[at].urgency == urgency)
-                .filter_map(|at| Some((at, self.next_step(at)?)));
-            let Some((at, step)) = steps.min_by_key(|&(at, _)| self.running[at].spent_ns) else {
+            let urgent_left = urgent.saturating_sub(urgent_spent);
+            let bulk_left = budget.saturating_sub(urgent_spent).max(least);
+            let bulk_left = bulk_left.saturating_sub(bulk_spent);
+            let steps = (0..self.running.len()).filter_map(|at| {
+                let step = self.next_step(at)?;
+                let edit = &self.running[at];
+                let is_urgent = edit.urgency == Urgency::Interactive || step == Step::ReadEarly;
+                let left = if is_urgent { urgent_left } else { bulk_left };
+                (left > 0).then_some((at, step, is_urgent))
+            });
+            let next = steps.min_by_key(|&(at, _, is_urgent)| {
+                let spent = self.running[at].spent_ns;
+                (!is_urgent, spent)
+            });
+            let Some((at, step, is_urgent)) = next else {
                 return;
             };
-            self.step(at, step, world, until - now);
-            self.running[at].spent_ns += self.tools.executor.now_ns() - now;
+            let (left, spent) = if is_urgent {
+                (urgent_left, &mut urgent_spent)
+            } else {
+                (bulk_left, &mut bulk_spent)
+            };
+            self.step(at, step, world, left);
+            let took = self.tools.executor.now_ns() - now;
+            *spent += took;
+            self.running[at].spent_ns += took;
         }
     }
 
     fn step(&mut self, at: usize, step: Step, world: &mut impl WorldAccess, left_ns: u64) {
-        let edit = &mut self.running[at];
+        let tools = &mut self.tools;
+        let (_, rest) = self.running.split_at_mut(at);
+        let Some((mut edit, later)) = rest.split_first_mut() else {
+            return;
+        };
         let result = match step {
-            Step::Read => edit.read(&mut self.tools, world),
-            Step::Write => edit.write(&mut self.tools, world, left_ns),
-            Step::Entities => edit.change_entities(&mut self.tools, world),
+            Step::Read | Step::ReadEarly => edit.read(tools, world, later, step),
+            Step::Entities => edit.change_entities(tools, world),
+            Step::Write => {
+                let next = edit.next_heights().filter(|_| edit.is_guest);
+                let host = next.and_then(|(chunk, heights)| {
+                    let mut others = later.iter_mut();
+                    let host = others.find(|other| other.comes_before(chunk, &heights))?;
+                    Some((host, chunk, heights))
+                });
+                if let Some((host, chunk, heights)) = host {
+                    edit = host;
+                    edit.write_early(tools, world, (chunk, &heights), left_ns)
+                } else {
+                    edit.write(tools, world, left_ns)
+                }
+            }
         };
         if let Err(error) = result {
-            edit.end_early(&mut self.tools, End::Failed(Failure::World(error)));
+            edit.end_early(tools, End::Failed(Failure::World(error)));
         }
     }
 
@@ -278,6 +330,9 @@ impl<E: Executor> Engine<E> {
 
     fn finish(&mut self, at: usize, summary: Summary) {
         let Running { id, session, .. } = self.running.remove(at);
+        for edit in &mut self.running {
+            edit.say_goodbye(id);
+        }
         self.finished.push(Finished {
             id,
             session,
