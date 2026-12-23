@@ -28,13 +28,13 @@ from concurrent.futures import ThreadPoolExecutor
 import scenarios
 from project import ID, ROOT, TARGET, VERSION
 
-RELEASE = "0.1.0-beta.37"
+RELEASE = "0.1.0-beta.38"
 GAME = "26.4.1"
 BUILDS = {
-    ("Linux", "x86_64"): ("linux-x86_64-gnu", "1c89b55b904649b6e1d160b6be7161126d87b208adec51a63cdd19e04cc08d07"),
-    ("Linux", "aarch64"): ("linux-aarch64-gnu", "93605025e48b80b645493877165017e8bda3067b419289570ae265ff8ca82e9e"),
-    ("Darwin", "arm64"): ("macos-aarch64", "f8fe2aa81c0c3d17a5dfa1fe5e606b31776c77caf7825bc8b212df9f2880ee41"),
-    ("Darwin", "x86_64"): ("macos-x86_64", "9d3f91f9381fcc69be8f90be861d65f921322d9ba568ed1acb31fffeb10c02ac"),
+    ("Linux", "x86_64"): ("linux-x86_64-gnu", "78e7d2655be1fef3c818e6fc2bd46ef2bbe79017ffcf3e46d3c57d852f47c794"),
+    ("Linux", "aarch64"): ("linux-aarch64-gnu", "c17682c8733aabc289bcf90e5707ea86117adbb1605c4ee612c14fe5589a940d"),
+    ("Darwin", "arm64"): ("macos-aarch64", "219840ec99b83aadb9e14a4ed849e4f6aa0d8fb475e22e148f2ab4fb5704f4af"),
+    ("Darwin", "x86_64"): ("macos-x86_64", "b15ce6844fac11d5383725cf748d1a32e534264d622d293aeea3788ffdf4a812"),
 }
 SETTINGS = """online-mode=false
 level-type=minecraft\\:flat

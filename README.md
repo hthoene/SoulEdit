@@ -21,6 +21,8 @@ SoulEdit needs Soulshale 0.1.0-beta.37 or newer. Install **one** of the two buil
 | `//sel`, `//expand`, `//contract`, `//shift`, `//outset`, `//inset`, `//size` | `souledit.selection.*` | operators | choose the shape, change and describe the selection |
 | `//drawsel` | `souledit.selection.draw` | operators | shows the outline of the selection |
 
+All commands, permissions, patterns, masks and settings: [reference](docs/reference.md).
+
 Settings are in `plugins/souledit/config.toml`, each with its default and what it does. To change a text or add a language, put it into `plugins/souledit/lang/<language>.json`, for example `{"souledit.general.fast.off": "Fast mode is over."}` in `en_us.json`. `/souledit reload` reads both again.
 
 ## Build
@@ -46,7 +48,7 @@ scripts/bench.sh              # the same after the benchmarks of the core
 - [Architecture](docs/architecture.md): crates, edit engine, how something new is added
 - [Specification](docs/specification.md): what every command does
 
-A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json`. Its description begins with `Command::with(names, permission, run)`. Registration, permission, help and packaging follow from that.
+A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json`. Its description begins with `Command::with(names, permission, run)`. Registration, permission, help and packaging follow from that. `UPDATE_REFERENCE=1 cargo test --package=souledit-commands reference` writes `docs/reference.md` again; the check fails while it is out of date.
 
 ## Licence
 

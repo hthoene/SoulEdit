@@ -4,6 +4,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use souledit_commands::blocks::unknown;
+use souledit_commands::permissions::EXTRA;
 use souledit_commands::settings::Engine;
 use souledit_commands::{Handler, RENAMED_TEXTS, State};
 use souledit_core::common::pos::ChunkPos;
@@ -80,6 +81,9 @@ impl ConcurrentPlugin for SoulEdit {
         shared.texts.log(&shared.read_texts());
         let names = Arc::new(Names::new(shared.state.roots()));
         names.register(load, &Arc::new(Commands(Arc::clone(&shared))))?;
+        for (node, _) in EXTRA {
+            load.permission(node, PermissionDefault::Op)?;
+        }
         input::register(load)?;
         players::register(load)?;
         exchange::register(load, &shared)?;

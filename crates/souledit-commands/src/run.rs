@@ -1,5 +1,6 @@
 //! Runs commands: checks the sender, reads the line, turns failures into messages.
 
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use souledit_core::common::context::Context;
@@ -30,6 +31,8 @@ pub struct Call<'a> {
     pub command: &'static Command,
     /// Everything behind its name, as typed.
     pub line: &'a str,
+    /// Filled when first asked for: each group is a question to the server.
+    limits: OnceCell<Limits>,
     confirmed: bool,
 }
 
@@ -63,13 +66,15 @@ impl<'a> Call<'a> {
             session,
             command,
             line,
+            limits: OnceCell::new(),
             confirmed: false,
         })
     }
 
     /// The limits of the sender's groups.
     pub fn limits(&self) -> Limits {
-        self.settings.limits.of(|node| self.host.may(node))
+        let read = || self.settings.limits.of(|node| self.host.may(node));
+        *self.limits.get_or_init(read)
     }
 
     /// How many blocks an edit may change: the limit of the groups or the lower one the player

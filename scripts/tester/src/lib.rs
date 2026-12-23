@@ -8,6 +8,8 @@
 //! - `/probe read <player>` answers `read: <souledit_selection>|<souledit_world>`
 //! - `/probe select <player> [text]` answers `selected: true` if SoulEdit has done it. What is not
 //!   a player's name goes into the request as it is.
+//! - `/probe grant <player> <permission>` answers `granted: <permission>`; it ends when the player
+//!   leaves
 
 use std::fs::File;
 use std::io::Write as _;
@@ -46,11 +48,21 @@ impl ConcurrentPlugin for Probe {
                 Ok(1)
             }),
         );
+        let grant = Command::literal("grant").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let line = given.string("line").unwrap_or_default();
+                let (name, node) = line.split_once(' ').unwrap_or((line, ""));
+                raw::commands::grant(Player::find(name)?.uuid(), node, true, 0)?;
+                given.reply(&Text::plain(format!("granted: {node}")))?;
+                Ok(1)
+            }),
+        );
         load.command(
             Command::literal("probe")
                 .requires_level(2)
                 .then(read)
-                .then(set),
+                .then(set)
+                .then(grant),
         )?;
         Ok(Self)
     }

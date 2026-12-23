@@ -34,7 +34,7 @@ use crate::{
     RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run, taker,
 };
 
-static ENGLISH: LazyLock<English> = LazyLock::new(|| {
+pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
     English::read(
         "souledit",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"),
@@ -90,6 +90,8 @@ pub struct Server {
     pub now_ms: u64,
     /// Permissions the sender does not have.
     pub denied: Vec<&'static str>,
+    /// Permissions the other player has.
+    pub others_have: Vec<&'static str>,
     /// Edits of the sender that wait.
     pub waiting: usize,
     /// Whose edits were cancelled.
@@ -130,6 +132,7 @@ impl Server {
             sender: Sender::Player(1),
             now_ms: 0,
             denied: Vec::new(),
+            others_have: Vec::new(),
             waiting: 0,
             cancelled: Cell::new(None),
             held: None,
@@ -288,6 +291,13 @@ impl Caller<SoulEdit> for Server {
 }
 
 impl Host for Server {
+    fn has(&self, whose: Sender, node: &str) -> bool {
+        if whose == self.sender {
+            return self.may(node);
+        }
+        self.others_have.contains(&node)
+    }
+
     fn now_ms(&self) -> u64 {
         self.now_ms
     }

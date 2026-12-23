@@ -144,7 +144,7 @@ These apply to every edit; entries only name what differs.
 
 ### 2.9 Limits
 
-Limits come from named groups in the configuration (`limits.default`, `limits.<name>`). A player gets every group for which they hold `souledit.limit.<name>`; of several, the most generous value counts. `souledit.limit.unrestricted` lifts all of them but `max-history-days` and `max-history-mb`: these hold for operators and the console too, because otherwise their history would fill the disk. -1 means unlimited.
+Limits come from named groups in the configuration (`limits.default`, `limits.<name>`). A player with `souledit.limit.<name>` has the limits of that group instead of `limits.default`, which is for players without a group, so that a group can also be stricter; that is how FAWE documents it. What a group does not name comes from `limits.default`. FAWE's documentation does not say what several groups mean; here the most generous value of them counts. `//limits` shows the result (18). `souledit.limit.unrestricted` lifts all of them but `max-history-days` and `max-history-mb`: these hold for operators and the console too, because otherwise their history would fill the disk. -1 means unlimited.
 
 | Limit | Default | Counts |
 |---|---|---|
@@ -1064,6 +1064,10 @@ Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` 
 
 Own change limit, at most the one of the groups. Without argument: back to that.
 
+> **`//limits [player]`** · `souledit.limits` · common · any · no undo
+
+Shows the groups and all limits that hold, those of another player in the game with `souledit.limits.others`. An addition of ours: with several groups nobody could tell otherwise what counts.
+
 > **`//cancel`** · `souledit.cancel` · core · any · no undo
 
 Section 2.7. With `souledit.cancel.others`, `//cancel <player>`.
@@ -1254,11 +1258,12 @@ The recommendations hold for the first version.
 | `souledit.limit.<group>`, `souledit.limit.unrestricted` | limits of a group, none at all |
 | `souledit.history.undo.others`, `.redo.others`, `.clear.others`, `.list.others` | the history of others |
 | `souledit.cancel.others` | cancelling edits of others |
+| `souledit.limits.others` | seeing the limits of others |
 | `souledit.schematic.overwrite`, `souledit.schematic.others` | overwriting others' files; access to others' folders with `schematics.per-player` |
 | `souledit.tool.cycler.any`, `souledit.superpickaxe.bedrock` | exceptions of these tools |
 | `souledit.bypass.regions` | edits, undo and redo outside the area a protection plugin allows |
 
-All commands, generated from the entries above:
+All commands, from the entries above; what is built already is in the [reference](reference.md), generated from the code:
 
 | Area | Commands | Permission | Priority | Sender | Undo |
 |---|---|---|---|---|---|
@@ -1365,6 +1370,7 @@ All commands, generated from the entries above:
 | General and session | `//fast` | `souledit.fast` | common | any | no undo |
 | General and session | `//perf` | `souledit.perf` | common | any | no undo |
 | General and session | `//limit` | `souledit.limit` | common | any | no undo |
+| General and session | `//limits` | `souledit.limits` | common | any | no undo |
 | General and session | `//cancel` | `souledit.cancel` | core | any | no undo |
 | General and session | `//confirm` | `souledit.confirm` | common | any | no undo |
 | General and session | `//world` | `souledit.world` | common | any | no undo |

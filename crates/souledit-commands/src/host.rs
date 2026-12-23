@@ -19,6 +19,9 @@ use crate::{Command, SoulEdit};
 
 /// The server as the sender of a command sees it. No answer may wait for a file or a world.
 pub trait Host: Caller<SoulEdit> {
+    /// Whether somebody else has a permission.
+    fn has(&self, whose: Sender, node: &str) -> bool;
+
     /// Milliseconds on a clock that never goes back.
     fn now_ms(&self) -> u64;
 

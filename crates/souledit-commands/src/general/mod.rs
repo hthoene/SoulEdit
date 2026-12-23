@@ -5,7 +5,7 @@ use soulkit::area;
 use crate::{Command, Group};
 
 area! { Command:
-    cancel, confirm, fast, help, limit, perf, placement, reload, searchitem, souledit_help, status,
+    cancel, confirm, fast, help, limit, limits, perf, placement, reload, searchitem, souledit_help, status,
     toggleplace, version, world,
 }
 

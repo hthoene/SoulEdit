@@ -89,6 +89,7 @@ Files are read and written with `std::fs` in all three crates; it works natively
 |---|---|
 | `run`, `host` | how our commands run: `Call`, `Outcome`, `Failure`, `//confirm`; what they ask of the server |
 | `settings`, `limits` | the settings of `config.toml`, limit groups |
+| `permissions`, `reference` | permissions that belong to no command; the test that writes `docs/reference.md` from the descriptions and compares it |
 | `session` | session, bindings, persistence |
 | `region`, `selection`, `clipboard`, `schematic`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
@@ -556,7 +557,7 @@ A session is a value behind one lock per player. The lock is held only to copy s
 - One node per command, registered with the default "operators". Checked when the command runs, for brushes at every click.
 - `souledit.*` and similar wildcards are left to the permission plugin. Soulshale asks the provider for the exact node and does not expand wildcards itself. Expanding them ourselves would be unsafe: the server only answers yes or no, so "explicitly denied" and "not mentioned" look the same, and a wildcard would override a denial.
 - `souledit.preset.builder` has the same problem and waits for an answer with three values **[S9]**. Until then the documentation lists its nodes for copying. Nodes of other editors are not accepted; a table in the documentation helps with changing over.
-- Limits are a table: name, default, what it counts. Groups come from the configuration, the best value of a player's groups counts. Everybody else may change 10 million blocks per edit.
+- Limits are a table: name, default, what it counts. Groups come from the configuration; the best value of a player's groups counts, that of `limits.default` only without a group. A `Call` asks for the groups once, when a limit is first needed; the engine only gets numbers. Everybody else may change 10 million blocks per edit.
 
 ### 6.4 Configuration
 
