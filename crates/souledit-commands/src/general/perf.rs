@@ -52,7 +52,8 @@ fn state(call: &Call<'_>) -> Message {
         .click(Click::Run(format!(
             "//perf -h neighbors {}",
             if on { "off" } else { "on" }
-        )));
+        )))
+        .hover(Message::new("general.perf.neighbors-why"));
     Message::new("general.perf.neighbors").arg(switch).tone(Tone::Label)
 }
 

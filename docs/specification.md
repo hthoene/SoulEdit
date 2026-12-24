@@ -167,7 +167,7 @@ Operators have `souledit.limit.unrestricted` by default; everybody else gets `li
 
 All texts are our own, live in a language file in English. An admin can change single texts or add a language; each player then gets the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are resolved before the arguments of the message are inserted.
 
-**Colours** follow the kind of message, as builders know them from WorldEdit, watched there on a server. Each is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. The console gets none.
+**Colours** follow the kind of message, as builders know them from WorldEdit, watched there on a server. Each is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. With ` bold` behind it, as in `gold bold`, the text is bold. The console gets neither.
 
 | Setting | Default | What has it |
 |---|---|---|
@@ -183,6 +183,8 @@ All texts are our own, live in a language file in English. An admin can change s
 | `command` | aqua | commands a message offers to type or click |
 | `place` | blue | the position in `/tool info` |
 | `schematic` | dark_green | names of schematics |
+
+**Clicks explain themselves:** whoever points at something clickable reads what a click does, such as "Click to copy minecraft:oak_log" or "Click to list the folder castles", and for `//perf` what the side effect does. That holds for names in lists, the arrows of pages, the results of `//calc` and all commands a message offers. These texts are in the language files too.
 
 ## 3. Patterns
 
@@ -1260,7 +1262,6 @@ Not in the first version. Everything here can come later, except for switches of
 | Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | `#fullcopy` picks from several clipboards, which there are not (see `/schem loadall`). `#anglecolor` and `#angledata` shade by the slope: `#mask` with `/[min][max]` and `#darken` does that. `#angledata` sets data values the game no longer has. For the masks `#light` and `/[min][max]` cover the common cases. |
 | Joining whole objects with `spline`; images for brushes from web addresses | Rare; `sweep` puts a clipboard along a curve. Players could make the server fetch any address. |
 | `/scroll clipboard`, `/scroll visual`, `/savebrush -g`, `-h` of the brush settings for the off hand | Need several clipboards, the preview, or shared presets first. |
-| Explanations when pointing at something clickable ("click to copy", what a side effect does) | Only colours and clicks are there so far; every text to show needs a key of its own. |
 | `/schem delete *` | Deletes every file at once, without a way back. |
 | Numbers for blocks (`1`, `35:14`) in patterns and masks | Gone from the game since 1.13. The error names the block meant, if the table for old schematics exists. |
 

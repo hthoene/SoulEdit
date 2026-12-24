@@ -2154,7 +2154,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 
 ### `[colors]`
 
-The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the message around it.
+The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the message around it. With " bold" behind it the text is bold, such as "gold bold".
 
 | Setting | Default | What it does |
 |---|---|---|

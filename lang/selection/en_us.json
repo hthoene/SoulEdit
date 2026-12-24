@@ -54,6 +54,7 @@
   "souledit.selection.reading.empty": "%s chunks count as air. They were never generated or could not be loaded.",
   "souledit.selection.same": "The point is already at %s.",
   "souledit.selection.second": "Second point: %s.",
+  "souledit.selection.sel.choose": "Click to select with the shape %s",
   "souledit.selection.sel.cleared": "Nothing is selected any more.",
   "souledit.selection.sel.default": "Your default shape is now %s.",
   "souledit.selection.sel.flag-d": "Also uses the shape in worlds without a selection.",
