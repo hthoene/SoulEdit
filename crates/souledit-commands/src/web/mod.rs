@@ -1,11 +1,11 @@
 //! Files from the web and to it. Off until an operator names servers in `[web]`, and only in the
 //! native build: the crate `souledit-web` implements [`Web`], the WASM build has none.
 //!
-//! Whatever takes a file by its name takes an address too once its argument is [`OrWeb`] and its
-//! task begins with an [`Incoming`]. All rules are here and in `souledit-web`, none in the commands:
+//! Whatever takes a file by its name takes an address too once its argument is `OrWeb` and its
+//! task begins with an `Incoming`. All rules are here and in `souledit-web`, none in the commands:
 //!
 //! 1. The player has [`PERMISSION`], the address is one of `web.allowed-hosts`, and not too many
-//!    are at it already ([`Download::new`](download::Download::new)).
+//!    are at it already (`Download::new`).
 //! 2. The name of the server leads to public addresses only, and the connection goes to one of those
 //!    that were looked at. Its certificate is right. The same for each redirect, which stays on
 //!    the server.

@@ -2,7 +2,7 @@
 //! be asked for at all is decided in `souledit_commands::web`.
 //!
 //! Whoever types an address must not reach what only the server can reach. So the name is resolved
-//! by [`Checked`], which refuses a name with any address that is not public, and the connection goes
+//! by `Checked`, which refuses a name with any address that is not public, and the connection goes
 //! to one of the addresses it has looked at: nobody resolves the name a second time. A redirect is a
 //! new request and passes the same check.
 
