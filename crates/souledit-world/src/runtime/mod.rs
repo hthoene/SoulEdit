@@ -6,6 +6,6 @@ mod edits;
 mod order;
 mod world;
 
-pub use board::WorldActivity;
+pub use board::{Rates, WorldActivity};
 pub use edits::{Config, Edits};
-pub use order::{Listener, Order, Start, Work};
+pub use order::{Listener, Order, Prepare, Start, Work};

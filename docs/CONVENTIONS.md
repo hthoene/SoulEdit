@@ -180,13 +180,13 @@ similar_names = "allow"
 
 # Part 2: SoulEdit
 
-- **Crates:** `souledit-core`, `souledit-commands`, `souledit`. Who may depend on what is in section 1 of the architecture plan.
-- **One place writes the world:** the module `world` of the plugin crate. Every write goes through the engine and carries the id of its edit.
+- **Crates:** `souledit-core`, `souledit-world`, `souledit-commands`, `souledit`. `souledit-world` belongs to the layer that knows Soulshale, but to no plugin: others use it as a library, so what is public there stays small and documented. Who may depend on what is in section 1 of the architecture plan.
+- **One place writes the world:** the module `world` of `souledit-world`. Every write goes through the engine and carries the id of its edit.
 - **History before world:** no code path changes blocks or entities before the old content is recorded, except with `//fast on`.
 - **An edit reads the world as it was before the edit.** An operation declares its reach and never reads beyond it.
 - **Order never matters.** Random numbers and noise are functions of seed and position. The result is the same for any number of workers.
 - **Section-wise:** masks, patterns and shapes work on `BlockSet` and `Section`. Index order is `(y * 16 + z) * 16 + x`.
-- **Hot paths**, whose changes state numbers before and after: `engine`, `common::section`, `common::shape`, `mask`, `pattern`, `expr`, `op`, `history` and the module `world`; also a new version of SoulKit, which has the positions.
+- **Hot paths**, whose changes state numbers before and after: `engine`, `common::section`, `common::shape`, `mask`, `pattern`, `expr`, `op`, `history` and the module `world` of `souledit-world`; also a new version of SoulKit, which has the positions.
 - **Every named mask, pattern, shape and brush** gets tests of its meaning; the general checks of the registries run by themselves.
 - **Commands** are described with `Command::with`, return an `Outcome` and never call the server.
 - **The specification** (`docs/specification.md`) decides on behaviour. Whoever deviates changes it in the same commit.

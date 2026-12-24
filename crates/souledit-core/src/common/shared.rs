@@ -23,6 +23,8 @@ pub enum Failure {
     Formula(Mistake),
     /// The part of the clipboard that lies on disk could not be read; the reason.
     Clipboard(String),
+    /// Old content could not be read from the history or a backup; the reason.
+    Backup(String),
 }
 
 /// What is wrong in a formula.

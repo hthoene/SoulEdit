@@ -740,6 +740,7 @@ mod tests {
         let keep = KeepLimits {
             age_ms: u64::MAX,
             bytes: u64::MAX,
+            edits: u64::MAX,
         };
         let tables = tables();
         let tables = history::Tables {

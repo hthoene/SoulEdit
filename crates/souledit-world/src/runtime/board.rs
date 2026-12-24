@@ -3,8 +3,8 @@
 use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
-use souledit_commands::session::Sender;
 use souledit_core::engine::Progress;
+use soulkit::command::Sender;
 use soulkit_server::sdk::WorldHandle;
 
 /// The ticks over which speed and time are measured.
@@ -17,9 +17,11 @@ pub struct Board(Mutex<Vec<WorldActivity>>);
 /// What the edits of a world do.
 #[derive(Clone, Debug)]
 pub struct WorldActivity {
+    /// The world.
     pub world: WorldHandle,
     /// Whose edits run, and how far they are.
     pub edits: Vec<(Sender, Progress)>,
+    /// What they do in it together, and what that costs.
     pub rates: Rates,
 }
 

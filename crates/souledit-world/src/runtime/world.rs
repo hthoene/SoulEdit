@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
-use souledit_commands::session::Sender;
 use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::engine::{
@@ -12,6 +11,7 @@ use souledit_core::engine::{
     Summary, Urgency,
 };
 use souledit_core::world::WorldError;
+use soulkit::command::Sender;
 use soulkit_server::sdk::{Ctx, Result, WorldHandle, error, raw, server};
 
 use super::board::{Board, Meter};

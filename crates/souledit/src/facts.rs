@@ -3,10 +3,9 @@
 use souledit_commands::{ChunkFacts, ChunkState};
 use souledit_core::common::nbt::{Limits, Tag, read_named};
 use souledit_core::common::pos::ChunkPos;
+use souledit_world::{count_block_entities, count_entities};
 use soulkit_server::sdk::abi::chunks::chunk_state;
-use soulkit_server::sdk::{ChunkCapture, Ctx, Error, Result, WorldHandle, raw};
-
-use super::{block_entities, chunks, entities};
+use soulkit_server::sdk::{ChunkCapture, Ctx, Result, WorldHandle, raw};
 
 /// More than a full chunk takes. The data comes from the server itself.
 const LIMITS: Limits = Limits::of_bytes(1 << 30);
@@ -19,16 +18,12 @@ pub fn of_chunk(ctx: &Ctx<'_>, world: WorldHandle, at: ChunkPos) -> Result<Optio
         chunk_state::BLOCK_TICKING => ChunkState::BlocksTick,
         _ => ChunkState::Loaded,
     };
-    let mut middle = 0;
-    raw::worlds::info(world, &mut |info| {
-        middle = info.min_y + i32::try_from(info.height / 2).unwrap_or(0);
-    })?;
-    let data = chunks::read_block_entities(ctx, world, at)?;
+    let block_entities = count_block_entities(ctx, world, at)?;
     let capture = ctx.world(world).capture_chunk(at.x, at.z)?;
     Ok(Some(ChunkFacts {
         state,
-        block_entities: block_entities::count(&data).map_err(|e| Error::msg(e.to_string()))?,
-        entities: entities::list(ctx, world, at, middle)?.len(),
+        block_entities,
+        entities: count_entities(ctx, world, at)?,
         inhabited: Box::new(move || inhabited(capture)),
     }))
 }

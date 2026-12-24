@@ -8,6 +8,7 @@ use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::file::{Contents, Ending, Journal};
+use super::old::OldContent;
 use super::recorder::EditRecorder;
 use super::replay::Replay;
 use super::{Direction, EditInfo, HistoryError, KeepLimits, Tables};
@@ -218,6 +219,18 @@ impl<S: Storage> History<S> {
         Contents::read_info(&mut self.0.storage.open(&file_name(number))?)
     }
 
+    /// What an edit of the list has replaced, wherever undo and redo stand. Touches files.
+    pub fn old_content(
+        &self,
+        number: u32,
+        tables: &Tables,
+    ) -> Result<OldContent<S::File>, HistoryError> {
+        let entries = self.entries();
+        let known = entries.iter().find(|entry| entry.number == number);
+        let file = self.0.storage.open(&file_name(number))?;
+        OldContent::read_from(file, known.map_or(0, |entry| entry.bytes), tables)
+    }
+
     /// The edit that the next undo or redo is about.
     pub fn next(&self, direction: Direction) -> Option<Entry> {
         let list = self.list();
@@ -357,11 +370,17 @@ impl<S: Storage> History<S> {
         };
         let earliest = info.time_ms.saturating_sub(limits.age_ms);
         let kept = list.entries.iter().filter(|entry| !entry.is_undone);
-        let mut total = bytes + kept.map(|entry| entry.bytes).sum::<u64>();
+        let (mut total, mut count) = kept.fold((bytes, 1), |(total, count), entry| {
+            (total + entry.bytes, count + 1)
+        });
         list.entries.retain(|old| {
-            let goes = old.is_undone || old.time_ms < earliest || total > limits.bytes;
+            let is_over = total > limits.bytes || count > limits.edits;
+            let goes = old.is_undone || old.time_ms < earliest || is_over;
             if goes {
-                total -= if old.is_undone { 0 } else { old.bytes };
+                if !old.is_undone {
+                    total -= old.bytes;
+                    count -= 1;
+                }
                 // A file that stays for now is found again at the next start.
                 let _ = self.0.storage.remove(&file_name(old.number));
             }

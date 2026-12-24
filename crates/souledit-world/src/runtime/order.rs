@@ -8,7 +8,7 @@ use souledit_core::engine::{
 use souledit_core::op::{EntityOperation, Operation};
 use soulkit_server::sdk::WorldHandle;
 
-use souledit_commands::session::Sender;
+use soulkit::command::Sender;
 
 /// An edit of a session, started when the earlier ones are over.
 #[derive(Debug)]

@@ -213,6 +213,8 @@ impl Record {
 pub(super) struct Place {
     pub start: u64,
     pub length: u32,
+    /// The lowest and the highest section in it.
+    pub heights: [i16; 2],
 }
 
 /// Goes through all records of a file from the front.
@@ -299,6 +301,11 @@ impl<'a, F: StoredFile> Records<'a, F> {
             return Ok(None);
         }
         self.used += length as usize;
-        Ok(Some((Place { start, length }, head)))
+        let place = Place {
+            start,
+            length,
+            heights: head.heights,
+        };
+        Ok(Some((place, head)))
     }
 }

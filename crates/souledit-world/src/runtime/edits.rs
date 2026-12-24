@@ -13,15 +13,14 @@ use souledit_core::engine::{
     End, Failure, Memory, Progress, SessionId, Sessions, Settings, Summary,
 };
 use souledit_core::world::WorldError;
+use soulkit::command::Sender;
+use soulkit_server::Background;
 use soulkit_server::sdk::{Ctx, Owner, WorldHandle, error, scheduler};
+use soulkit_server::target::by_target;
 
 use super::board::Board;
 use super::world::{Message, Over, WorldEdits};
 use super::{Listener, Order, Start, Work, WorldActivity};
-use souledit_commands::Task;
-use souledit_commands::session::Sender;
-use soulkit_server::Background;
-use soulkit_server::target::by_target;
 
 /// The longest that a stop waits for running jobs.
 const STOP_WAIT: Duration = Duration::from_secs(2);
@@ -115,22 +114,22 @@ impl Edits {
         }
     }
 
-    /// Works through a task in the background, in slices, and tells what it answers. Edits go
-    /// first; a stop drops the task.
-    pub fn work_through(
+    /// Calls `step` in the background until it answers something, and `tell` with that. A step
+    /// takes some milliseconds at most. Edits go first; a stop drops the work.
+    pub fn work_through<T>(
         &self,
-        mut task: Box<dyn Task>,
-        tell: impl FnOnce(Vec<soulkit::message::Message>) + Send + 'static,
+        mut step: impl FnMut() -> Option<T> + Send + 'static,
+        tell: impl FnOnce(T) + Send + 'static,
     ) {
         let this = self.clone();
         self.0.background.run(false, move || {
             let start = Instant::now();
             while !this.0.stopping.load(Relaxed) {
-                if let Some(lines) = task.step() {
-                    return tell(lines);
+                if let Some(answer) = step() {
+                    return tell(answer);
                 }
                 if start.elapsed() >= SLICE {
-                    return this.work_through(task, tell);
+                    return this.work_through(step, tell);
                 }
             }
         });

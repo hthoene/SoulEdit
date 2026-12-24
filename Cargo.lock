@@ -515,6 +515,7 @@ version = "0.1.0"
 dependencies = [
  "souledit-commands",
  "souledit-core",
+ "souledit-world",
  "soulkit",
  "soulkit-server",
 ]
@@ -541,6 +542,15 @@ dependencies = [
  "png",
  "souledit-core",
  "soulkit",
+]
+
+[[package]]
+name = "souledit-world"
+version = "0.1.0"
+dependencies = [
+ "souledit-core",
+ "soulkit",
+ "soulkit-server",
 ]
 
 [[package]]

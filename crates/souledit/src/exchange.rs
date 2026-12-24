@@ -3,11 +3,9 @@
 
 use std::sync::Arc;
 
-use souledit_commands::Task;
 use souledit_commands::exchange::{deselect, select};
 use souledit_commands::placeholder::{self, Asked};
 use souledit_commands::session::{Sender, Slot};
-use soulkit::message::Message;
 use soulkit::selection::{Request, Selection};
 use soulkit_server::sdk::Concurrent;
 use soulkit_server::sdk::prelude::*;
@@ -28,7 +26,10 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, shared: &Arc<Shared>) -> 
         let sender = Sender::Player(player.unwrap_or(Uuid::NIL).to_u128());
         let later = |job: Box<dyn FnOnce() + Send>| {
             if let Some(running) = ours.running.get() {
-                running.edits.work_through(Box::new(Once(Some(job))), drop);
+                let mut job = Some(job);
+                running
+                    .edits
+                    .work_through(move || job.take().map(|job| job()), drop);
             }
         };
         let slot = ours.state.sessions.ready(sender);
@@ -52,18 +53,6 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, shared: &Arc<Shared>) -> 
         Ok(())
     })?;
     Ok(())
-}
-
-/// A task that is done in one go.
-struct Once(Option<Box<dyn FnOnce() + Send>>);
-
-impl Task for Once {
-    fn step(&mut self) -> Option<Vec<Message>> {
-        if let Some(job) = self.0.take() {
-            job();
-        }
-        Some(Vec::new())
-    }
 }
 
 /// The world the commands of a player work in.

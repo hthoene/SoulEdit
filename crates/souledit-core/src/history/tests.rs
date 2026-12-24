@@ -24,6 +24,7 @@ use crate::sim::{SimClock, SimDisk, SimExecutor, SimWorld, states};
 use crate::world::{Entity, OldWorld};
 
 mod entities;
+mod old;
 mod overlap;
 
 use Direction::{Redo, Undo};
@@ -32,6 +33,7 @@ const HEIGHTS: RangeInclusive<i32> = 0..=1;
 const ALL: KeepLimits = KeepLimits {
     age_ms: u64::MAX,
     bytes: u64::MAX,
+    edits: u64::MAX,
 };
 
 const ONE_ENTITY: Summary = Summary {
@@ -754,6 +756,14 @@ fn old_and_large_history_makes_room_and_a_new_edit_ends_redo() {
         assert!(sim.done(Undo));
     }
     assert_world(&sim, &before, "too large");
+
+    sim.limits.bytes = u64::MAX;
+    sim.limits.edits = 2;
+    for seed in [17, 19, 21] {
+        sim.edit(bounds, seed);
+    }
+    assert_eq!(sim.history.entries().len(), 2);
+    assert!(sim.done(Undo) && sim.done(Undo) && !sim.done(Undo));
 
     sim.history.clear().unwrap();
     assert!(!sim.done(Undo) && !sim.done(Redo));

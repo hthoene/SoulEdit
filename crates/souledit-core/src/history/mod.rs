@@ -5,6 +5,8 @@
 //! repeat it, [`History::replay`] makes an operation and a recorder from its file, which run as an
 //! edit like any other. Neither way holds more than a few chunks in memory.
 //!
+//! [`OldContent`] reads what an edit has replaced for any other purpose, such as a backup.
+//!
 //! **Nothing is lost or doubled:** whatever an undo or redo replaces is what the opposite brings
 //! back. Where something else changed the world after the edit, the present content is added to the
 //! file first, in place of what the edit had left there.
@@ -15,6 +17,8 @@ mod content;
 mod file;
 mod frame;
 mod list;
+mod old;
+mod reading;
 mod recorder;
 mod replay;
 #[cfg(test)]
@@ -22,6 +26,7 @@ mod tests;
 
 pub use crate::common::storage::{Folder, Storage, StoredFile};
 pub use list::{Entry, History, WeakHistory};
+pub use old::OldContent;
 pub use recorder::EditRecorder;
 pub use replay::Replay;
 
@@ -32,6 +37,7 @@ use std::sync::Arc;
 use crate::common::biome::BiomeTable;
 use crate::common::pos::BlockBox;
 use crate::common::state::StateTable;
+use crate::common::tables;
 
 /// The names of this run of the server. Files hold names, never the server's numbers.
 #[derive(Clone, Debug)]
@@ -40,6 +46,15 @@ pub struct Tables {
     pub states: Arc<StateTable>,
     /// All biomes.
     pub biomes: Arc<BiomeTable>,
+}
+
+impl From<tables::Tables> for Tables {
+    fn from(all: tables::Tables) -> Self {
+        Self {
+            states: all.states,
+            biomes: all.biomes,
+        }
+    }
 }
 
 /// What the history keeps about an edit besides its blocks.
@@ -69,6 +84,8 @@ pub struct KeepLimits {
     /// The oldest edits are deleted until all files together are not larger. An edit that is
     /// larger on its own ends there.
     pub bytes: u64,
+    /// Of more edits than these the oldest are deleted; the last one always stays.
+    pub edits: u64,
 }
 
 /// The two ways through the history.

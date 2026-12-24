@@ -78,6 +78,8 @@ scripts/bench.sh              # the same after the benchmarks of the core
 
 A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json`. Its description begins with `Command::with(names, permission, run)`. Registration, permission, help and packaging follow from that. `UPDATE_REFERENCE=1 cargo test --package=souledit-commands reference` writes `docs/reference.md` again; the check fails while it is out of date.
 
+Another plugin can use the engine without SoulEdit on the server: the crate `souledit-world` runs edits of `souledit-core`, and `crates/souledit-world/examples/clearing.rs` is a whole plugin with it.
+
 ## Licence
 
 [Apache License 2.0](LICENSE). SoulEdit is not affiliated with Mojang, Microsoft, EngineHub, IntellectualSites or any other world editing plugin.

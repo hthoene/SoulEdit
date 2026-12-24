@@ -176,6 +176,7 @@ impl Call<'_> {
             keep: KeepLimits {
                 age_ms: limits.get(Limit::HistoryDays).saturating_mul(DAY_MS),
                 bytes: limits.get(Limit::HistoryMb).saturating_mul(MB),
+                edits: u64::MAX,
             },
         })
     }

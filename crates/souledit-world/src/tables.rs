@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use souledit_commands::Tables;
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::state::{DataVersion, Fact, StateId, StateInfo, StateTableBuilder};
+use souledit_core::common::tables::Tables;
 use soulkit_server::sdk::abi::data::block_type_flag as flag;
 use soulkit_server::sdk::{BlockPos, Error, Key, Result, block_type, raw, registry_entries};
 use soulkit_server::sdk::{registry_tags, tag_entries};
@@ -13,9 +13,9 @@ const BLOCKS: &str = "minecraft:block";
 const BIOMES: &str = "minecraft:worldgen/biome";
 const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
 
-/// Asks the server for all names. Takes some ten milliseconds. The answer holds until data packs are
-/// reloaded; then only the tags change, see [`Tagging::again`].
-pub fn read() -> Result<Tables> {
+/// Asks the server for all names, from `enable` on. Takes some ten milliseconds. The answer holds
+/// until data packs are reloaded; then only the tags change, see [`Tagging::again`].
+pub fn read_tables() -> Result<Tables> {
     let entity_types = registry_entries("minecraft:entity_type")?;
     let mut tagging = Tagging::new(
         states()?,

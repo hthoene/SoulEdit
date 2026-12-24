@@ -15,7 +15,7 @@ use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::settings::Spot;
 use souledit_commands::{
     Activity, ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry,
-    RunningEdit, SoulEdit, State, Tables, Task, Tell, edit,
+    RunningEdit, SoulEdit, State, Task, Tell, edit,
 };
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
@@ -25,6 +25,9 @@ use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
 use souledit_core::trace::{Ray, Sight, trace};
+use souledit_world::{
+    Buffers, Edits, Listener, LiveWorld, Order, Protection, Start, Tables, Trees, Work, block_data,
+};
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
 use soulkit::message::{Message, Tone};
@@ -33,10 +36,10 @@ use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{WorldHandle, registry_entries, scheduler, server, warn};
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
+use crate::facts;
 use crate::items;
+use crate::mobs::Mobs;
 use crate::outline::Drawn;
-use crate::runtime::{Edits, Listener, Order, Start, Work};
-use crate::world::{self, Buffers, LiveWorld, Mobs, Protection, Trees};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -282,11 +285,7 @@ impl Running {
 
     /// The names in the history.
     pub fn names(&self) -> core::Tables {
-        let tables = self.tables();
-        core::Tables {
-            states: tables.states,
-            biomes: tables.biomes,
-        }
+        self.tables().into()
     }
 }
 
@@ -526,7 +525,7 @@ impl<P: Place> Server<P> {
     }
 
     /// Works through a task in the background, now or after the sender's edits so far.
-    pub fn work(&self, task: Box<dyn Task>, after_edits: bool) {
+    pub fn work(&self, mut task: Box<dyn Task>, after_edits: bool) {
         let Some(running) = self.shared.running.get() else {
             return;
         };
@@ -535,7 +534,7 @@ impl<P: Place> Server<P> {
             server.send(lines);
             server.shared.saving.ask();
         };
-        let begin = move || edits.work_through(task, tell);
+        let begin = move || edits.work_through(move || task.step(), tell);
         if !after_edits {
             return begin();
         }
@@ -856,7 +855,7 @@ impl<P: Place> Host for Server<P> {
         let states = self.shared.running.get()?.tables().states;
         let has_data = states.with_fact(Fact::BlockEntity).contains(state);
         let data = has_data.then(|| world.block_entity(block_pos(at)).ok());
-        let data = data.flatten().and_then(|text| world::block_data(&text));
+        let data = data.flatten().and_then(|text| block_data(&text));
         Some(BlockContent { state, data })
     }
 
@@ -894,7 +893,7 @@ impl<P: Place> Host for Server<P> {
     fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts> {
         let (ctx, player) = (self.place.owner()?, self.player()?);
         let world = player.position().ok()?.world;
-        let facts = world::of_chunk(ctx, world, at);
+        let facts = facts::of_chunk(ctx, world, at);
         facts
             .inspect_err(|e| warn!("a chunk tells nothing: {e}"))
             .ok()?

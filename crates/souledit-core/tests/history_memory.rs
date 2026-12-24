@@ -43,6 +43,7 @@ fn peaks(chunks: i32) -> [usize; 2] {
     let limits = KeepLimits {
         age_ms: u64::MAX,
         bytes: u64::MAX,
+        edits: u64::MAX,
     };
     let state = |id| StateId::new(id).unwrap();
     let choices: Vec<_> = (0..20).map(state).collect();

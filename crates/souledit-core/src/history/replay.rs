@@ -1,16 +1,14 @@
 //! Undo and redo: an operation that takes its blocks from the file of an edit, and a recorder that
 //! adds to this file what the world holds instead of what the edit had left there.
 
-use std::collections::HashMap;
-use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::content::{Value, read_entities, set_values};
+use super::content::set_values;
 use super::file::{Contents, Journal, section_key};
 use super::frame::{Kind, Place, Record};
+use super::reading::{Correcting, put};
 use super::recorder::nobody;
 use super::{Direction, EditInfo, Entry, History, HistoryError, Tables};
-use crate::common::biome::BiomeId;
 use crate::common::bytes::Bytes;
 use crate::common::pos::{BlockBox, ChunkPos, SECTION_BLOCKS, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
@@ -60,10 +58,9 @@ struct Shared<S: Storage> {
 #[derive(Debug)]
 struct Buffers {
     record: Record,
-    correction: Record,
+    correcting: Correcting,
     old: SectionContent,
     new: SectionContent,
-    truth: SectionContent,
     compared: Section,
 }
 
@@ -151,26 +148,8 @@ impl<S: Storage> Shared<S> {
 
     /// The entities that the edit has added and those that it has removed.
     fn entities(&self) -> Result<[Vec<Entity>; 2], HistoryError> {
-        let mut lists = [Vec::<Entity>::new(), Vec::new()];
-        let mut places = [HashMap::new(), HashMap::new()];
-        let mut record = Record::default();
-        for &place in &self.contents.entities {
-            self.load(&mut record, place)?;
-            let read = read_entities(Bytes(&record.raw)).ok_or(HistoryError::Damaged)?;
-            for ((list, places), read) in lists.iter_mut().zip(&mut places).zip(read) {
-                for entity in read {
-                    let place = *places.entry(entity.uuid).or_insert(list.len());
-                    match list.get_mut(place) {
-                        Some(known) => *known = entity,
-                        None => list.push(entity),
-                    }
-                }
-            }
-        }
-        for list in &mut lists {
-            list.retain(|entity| !entity.data.is_empty());
-        }
-        Ok(lists)
+        self.contents
+            .read_entities(|record, place| self.load(record, place))
     }
 
     fn fail(&self, error: RecordError) {
@@ -193,25 +172,22 @@ impl<S: Storage> Shared<S> {
             &mut Section,
         ) -> Result<(), RecordError>,
     ) -> Result<(), RecordError> {
-        let known = &self.contents.chunks;
-        let records = &known[range_of(known, |(at, _)| (at.x, at.z).cmp(&(chunk.x, chunk.z)))];
+        let records = self.contents.records_of(chunk);
         if records.is_empty() {
             return Ok(());
         }
         let mut buffers = lock(&self.buffers).pop().unwrap_or_else(|| Buffers {
             record: Record::default(),
-            correction: Record::default(),
+            correcting: Correcting::new(),
             old: SectionContent::keep(0),
             new: SectionContent::keep(0),
-            truth: SectionContent::keep(0),
             compared: Section::uniform(StateId::KEEP),
         });
         let Buffers {
             record,
-            correction,
+            correcting,
             old,
             new,
-            truth,
             compared,
         } = &mut buffers;
         for &(_, place) in records {
@@ -232,26 +208,12 @@ impl<S: Storage> Shared<S> {
                 if is_unwritten {
                     continue;
                 }
-                let known = &self.contents.corrections;
-                let key = section_key(&at);
-                for &(_, place, kind) in
-                    &known[range_of(known, |(at, ..)| section_key(at).cmp(&key))]
-                {
-                    self.load(correction, place)?;
-                    meaning
-                        .read_content(&mut Bytes(&correction.raw), truth)
-                        .ok_or(HistoryError::Damaged)?;
-                    let side = if kind == Kind::TrueOld {
-                        &mut *old
-                    } else {
-                        &mut *new
-                    };
-                    let mut blocks = set_values(&side.blocks);
-                    blocks.intersect(&set_values(&truth.blocks));
-                    let mut biomes = side.biomes.as_ref().map_or(BlockSet::EMPTY, set_values);
-                    biomes.intersect(&truth.biomes.as_ref().map_or(BlockSet::EMPTY, set_values));
-                    put(side, truth, &blocks, &biomes);
-                }
+                correcting.correct(
+                    &self.contents,
+                    at,
+                    [&mut *old, &mut *new],
+                    |record, place| self.load(record, place),
+                )?;
                 match self.direction {
                     Direction::Undo => with(at, new, old, compared)?,
                     Direction::Redo => with(at, old, new, compared)?,
@@ -290,39 +252,6 @@ impl<S: Storage> Shared<S> {
         let mut journal = lock(&self.journal);
         journal.add_truth(kind, chunk, &truth, &self.tables)?;
         journal.commit(u64::MAX)
-    }
-}
-
-/// Where the entries lie for which `compare` answers "equal" in a sorted list.
-fn range_of<T>(list: &[T], compare: impl Fn(&T) -> std::cmp::Ordering) -> Range<usize> {
-    let start = list.partition_point(|entry| compare(entry).is_lt());
-    start..start + list[start..].partition_point(|entry| compare(entry).is_eq())
-}
-
-/// Takes over what `from` holds at some positions.
-fn put(into: &mut SectionContent, from: &SectionContent, blocks: &BlockSet, biomes: &BlockSet) {
-    put_values(&mut into.blocks, &from.blocks, blocks);
-    into.block_entities.retain(|e| !blocks.contains(e.block));
-    let entities = from.block_entities.iter();
-    into.block_entities
-        .extend(entities.filter(|e| blocks.contains(e.block)).cloned());
-    if !biomes.is_empty()
-        && let Some(from) = &from.biomes
-    {
-        let into = into
-            .biomes
-            .get_or_insert_with(|| Section::uniform(BiomeId::KEEP));
-        put_values(into, from, biomes);
-    }
-}
-
-fn put_values<T: Value>(into: &mut Section<T>, from: &Section<T>, set: &BlockSet) {
-    match from.indices() {
-        None => into.fill_set(set, from.palette()[0]),
-        Some(_) if set.is_full() => into.copy_from(from),
-        Some(indices) => into.fill_with(set, from.palette(), |block| {
-            usize::from(indices[block.get()])
-        }),
     }
 }
 

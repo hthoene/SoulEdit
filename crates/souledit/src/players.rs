@@ -4,9 +4,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use souledit_commands::Task;
 use souledit_commands::session::{Sender, Session, Slot};
-use soulkit::message::Message;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
 
@@ -79,8 +77,9 @@ fn open_history(shared: &Shared, slot: &Slot) {
 /// Saves what has changed, in the background and piece by piece.
 pub fn save(shared: &Arc<Shared>) {
     if let Some(running) = shared.running.get() {
-        let saving = Saving(Arc::clone(shared));
-        running.edits.work_through(Box::new(saving), drop);
+        let saving = Arc::clone(shared);
+        let step = move || save_step(&saving).then_some(());
+        running.edits.work_through(step, drop);
     }
 }
 
@@ -93,14 +92,6 @@ pub fn save_step(shared: &Shared) -> bool {
             warn!("A session file could not be written: {error}");
             false
         })
-}
-
-struct Saving(Arc<Shared>);
-
-impl Task for Saving {
-    fn step(&mut self) -> Option<Vec<Message>> {
-        save_step(&self.0).then(Vec::new)
-    }
 }
 
 /// Saves a session a little later if it has changed.

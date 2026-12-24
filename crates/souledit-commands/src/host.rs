@@ -3,10 +3,9 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
-use souledit_core::common::state::{StateId, StateTable};
+use souledit_core::common::state::StateId;
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
@@ -181,17 +180,6 @@ impl std::fmt::Debug for ChunkFacts {
             .field("entities", &self.entities)
             .finish_non_exhaustive()
     }
-}
-
-/// What the server knows by name.
-#[derive(Clone, Debug)]
-pub struct Tables {
-    /// The block states.
-    pub states: Arc<StateTable>,
-    /// The biomes.
-    pub biomes: Arc<BiomeTable>,
-    /// The ids of all kinds of entities.
-    pub entity_types: Arc<[Box<str>]>,
 }
 
 /// What a command wants to happen.
