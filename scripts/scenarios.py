@@ -426,7 +426,7 @@ def biomes(server, _):
     run(server, "//undo")
     assert server.ask("/biomeinfo", r"100\.00 %").split("%")[1] == before.split("%")[1]
     server.ask("/biomelist cherry", "minecraft:cherry_grove")
-    server.ask("/listchunks", r"7, 6 \(r\.0\.0\.mca\)")
+    server.ask("/listchunks", r"7, 6 \(r\.0\.0\)")
 
 
 def entities(server, tester):
