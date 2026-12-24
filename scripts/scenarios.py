@@ -15,7 +15,7 @@ from functools import partial
 from threading import Thread
 
 import old_files
-from project import ROOT
+from project import ID, ROOT
 
 NAME = tomllib.loads((ROOT / "package/plugin.toml").read_text())["name"]
 
@@ -1204,6 +1204,44 @@ def litematica(server, _):
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
 
 
+def switched_off(server, _):
+    """The plugin is switched off in the middle of an edit and of a save: what was changed can be
+    undone afterwards, and no half file is left."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    server.ask("forceload add 512 512 639 639", "force loaded")
+    area = ("//world overworld", "//pos1 512,70,512", "//pos2 639,197,639")
+
+    def off_and_on():
+        server.ask(f"soulshale plugins disable {ID}", "is disabled", 30)
+        server.ask(f"soulshale plugins enable {ID}", "is enabled", 30)
+        for line in area:
+            server.say(line)
+
+    def left():
+        return server.ask("//count !air", "Matching blocks", 60)
+
+    for line in area:
+        server.say(line)
+    start = len(server.lines)
+    server.say("//set 50%stone,50%dirt")
+    until = time.monotonic() + 30
+    while server.is_block((512, 70, 512), "air"):
+        assert time.monotonic() < until, "the edit does not begin"
+    off_and_on()
+    late = [line for line in server.lines[start:] if "did not end in time" in line]
+    assert not late, late
+    run(server, "//undo")
+    assert "blocks: 0 of" in (answer := left()), answer
+
+    run(server, "//set 50%stone,50%dirt")
+    server.ask("//copy", "clipboard", 60)
+    server.say("//schem save half")
+    off_and_on()
+    assert not (parts := [*folder.glob("*.part")]), parts
+    run(server, "//undo")
+    assert "blocks: 0 of" in (answer := left()), answer
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -1234,6 +1272,8 @@ CHECKS = [
     ("a file of Litematica", litematica),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
+    # The last one, because what the console has chosen before is gone afterwards.
+    ("switching the plugin off in the middle of an edit and a save", switched_off),
 ]
 
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is
