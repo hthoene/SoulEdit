@@ -808,6 +808,18 @@ Veins in the selection: per chunk `frequency` attempts, each with a chance of `r
 
 `//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`): a name and the arguments of `//ore` for each kind of vein.
 
+> **`//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
+
+Digs caves into the selection: they become air.
+
+- **How many:** they start in one of `rarity` chunks, there up to `frequency`, mostly far fewer, and more of them deep down than high up.
+- **What they are:** `system rarity` percent are `systems` rooms with two to four tunnels each. Of the others `pocket rarity` percent are pockets, groups of `pocket min` to `pocket max` short tunnels, and the rest a single winding tunnel. Long tunnels can have a side branch.
+- **How large:** nothing of a cave lies more than `size` chunks from the chunk it starts in. `size` goes up to 16, `frequency` up to 200, `systems` and the pockets up to 16, and after 256 tunnels no further cave starts in a chunk.
+- **Where:** all caves keep to the heights and end at the selection. Those that start outside lead into it.
+- **What stays:** water, lava, waterlogged blocks and all blocks next to one of them, so that nothing runs out, and what `caves.keep` lists, by default bedrock. `//gmask` leaves out more.
+
+The numbers are those of the documentation, the shapes our own. All ten are settings of `[defaults]`.
+
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
 Places a feature of the game or a data pack (e.g. a geode) at the placement position. Trees and huge fungi work at once; *all others wait for a Soulshale function (section 19.5).* No room: error, nothing changed.
@@ -1297,6 +1309,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`pos1` needs a block that can be read at once** (3.2): in a loaded chunk that the player's surroundings reach. The originals load the chunk. | Tick time: loading a chunk for one word of a command would hold up the server. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
+| **`//caves` has upper limits** for its numbers (10.2). The originals name none. | Speed: every chunk computes the caves of its neighbours that reach into it. |
 | **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.vwr`. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. Of the others only `/schem delete *` asks. | Loss of data: `//undo` does not bring the chunks back, only `/restorechunks`, for some days and only where nobody has been since. |
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
@@ -1334,6 +1347,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
 - `//cone`: the last layer is no point but as wide as the slope has it there, so that all layers shrink alike.
+- `//caves`: what the numbers mean in detail is not documented. `size` is the distance in chunks a cave can lead, the heights hold for whole caves and not only for their starts, and the shapes are our own.
 - `//ores` and `/pumpkins`: the numbers of the default table and the look of the patches are our own.
 - `//fill` with a horizontal direction: the first layer stands upright, across the direction, so that it fills a tunnel. `//fillr` with a `depth` beyond the radius goes that deep.
 - `/snow`, `/thaw` and `/green`: `height` counts up and down from the position, and only the cylinder decides what is the surface, so they also work below a high roof. `/green` leaves out dirt below water.
@@ -1384,10 +1398,6 @@ Players with the mod WorldEdit CUI see their selection drawn by it, in all shape
 | `/souledit report` · `souledit.report` | writes versions, format, settings that differ from the default, running edits and the last errors into `reports/`, without names of players, addresses or paths. It is not sent anywhere |
 | `log.file` | a file for the lines of `log.commands`, besides the server's log |
 | `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
-
-**W9 `//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
-
-Digs caves into the selection. Per chunk up to `frequency` starts, in one of `rarity` chunks; each is a winding tunnel of `size`, or with a chance of `system rarity` percent `systems` rooms with several tunnels, or `pocket rarity` percent a group of `pocket min` to `pocket max` short ones. Tunnels end at the selection. Blocks next to water or lava stay, bedrock too. The defaults are settings. The numbers are those of the documentation, the shapes our own.
 
 **W10 `//image <image> [randomize=true] [complexity=100] [width,height]`** · `souledit.generation.image` · rare · world · undo
 
@@ -1543,6 +1553,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Generation | `/pumpkins` | `souledit.generation.pumpkins` | rare | world | undo |
 | Generation | `//ore` | `souledit.generation.ore` | rare | world | undo |
 | Generation | `//ores` | `souledit.generation.ore` | rare | world | undo |
+| Generation | `//caves` | `souledit.generation.caves` | rare | world | undo |
 | Generation | `//feature` | `souledit.generation.feature` | rare | world | undo |
 | Generation | `//structure` | `souledit.generation.structure` | rare | world | undo |
 | Tools and super pickaxe | `//` | `souledit.superpickaxe` | rare | player | no undo |
