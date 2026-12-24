@@ -438,6 +438,7 @@ flowchart LR
 - **The same result as the click:** the binding holds the seed of the next click. The rehearsal uses it, the click takes it, and the next look draws a new one. `#buffer` is asked without remembering.
 - **Showing:** fake blocks for that player, `brush.preview-block` (glass). Only the difference to the last picture is sent, and all of it after a click, as the client has blocks of the world again. A change of more than `brush.preview-blocks` (4,096) shows the frame of its box, as the outline does. Blocks the player stands in are left out, or they would be stuck.
 - **Taking it away:** the real blocks are read and sent as soon as the picture changes, and when the plugin is switched off. If a rehearsal takes longer than one look, the old picture goes first. In another world the client has forgotten them anyway.
+- **Brushes of other plugins:** the look gives a question instead of an edit (`Next::Ask`), with the seed of the next click. The answer becomes the edit to rehearse. While the plugin still thinks about a former target, the block at the target is shown and nothing more is asked (13.5).
 - **Left out:** brushes that run commands or change entities, and the click with which `copypaste` copies; they show the block at the target.
 
 ---
@@ -1024,7 +1025,7 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 
 ## 13. The interface for other plugins
 
-*State: 2026-12-24. SE1 to SE5 of 13.6 are built: other plugins can check texts, have SoulEdit edit, undo and redo, use clipboards and schematics, and add patterns and masks of their own. The [reference for authors](api.md) is written from the code and says what there is; brushes of other plugins are a plan.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
+*State: 2026-12-24. SE1 to SE6 of 13.6 are built: other plugins can check texts, have SoulEdit edit, undo and redo, use clipboards and schematics, and add patterns, masks and brushes of their own. The [reference for authors](api.md) is written from the code and says what there is.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
 
 ### 13.1 What plugins use of the original
 
@@ -1118,20 +1119,21 @@ An extension `my-terrain:souledit`, version 1.0, with these functions, all open:
 
 | Function | Request | Answer |
 |---|---|---|
-| `describe` | | `patterns`, `masks`: `name`, `usage`, `help`; with SE6 `brushes` |
+| `describe` | | `patterns`, `masks`: `name`, `usage`, `help`; `brushes`: the same, whether they take a `pattern`, and their own `size` |
 | `check` | `kind`, `name`, `arguments` | nothing, or `unreadable` with a text for the player |
 | `pattern.fill` | `name`, `arguments`, `edit`, `seed`, `world`, `at` (the place of the section), `section` (its blocks), `wanted`: which of them are meant | `section`; 65535 leaves a block |
 | `mask.match` | the same | `places`: which ones match |
-| `brush.use` (SE6) | `name`, `arguments`, `player`, `world`, `at`, `size`, `pattern` | a step as in 13.2, or nothing |
+| `brush.use` | `name`, `arguments`, `seed`, `player`, `world`, `at`, `size`, `pattern` | `edit`: a step as in 13.2, or nothing |
 
-- **Typed** as `#name[argument][…]` like our own, or `#my-terrain:name` if the short name is taken; brushes as `/brush name …`. They stand in `/patterns`, `/masks` and the suggestions with the name of their plugin.
+- **Typed** as `#name[argument][…]` like our own, or `#my-terrain:name` if the short name is taken; brushes as `/brush name <pattern> [radius] <arguments>` or `/brush my-terrain:name …`, the pattern only if the brush takes one. They stand in `/patterns`, `/masks`, the list of `/brush` and the suggestions with the name of their plugin.
 - **`check` runs once** for the same arguments, when a command or a brush is typed. Clicks with the brush do not ask again. If the plugin is busy at that moment, the arguments count as right for now, and what is wrong with them ends the edit. `pattern.fill` gets the same arguments with each section and keeps, if it likes, what it has made of them under `edit`.
 - **Called in the background, by several workers at once, in any order.** So the answer may depend only on the request. A plugin with `threading = "serialized"` works, one section after the other.
 - **Only the section itself can be seen.** A field `reach` for neighbours can come later; our `Reach` has a place for it.
 - **Never on a tick.** The mask that stops a view (`/tracemask`) is asked while the server waits, so it takes none of another plugin.
 - **Not what the settings forbid.** A block that patterns may not name stays as it is, as with `=`.
 - **Blocks only.** Contents of chests and biomes stay as the edit leaves them.
-- **A brush answers with a step,** not with blocks for each click, so everything else (size limits, protection, history, mask) is as for our own.
+- **A brush answers with a step,** not with blocks for each click, so everything else (size limits, protection, payment, history, masks, transforms) is as for our own. The step lies in the world of the click; who it is for and what holds for it are not for the plugin to say, so those fields of `edit.start` are a mistake here.
+- **A brush is asked once for each click,** never on a tick, and with `/visualize 2` once for each target. A player has at most one question for clicks and one for the preview open; another click meanwhile gets a line that the plugin is busy.
 
 **Faults:**
 
@@ -1140,7 +1142,9 @@ An extension `my-terrain:souledit`, version 1.0, with these functions, all open:
 | answers an error, or nonsense | the edit ends like one with a broken formula (2.7) and names the plugin |
 | is `Busy` | The section goes back into the queue and is tried again with the next tick, with what was answered for it already. The edit ends when neither the chunk nor any other one of the edit has got on for 5 seconds. |
 | is `Busy` in work that cannot begin again: searches (`//fill`, `//copy` with a mask), plantings such as `//forest`, brushes that compute their box as a whole, formulas with `gmegabuf` | `Ask::wait` decides: a worker waits up to 5 seconds. Where no job may wait, as in the WASM build, the edit ends at once. |
-| is gone | the edit ends; a brush with it says so at the next click |
+| is gone | the edit ends; a brush of it stays bound, says so at the next click, and works again once the plugin is back |
+| answers a brush with an error, nonsense or a step in another world | nothing changes, and the player reads why above the hotbar |
+| is slow with a brush | Only its own brushes wait: two tasks at most ask one plugin about clicks. No tick, no edit and no brush of ours or of another plugin does. |
 | is slow | A call cannot be broken off. A section that takes longer than 5 ms on average over 64 of them is one line in the log with the plugin's name (`Pace`). `//cancel` works between two sections. |
 
 **Limits of the server, to be known:**
@@ -1168,11 +1172,12 @@ flowchart LR
 
 | Part | Holds |
 |---|---|
-| `crates/souledit-api` | `edit`: requests, answers, `Edit`, `undo`, `redo`. `clipboard`: clipboards, with `put` and `read` in as many calls as it takes. `selection`: a player's selection, over the placeholder and the event of 7.4. `extension`: `Extension`, `Pattern`, `Mask` for plugins that add some. The test in `lib` writes `docs/api.md` |
+| `crates/souledit-api` | `edit`: requests, answers, `Edit`, `undo`, `redo`. `clipboard`: clipboards, with `put` and `read` in as many calls as it takes. `selection`: a player's selection, over the placeholder and the event of 7.4. `extension`: `Extension`, `Pattern`, `Mask`, `Brush` for plugins that add some. The test in `lib` writes `docs/api.md` |
 | `souledit-commands/src/foreign/` | without a server. `request`: from a request to the edit a command would give. `orders`: whose turn it is, what is known of each order. `replaying`: undo and redo. `plugin`: the UUID. `clipboards`: those of plugins, by name. `files`: loading and saving as work in steps |
 | `souledit-core` | `clipboard/making.rs`: `Making` puts a clipboard together, `Read` takes it apart. `op/given.rs`: the step `blocks` |
 | `souledit-core/src/foreign.rs` | `ForeignPattern`, `ForeignMask`: `Pattern` and `Mask` over a trait `Ask` with one call for each section |
-| `souledit/src/foreign/` | `mod`: the functions and when they are offered. `orders`: an order on its way to the engine and back. `clipboards`: what is answered at once, and letting go of those nobody uses. `words`: between the types of the interface and those of the commands. `extensions`: the patterns and masks of other plugins, and `Ask` through the server |
+| `souledit/src/foreign/` | `mod`: the functions and when they are offered. `orders`: an order on its way to the engine and back. `clipboards`: what is answered at once, and letting go of those nobody uses. `words`: between the types of the interface and those of the commands. `extensions`: the patterns, masks and brushes of other plugins, `Ask` through the server, and the questions about clicks |
+| `souledit-commands/src/brush/plugin.rs` | brushes of other plugins, without a server: binding them, `Question` for a click or its preview, and the edit out of the answer |
 
 The grammar of patterns and masks gets the names of others with the `Context` it is given anyway (`foreign::Others`). `Reach` says that another plugin is asked (`foreign`), and only then does the engine keep what it needs to put a section off (`foreign::Later`). For every other edit nothing changes.
 
@@ -1223,16 +1228,31 @@ sequenceDiagram
 | **`Asker`** | One for each time a plugin comes. If the plugin goes or is loaded anew, it answers `Gone`, so the edits that began with the old one end instead of mixing both. If SoulEdit itself stops, `Added::stop` makes all of them answer `Busy` and nobody wait, before `Orders::stop`. |
 | **Which call** | A worker takes the one that waits (`call_from_thread`): with the one that never waits, a serialized plugin turns away all workers but one, and an edit may starve beside others. `check` comes in the middle of a command and never waits. In the WASM build nothing waits, since the plugin itself would stand still. |
 | **`Context`** | `blocks::narrow` and `foreign::Around::context` set `foreign`, the only places that make a `Context` for texts. It is `None` as long as no plugin has added anything. |
-| **Lists** | `/patterns`, `/masks` and the suggestions go through `Names::all`. |
+| **Lists** | `/patterns`, `/masks`, the list of `/brush` and the suggestions go through `Names::all`. |
 
-**What SE6 has to connect.**
+**How a click with a brush of another plugin goes.**
 
-| Step | Rule |
+```mermaid
+sequenceDiagram
+    participant C as click, on the tick
+    participant A as Asker, in the background
+    participant P as the plugin
+    C->>C: brush, permission, size, pattern
+    C->>A: Outcome::Ask(Question)
+    A->>P: brush.use
+    P-->>A: a step
+    A->>C: Question::then, on a later tick of the player
+    C->>C: the step as an edit of the player
+```
+
+| Part | Rule |
 |---|---|
-| **`Adds`** | A field `brushes`, optional like the other two, so plugins built against 1.0 stay as they are. `Extension::brush` in `souledit-api`, and the function `brush.use` with a step of `edit.start` as its answer. |
-| **Names** | A third `Kind` in `souledit-core::foreign`, with `Offers::brushes`; `Names`, `check` and the short names then work as they are. |
-| **`/brush name …`** | A command that is not in the tree of commands: the group `/brush` asks `Names` once none of its own is meant. The binding keeps plugin, name and arguments, never the `Asker`, so that it survives a reload and a restart. |
-| **A click** | Comes on a tick, so it asks with the call that does not wait, and `Busy` is a line for the player. The step goes through `Around::edit` as if the player had given it, with the mask, size and limits of the brush. If the plugin is gone, the click says so. |
+| **Typing it** | The group `/brush` has a command without a name (SoulKit), which gets the lines that begin with none of ours. So ours are found first and know nothing of the others. |
+| **The binding** | Keeps `plugin:name` as the name of the brush, the only names with `:`, and the line as typed; the plugin's own size is written into it if none was typed, so that `/size` and the wheel find it. Never the `Asker`, so it survives a reload, a restart and a plugin that is gone. |
+| **Two halves** | `brush::stroke` runs as for ours up to the plugin's part, which asks (`Stroked::asks`). When the answer is there, `Click::go_on` runs the same function again with it. So masks, transforms, limits, history, protection and payment have one place in the code for all brushes. |
+| **The answer** | Is read with the rights of the player: a block they may not place stays as it is, `#clipboard` can be one of the plugin. The seed is that of the question. |
+| **Whoever has gone elsewhere** | A player in another world by then gets nothing. |
+| **Which call** | The native build takes `call_from_thread` in a task of its own, never `call_later`: that runs on the owner the plugin has named, by default the global tick. The WASM build has no threads and takes `call_later`. `Extension` of `souledit-api` names the background. A plugin in Java runs its functions on the main thread of its layer unless it says otherwise. |
 
 ### 13.6 Work packages
 
@@ -1251,7 +1271,7 @@ flowchart LR
 | **SE3**, built | the crate; `text.check`, `edit.*`, the event, settings `[api]`; the example `examples/arena` | from beta.39 on |
 | **SE4**, built | `clipboard.*`, `paste`, `blocks` | from beta.39 on |
 | **SE5**, built | the extension for patterns and masks; `/patterns`, `/masks` and suggestions | from beta.39 on |
-| **SE6** | brushes | from beta.39 on |
+| **SE6**, built | brushes: `brush.use`, `/brush name`, the preview | from beta.39 on |
 
 **Test cases**
 

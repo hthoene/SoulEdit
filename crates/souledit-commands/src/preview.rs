@@ -7,8 +7,8 @@ use std::sync::Arc;
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use soulkit::command::caller::View;
 
-use crate::brush;
 use crate::brush::rehearsing::{Aimed, Planned};
+use crate::brush::{self, Question};
 use crate::click::hand_with;
 use crate::run::prepare;
 use crate::session::{Preview, Sender, shows_preview};
@@ -66,6 +66,8 @@ pub enum Next {
     Nothing,
     /// This block.
     Target(BlockPos),
+    /// What a plugin says, or this block until it does.
+    Ask(Box<Question<Option<NewEdit>>>, BlockPos),
     /// What this edit changes, or this block if nobody can say.
     Edit(Box<NewEdit>, BlockPos),
 }
@@ -110,6 +112,7 @@ impl Watch {
         match planned {
             Planned::Nothing => Next::Nothing,
             Planned::Target(at) => Next::Target(at),
+            Planned::Ask(question, at) => Next::Ask(question, at),
             Planned::Edit(edit, at) => Next::Edit(edit, at),
         }
     }
@@ -148,7 +151,7 @@ fn plan(
     let Some(mut binding) = binding else {
         return nothing;
     };
-    let Some(brush) = brush::named(&binding.brush) else {
+    let Some(brush) = brush::find(&binding.brush, state) else {
         return nothing;
     };
     if binding.preview == Preview::Blocks {

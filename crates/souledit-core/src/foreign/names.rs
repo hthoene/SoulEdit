@@ -1,19 +1,19 @@
-//! The names of patterns and masks that other plugins have added.
+//! The names of patterns, masks and brushes that other plugins have added.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{Ask, Fault, Kind, NoAnswer, Wrong};
 use crate::{mask, pattern};
 
-/// The most patterns and masks of one plugin.
+/// The most patterns, masks and brushes of one plugin.
 pub const MAX_OFFERS: usize = 256;
 /// The most characters of a name.
 pub const MAX_NAME: usize = 64;
 /// So many different arguments of a name are remembered as right.
 const MAX_ACCEPTED: usize = 64;
 
-/// A pattern or mask as its plugin describes it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// A pattern, mask or brush as its plugin describes it.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Offer {
     /// Its name without `#`: small letters, digits, `_` and `-`.
     pub name: String,
@@ -21,15 +21,21 @@ pub struct Offer {
     pub usage: String,
     /// What it does, in one sentence.
     pub help: String,
+    /// Whether a brush needs a pattern.
+    pub takes_pattern: bool,
+    /// The size of a brush when none is typed.
+    pub size: f64,
 }
 
 /// All that one plugin offers.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Offers {
     /// Its patterns.
     pub patterns: Vec<Offer>,
     /// Its masks.
     pub masks: Vec<Offer>,
+    /// Its brushes.
+    pub brushes: Vec<Offer>,
 }
 
 /// An offer that is not taken, for the log.
@@ -42,11 +48,11 @@ pub enum Refused {
 }
 
 /// What other plugins have added. The first one to offer a name has it as `#name`, unless it is
-/// one of ours; each has it as `#plugin:name` as well.
+/// one of ours; each has it as `#plugin:name` as well. Brushes are typed without `#`.
 #[derive(Clone, Debug, Default)]
 pub struct Names(Vec<Arc<Entry>>);
 
-/// A pattern or mask of another plugin.
+/// A pattern, mask or brush of another plugin.
 #[derive(Debug)]
 pub struct Entry {
     plugin: Arc<str>,
@@ -68,9 +74,14 @@ impl Names {
     pub fn add(&mut self, plugin: &str, ask: &Arc<dyn Ask>, offers: Offers) -> Vec<Refused> {
         self.remove(plugin);
         let plugin: Arc<str> = plugin.into();
-        let Offers { patterns, masks } = offers;
-        let patterns = patterns.into_iter().map(|offer| (Kind::Pattern, offer));
-        let all = patterns.chain(masks.into_iter().map(|offer| (Kind::Mask, offer)));
+        let all = [
+            (Kind::Pattern, offers.patterns),
+            (Kind::Mask, offers.masks),
+            (Kind::Brush, offers.brushes),
+        ];
+        let all = all
+            .into_iter()
+            .flat_map(|(kind, offers)| offers.into_iter().map(move |offer| (kind, offer)));
         let (mut taken, mut too_many) = (Vec::new(), 0);
         let mut refused = Vec::new();
         for (kind, offer) in all {
@@ -127,10 +138,11 @@ impl Names {
             let name = &entry.offer.name;
             let first = self.find(kind, name);
             let is_first = first.is_some_and(|first| Arc::ptr_eq(first, entry));
+            let sign = if kind == Kind::Brush { "" } else { "#" };
             let shown = if is_first && !is_ours(kind, name) {
-                format!("#{name}")
+                format!("{sign}{name}")
             } else {
-                format!("#{}:{name}", entry.plugin)
+                format!("{sign}{}:{name}", entry.plugin)
             };
             (shown, &**entry)
         })
@@ -139,6 +151,14 @@ impl Names {
     /// Whether a plugin has added something, even if it is gone.
     pub(crate) fn knows(&self, plugin: &str) -> bool {
         self.0.iter().any(|entry| &*entry.plugin == plugin)
+    }
+
+    /// The one that is typed as `name` or `plugin:name`, perhaps one whose plugin is gone.
+    pub fn typed(&self, kind: Kind, name: &str) -> Option<&Arc<Entry>> {
+        match name.split_once(':') {
+            Some((plugin, name)) => self.find_of(kind, plugin, name),
+            None => self.find(kind, name),
+        }
     }
 
     /// The first one of this name, mostly one whose plugin is there.
@@ -163,7 +183,7 @@ impl Entry {
         &self.plugin
     }
 
-    /// Its name without `#`.
+    /// Its name without `#` and without that of its plugin.
     pub fn name(&self) -> &str {
         &self.offer.name
     }
@@ -178,6 +198,16 @@ impl Entry {
         &self.offer.help
     }
 
+    /// Whether a brush needs a pattern.
+    pub const fn takes_pattern(&self) -> bool {
+        self.offer.takes_pattern
+    }
+
+    /// The size of a brush when none is typed.
+    pub const fn size(&self) -> f64 {
+        self.offer.size
+    }
+
     fn is(&self, kind: Kind, plugin: &str, name: &str) -> bool {
         self.kind == kind && &*self.plugin == plugin && self.offer.name == name
     }
@@ -186,7 +216,13 @@ impl Entry {
         self.ask.as_deref()
     }
 
-    pub(super) fn fault(&self, what: Wrong) -> Fault {
+    /// Fails if its plugin is gone.
+    pub fn is_there(&self) -> Result<(), Fault> {
+        self.ask().map(drop).ok_or_else(|| self.fault(Wrong::Gone))
+    }
+
+    /// What its plugin did wrong.
+    pub fn fault(&self, what: Wrong) -> Fault {
         Fault {
             plugin: self.plugin.to_string(),
             what,
@@ -194,7 +230,7 @@ impl Entry {
     }
 
     /// Asks the plugin whether it can read these arguments, unless it has said so before.
-    pub(super) fn check(&self, arguments: &[String]) -> Result<(), Fault> {
+    pub fn check(&self, arguments: &[String]) -> Result<(), Fault> {
         let ask = self.ask().ok_or_else(|| self.fault(Wrong::Gone))?;
         let accepted = || self.accepted.lock().unwrap_or_else(PoisonError::into_inner);
         if accepted().iter().any(|known| known == arguments) {
@@ -233,5 +269,7 @@ fn is_ours(kind: Kind, name: &str) -> bool {
             let mut all = mask::named::ALL.iter();
             all.any(|named| named.names.iter().any(is_it))
         }
+        // Whoever has the commands knows.
+        Kind::Brush => false,
     }
 }

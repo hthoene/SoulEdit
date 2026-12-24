@@ -1,7 +1,7 @@
-//! Patterns and masks of other plugins. Whoever can call these plugins implements [`Ask`]; here is
-//! the rest: their names, what they are asked and what a wrong answer does.
+//! Patterns, masks and brushes of other plugins. Whoever can call these plugins implements [`Ask`];
+//! here is the rest: their names, what they are asked and what a wrong answer does.
 //!
-//! They are asked section by section, by several workers at once and in any order. Nothing they
+//! Patterns and masks are asked section by section, by several workers at once and in any order. Nothing they
 //! answer reaches the world before it is checked.
 
 mod ask;
@@ -40,6 +40,8 @@ pub enum Kind {
     Pattern,
     /// Which blocks it may change.
     Mask,
+    /// What a click does. Whoever has the clicks asks for it; only the names are kept here.
+    Brush,
 }
 
 /// What an edit knows of other plugins.

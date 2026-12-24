@@ -58,6 +58,7 @@ mod tool;
 mod utility;
 pub mod web;
 
+pub use brush::{Drawn, Question, Reply, Then, Used, list_group};
 pub use click::{Click, Taker, click, is_off_hand_brush, scroll, taker};
 pub use host::{
     Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Hand, Host, Job, Look, Move,

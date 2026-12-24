@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use soulshale_protocol::client::{ClientError, TestClient};
 use soulshale_protocol::packets::handshake::Intent;
-use soulshale_protocol::packets::play::clientbound::CustomPayload;
+use soulshale_protocol::packets::play::clientbound::{CustomPayload, SetActionBarText};
 use soulshale_protocol::packets::play::serverbound::{self as to, DigAction, Hand, MoveFlags};
 use soulshale_protocol::sets::ClientboundPlay as From;
 use soulshale_protocol::types::{BlockPos, Identifier, RawBytes};
@@ -162,12 +162,21 @@ impl Player {
     fn hear(&mut self, packet: &[u8]) -> std::result::Result<(), ClientError> {
         // Not among the packets the client knows by itself.
         let mut reader = Reader::new(packet);
-        if reader.varint().is_ok_and(|id| id == CustomPayload::ID)
-            && let Ok(message) = CustomPayload::decode(&mut reader)
-        {
-            let text = String::from_utf8_lossy(&message.data.0);
-            say(&format!("message {} {text}", message.channel));
-            return Ok(());
+        match reader.varint() {
+            Ok(CustomPayload::ID) => {
+                if let Ok(message) = CustomPayload::decode(&mut reader) {
+                    let text = String::from_utf8_lossy(&message.data.0);
+                    say(&format!("message {} {text}", message.channel));
+                    return Ok(());
+                }
+            }
+            Ok(SetActionBarText::ID) => {
+                if let Ok(message) = SetActionBarText::decode(&mut reader) {
+                    say(&format!("bar {}", message.text.plain()));
+                    return Ok(());
+                }
+            }
+            _ => {}
         }
         match From::decode(packet) {
             // The server sends the next chunks only after this answer.

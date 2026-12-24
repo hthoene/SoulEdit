@@ -122,6 +122,7 @@
   "souledit.brush.paint.help": "Binds a brush that sets blocks or lets trees grow where blocks touch air.",
   "souledit.brush.points.forgotten": "The brush has forgotten its points.",
   "souledit.brush.points.too-few": "A curve needs at least two points.",
+  "souledit.brush.plugin.help": "Binds a brush that another plugin adds, by its name or as plugin:name.",
   "souledit.brush.populateschematic.empty": "There are no schematics in %s.",
   "souledit.brush.populateschematic.flag-r": "Turns each one at random.",
   "souledit.brush.populateschematic.help": "Binds a brush that puts schematics on random places of the surface.",

@@ -30,7 +30,7 @@ pub use clipboards::{Clipboards, FromFile, Pick, Shelved, Stamp};
 pub use presets::SharedPresets;
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
-pub use store::{History, Ledger, Saving, Sessions, Slot, name_of, read_uuid, uuid};
+pub use store::{AsksPlugin, History, Ledger, Saving, Sessions, Slot, name_of, read_uuid, uuid};
 
 /// The state of one player or the console. A new part is a field here; what shall outlive the
 /// server is saved by itself, the rest gets `#[serde(skip)]`.

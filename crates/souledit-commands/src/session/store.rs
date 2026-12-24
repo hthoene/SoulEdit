@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 use std::{fs, io};
@@ -111,8 +111,20 @@ pub struct Slot {
     clicked: AtomicU64,
     /// The blocks that the last edit has changed.
     changed: AtomicU64,
+    /// Whether another plugin is asked what a click does.
+    asks_plugin: Arc<AtomicBool>,
     /// How large the selection is, if a placeholder has asked for it.
     measured: Mutex<Option<Measured>>,
+}
+
+/// As long as this is there, the plugin has not answered.
+#[derive(Debug)]
+pub struct AsksPlugin(Arc<AtomicBool>);
+
+impl Drop for AsksPlugin {
+    fn drop(&mut self) {
+        self.0.store(false, Relaxed);
+    }
 }
 
 #[derive(Debug)]
@@ -156,6 +168,7 @@ impl Slot {
             history: OnceLock::new(),
             clicked: AtomicU64::new(0),
             changed: AtomicU64::new(0),
+            asks_plugin: Arc::default(),
             measured: Mutex::default(),
         })
     }
@@ -173,6 +186,12 @@ impl Slot {
     /// Whether the session can be used: its file has been read.
     pub fn is_ready(&self) -> bool {
         self.state().file != FileState::Unread
+    }
+
+    /// Notes that another plugin is asked what a click does; `None` if one is already.
+    pub fn ask_plugin(&self) -> Option<AsksPlugin> {
+        let was = self.asks_plugin.swap(true, Relaxed);
+        (!was).then(|| AsksPlugin(Arc::clone(&self.asks_plugin)))
     }
 
     /// Copies something out. Must not call into the server.

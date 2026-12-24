@@ -18,6 +18,7 @@ use soulkit::message::Message;
 use soulkit::report::{AboutServer, Troubles};
 use soulkit::selection::Selection;
 
+use crate::brush::Question;
 use crate::edit::finished;
 use crate::global_mask::KeptOut;
 use crate::mobs::MobKinds;
@@ -298,6 +299,8 @@ pub enum Outcome {
     Move(Move),
     /// Run commands as the sender, who needs the permission for each.
     Commands(Vec<CommandsAt>),
+    /// Ask another plugin what a click with its brush does, off the tick, and go on then.
+    Ask(Question<Self>),
 }
 
 /// Commands to run at a place.
@@ -517,6 +520,7 @@ impl std::fmt::Debug for Outcome {
             Self::Give { item, .. } => f.debug_tuple("Give").field(item).finish(),
             Self::Move(there) => there.fmt(f),
             Self::Commands(all) => f.debug_tuple("Commands").field(all).finish(),
+            Self::Ask(question) => question.fmt(f),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
             Self::Replay(replay) => f.debug_tuple("Replay").field(replay).finish(),
             Self::DeleteChunks(chunks) => f.debug_tuple("DeleteChunks").field(chunks).finish(),

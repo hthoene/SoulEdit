@@ -112,7 +112,7 @@ pub fn change_argument(
 ) -> Answer {
     change(call, hand, done, |binding| {
         let missing = || Message::new(missing).arg(binding.brush.clone());
-        let brush = super::named(&binding.brush).ok_or_else(missing)?;
+        let brush = super::find(&binding.brush, call.state).ok_or_else(missing)?;
         let params = brush.command.params;
         let changed = command::args::with_value(params, &binding.line, (name, value), call.host);
         binding.line = changed.ok_or_else(missing)?;
@@ -143,7 +143,7 @@ pub fn change_argument(
 pub fn argument(call: &Call<'_>, binding: &Binding, name: &str) -> Option<String> {
     /// What no argument contains.
     const MARK: &str = "\u{1}";
-    let params = super::named(&binding.brush)?.command.params;
+    let params = super::find(&binding.brush, call.state)?.command.params;
     let line = binding.line.as_str();
     let marked = command::args::with_value(params, line, (name, MARK), call.host)?;
     let (before, behind) = marked.split_once(MARK)?;

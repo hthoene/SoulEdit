@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use souledit_core::clipboard::{Clipboard, Content, Copy, Filter, HeldClipboard};
 use souledit_core::common::context::{Context, Held, NoBlock};
-use souledit_core::common::pos::BlockPos;
+use souledit_core::common::pos::{BlockBox, BlockPos, SectionPos};
+use souledit_core::common::section::Section;
 use souledit_core::common::shape::Shape;
 use souledit_core::common::slant::Pose;
-use souledit_core::common::state::{Axis, Turn};
+use souledit_core::common::state::{Axis, StateTable, Turn};
 use souledit_core::common::tables::Tables;
 use souledit_core::engine::{Recorder, Urgency};
 use souledit_core::history::{self, EditInfo, HistoryError, KeepLimits, Paid};
@@ -20,6 +21,7 @@ use souledit_core::pattern::{self, Pattern};
 use soulkit::message::Message;
 use soulkit::selection::Area;
 
+use super::clipboards::blocks_of;
 use super::{About, Clipboards, Found, Placed, Plugin};
 use crate::clipboard::pasting::{Parts, paste_into};
 use crate::clipboard::{air, refused};
@@ -451,20 +453,8 @@ impl Around<'_> {
     }
 
     fn paste(&self, plugin: &Plugin, order: Pasting, most: u64) -> Result<Change, Refused> {
-        if !is_near(order.at) {
-            return Err(Refused::Wrong("at", "it is too far away".to_owned()));
-        }
-        if !order.turn.is_finite() {
-            return Err(Refused::Wrong("turn", "it is no angle".to_owned()));
-        }
         let held = (self.clipboards).held(plugin, &order.clipboard, self.now_ms)?;
-        let flip = order.flip.map_or(Turn::IDENTITY, Turn::mirror);
-        let held = held.turned(flip).turned(Pose::around(Axis::Y, order.turn));
-        let count = held.clipboard.content().map_or(0, Content::entity_count);
-        if order.entities && count > most {
-            let what = format!("{count} entities are more than the {most} an edit may create");
-            return Err(Refused::Limit(what, Some(most)));
-        }
+        let held = turned(&order, &held, most)?;
         let covered: Arc<dyn Shape> = Arc::new(held.bounds_at(order.at));
         let context = self.context(&order.world, Arc::clone(&covered), Some(&held));
         let region = self.inside(order.world, covered)?;
@@ -481,27 +471,7 @@ impl Around<'_> {
     }
 
     fn blocks(&self, world: String, sections: Vec<Placed>) -> Result<Change, Refused> {
-        let wrong = |what: &str| Refused::Wrong("sections", what.to_owned());
-        let sections = self.sections(sections)?;
-        if !sections.iter().all(|(at, _)| {
-            is_near(BlockPos::new(
-                at.x.saturating_mul(16),
-                at.y.saturating_mul(16),
-                at.z.saturating_mul(16),
-            ))
-        }) {
-            return Err(wrong("one is too far away"));
-        }
-        let mut places = HashSet::new();
-        if !sections
-            .iter()
-            .all(|&(at, _)| places.insert((at.x, at.y, at.z)))
-        {
-            return Err(wrong("one is there twice"));
-        }
-        let boxes = sections.iter().map(|(at, _)| at.bounds());
-        let all = boxes.reduce(|all, one| all.union(&one));
-        let all = all.ok_or_else(|| wrong("there is none"))?;
+        let (all, sections) = read_sections(sections, &self.tables.states)?;
         let region = self.inside(world, Arc::new(all))?;
         let given = Given::new(sections, region.shape.bounds());
         Ok((region, Operation::Block(Box::new(given)), None))
@@ -607,13 +577,63 @@ fn new_edit(
     }
 }
 
+/// The clipboard of an order as it lies in the world, with at most so many entities.
+pub(crate) fn turned(
+    order: &Pasting,
+    held: &HeldClipboard,
+    most: u64,
+) -> Result<HeldClipboard, Refused> {
+    if !is_near(order.at) {
+        return Err(Refused::Wrong("at", "it is too far away".to_owned()));
+    }
+    if !order.turn.is_finite() {
+        return Err(Refused::Wrong("turn", "it is no angle".to_owned()));
+    }
+    let count = held.clipboard.content().map_or(0, Content::entity_count);
+    if order.entities && count > most {
+        let what = format!("{count} entities are more than the {most} an edit may create");
+        return Err(Refused::Limit(what, Some(most)));
+    }
+    let flip = order.flip.map_or(Turn::IDENTITY, Turn::mirror);
+    Ok(held.turned(flip).turned(Pose::around(Axis::Y, order.turn)))
+}
+
+/// The sections of an order with their blocks, and the box around them.
+pub(crate) fn read_sections(
+    sections: Vec<Placed>,
+    states: &StateTable,
+) -> Result<(BlockBox, Vec<(SectionPos, Section)>), Refused> {
+    let wrong = |what: &str| Refused::Wrong("sections", what.to_owned());
+    let sections = blocks_of(sections, states)?;
+    if !sections.iter().all(|(at, _)| {
+        is_near(BlockPos::new(
+            at.x.saturating_mul(16),
+            at.y.saturating_mul(16),
+            at.z.saturating_mul(16),
+        ))
+    }) {
+        return Err(wrong("one is too far away"));
+    }
+    let mut places = HashSet::new();
+    if !sections
+        .iter()
+        .all(|&(at, _)| places.insert((at.x, at.y, at.z)))
+    {
+        return Err(wrong("one is there twice"));
+    }
+    let boxes = sections.iter().map(|(at, _)| at.bounds());
+    let all = boxes.reduce(|all, one| all.union(&one));
+    let all = all.ok_or_else(|| wrong("there is none"))?;
+    Ok((all, sections))
+}
+
 /// Whether a place is within the reach of worlds, so that nobody has to fear for their numbers.
 pub(super) fn is_near(BlockPos { x, y, z }: BlockPos) -> bool {
     [x, y, z].iter().all(|n| n.unsigned_abs() <= 30_000_000)
 }
 
 /// The blocks of an area.
-fn shape_of(world: &str, area: Area) -> Result<Arc<dyn Shape>, Refused> {
+pub(crate) fn shape_of(world: &str, area: Area) -> Result<Arc<dyn Shape>, Refused> {
     let mut selections = Selections::default();
     select(&mut selections, world, area);
     selections.shape(world).map_err(Refused::BadArea)

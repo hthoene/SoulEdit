@@ -19,17 +19,19 @@
 //! | `list`, `forget <name>` | tells of all clipboards, lets go of one |
 //! | `blocks <block>` | fills `section=0,5,0` with a block |
 //!
-//! It also adds patterns and masks to those of SoulEdit, such as `//set #checker[stone][dirt]`: see
-//! `patterns`.
+//! It also adds patterns, masks and brushes to those of SoulEdit, such as
+//! `//set #checker[stone][dirt]` and `/brush tower stone`: see `patterns` and `brushes`.
 
 #![deny(unsafe_code)]
 
+mod brushes;
 mod clipboards;
 mod patterns;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use souledit_api::extension::Extension;
 use souledit_api::{
     Axis, CANCEL, CHECK, Done, EDITS, Edit, Fault, GET, Outcome, SOULEDIT, Shape, Text, TextKind,
     Which, Whose, redo, select, selection, undo,
@@ -306,7 +308,9 @@ impl Plugin for ArenaPlugin {
     fn load(load: &mut Load<Self>) -> Result<Self> {
         Kit::<Arena>::new("arena", COMMANDS, |_| ()).load(load)?;
         EDITS.listen(load)?;
-        patterns::all().register(load, "arena")?;
+        let brushes = brushes::all().into_iter();
+        let all = brushes.fold(patterns::all(), Extension::brush);
+        all.register(load, "arena")?;
         Ok(Self)
     }
 }

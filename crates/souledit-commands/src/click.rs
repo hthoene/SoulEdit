@@ -117,7 +117,7 @@ pub fn is_off_hand_brush(
         && session.with(|session| {
             let binding = session.bindings.get(item);
             // The off hand only has right clicks.
-            binding.is_some_and(|binding| brush::named(&binding.brush).is_some())
+            binding.is_some_and(|binding| brush::find(&binding.brush, state).is_some())
         })
         && !main.is_some_and(|main| has_own_click(main, sender, state, host))
 }
@@ -187,7 +187,7 @@ fn use_bound(
         return Outcome::nothing();
     }
     let is_left = click.is_left && !grip.is_secondary;
-    let brush = brush::named(&binding.brush).map(Bound::Brush);
+    let brush = brush::find(&binding.brush, state).map(Bound::Brush);
     let Some(bound) = brush.or_else(|| tool::named(&binding.brush).map(Bound::Tool)) else {
         return hint(Message::new("brush.gone").arg(binding.brush.clone()));
     };
@@ -262,7 +262,7 @@ fn hint(what: Message) -> Outcome {
 }
 
 /// Tells what went wrong with a click where it does not fill the chat.
-fn above_the_hotbar(answer: Answer) -> Outcome {
+pub(crate) fn above_the_hotbar(answer: Answer) -> Outcome {
     match answer {
         Ok(outcome) => outcome,
         Err(Failure::Wrong(command::Failure::Typed(fault))) => hint(fault.what),

@@ -11,6 +11,7 @@ use soulkit::command::spec::SenderKind;
 use soulkit::command::{self, Caller, Sender};
 use soulkit::message::{Click, Message, Tone};
 
+use crate::brush::Drawn;
 use crate::clipboard::first;
 use crate::limits::{Limit, Limits};
 use crate::session::{Clipboards, Slot, Waiting};
@@ -48,6 +49,8 @@ pub struct Call<'a> {
     bound: RefCell<Option<Clipboards>>,
     /// The builds from web addresses that are still to be fetched for its edit.
     pub(crate) missing: RefCell<Vec<Arc<NamedBuilds>>>,
+    /// What another plugin has answered for this click with its brush.
+    drawn: RefCell<Option<Drawn>>,
 }
 
 impl std::fmt::Debug for Call<'_> {
@@ -86,6 +89,7 @@ impl<'a> Call<'a> {
             clicked: Cell::new(None),
             bound: RefCell::default(),
             missing: RefCell::default(),
+            drawn: RefCell::default(),
         })
     }
 
@@ -145,7 +149,7 @@ impl<'a> Call<'a> {
         Ok(())
     }
 
-    fn held_block(&self, held: Held) -> Result<BlockContent, NoBlock> {
+    pub(crate) fn held_block(&self, held: Held) -> Result<BlockContent, NoBlock> {
         match held {
             Held::Hand => self.host.item_block(Hand::Main.slot()),
             Held::OffHand => self.host.item_block(Hand::Off.slot()),
@@ -251,6 +255,16 @@ impl<'a> Call<'a> {
     pub(crate) fn clipboards(&self) -> Option<Clipboards> {
         let bound = self.bound.borrow().clone();
         bound.or_else(|| self.session.with(|session| session.clipboards().cloned()))
+    }
+
+    /// Notes what a plugin has answered for this click.
+    pub(crate) fn draws(&self, drawn: Drawn) {
+        self.drawn.replace(Some(drawn));
+    }
+
+    /// Takes it, if there is an answer.
+    pub(crate) fn drawn(&self) -> Option<Drawn> {
+        self.drawn.take()
     }
 
     /// That block.

@@ -9,7 +9,7 @@ use crate::{Command, Hand, SoulEdit};
 arguments! {
     struct Input for SoulEdit {
         off_hand: bool = Switch('h'),
-        brush: Option<Typed> = Optional(BrushLine),
+        brush: Option<Typed> = Optional(BrushLine { with_ours: true }),
     }
 }
 

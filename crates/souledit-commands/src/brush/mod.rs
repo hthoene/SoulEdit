@@ -7,6 +7,8 @@ mod heights;
 pub mod held;
 pub mod image;
 mod loading;
+#[cfg(test)]
+mod plugin_tests;
 mod points;
 mod preset;
 #[cfg(test)]
@@ -24,6 +26,7 @@ mod terrain_tests;
 #[cfg(test)]
 mod tests;
 
+pub use plugin::{Drawn, Question, Reply, Then, Used, list_group};
 pub use preset::GLOBAL as GLOBAL_PRESETS;
 pub use shape::whole;
 
@@ -56,7 +59,7 @@ use crate::run::context_of;
 use crate::session::{Aim, Binding, Clipboards, Grip, Loaded, Points};
 use crate::{
     Answer, Call, Command, CommandsAt, Failure, Group, Hand, Host, NewEdit, Outcome, Param, Reader,
-    SoulEdit, Tell,
+    SoulEdit, State, Tell,
 };
 
 /// `/brush …`
@@ -114,6 +117,8 @@ struct Stroked {
     tell: Option<Tell>,
     /// Commands to run in place of an edit.
     commands: Vec<CommandsAt>,
+    /// What another plugin has to say first.
+    asks: Option<Used>,
 }
 
 impl From<(Region, Operation)> for Stroked {
@@ -200,6 +205,10 @@ struct Target<'a> {
     loaded: Option<&'a Loaded>,
     /// The side that was hit.
     side: Direction,
+    /// The name in the binding.
+    name: &'a str,
+    /// Whether it is only made out whether the brush works.
+    is_trial: bool,
     /// Which brush it is; `None` when it is not used by a click.
     grip: Option<&'a Grip>,
     /// Which blocks it may change, if it was told. Holds for its edit in any case.
@@ -263,7 +272,7 @@ brushes! {
     flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
     smooth, snow, snowsmooth, sphere, spline, splatter, stencil, surface, surfacespline, sweep;
     mask, material, primary, range, scroll, secondary, size, smask, target, targetoffset, tracemask, transform, visualize;
-    deletebrush, listbrush, loadbrush, none, savebrush
+    deletebrush, listbrush, loadbrush, none, plugin, savebrush
 }
 
 /// The command that binds a brush.
@@ -280,21 +289,31 @@ const fn binds(
         .player()
 }
 
-/// The brush with this first name.
+/// The brush of a binding: one of ours, or that of another plugin, which has `:` in its name.
+pub fn find(name: &str, state: &State) -> Option<&'static Brush> {
+    named(name).or_else(|| plugin::bound(name, state))
+}
+
+/// Our brush with this first name.
 pub fn named(name: &str) -> Option<&'static Brush> {
     let mut brushes = BRUSHES.iter().copied();
     brushes.find(|brush| brush.command.names.first() == Some(&name))
 }
 
 fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
-    bind_to(call, Hand::Main, None)
-}
-
-/// Binds the brush of a command to the item in a hand: to both buttons, or to the right (`false`)
-/// or left one (`true`), which leaves the brush of the other one.
-fn bind_to(call: &Call<'_>, hand: Hand, side: Option<bool>) -> Answer {
     let name = call.command.names.first().copied().unwrap_or_default();
     let brush = named(name).ok_or_else(|| Message::new("brush.gone").arg(name))?;
+    bind_to(call, (brush, name), Hand::Main, None)
+}
+
+/// Binds a brush with the line of a command to the item in a hand: to both buttons, or to the right (`false`)
+/// or left one (`true`), which leaves the brush of the other one.
+fn bind_to(
+    call: &Call<'_>,
+    (brush, name): (&Brush, &str),
+    hand: Hand,
+    side: Option<bool>,
+) -> Answer {
     let item = held::free(call, hand)?;
     let mut new = binding(call, name)?;
     if brush.uses_clipboard {
@@ -308,15 +327,16 @@ fn bind_to(call: &Call<'_>, hand: Hand, side: Option<bool>) -> Answer {
     if !builds.is_empty() {
         new.loaded = Some(Loaded::Pending(Arc::clone(&mark)));
     }
+    plugin::with_size(call, brush, &mut new);
     let before = call
         .session
         .with(|session| session.bindings.get(&item).cloned());
     let (binding, text) = match side {
         None => (new, "brush.bound"),
         Some(is_secondary) => {
-            let known = before
-                .clone()
-                .filter(|before| before.brush.is_empty() || named(&before.brush).is_some());
+            let known = before.clone().filter(|before| {
+                before.brush.is_empty() || find(&before.brush, call.state).is_some()
+            });
             let mut both = known.unwrap_or_default();
             let other = both.side(!is_secondary);
             let is_shared = both.secondary.is_some() || is_secondary;
@@ -413,7 +433,7 @@ fn names_buffer(text: &str) -> bool {
 
 /// Finds out whether a brush works: does everything a click does but the edit.
 fn try_out(call: &Call<'_>, binding: &Binding) -> Result<(), Failure> {
-    let brush = named(&binding.brush);
+    let brush = find(&binding.brush, call.state);
     let brush = brush.ok_or_else(|| Message::new("brush.gone").arg(binding.brush.clone()))?;
     let context = before_click(call.context()?);
     let (Some(mut at), Some(world)) = (call.host.position(), call.host.world()) else {
@@ -436,7 +456,7 @@ fn try_out(call: &Call<'_>, binding: &Binding) -> Result<(), Failure> {
 /// What a click with a brush does. `is_left`: with the other button than usual.
 pub fn stroke(
     call: &Call<'_>,
-    (brush, is_left): (&Brush, bool),
+    (brush, is_left): (&'static Brush, bool),
     binding: &Binding,
     grip: &Grip,
 ) -> Result<Outcome, Failure> {
@@ -485,7 +505,10 @@ pub fn stroke(
     let place = (sight, world.clone());
     call.clicks(sight.at);
     let own = (binding, Purpose::Click(grip));
-    let stroked = paint(call, (brush, stroke), own, place, context)?;
+    let mut stroked = paint(call, (brush, stroke), own, place, context)?;
+    if let Some(used) = stroked.asks.take() {
+        return plugin::ask(call, (brush, used), (binding, grip), sight);
+    }
     let builds = call.take_missing();
     if !builds.is_empty() {
         // After a restart.
@@ -500,11 +523,16 @@ pub fn stroke(
     if brush.uses_points && stroked.reads.is_none() {
         let points = Points {
             world,
-            at: stroked.points,
+            at: std::mem::take(&mut stroked.points),
             outlines: Vec::new(),
         };
         points::remember(call, grip, points);
     }
+    finish(call, stroked)
+}
+
+/// What becomes of a click whose brush has said what to do.
+fn finish(call: &Call<'_>, stroked: Stroked) -> Result<Outcome, Failure> {
     if !stroked.commands.is_empty() {
         return Ok(Outcome::Commands(stroked.commands));
     }
@@ -701,6 +729,8 @@ fn paint(
         outlines,
         loaded: binding.loaded.as_ref(),
         side: side_of(sight),
+        name: &binding.brush,
+        is_trial: matches!(purpose, Purpose::Trying),
         grip: match purpose {
             Purpose::Click(grip) => Some(grip),
             Purpose::Trying | Purpose::Rehearsal => None,
