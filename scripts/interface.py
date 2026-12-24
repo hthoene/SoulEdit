@@ -142,7 +142,7 @@ class Trial(Server):
                 sys.exit(f"{file} has no line {old}")
             api = api.replace(old, new, 1)
         file.write_text(f"{before}\n[{part}]\n{api}")
-        self.try_it("settings are read again", "souledit reload", "(?i)up to date|settings|read")
+        self.try_it("settings are read again", "souledit reload", "Settings and texts are|config\\.toml")
 
 
 def trial(server, tester):
@@ -392,12 +392,19 @@ def patterns(server):
     if any("did not end in time" in line for line in server.lines[start:]):
         failed.append("an edit did not end in time")
     server.turn("souledit", True)
+    for _ in range(40):
+        # What the console has done is read in the background.
+        begin = len(server.lines)
+        server.say("//size")
+        time.sleep(0.25)
+        if not any("still being loaded" in line for line in server.lines[begin:]):
+            break
     select(255)
     edits("the undo after that", "//undo", "changed|undone|taken back|nothing to undo")
     are("after SoulEdit", ((0, 64, 0), "air"), ((63, 255, 63), "air"), ((32, 160, 32), "air"))
     if server.pair.startswith("wasm"):
         # A WASM plugin cannot call others while it is being switched on.
-        try_it("it looks again", "souledit reload", "(?i)up to date|settings|read")
+        try_it("it looks again", "souledit reload", "Settings and texts are|config\\.toml")
         time.sleep(1)
     select(127)
     edits("it is found again", "//set #checker[stone][dirt]", everything)
