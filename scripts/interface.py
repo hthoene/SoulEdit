@@ -186,6 +186,7 @@ def trial(server, tester):
         does("and taken back", "undo", f"undo done, {ended[1]} changed")
 
     player(server, tester)
+    brushes(server, tester)
     reloads(server)
     operator(server)
     if server.has_java:
@@ -480,6 +481,166 @@ def player(server, tester):
     start, long = server.order("who leaves during the edit", "fill 50%stone,50%dirt high=100 player=Builder")
     builder.leave()
     server.ends("goes on without them", (start, long), "set done, ")
+
+
+def brushes(server, tester):
+    """The brushes that Arena adds, in the hand of a player."""
+    failed = server.failed
+    # On the flat ground, the last layer of which is at -61.
+    x, z, ground = 300, 300, -61
+    server.ask(f"forceload add {x - 40} {z - 40} {x + 40} {z + 40}", "force loaded|already")
+    server.say("op Painter")
+    painter = server.join(tester, name="Painter", op=True)
+    painter.go(x + 0.5, ground + 1, z + 0.5)
+    painter.give("hotbar.0", "stick")
+    # The block in front of the feet.
+    painter.slowly("slot 0", "look 0 30")
+    aim = (x, ground, z + 3)
+
+    def above(high, dx=0):
+        return (aim[0] + dx, ground + high, aim[2])
+
+    def tells(what, words, pattern, seconds=10):
+        """Does something and waits until the player is told this."""
+        start = len(painter.heard)
+        painter.do(words)
+        for _ in range(int(seconds * 10)):
+            told = [" ".join(line) for _, line in painter.heard[start:]]
+            if any(re.search(pattern, line) for line in told):
+                return report("ok ", f"{server.pair}: {what}")
+            time.sleep(0.1)
+        failed.append(what)
+        return report("FAILED", f"{server.pair}: {what}: nothing like {pattern!r} in {told[-6:]}")
+
+    def leaves(what, *blocks):
+        """The blocks come to be, soon."""
+        for at, block in blocks:
+            until(server, f"{what}: {block} at {at}", at, block)
+
+    def stays(what, *blocks):
+        time.sleep(0.5)
+        for at, block in blocks:
+            if not server.is_block(at, block):
+                failed.append(f"{what}: no {block} at {at}")
+
+    tells("the list", "/brush", r"/brush tower <pattern> \[radius=1\] \[height\]")
+    tells("binding one", "/brush tower stone", "arena:tower is now the brush")
+    painter.slowly("use main")
+    leaves("a click", (above(1, 1), "stone"), (above(5, -1), "stone"))
+    stays("no more than that", (above(6), "air"), (above(1, 2), "air"))
+    painter.slowly("/undo")
+    leaves("its undo", (above(1, 1), "air"), (above(5, -1), "air"))
+    tells("another size", "/size 2", "radius 2")
+    tells("another pattern", "/mat gold_block", "gold_block")
+    # A click on the grass is all the mask leaves of the edit, but the tower stands above it.
+    server.ask(f"setblock {aim[0] + 2} {ground + 1} {aim[2]} stone", "Changed")
+    tells("a mask", "/mask stone", "(?i)mask|only")
+    painter.slowly("use main")
+    leaves("what the mask leaves", (above(1, 2), "gold_block"))
+    stays("the rest", (above(1), "air"), (above(1, 1), "air"))
+    painter.slowly("/undo", "/mask")
+    leaves("that undo", (above(1, 2), "stone"))
+    server.ask(f"setblock {aim[0] + 2} {ground + 1} {aim[2]} air", "Changed")
+    tells("wrong arguments", "/brush arena:tower stone 1 99", "The plugin arena says: A tower is 1 to 64")
+    tells("an unknown one", "/brush arena:nonsense", "There is no brush arena:nonsense")
+
+    # Its own blocks, and a clipboard of its own.
+    painter.slowly("/brush crystal", "use main")
+    leaves("own blocks", (above(3), "glass"), (above(0, 3), "glass"), (above(-3), "glass"))
+    stays("their shape", (above(2, 2), "air"))
+    painter.slowly("/undo")
+    leaves("their undo", (above(3), "air"), (aim, "grass_block"))
+    server.does("something to paste", "fill stone", "set done")
+    server.does("a clipboard for the brush", "copy stamp", "copy done")
+    painter.slowly("/brush stamp 5 stamp", "use main")
+    leaves("a clipboard", (above(1, 15), "stone"), (above(10), "stone"))
+    painter.slowly("/undo")
+    leaves("the undo of that", (above(1, 15), "air"), (above(10), "air"))
+
+    # What goes wrong is told, and neither the server nor our brushes wait.
+    painter.slowly("/brush trouble 5 error")
+    tells("an error", "use main", "The plugin arena says: .*This one never works")
+    painter.slowly("/brush trouble 5 nonsense")
+    tells("nonsense", "use main", "The plugin arena gives a wrong answer .*minecraft:nowhere")
+    painter.slowly("/brush trouble 5 nothing", "use main")
+    painter.slowly("/brush trouble 5 slow", "slot 1")
+    painter.give("hotbar.1", "blaze_rod")
+    painter.slowly("/brush sphere diamond_block 0", "/targetoffset 3", "slot 0", "use main")
+    if not server.arena_wasm and server.pair.startswith("native"):
+        tells("one click at a time", "use main", "The plugin arena is busy")
+        painter.slowly("slot 1", "use main")
+        leaves("ours beside it", (above(3), "diamond_block"))
+        stays("the slow one still thinks", (aim, "grass_block"))
+    until(server, "the slow one in the end", aim, "gold_block")
+    painter.slowly("/undo")
+    painter.slowly("/undo")
+    until(server, "both are taken back", aim, "grass_block")
+
+    # What they may not change, and how much.
+    painter.slowly("slot 0", "/brush tower stone 1 3")
+    server.ask(f"probe protect {aim[0]}", f"protected: {aim[0]}")
+    painter.slowly("//wea", "use main")
+    leaves("beside what is protected", (above(1, -1), "stone"))
+    stays("what is protected", (above(1), "air"), (above(1, 1), "air"))
+    painter.slowly("/undo", "//wea")
+    server.ask("probe protect 1000000", "protected")
+    tells("a limit", "//limit 4", "4")
+    tells("more than that", "use main", "(?i)limit")
+    painter.slowly("/undo", "//limit")
+    leaves("nothing of it", (above(1), "air"), (above(3, 1), "air"))
+
+    # What the next click does, before it.
+    start = len(painter.heard)
+    painter.slowly("/visualize 1")
+    *_, false_block = painter.wait_for("block", start)
+
+    def seen():
+        start = len(painter.heard)
+        painter.do(f"seen {false_block}")
+        return int(painter.wait_for("seen", start)[0])
+
+    def sees(what, count):
+        for _ in range(50):
+            if (now := seen()) == count:
+                return report("ok ", f"{server.pair}: {what}")
+            time.sleep(0.1)
+        failed.append(what)
+        return report("FAILED", f"{server.pair}: {what}: {now} false blocks, not {count}")
+
+    painter.slowly("/visualize 2")
+    sees("all of the tower is seen", 27)
+    painter.slowly("/size 0")
+    sees("another size", 3)
+    painter.slowly("/visualize 0", "/size 1")
+    sees("none", 0)
+
+    # The brush outlives its plugin. A click it is asked about then is done or not, but nothing hangs.
+    painter.slowly("slot 1", "/brush trouble 5 slow", "use main", "slot 0")
+    server.turn("arena", False)
+    time.sleep(0.5)
+    gone = "The plugin arena is not there any more"
+    tells("without its plugin", "use main", gone if server.pair != "wasm-wasm" else f"{gone}|arena")
+    server.turn("arena", True)
+    if server.pair.startswith("wasm"):
+        server.try_it("it looks again", "souledit reload", "Settings and texts are|config\\.toml")
+    for _ in range(20):
+        # SoulEdit asks it first what it adds. No second click once the tower stands: it would hit that.
+        start = len(painter.heard)
+        painter.slowly("use main")
+        time.sleep(0.5)
+        if not any(line[0] == "bar" for _, line in painter.heard[start:]):
+            break
+    leaves("the same brush with it", (above(3), "stone"))
+    painter.slowly("/undo")
+    leaves("and back once more", (above(3), "air"))
+    painter.slowly("/undo")
+    until(server, "nothing of the slow one is left", aim, "grass_block")
+    if server.has_java:
+        painter.slowly("/brush arenavisitor:tower", "use main")
+        leaves("one in Java of the same name", (above(3), "glass"))
+        painter.slowly("/undo")
+        leaves("the last undo", (above(3), "air"))
+    painter.leave()
 
 
 def until(server, what, at, block):

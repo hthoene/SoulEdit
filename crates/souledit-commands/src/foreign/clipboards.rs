@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use souledit_core::clipboard::{Content, HeldClipboard, Making, Missing, Read};
 use souledit_core::common::pos::{BlockPos, SectionPos};
 use souledit_core::common::section::{Section, SectionContent};
+use souledit_core::common::state::StateTable;
 use souledit_core::foreign::Filled;
 
 use super::request::is_near;
@@ -102,6 +103,24 @@ impl Kept {
             What::Nothing => None,
         }
     }
+}
+
+/// The blocks of sections, or what is wrong with them.
+pub(super) fn blocks_of(
+    sections: Vec<Placed>,
+    states: &StateTable,
+) -> Result<Vec<(SectionPos, Section)>, Refused> {
+    let wrong = |what: String| Refused::Wrong("sections", what);
+    if sections.is_empty() || sections.len() > MOST_SECTIONS {
+        return Err(wrong(format!("there have to be 1 to {MOST_SECTIONS}")));
+    }
+    let read = sections.into_iter().map(|(at, filled)| {
+        let blocks = filled.section(states);
+        let blocks =
+            blocks.map_err(|what| wrong(format!("the one at {} {} {}: {what}", at.x, at.y, at.z)));
+        Ok((at, blocks?))
+    });
+    read.collect()
 }
 
 /// Whether a clipboard can be called like this.
@@ -250,27 +269,9 @@ impl Around<'_> {
         Ok(())
     }
 
-    /// The blocks of sections, or what is wrong with them.
-    pub(super) fn sections(
-        &self,
-        sections: Vec<Placed>,
-    ) -> Result<Vec<(SectionPos, Section)>, Refused> {
-        let wrong = |what: String| Refused::Wrong("sections", what);
-        if sections.is_empty() || sections.len() > MOST_SECTIONS {
-            return Err(wrong(format!("there have to be 1 to {MOST_SECTIONS}")));
-        }
-        let read = sections.into_iter().map(|(at, filled)| {
-            let blocks = filled.section(&self.tables.states);
-            let blocks = blocks
-                .map_err(|what| wrong(format!("the one at {} {} {}: {what}", at.x, at.y, at.z)));
-            Ok((at, blocks?))
-        });
-        read.collect()
-    }
-
     /// Fills sections of a clipboard that is open.
     pub fn put(&self, plugin: &Plugin, name: &str, sections: Vec<Placed>) -> Result<(), Refused> {
-        let sections = self.sections(sections)?;
+        let sections = blocks_of(sections, &self.tables.states)?;
         let mut all = self.clipboards.all();
         let kept = all.get_mut(plugin.id()).and_then(|own| own.get_mut(name));
         let kept = kept.ok_or(Refused::NotFound("clipboard"))?;

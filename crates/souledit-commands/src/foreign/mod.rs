@@ -24,3 +24,4 @@ pub use request::{
     Around, CopyRequest, Copying, EditRequest, ForeignEdit, Keeper, Keeping, Pasting, Refused,
     Step, TextKind,
 };
+pub(crate) use request::{read_sections, shape_of, turned};

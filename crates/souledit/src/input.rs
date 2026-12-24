@@ -5,14 +5,14 @@ use std::sync::Arc;
 use souledit_commands::edit::hurry;
 use souledit_commands::session::{Sender, Session};
 use souledit_commands::{
-    COMMANDS, Click, Command, CommandsAt, Group, Hand, Handler, Outcome, Taker, click,
-    is_off_hand_brush, run, scroll, taker,
+    COMMANDS, Click, Command, CommandsAt, Group, Hand, Handler, Outcome, Question, Taker, click,
+    is_off_hand_brush, list_group, run, scroll, taker,
 };
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::Direction;
 use soulkit::command::run::suggest;
 use soulkit::command::spec::Root;
-use soulkit::command::{help, suggest::Suggestions};
+use soulkit::command::suggest::{Suggestions, suggest_in};
 use soulkit::message::{Message, Tone};
 use soulkit::selection::Area;
 use soulkit_server::register::{Runs, Source};
@@ -20,6 +20,7 @@ use soulkit_server::sdk::abi::{events::interact, face, hand};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, server};
 
+use crate::foreign::Added;
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Place, Server, Shared};
 use crate::{chunks, cui, outline, players, preview};
@@ -52,13 +53,18 @@ impl Runs<souledit_commands::SoulEdit, Handler> for Commands {
 
     fn list(&self, group: &'static Group, source: Source, ctx: &Ctx<'_>) -> Result<()> {
         let server = Server::new(Arc::clone(&self.0), source.sender, ctx);
-        server.send(help::group(group, COMMANDS, &server));
+        server.send(list_group(group, &server));
         Ok(())
     }
 
     fn suggest(&self, command: &'static Command, line: &str, source: Source) -> Suggestions {
         let server = Server::new(Arc::clone(&self.0), source.sender, Anywhere);
         suggest(command, line, &server)
+    }
+
+    fn suggest_in(&self, group: &'static Group, line: &str, source: Source) -> Suggestions {
+        let server = Server::new(Arc::clone(&self.0), source.sender, Anywhere);
+        suggest_in(COMMANDS, group, line, &server)
     }
 }
 
@@ -257,7 +263,7 @@ fn run_all(shared: &Arc<Shared>, player: Uuid, ctx: &Ctx<'_>, all: Vec<CommandsA
                     }
                     carry_out(&server, outcome)?;
                 }
-                (Root::Group(group, _), None) => server.send(help::group(group, COMMANDS, &server)),
+                (Root::Group(group, _), None) => server.send(list_group(group, &server)),
                 (Root::Command(_), None) => {}
             }
         }
@@ -268,6 +274,27 @@ fn run_all(shared: &Arc<Shared>, player: Uuid, ctx: &Ctx<'_>, all: Vec<CommandsA
     players::expect_clicks(shared, &slot)?;
     players::save_later(shared, &slot);
     Ok(())
+}
+
+/// Asks a plugin what a click with its brush does, and does it on a later tick of the player.
+fn ask_brush(server: &Server<impl Place>, question: Question<Outcome>) {
+    let Sender::Player(player) = server.sender else {
+        return;
+    };
+    let (shared, sender) = (Arc::clone(&server.shared), server.sender);
+    let Question { used, then } = question;
+    Added::use_brush(&server.shared, used, move |reply| {
+        let owner = scheduler::owner_of_entity(Uuid::from_u128(player));
+        let went_on = owner.and_then(|owner| {
+            scheduler::run_on(owner, 0, move |ctx| {
+                let server = Server::new(shared, sender, ctx);
+                let outcome = then(&server, reply);
+                carry_out(&server, outcome)
+            })
+        });
+        // Fails only when the player has left.
+        drop(went_on);
+    });
 }
 
 pub fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
@@ -286,6 +313,7 @@ pub fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
         Outcome::Work { task, after_edits } => server.work(task, after_edits),
         Outcome::Move(there) => server.go(there)?,
         Outcome::Commands(all) => run_soon(server, all)?,
+        Outcome::Ask(question) => ask_brush(server, question),
         Outcome::Later(job) => {
             let server = server.anywhere();
             scheduler::run_async(move || {

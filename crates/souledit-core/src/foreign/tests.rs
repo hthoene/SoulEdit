@@ -117,7 +117,7 @@ fn offer(name: &str, usage: &str) -> Offer {
     Offer {
         name: name.to_owned(),
         usage: usage.to_owned(),
-        help: String::new(),
+        ..Offer::default()
     }
 }
 
@@ -125,6 +125,7 @@ fn offers() -> Offers {
     Offers {
         patterns: vec![offer("caves", "[size]"), offer("existing", "")],
         masks: vec![offer("even", ""), offer("solid", ""), offer("short", "")],
+        ..Offers::default()
     }
 }
 
@@ -263,11 +264,13 @@ fn a_plugin_cannot_offer_what_is_no_name_or_too_much() {
         .map(|name| offer(name, ""))
         .into();
     patterns.extend((0..MAX_OFFERS + 2).map(|number| offer(&format!("p{number}"), "")));
-    let masks = Vec::new();
     let refused = names.add(
         "p",
         &dynamic(&Arc::new(Plugin::of(1))),
-        Offers { patterns, masks },
+        Offers {
+            patterns,
+            ..Offers::default()
+        },
     );
     assert_eq!(refused.len(), 7);
     assert_eq!(refused[5], Refused::Name(Kind::Pattern, "a".to_owned()));

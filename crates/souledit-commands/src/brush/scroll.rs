@@ -122,7 +122,7 @@ pub const COMMAND: Command = Command::with(
                 Scroll::Pattern(_) => ("pattern", "brush.material.none"),
                 _ => ("", ""),
             };
-            let brush = super::named(&binding.brush);
+            let brush = super::find(&binding.brush, call.state);
             let mut params = brush.into_iter().flat_map(|brush| brush.command.params);
             if !missing.0.is_empty() && !params.any(|param| param.name == missing.0) {
                 return Err(Message::new(missing.1).arg(binding.brush.clone()));

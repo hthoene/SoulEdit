@@ -5,15 +5,16 @@ use std::collections::HashMap;
 use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use souledit_commands::NewEdit;
 use souledit_commands::preview::{Changes, Next, Picture, Watch, body};
 use souledit_commands::session::{Sender, Session, Slot};
+use souledit_commands::{NewEdit, Question, Reply, Then};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::{Rehearsal, Rehearsed};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{BlockState, WorldHandle, scheduler, warn};
 use soulkit_server::trouble;
 
+use crate::foreign::Added;
 use crate::outline::{Lines, Spot};
 use crate::server::{Server, Shared, block_pos, session};
 
@@ -40,6 +41,7 @@ struct Following {
     /// The box around a change that is too large to be shown block by block.
     frame: Lines,
     asked: Option<Asked>,
+    asking: Option<Asking>,
     /// The edits of the world and the changes of the session when the picture was drawn.
     drawn: (u64, u64),
     /// Ticks until the next look.
@@ -62,6 +64,26 @@ struct Asked {
     /// Nobody else has it once the rehearsal is over.
     answer: Arc<Mutex<Option<Rehearsed>>>,
     target: BlockPos,
+}
+
+/// What a plugin is asked about the next click with its brush. It is there until the plugin has
+/// answered, so that it never gets more than one question of a player.
+#[derive(Debug)]
+struct Asking {
+    /// Nobody else has it once there will be no answer any more.
+    reply: Arc<Mutex<Option<Reply>>>,
+    /// `None` if nobody wants to know any more.
+    then: Option<Rest>,
+    target: BlockPos,
+}
+
+/// Makes the edit of a click out of the answer.
+struct Rest(Then<Option<NewEdit>>);
+
+impl std::fmt::Debug for Rest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Rest")
+    }
 }
 
 impl Previews {
@@ -115,6 +137,7 @@ pub fn follow(shared: &Arc<Shared>, slot: &Arc<Slot>) -> Result<()> {
             screen,
             frame: Lines::default(),
             asked: None,
+            asking: None,
             drawn: (0, 0),
             rest: 0,
         },
@@ -171,7 +194,7 @@ impl Following {
         let mut wanted = None;
         if self.rest == 0 {
             self.rest = u64::from(self.place.shared.state.settings().brush.preview_ticks);
-            if self.asked.is_some() {
+            if self.asked.is_some() || self.is_asking() {
                 // It takes long: what is still shown belongs to another click.
                 wanted = Some(Vec::new());
             }
@@ -192,6 +215,24 @@ impl Following {
                     wanted = Some(vec![target]);
                 }
                 Next::Edit(edit, target) => self.ask(ctx, *edit, target),
+                Next::Ask(question, target) => {
+                    self.call_off(Some(at.world));
+                    if self.asking.is_some() {
+                        // It still thinks about a former click. This one has its turn then.
+                        self.watch.forget();
+                        wanted = Some(vec![target]);
+                    } else {
+                        self.ask_plugin(*question, target);
+                    }
+                }
+            }
+        }
+        if let Some((reply, then, target)) = self.replied() {
+            let shared = &self.place.shared;
+            let server = Server::new(Arc::clone(shared), self.sender(), ctx);
+            match then.0(&server, reply) {
+                Some(edit) => self.ask(ctx, edit, target),
+                None => wanted = Some(vec![target]),
             }
         }
         if let Some((answer, asked)) = self.answered() {
@@ -219,7 +260,8 @@ impl Following {
             let changes = screen.picture.stand(&body);
             self.tell(ctx, &screen, &changes)?;
         }
-        let ticks = if self.asked.is_some() { 1 } else { self.rest };
+        let is_waiting = self.asked.is_some() || self.is_asking();
+        let ticks = if is_waiting { 1 } else { self.rest };
         self.rest -= ticks;
         Ok(Some(ticks))
     }
@@ -244,6 +286,7 @@ impl Following {
 
     /// Wants to know what an edit would change, and nothing else any more.
     fn ask(&mut self, ctx: &Ctx<'_>, edit: NewEdit, target: BlockPos) {
+        self.forget_question();
         let answer = Arc::new(Mutex::new(None));
         self.asked = Some(Asked {
             answer: Arc::clone(&answer),
@@ -255,8 +298,49 @@ impl Following {
         Server::new(Arc::clone(shared), self.sender(), ctx).rehearse(edit, rehearsal);
     }
 
+    /// Wants to know from a plugin what a click does.
+    fn ask_plugin(&mut self, question: Question<Option<NewEdit>>, target: BlockPos) {
+        let Question { used, then } = question;
+        let reply = Arc::new(Mutex::new(None));
+        self.asking = Some(Asking {
+            reply: Arc::clone(&reply),
+            then: Some(Rest(then)),
+            target,
+        });
+        Added::use_brush(&self.place.shared, used, move |said| {
+            *lock(&reply) = Some(said);
+        });
+    }
+
+    /// Nobody waits for the plugin any more, which may still be at it.
+    fn forget_question(&mut self) {
+        if let Some(asking) = &mut self.asking {
+            asking.then = None;
+        }
+    }
+
+    /// Whether somebody waits for a plugin.
+    fn is_asking(&self) -> bool {
+        let asking = self.asking.as_ref();
+        asking.is_some_and(|asking| asking.then.is_some())
+    }
+
+    /// What a plugin has answered, if it has and somebody wants to know.
+    fn replied(&mut self) -> Option<(Reply, Rest, BlockPos)> {
+        let asking = self.asking.as_ref()?;
+        // In this order, or an answer that comes in between would be missed.
+        let is_over = Arc::strong_count(&asking.reply) == 1;
+        let reply = lock(&asking.reply).take();
+        if !is_over && reply.is_none() {
+            return None;
+        }
+        let Asking { then, target, .. } = self.asking.take()?;
+        Some((reply.unwrap_or(Ok(None)), then?, target))
+    }
+
     /// Wants to know nothing any more.
     fn call_off(&mut self, world: Option<WorldHandle>) {
+        self.forget_question();
         if self.asked.take().is_some()
             && let Some((world, running)) = world.zip(self.place.shared.running.get())
         {

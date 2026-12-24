@@ -43,7 +43,7 @@
 //! | [`Edit`], [`undo`], [`redo`] | orders: they return at once, and [`EDITS`] hears the end |
 //! | [`GET`], [`CANCEL`] | how far an order is, and ending it early |
 //! | [`clipboard`] | loading, saving, copying and filling clipboards, and handing them to players |
-//! | [`extension`] | adding patterns and masks of your own |
+//! | [`extension`] | adding patterns, masks and brushes of your own |
 //! | [`CHECK`] | whether a pattern or mask can be read, before it is needed |
 //! | [`selection`], [`select`] | what a player has selected |
 //! | [`SOULEDIT`] | calls the functions, and says whether `SoulEdit` is there |
@@ -126,12 +126,13 @@ plugin goes. An order that has begun with it goes on in any case.
   until it stops.";
 
     const ABOUT_EXTENSIONS: &str = "\
-A plugin can add patterns and masks of its own. Players and plugins use them wherever those of SoulEdit \
-stand, as `#name[argument][…]`, or as `#my-plugin:name` if somebody else has the name already. For this \
-the plugin offers the functions below itself, open ones, as the interface `<its id>:souledit`, version \
+A plugin can add patterns, masks and brushes of its own. Players and plugins use the patterns and masks \
+wherever those of SoulEdit stand, as `#name[argument][…]`, or as `#my-plugin:name` if somebody else has \
+the name already. Players bind the brushes with `/brush name <pattern> [radius] <arguments>` or \
+`/brush my-plugin:name …`. For this the plugin offers the functions below itself, open ones, as the interface `<its id>:souledit`, version \
 1.0. SoulEdit finds it, whichever of the two starts first, and calls them.
 
-- **Section by section, in the background, in any order, several at once.** So an answer may depend on \
+- **Patterns and masks: section by section, in the background, in any order, several at once.** So an answer may depend on \
   nothing but the request: no world, no counter, no clock.
 - **Errors end the edit** with their text, and so do answers that cannot be right. What was changed \
   until then can be taken back.
@@ -139,6 +140,11 @@ the plugin offers the functions below itself, open ones, as the interface `<its 
   edit ends.
 - **A plugin that is switched off or loaded anew** ends the edits that use it; the next ones find the \
   new one.
+- **A brush** is asked once for each click, in the background, and answers one edit or nothing. It is \
+  carried out for the player like that of a brush of SoulEdit: with the masks and the transform of the \
+  brush, limits, protection, payment and `//undo`. With `/visualize` the question comes before the \
+  click, each time the player looks at another block, so an answer changes nothing by itself. In Java \
+  an offer runs its functions on the main thread unless it says otherwise; `brush.use` had better not.
 - **Blocks that the settings of SoulEdit forbid** stay as they are, and so do contents of chests and \
   biomes.
 - **A WASM plugin** that has the right to call SoulEdit is called by SoulEdit's own WASM build only with \
@@ -165,11 +171,12 @@ the plugin offers the functions below itself, open ones, as the interface `<its 
         page.function(&clipboard::TAKE);
         page.function(&clipboard::LIST);
         page.function(&clipboard::DROP);
-        page.section("Patterns and masks of your own", ABOUT_EXTENSIONS);
+        page.section("Patterns, masks and brushes of your own", ABOUT_EXTENSIONS);
         page.function(&soulkit_api::extension::describe::<extension::Adds>());
         page.function(&extension::CHECK);
         page.function(&extension::FILL);
         page.function(&extension::MATCH);
+        page.function(&extension::USE);
         page.section("Events", "");
         page.event(&DONE);
         page.section("The selection of a player", selection::ABOUT);

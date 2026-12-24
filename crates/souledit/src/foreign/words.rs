@@ -25,6 +25,41 @@ fn wrong(field: &str, what: &str) -> Fault {
 
 /// The edit that is asked for.
 pub fn request(edit: api::Edit) -> Result<EditRequest, Fault> {
+    let keeper = edit.history.as_ref().map(|whose| match whose {
+        api::Whose::Player => Keeper::Player,
+        api::Whose::Nobody => Keeper::Nobody,
+        _ => Keeper::Plugin,
+    });
+    Ok(EditRequest {
+        id: edit.id.to_u128(),
+        player: edit.player.map(Uuid::to_u128),
+        protect: edit.protect,
+        pay: edit.pay,
+        limit: edit.limit,
+        keeper,
+        tell: edit.tell.then_some(true),
+        step: step(edit)?,
+    })
+}
+
+/// What a click with a brush of another plugin does, or what is wrong with the answer.
+pub fn painted(edit: api::Edit) -> Result<Step, String> {
+    let given = [
+        ("player", edit.player.is_some()),
+        ("protect", edit.protect.is_some()),
+        ("pay", edit.pay.is_some()),
+        ("limit", edit.limit.is_some()),
+        ("history", edit.history.is_some()),
+        ("tell", edit.tell),
+    ];
+    if let Some((field, _)) = given.into_iter().find(|&(_, is_given)| is_given) {
+        return Err(format!("{field}: it means nothing for a brush"));
+    }
+    step(edit).map_err(|fault| fault.to_string())
+}
+
+/// What an edit does.
+fn step(edit: api::Edit) -> Result<Step, Fault> {
     let given = [
         ("area", edit.area.is_some()),
         ("pattern", edit.pattern.is_some()),
@@ -58,7 +93,7 @@ pub fn request(edit: api::Edit) -> Result<EditRequest, Fault> {
         }
     }
     let missing = |field| wrong(field, "it is missing");
-    let step = match edit.r#do {
+    Ok(match edit.r#do {
         api::Step::Paste => Step::Paste(Pasting {
             clipboard: edit.clipboard.ok_or_else(|| missing("clipboard"))?,
             world: edit.world.ok_or_else(|| missing("world"))?,
@@ -89,20 +124,6 @@ pub fn request(edit: api::Edit) -> Result<EditRequest, Fault> {
                 clipboard: edit.clipboard,
             }
         }
-    };
-    Ok(EditRequest {
-        id: edit.id.to_u128(),
-        step,
-        player: edit.player.map(Uuid::to_u128),
-        protect: edit.protect,
-        pay: edit.pay,
-        limit: edit.limit,
-        keeper: edit.history.map(|whose| match whose {
-            api::Whose::Player => Keeper::Player,
-            api::Whose::Nobody => Keeper::Nobody,
-            _ => Keeper::Plugin,
-        }),
-        tell: edit.tell.then_some(true),
     })
 }
 

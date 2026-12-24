@@ -23,13 +23,16 @@ public final class ArenaVisitor extends JavaPlugin {
     public void onEnable() {
         PluginApis apis = PluginApis.of(this);
         soulEdit = apis.find("souledit", 1);
-        // Two patterns for everybody who edits. Arena has the first name as well.
+        // Two patterns and a brush for everybody who edits. Arena has the first names as well.
         apis.offer(apis.id() + ":souledit", 1, 0)
                 .open("describe", call -> new Data().with("patterns", List.of(
                         pattern("checker", "Nothing but the first block of what is there."),
-                        pattern("mirror", "What is there, upside down in each section."))))
+                        pattern("mirror", "What is there, upside down in each section.")))
+                        .with("brushes", List.of(pattern("tower", "Three blocks of glass.").with("size", 2.0))))
                 .open("check", call -> new Data())
                 .open("pattern.fill", call -> new Data().with("section", turned(call.request())))
+                // A click waits for this one, but no tick of a world does.
+                .open("brush.use", call -> new Data().with("edit", tower(call.request())))
                 .register();
         apis.on("souledit:done", event -> say("the end: " + event.data()));
     }
@@ -77,6 +80,15 @@ public final class ArenaVisitor extends JavaPlugin {
             System.arraycopy(old, from, turned, old.length - layer - from, layer);
         }
         return new Data().with("palette", palette).with("blocks", turned);
+    }
+
+    /** What a click does: an edit as in {@code edit.start}, for the player who has clicked. */
+    private static Data tower(Data used) {
+        List<?> at = (List<?>) used.get("at");
+        long y = ((Number) at.get(1)).longValue();
+        String area = "cuboid " + used.text("world") + " " + at.get(0) + "," + (y + 1) + "," + at.get(2)
+                + " " + at.get(0) + "," + (y + 3) + "," + at.get(2);
+        return order().with("do", "set").with("area", area).with("pattern", "glass");
     }
 
     private static Data order() {

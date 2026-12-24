@@ -567,6 +567,8 @@ Worlds are named by their ids. Spaces, control characters and `%` in a name stan
 
 **Patterns and masks of their own:** plugins can add them, and they work wherever ours do, except as `/tracemask`. They are typed as `#name[argument]`, or `#plugin:name[argument]` if one of ours or an earlier plugin has the short name.
 
+**Brushes of their own:** `/brush <name> …`, see 11.1.
+
 **Edits:** other plugins have SoulEdit fill, replace, paste, undo and redo, and load, copy and save clipboards, with the functions of the interface `souledit`. The [reference for authors](api.md) describes them, section 13 of the [architecture plan](architecture.md#13-the-interface-for-other-plugins) the reasons.
 
 **The engine provides:** exact, fast "is this block inside" and "rows inside this chunk section" for each shape; reading any number of chunks off the tick; a client-only outline.
@@ -907,6 +909,7 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 - Clicks within one tick count once (some clients send both the click on the block and in the air).
 - Brush edits have no result message; errors appear in the action bar.
 - **Preview:** with `/visualize 2` the player alone sees which blocks the next right click would change, as glass, with the same random choices, limits and protection; blocks at their own body are left out. After every click, change of the brush, selection or target it is made out anew, and nothing is left when the item is put away. It shows only the target block for brushes that run commands or change entities, for a click with which `/brush copypaste` copies, and while the trial would fail; the frame around the change if that has more than `brush.preview-blocks` blocks. With `#fullcopy` it shows all blocks of the builds the click would place, or the frame around them. How often it looks and which block it shows is set by `brush.preview-ticks` and `brush.preview-block`.
+- **Brushes of other plugins:** `/brush <name> <pattern> [radius] <arguments>`, without the pattern if the brush takes none, or `/brush <plugin>:<name> …` if one of ours or an earlier plugin has the short name. One permission, `souledit.brush.plugin`, holds for all. They behave as ours in everything on this page, `/primary`, `/savebrush` and `/visualize` included; the brush's own radius is always allowed. The plugin says what a click does, in the background, so the change comes a tick or two later. Until it has answered, another click with such a brush is dropped with a message. What the plugin answers wrongly changes nothing and is told. If the plugin is gone, the brush stays bound, says so at a click and works again when it is back.
 - **Off hand:** `-h` binds and changes the brush on the item there (11.2). It works with right clicks, since the game knows no left click of that hand, and only while the main hand holds nothing that has a click of its own: no bound brush or tool, no wand, no block to place. Sneaking, limits and the history are the same as with the main hand. The game asks for both hands at a click; one click stays one edit.
 
 ### 11.2 Settings of the held brush

@@ -209,12 +209,13 @@ mod tests {
             name: name.to_owned(),
             usage: "[size]".to_owned(),
             help: "Holes.".to_owned(),
+            ..Offer::default()
         };
         let ask: Arc<dyn Ask> = Arc::new(Strict);
         for plugin in ["my-terrain", "caverns"] {
             let offers = Offers {
                 patterns: vec![offer("caves")],
-                masks: Vec::new(),
+                ..Offers::default()
             };
             let add = |names: &mut souledit_core::foreign::Names| names.add(plugin, &ask, offers);
             assert_eq!(server.state.change_others(add), []);

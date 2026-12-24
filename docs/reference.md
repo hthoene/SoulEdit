@@ -1745,6 +1745,14 @@ Removes the brush from the item in your hand.
 - Permission: `souledit.brush.none`
 - Only for players in the game
 
+### `/brush <brush>`
+
+Binds a brush that another plugin adds, by its name or as plugin:name.
+
+- `brush` – a brush with its arguments, as behind /brush
+- Permission: `souledit.brush.plugin`
+- Only for players in the game
+
 ### `/savebrush <name> [-f] [-g]`
 
 Saves the brush in your hand with its settings.
@@ -2319,6 +2327,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.brush.options.tracemask` | operators | `/tracemask`, `/brush tracemask` |
 | `souledit.brush.options.transform` | operators | `/transform`, `/brush transform` |
 | `souledit.brush.paint` | operators | `/brush paint` |
+| `souledit.brush.plugin` | operators | `/brush` |
 | `souledit.brush.populateschematic` | operators | `/brush populateschematic` |
 | `souledit.brush.preset` | operators | `/deletebrush`, `//listbrush`, `/loadbrush`, `/savebrush` |
 | `souledit.brush.preset.global` | operators | Saving and deleting brushes for everybody with `-g`. |

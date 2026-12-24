@@ -143,11 +143,17 @@ impl State {
 
     /// What other plugins have added, for an edit in `world`. `None` if there is nothing.
     pub fn others(&self, world: &str) -> Option<Others> {
-        let names = self.foreign.read().unwrap_or_else(PoisonError::into_inner);
+        let names = self.plugins();
         (!names.is_empty()).then(|| Others {
-            names: Arc::clone(&names),
+            names,
             world: world.into(),
         })
+    }
+
+    /// What other plugins have added.
+    pub fn plugins(&self) -> Arc<Names> {
+        let names = self.foreign.read().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&names)
     }
 
     /// Changes what other plugins have added. Edits that run keep what they have.

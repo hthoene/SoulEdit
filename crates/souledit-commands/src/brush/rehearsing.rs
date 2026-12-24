@@ -3,7 +3,7 @@
 use souledit_core::common::pos::BlockPos;
 use souledit_core::trace::Sight;
 
-use super::{Brush, Purpose, Viewing, above, choosing, paint, viewing};
+use super::{Brush, Purpose, Question, Stroked, Viewing, above, choosing, paint, plugin, viewing};
 use crate::session::{Aim, Binding, Loaded, Preview};
 use crate::{Call, Failure, Host, NewEdit};
 
@@ -24,6 +24,8 @@ pub enum Planned {
     Nothing,
     /// Something that nobody can show, here.
     Target(BlockPos),
+    /// What a plugin says about its brush, here.
+    Ask(Box<Question<Option<NewEdit>>>, BlockPos),
     /// This edit, here.
     Edit(Box<NewEdit>, BlockPos),
 }
@@ -44,7 +46,7 @@ impl Aimed {
 
     /// Makes out where a brush works and what the next click does there, as [`stroke`](super::stroke)
     /// does it.
-    pub fn new(call: &Call<'_>, brush: &Brush, binding: &Binding) -> (Self, Planned) {
+    pub fn new(call: &Call<'_>, brush: &'static Brush, binding: &Binding) -> (Self, Planned) {
         let follows_view = brush.follows_view || matches!(binding.target, Aim::Pitch | Aim::Height);
         let Ok((viewing, mut context)) = viewing(call, binding) else {
             return (Self::NOTHING, Planned::Nothing);
@@ -75,25 +77,38 @@ impl Aimed {
             // What is wrong the click tells.
             plan(call, brush, binding, (sight, context)).ok().flatten()
         };
-        let planned = planned.map_or(Planned::Target(sight.at), |edit| {
-            Planned::Edit(Box::new(edit), sight.at)
-        });
-        (aimed, planned)
+        (aimed, planned.unwrap_or(Planned::Target(sight.at)))
     }
 }
 
-/// The edit of a click, `None` if it is none that only changes blocks.
+/// What a click does, `None` if nobody can show it.
 fn plan(
     call: &Call<'_>,
-    brush: &Brush,
+    brush: &'static Brush,
     binding: &Binding,
     (sight, context): (Sight, souledit_core::common::context::Context),
-) -> Result<Option<NewEdit>, Failure> {
+) -> Result<Option<Planned>, Failure> {
     let world = call.host.world();
     let world = world.ok_or_else(|| soulkit::message::Message::new("common.players-only"))?;
     call.clicks(sight.at);
     let own = (binding, Purpose::Rehearsal);
     let stroked = paint(call, (brush, brush.stroke), own, (sight, world), context)?;
+    if let Some(used) = stroked.asks {
+        let click = plugin::Click::new(call, (brush, &used), binding, sight);
+        let then = move |host: &dyn Host, reply| {
+            let edit = click.go_on(host, reply, Purpose::Rehearsal, shown);
+            edit.ok().flatten().flatten()
+        };
+        let then = Box::new(then);
+        let question = Box::new(Question { used, then });
+        return Ok(Some(Planned::Ask(question, sight.at)));
+    }
+    let edit = shown(call, stroked)?;
+    Ok(edit.map(|edit| Planned::Edit(Box::new(edit), sight.at)))
+}
+
+/// The edit of a click if it is one that only changes blocks.
+fn shown(call: &Call<'_>, stroked: Stroked) -> Result<Option<NewEdit>, Failure> {
     if !call.take_missing().is_empty() {
         // The click fetches them.
         return Ok(None);

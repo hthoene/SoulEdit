@@ -14,7 +14,7 @@ use crate::{NewEdit, scroll};
 
 const TARGET: [i32; 3] = [0, 63, 0];
 
-fn aims(server: &mut Server, at: [i32; 3]) {
+pub(super) fn aims(server: &mut Server, at: [i32; 3]) {
     server.sight = Some(Sight {
         at: block(at),
         before: block(at).offset([0, 1, 0]),

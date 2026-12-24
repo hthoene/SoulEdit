@@ -21,7 +21,6 @@ use souledit_core::trace::Sight;
 use souledit_core::upgrade::Upgrade;
 use souledit_core::world::OldWorld as _;
 use soulkit::command::caller::{About, Caller, OnlinePlayer, Sender, View, WorldName};
-use soulkit::command::help;
 use soulkit::command::run::suggest;
 use soulkit::command::spec::{Root, all};
 use soulkit::files::Problem;
@@ -30,6 +29,7 @@ use soulkit::report::{AboutServer, Troubles};
 use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
 use crate::blocks::narrow;
+use crate::brush::Question;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::web::Web;
@@ -162,6 +162,8 @@ pub struct Server {
     pub replays: RefCell<Vec<NewReplay>>,
     /// The commands that brushes wanted to run.
     pub commands: RefCell<Vec<CommandsAt>>,
+    /// What plugins were asked for clicks with their brushes.
+    pub asked: RefCell<Vec<Question<Outcome>>>,
     /// Whose history was deleted.
     pub cleared: Cell<Option<Sender>>,
     /// The chunks that were to be deleted.
@@ -222,6 +224,7 @@ impl Server {
             edits: RefCell::default(),
             replays: RefCell::default(),
             commands: RefCell::default(),
+            asked: RefCell::default(),
             cleared: Cell::new(None),
             deletions: RefCell::default(),
             restorings: RefCell::default(),
@@ -284,7 +287,7 @@ impl Server {
         match (root, command) {
             (_, Some((command, start))) => self.run(command, rest.get(start..).unwrap_or("")),
             (Root::Group(group, _), None) => {
-                self.lines(Outcome::Reply(help::group(group, COMMANDS, self)))
+                self.lines(Outcome::Reply(crate::brush::list_group(group, self)))
             }
             (Root::Command(_), None) => unreachable!(),
         }
@@ -305,7 +308,7 @@ impl Server {
         Some(self.lines(click(taker, item, made, self.sender, &self.state, self)))
     }
 
-    fn lines(&self, outcome: Outcome) -> Vec<String> {
+    pub(crate) fn lines(&self, outcome: Outcome) -> Vec<String> {
         let messages = match outcome {
             Outcome::Reply(messages) => messages,
             Outcome::Hint(message) => vec![message],
@@ -343,6 +346,10 @@ impl Server {
             }
             Outcome::Replay(replay) => {
                 self.replays.borrow_mut().push(replay);
+                Vec::new()
+            }
+            Outcome::Ask(question) => {
+                self.asked.borrow_mut().push(question);
                 Vec::new()
             }
             Outcome::Commands(all) => {

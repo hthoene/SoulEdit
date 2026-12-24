@@ -677,14 +677,15 @@ Request:
 
 Answer: no fields.
 
-## Patterns and masks of your own
+## Patterns, masks and brushes of your own
 
-A plugin can add patterns and masks of its own. Players and plugins use them wherever those of SoulEdit stand, as `#name[argument][…]`, or as `#my-plugin:name` if somebody else has the name already. For this the plugin offers the functions below itself, open ones, as the interface `<its id>:souledit`, version 1.0. SoulEdit finds it, whichever of the two starts first, and calls them.
+A plugin can add patterns, masks and brushes of its own. Players and plugins use the patterns and masks wherever those of SoulEdit stand, as `#name[argument][…]`, or as `#my-plugin:name` if somebody else has the name already. Players bind the brushes with `/brush name <pattern> [radius] <arguments>` or `/brush my-plugin:name …`. For this the plugin offers the functions below itself, open ones, as the interface `<its id>:souledit`, version 1.0. SoulEdit finds it, whichever of the two starts first, and calls them.
 
-- **Section by section, in the background, in any order, several at once.** So an answer may depend on nothing but the request: no world, no counter, no clock.
+- **Patterns and masks: section by section, in the background, in any order, several at once.** So an answer may depend on nothing but the request: no world, no counter, no clock.
 - **Errors end the edit** with their text, and so do answers that cannot be right. What was changed until then can be taken back.
 - **A plugin that is busy** is asked again with the next ticks. After 5 seconds without an answer the edit ends.
 - **A plugin that is switched off or loaded anew** ends the edits that use it; the next ones find the new one.
+- **A brush** is asked once for each click, in the background, and answers one edit or nothing. It is carried out for the player like that of a brush of SoulEdit: with the masks and the transform of the brush, limits, protection, payment and `//undo`. With `/visualize` the question comes before the click, each time the player looks at another block, so an answer changes nothing by itself. In Java an offer runs its functions on the main thread unless it says otherwise; `brush.use` had better not.
 - **Blocks that the settings of SoulEdit forbid** stay as they are, and so do contents of chests and biomes.
 - **A WASM plugin** that has the right to call SoulEdit is called by SoulEdit's own WASM build only with consent in return: `/wasm grant souledit plugins.call.<plugin>`.
 
@@ -706,6 +707,12 @@ Answer:
 | `masks[].name` | a text | not allowed | Its name without `#`: small letters, digits, `_` and `-`, at most 64. |
 | `masks[].usage` | a text | `""` | The arguments as they are shown to players, `[distance][mask]`. |
 | `masks[].help` | a text | `""` | What it does, in one sentence. |
+| `brushes` | a list, each fields |  | Its brushes. |
+| `brushes[].name` | a text | not allowed | Its name: small letters, digits, `_` and `-`, at most 64. |
+| `brushes[].usage` | a text | `""` | The arguments behind the radius as they are shown to players, `[height]`. |
+| `brushes[].help` | a text | `""` | What it does, in one sentence. |
+| `brushes[].pattern` | `true` or `false` | `false` | Whether it needs a pattern. |
+| `brushes[].size` | a number |  | Its size when the player gives none; missing: 5. It is always allowed, others only up to the limit of the player. |
 
 ### `check`
 
@@ -715,14 +722,15 @@ Request:
 
 | Field | Form | If missing | What it says |
 |---|---|---|---|
-| `kind` | a word | not allowed | Of a pattern or of a mask. |
+| `kind` | a word | not allowed | Of what. |
 | `name` | a text | not allowed | Its name. |
-| `arguments` | a list, each a text | `[]` | What stood in the brackets behind it, one text for each. |
+| `arguments` | a list, each a text | `[]` | What stood in the brackets behind it, one text for each. For a brush the words behind the radius. |
 
 Words of `kind`; later versions may have more:
 
-- `pattern`: New blocks.
-- `mask`: Which blocks are meant.
+- `pattern`: A pattern.
+- `mask`: A mask.
+- `brush`: A brush.
 
 Answer: no fields.
 
@@ -777,6 +785,71 @@ Answer:
 | Field | Form | If missing | What it says |
 |---|---|---|---|
 | `places` | 512 bytes: one bit for each block of a section, the lowest of a byte first; x first, then z, then y | not allowed | They. |
+
+### `brush.use`
+
+What a click with a brush does, or would do for `/visualize`. It may take a moment, for no tick waits; until then the player cannot click again with a brush of another plugin. The text of an error is told. Open: every plugin may call it.
+
+Request:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `name` | a text | not allowed | The name of the brush. |
+| `arguments` | a list, each a text | `[]` | The words behind the radius. They have been checked, except if the plugin was busy then. |
+| `seed` | a whole number | not allowed | For random choices: another one for each click, but the same for the click a player has seen before with `/visualize`. |
+| `player` | a UUID as text | not allowed | Who holds the brush. |
+| `world` | a text | not allowed | The id of the world. |
+| `at` | a block as `[x, y, z]` | not allowed | The block it works at. |
+| `size` | a number | not allowed | The size, 0 or more. The player may have a brush of that size. |
+| `pattern` | a text |  | What the player has chosen, if the brush takes a pattern. For the answer; it can be read. |
+
+Answer:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `edit` | fields |  | An edit as in `edit.start`, in the world of the click. Missing: nothing. It is carried out for the player as with a brush of `SoulEdit`, so `player`, `protect`, `pay`, `limit`, `history` and `tell` must not be there. The `id` is needed but means nothing. |
+| `edit.id` | a UUID as text | not allowed | The id of the order: a random UUID the caller makes up. The same one again does nothing. |
+| `edit.do` | a word | not allowed | What to do. |
+| `edit.area` | an area as text: `cuboid <world> x,y,z x,y,z` or `poly2d <world> min-y max-y x,z x,z x,z …` |  | Where. Only with `set`, which needs it. |
+| `edit.pattern` | a text |  | The new blocks, as players type them: `stone`, `50%stone,dirt`, `#simplex[5][…]`. Only with `set`, which needs it. |
+| `edit.mask` | a text |  | With `set`: which blocks to replace, as players type it: `air`, `!#solid`, `=y<64`. With `paste`: which blocks of the clipboard to paste, as with `//paste -m`. Missing: all. |
+| `edit.clipboard` | a text |  | The name of a clipboard of the calling plugin. `paste` needs it; with `set` it is what `#clipboard` means in the texts. |
+| `edit.world` | a text |  | The id of the world, for `paste` and `blocks`. |
+| `edit.at` | a block as `[x, y, z]` |  | Where the origin of the clipboard comes to lie, for `paste`. |
+| `edit.flip` | a word |  | For `paste`: mirrors the clipboard along this axis, before it is turned. |
+| `edit.turn` | a number |  | For `paste`: turns the clipboard about its origin and the vertical axis, by any number of degrees, clockwise seen from above, as `//rotate`. Missing: not at all. |
+| `edit.air` | `true` or `false` |  | For `paste`: whether the air in the clipboard is pasted. Missing: `true`. |
+| `edit.entities` | `true` or `false` |  | For `paste`: whether its entities are. Missing: `false`. |
+| `edit.biomes` | `true` or `false` |  | For `paste`: whether its biomes are. Missing: `false`. |
+| `edit.sections` | a list, each fields |  | The blocks, for `blocks`: 1 to 100 sections, each place once. A block that takes data, such as a chest, is empty afterwards. For more, fill a clipboard and paste it. |
+| `edit.sections[].at` | a block as `[x, y, z]` | not allowed | Its place, counted in sections: the lowest block is at 16 times these numbers. |
+| `edit.sections[].section` | blocks of a section | not allowed | Its blocks. |
+| `edit.sections[].section.palette` | a list, each a whole number | not allowed | Numbers of block states, at most 4096. None: all blocks stay as they are. |
+| `edit.sections[].section.blocks` | bytes |  | 8192 bytes: for each block, x first, then z, then y, its place in the palette as two bytes, the lower one first. 65535 leaves a block as it is. Missing if the palette has at most one entry, which then holds for all blocks. |
+| `edit.player` | a UUID as text |  | For whom the edit is. They have to be in the game. Their limits hold, and the next fields have other defaults. |
+| `edit.protect` | `true` or `false` |  | Whether to leave out what the player may not change, such as the region of somebody else. Missing: `true` with a player. Without one it cannot be `true`. |
+| `edit.pay` | `true` or `false` |  | Whether the player pays for the blocks with items, as for their own edits. Missing: `true` with a player. Without one it cannot be `true`. Nobody pays unless the settings of `SoulEdit` have players pay. |
+| `edit.limit` | a whole number |  | The most blocks it may change; then it ends with `limit`. It only lowers the limit of the player, or without one that of the settings, and never lifts it. |
+| `edit.history` | a word |  | Who can take it back. Missing: `player` with a player, otherwise `plugin`. |
+| `edit.tell` | `true` or `false` | `false` | Whether the player reads how it went, as after a command. Needs a player. |
+
+Words of `edit.do`; later versions may have more:
+
+- `set`: Puts `pattern` on the blocks of `area`, or only on those that `mask` matches.
+- `paste`: Puts `clipboard` into `world`, its origin at `at`.
+- `blocks`: Puts `sections` into `world`.
+
+Words of `edit.flip`; later versions may have more:
+
+- `x`: From west to east.
+- `y`: From below to above.
+- `z`: From north to south.
+
+Words of `edit.history`; later versions may have more:
+
+- `plugin`: That of the calling plugin: `edit.undo` takes it back.
+- `player`: That of the player: `//undo` takes it back.
+- `none`: Nobody's. The fastest, and there is no way back.
 
 ## Events
 

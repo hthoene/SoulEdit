@@ -24,9 +24,9 @@ use soulkit_server::sdk::prelude::*;
 use crate::players;
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Server, Shared, random, unix_ms};
-use extensions::Added;
 use orders::{Hold, Job, finished};
 
+pub use extensions::Added;
 pub use orders::stop;
 
 /// What we keep for other plugins.
@@ -39,7 +39,7 @@ pub struct Interface {
     sweeping: Soon,
     /// The folder with those of all plugins, if they can be reached.
     plugins: Option<PathBuf>,
-    /// What they add to patterns and masks.
+    /// The patterns, masks and brushes they add.
     added: Added,
     /// Tells the ends of the orders.
     done: Tell<api::Done>,
