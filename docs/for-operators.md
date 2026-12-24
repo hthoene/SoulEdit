@@ -118,6 +118,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `block-colors.txt` | [finer colours](#finer-colours-for-colour-patterns), if you have made them | never by itself |
 | `schematics/` | saved builds | never by itself; `max-schematics` and `max-schematic-mb` limit what a player saves |
 | `sessions/<uuid>/` | selection, brushes, clipboard and history of a player | `session.keep-days` (14) after the last visit |
+| `brushes.json` | brushes saved for everybody with `/savebrush -g`, once there are any | with `/deletebrush -g` |
 | `sessions/edits.log` | the list of all edits for `/tool inspect` and `//frb`, some 80 bytes for each. If it is lost, it is made anew from the histories | nothing; lines of edits that are gone go by themselves |
 | `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
 | `temp/` | what running edits do not keep in memory, and what `/restore` unpacks | with the edit, or at the next start |
@@ -143,7 +144,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 
 ## Finer colours for colour patterns
 
-`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate` and `#averagecolor` choose blocks by the colours of maps. Those are 61 tones, so many blocks count as equal. With a table of measured colours the patterns tell nearly all full blocks apart, and `max-complexity` in `#lighten[true][40]` leaves out blocks that look uneven. SoulEdit does not come with that table, since it is made from the textures of the game. You make it from your own copy, once for each version of the game:
+`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor` and `#anglecolor` choose blocks by the colours of maps. Those are 61 tones, so many blocks count as equal. With a table of measured colours the patterns tell nearly all full blocks apart, and `max-complexity` in `#lighten[true][40]` leaves out blocks that look uneven. SoulEdit does not come with that table, since it is made from the textures of the game. You make it from your own copy, once for each version of the game:
 
 1. Download [`block-colors.py`](../scripts/block-colors.py), a single file. It needs Python 3.9 or newer and nothing else.
 2. Find a client of the version your server runs: `versions/<version>/<version>.jar` in the folder `.minecraft` of a computer where that version has been started. The file of a server has no textures.

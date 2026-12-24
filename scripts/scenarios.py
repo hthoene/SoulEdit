@@ -134,13 +134,70 @@ def off_hand(server, tester):
     player.slowly("click main 2 -1 0", "click off 2 -1 0")
     expect(server, AIM, "gold_block")
     stays(server, (2, -60, 0), "air")
-    # A brush in the other hand alone is none.
     player.slowly("/undo")
     expect(server, AIM, "grass_block")
+    # The brush of the other hand works while the main hand is empty, once per click, wherever that ends.
     player.give("weapon.offhand", "stick")
     player.give("hotbar.0", "air")
     player.slowly("use main", "use off")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    player.slowly("/mask -h gold_block", "use off")
     stays(server, AIM, "grass_block")
+    player.slowly("/mask -h")
+    player.do("click main 0 -1 3", "click off 0 -1 3", "use off")
+    expect(server, AIM, "gold_block")
+    # A second edit would still be there after one undo.
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    stays(server, AIM, "grass_block")
+    # Things that have a click of their own: a block, the wand.
+    for item in ("stone", "wooden_axe"):
+        player.give("hotbar.0", item)
+        player.slowly("use main", "use off")
+        stays(server, AIM, "grass_block")
+    player.give("hotbar.0", "feather")
+    player.slowly("/targetoffset 2 -h", "use main", "use off")
+    expect(server, (0, -58, 3), "gold_block")
+    stays(server, AIM, "grass_block")
+    player.slowly("/undo", "/targetoffset -h")
+    expect(server, (0, -58, 3), "air")
+    # The wheel changes the brush, and the hand stays where it is.
+    player.slowly("/scroll size -h", "slot 1", "use off")
+    expect(server, (0, -61, 5), "gold_block")
+    player.slowly("/undo", "/brush none -h", "use off")
+    stays(server, AIM, "grass_block")
+    player.leave()
+
+
+def chosen_schematics(server, tester):
+    """The mouse wheel goes through a folder of schematics, and a brush saved for everybody."""
+    player = builder(server, tester, name="Chooser")
+    kinds = ("gold_block", "glass")
+    for kind in kinds:
+        server.ask(f"setblock 6 -60 0 {kind}", "Changed")
+        player.slowly("//pos1 6,-60,0", "//pos2 6,-60,0", "//copy")
+        player.slowly(f"/schem save wheel/{kind}")
+        time.sleep(1)
+        server.ask("setblock 6 -60 0 air", "Changed")
+    above = (0, -60, 3)
+    player.slowly("/brush clipboard", "/scroll clipboard wheel")
+    time.sleep(1)
+    # In the order of their names: glass, then gold.
+    for kind in reversed(kinds):
+        player.slowly("slot 1", "use main")
+        expect(server, above, kind)
+        player.slowly("/undo")
+        expect(server, above, "air")
+    player.slowly("/brush sphere glass 1", "/savebrush -g everybody", "/brush none")
+    time.sleep(0.5)
+    player.leave()
+    player = builder(server, tester, name="Another")
+    player.slowly("/loadbrush everybody", "use main")
+    expect(server, AIM, "glass")
+    player.slowly("/undo", "/deletebrush everybody -g")
+    expect(server, AIM, "grass_block")
     player.leave()
 
 
@@ -804,13 +861,30 @@ def rare_patterns(server, tester):
     server.ask("setblock 215 -52 215 air", "Changed")
     server.say("//pos1 208,-61,208")
     assert count("/[0d][0d][-o]") == 256
+    # Steps of stone, two blocks high, on level grass.
+    for z in range(4):
+        server.ask(f"fill 210 -60 {213 + z} 220 {-59 + 2 * z} {213 + z} stone", "filled")
+    server.ask("setblock 209 -60 209 glowstone", "Changed")
+    assert count("#brightness[15][15]") == 1
+    assert count("#surfaceangle[40][90]") == count("/[40d][90d][-o]") > 0
+    assert count("#surfaceangle[0][90][2]") > count("#surfaceangle[0][90]")
+    run(server, "//replace stone #anglecolor")
+    assert count("stone") == 0, "a slope stays as light as it was"
+    run(server, "/undo")
+    run(server, "//replace stone #saturate[153][51][51][255]")
+    assert count("stone") == 0
+    run(server, "/undo")
+    server.say("//replace stone #saturate[153][51][51][0]")
+    assert count("stone") == 11 * 20, "a colour that does not count changes blocks"
+    server.say("//pos1 208,-61,208")
+    server.ask("fill 208 -60 208 223 -45 223 air", "filled")
 
     player = builder(server, tester, name="Painter")
     player.slowly("/brush sphere #buffer[gold_block] 0", "use main")
     expect(server, AIM, "gold_block")
     player.slowly("/undo", "use main")
     stays(server, AIM, "grass_block")
-    player.slowly("/brush sphere #relative[=x==0&&y==0&&z==0?41:-1] 1", "use main")
+    player.slowly("/brush sphere #~[=x==0&&y==0&&z==0?41:-1] 1", "use main")
     expect(server, AIM, "gold_block")
     player.slowly("/undo", "/none")
     expect(server, AIM, "grass_block")
@@ -1368,6 +1442,7 @@ CHECKS = [
     ("counting and trimming", reading),
     ("the utility commands and their undo", utility),
     ("clicks of the other hand", off_hand),
+    ("schematics on the mouse wheel and brushes for everybody", chosen_schematics),
     ("a player without rights", without_rights),
     ("limits of two groups", limit_groups),
     ("defaults of commands from the settings", defaults),

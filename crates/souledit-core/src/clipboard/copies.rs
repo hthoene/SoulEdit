@@ -10,7 +10,8 @@ use crate::common::context::Tile;
 use crate::common::pos::{BlockBox, ChunkPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shared::{Failure, Shared};
-use crate::common::state::{StateId, StateSet, StateTable, Turn};
+use crate::common::slant::Pose;
+use crate::common::state::{StateId, StateSet, StateTable};
 use crate::entity::Way;
 use crate::op::{BlockOperation, Fill, Reach, empty_replaced, is_sparse};
 use crate::world::OldWorld;
@@ -44,7 +45,7 @@ enum Places {
         count: u32,
     },
     /// Turned around the origin of the clipboard, each with the box it covers.
-    Turned(Vec<(Box<dyn Tile>, BlockBox, Turn)>),
+    Turned(Vec<(Box<dyn Tile>, BlockBox, Pose)>),
 }
 
 impl Copies {
@@ -71,19 +72,20 @@ impl Copies {
         }
     }
 
-    /// One copy for each turn, all around the origin of the clipboard.
+    /// One copy for each pose, all around the origin of the clipboard.
     pub fn turned(
         clipboard: Arc<Clipboard>,
-        turns: &[Turn],
+        poses: &[Pose],
         bounds: BlockBox,
         (skipped, biomes): (StateSet, bool),
         (states, shared, seed): (&Arc<StateTable>, Arc<Shared>, u64),
     ) -> Self {
         let held = HeldClipboard::new(Arc::clone(&clipboard));
-        let copies = turns.iter().map(|&turn| {
-            let held = held.turned(turn);
-            let tile = held.tile(states, only(&skipped, biomes));
-            (tile, held.bounds_at(clipboard.origin()), turn)
+        let lent = Arc::default();
+        let copies = poses.iter().map(|&pose| {
+            let held = held.turned(pose);
+            let tile = held.tile_with(states, only(&skipped, biomes), Arc::clone(&lent));
+            (tile, held.bounds_at(clipboard.origin()), pose)
         });
         Self {
             places: Places::Turned(copies.collect()),
@@ -115,15 +117,15 @@ impl Copies {
         let from = self.clipboard.origin();
         let area = self.clipboard.bounds();
         let way = |number: u32| {
-            let (turn, by) = match &self.places {
-                Places::Steps { step, .. } => (Turn::IDENTITY, step_of(*step, number)),
+            let (pose, by) = match &self.places {
+                Places::Steps { step, .. } => (Pose::IDENTITY, step_of(*step, number)),
                 Places::Turned(copies) => {
                     let place = usize::try_from(number).ok()?.checked_sub(1)?;
                     (copies.get(place)?.2, [0; 3])
                 }
             };
             Some(Way {
-                turn,
+                pose,
                 from,
                 to: from.offset(by),
                 area,
@@ -204,8 +206,13 @@ impl Copies {
         let copies = self.touching(&self.bounds);
         let count = |area: BlockBox| area.chunks().count();
         // Copies next to each other share chunks, so this is rather too much.
-        let most = copies.clone().count();
-        let most = most.saturating_mul(count(self.clipboard.bounds().grown(16)));
+        let most = match &self.places {
+            Places::Steps { .. } => {
+                let each = count(self.clipboard.bounds().grown(16));
+                copies.clone().count().saturating_mul(each)
+            }
+            Places::Turned(copies) => copies.iter().map(|&(_, area, _)| count(area)).sum(),
+        };
         if !is_sparse(&all, most.saturating_add(other.map_or(0, count))) {
             return None;
         }
@@ -253,6 +260,9 @@ impl BlockOperation for Copies {
             let Some((tile, copy)) = self.copy(number) else {
                 continue;
             };
+            if at.bounds().intersection(&copy).is_none() {
+                continue;
+            }
             let mut set = BlockSet::from_box(at, &copy);
             set.intersect(&open);
             if set.is_empty() {

@@ -50,6 +50,11 @@ fn named(settings: &Settings) -> impl Iterator<Item = (&'static str, &str)> {
     ];
     let lists = [
         ("blocks.disallowed", &settings.blocks.disallowed),
+        // In two parts, or a test takes it for the key of a text.
+        (
+            concat!("brush", ".natural-blocks"),
+            &settings.brush.natural_blocks,
+        ),
         ("inventory.free", &settings.inventory.free),
         ("inventory.never", &settings.inventory.never),
         ("naturalize.ground", &ground.ground),

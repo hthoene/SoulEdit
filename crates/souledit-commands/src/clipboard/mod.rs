@@ -7,7 +7,8 @@ pub mod picking;
 
 pub use clearclipboard::clear;
 use souledit_core::clipboard::{HeldClipboard, Missing};
-use souledit_core::common::state::{Fact, StateId, StateTable, Turn};
+use souledit_core::common::slant::Pose;
+use souledit_core::common::state::{Fact, StateId, StateTable};
 use soulkit::area;
 use soulkit::message::Message;
 
@@ -18,8 +19,11 @@ use crate::{Call, Command, Failure};
 area! { Command: clearclipboard, copy, cut, flip, lazycopy, lazycut, paste, place, rotate }
 
 /// Turns or mirrors all clipboards of the sender.
-fn turn(call: &Call<'_>, turn: Turn) -> Result<(), Failure> {
-    let is_there = call.session.change(|session| session.turn_clipboards(turn));
+fn turn(call: &Call<'_>, further: impl Into<Pose>) -> Result<(), Failure> {
+    let further = further.into();
+    let is_there = call
+        .session
+        .change(|session| session.turn_clipboards(further));
     is_there
         .then_some(())
         .ok_or_else(|| Message::new("clipboard.empty").into())

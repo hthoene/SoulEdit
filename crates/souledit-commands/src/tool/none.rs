@@ -3,10 +3,10 @@
 use soulkit::message::Message;
 
 use crate::brush::held;
-use crate::{Command, Outcome};
+use crate::{Command, Hand, Outcome};
 
 pub const COMMAND: Command = Command::with(&["none", "unbind"], "souledit.tool.none", |_, call| {
-    let item = held::item(call)?;
+    let item = held::item(call, Hand::Main)?;
     let wands = &call.settings.wand;
     let done = call.session.change(|session| {
         if session.bindings.remove(&item).is_some() {

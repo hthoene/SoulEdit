@@ -5,7 +5,8 @@ use std::sync::Arc;
 use souledit_commands::edit::hurry;
 use souledit_commands::session::{Sender, Session};
 use souledit_commands::{
-    COMMANDS, Click, Command, CommandsAt, Group, Handler, Outcome, Taker, click, run, scroll, taker,
+    COMMANDS, Click, Command, CommandsAt, Group, Hand, Handler, Outcome, Taker, click,
+    is_off_hand_brush, run, scroll, taker,
 };
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::Direction;
@@ -90,13 +91,22 @@ fn turn_wheel(
         _ => return Ok(()),
     };
     let held = ctx.player(event.player());
-    let held = held.slot(&format!("hotbar.{}", event.previous()))?;
-    if held.is_empty() {
-        return Ok(());
-    }
-    let item = held.kind()?.name()?;
+    // An empty hand has a kind too, but one without a name.
+    let name = |slot: &str| {
+        let item = held.slot(slot)?;
+        (!item.is_empty()).then(|| item.kind()?.name()).transpose()
+    };
+    let main = name(&format!("hotbar.{}", event.previous()))?;
+    let off = name(Hand::Off.slot())?;
     let server = Server::new(Arc::clone(&plugin.shared), sender, ctx);
-    if let Some(outcome) = scroll(&item, forward, sender, state, &server) {
+    let turned = scroll(
+        (main.as_deref(), off.as_deref()),
+        forward,
+        sender,
+        state,
+        &server,
+    );
+    if let Some(outcome) = turned {
         event.cancel();
         carry_out(&server, outcome)?;
         players::save_later(&plugin.shared, &slot);
@@ -118,23 +128,21 @@ fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'
     let is_other_hand = event.hand() != hand::MAIN;
     // An empty hand has a kind too, but one without a name.
     let held = if is_other_hand {
-        let held = ctx.player(event.player()).slot("weapon.mainhand")?;
+        let held = ctx.player(event.player()).slot(Hand::Main.slot())?;
         (!held.is_empty()).then(|| held.kind())
     } else {
         let held = event.item();
         (!held.is_empty()).then(|| held.kind())
     };
-    let Some(held) = held.transpose()? else {
-        return Ok(());
-    };
+    let held = held.transpose()?;
     let state = &plugin.shared.state;
     let sender = Sender::Player(event.player().to_u128());
     let slot = state.sessions.get(sender);
     if !slot.with(Session::expects_clicks) {
         // Most clicks end here.
         let wand = &state.settings().wand;
-        let is_wand = held == Key::of(&wand.item)? || held == Key::of(&wand.navigation_item)?;
-        if !is_wand {
+        let is = |item: &str| Ok::<_, Error>(held == Some(Key::of(item)?));
+        if !is(&wand.item)? && !is(&wand.navigation_item)? {
             return Ok(());
         }
     }
@@ -143,15 +151,32 @@ fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'
         (BlockPos::new(at.x, at.y, at.z), side(event.face()))
     });
     let made = Click { is_left, on };
-    let item = held.name()?;
+    let main = held.map(Key::name).transpose()?;
     let server = Server::new(Arc::clone(&plugin.shared), sender, ctx);
-    let Some(taker) = taker(&item, made, sender, state, &server) else {
-        return Ok(());
+    let taker = main
+        .as_deref()
+        .and_then(|item| taker(item, made, sender, state, &server));
+    let (taker, item) = match (taker, main) {
+        // The main hand has done something already.
+        (Some(_), _) if is_other_hand => {
+            event.cancel();
+            return Ok(());
+        }
+        (Some(taker), Some(item)) => (taker, item),
+        (None, main) if is_other_hand => {
+            let item = event.item();
+            if item.is_empty() {
+                return Ok(());
+            }
+            let item = item.kind()?.name()?;
+            if !is_off_hand_brush(main.as_deref(), &item, sender, state, &server) {
+                return Ok(());
+            }
+            (Taker::Bound, item)
+        }
+        _ => return Ok(()),
     };
     event.cancel();
-    if is_other_hand {
-        return Ok(());
-    }
     // A click on a block may be followed by one in the air for the same click. To set a point
     // twice does no harm.
     let is_wand = matches!(taker, Taker::Wand(..));

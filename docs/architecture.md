@@ -556,6 +556,9 @@ Since Minecraft 26.4 the server keeps biomes **per block**. `chunks::write` acce
 - **Immutable and shared.** `//copy` during a running paste creates a new one; the paste keeps the old.
 - `//rotate` and `//flip` change only a small transform, which is applied while pasting. Repeating them loses nothing and costs nothing.
 - **`//move`, `//stack` and `//revolve` are a copy and pastes in one edit:** they read the region into a clipboard of their own, packed and within the same memory bound, and put it where it belongs. So source and target may overlap in any way, and what is left behind is only taken away where it was copied. *Alternative: read the source with a wide reach.* It needs no second reading, which is 4 % of the cost of writing, but a second implementation of what the clipboard does.
+- **Any angle** (`common::slant`): a `Pose` is a `Turn` and, where that is not enough, a `Slant`, the matrix of the exact directions; the `Turn` is then the nearest one, for block states. Turns add up in the matrix. As soon as all its entries are within 10⁻⁹ of a quarter turn the slant is dropped, and the tile for quarter turns runs as if there had never been one.
+- **From the target to the source** (`Slanted`): this tile takes for each block of the target section the source its middle lies in, so there are no holes. *Alternative: from the source to the target.* It leaves holes. It adds whole numbers, multiples of 2⁻³², so a block has the same source whichever section it is computed in, and copies a quarter turn apart are the same. Where several blocks have the same source, `Lattice::home` names the one that gets its data.
+- What only knows quarter turns, such as the formats of schematics, gets a slanted clipboard straightened (`Straightening`): copied block by block into one that is not turned, in small steps and within `clipboard.memory-mb` and the disk, as a copy.
 - A paste rarely meets the section grid. Each target section collects rows from up to eight source sections. A paste reads from a `Tile`, not from the clipboard type; the pattern `#clipboard` uses the same one.
 - 1 million mixed blocks: copied in 0.1 to 0.3 s, pasted in 0.6 to 2.7 s on a busy machine **[M]**.
 - **On disk:** a section that does not fit into `clipboard.memory-mb` goes to a file of the session (`Vault`, `ClipFile`), compressed on its own with a checksum, and is read back when a paste needs it; the last 128 read stay. Sections in memory are pasted from there, whatever lies on disk. *Alternative: all in files, the memory as a cache over them.* It would cost every copy a write before it can be pasted.
@@ -723,16 +726,13 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 
 | Package | Seam | Folders and files of its own | After | Design |
 |---|---|---|---|---|
-| **W4** Rest of the brush settings | bindings of brushes | `commands/brush` (settings), `souledit/input` | - | - |
-| **W2** Any angle for `//rotate`, `//revolve` | `Tile` | `core/clipboard/slanted.rs`, `core/common/slant.rs`, `commands/region/revolve.rs` | - | 14.2 |
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
-| **W8** Rest of patterns and masks | lists of names | `core/pattern/named`, `core/mask/named` | finer block colours | - |
 | **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
 | **W5** Paying from the inventory | stage 5 of the engine | `core/engine/paying.rs`, `souledit/purse.rs` | - | 14.5 |
 | **W10** `//image` | Block operation | `core/op/image.rs`, `commands/generation/image.rs` | finer block colours | - |
 | **W9** `//caves` | Column operation, as `//ore` | `core/op/caves.rs`, `commands/generation/caves.rs` | - | - |
-| **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | W2, W4 | 14.3 |
-| **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | W4, W5 | 14.6 |
+| **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | - | 14.3 |
+| **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | W5 | 14.6 |
 | **W13** Joining shapes with `spline -o` | Search, then Block operation | `core/op/joined.rs`, `commands/brush/spline.rs` | - | - |
 | **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | W11 | 14.3 |
 
@@ -772,7 +772,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with the server beta after beta.38 | none; `.schematic` still needs `upgrade_chunk` |
 | **S9** | Many permissions for a player at once, or a node that brings others with it | `souledit.preset.builder` | `permission_state` has the three values now, but the server checks the node of each command itself, and every single grant sends the whole command tree | list of nodes in the documentation |
 | **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, after 0.1.0-beta.38 | the command says that the server cannot |
-| **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**; the off hand is untested | - |
+| **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**, the off hand too | - |
 | **S12** | `transform_states` answers | nothing, checks our tables | **new**: always `UNSUPPORTED`, also on `dev` | own tables, compared with the server's code for all states |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
 
@@ -1188,23 +1188,17 @@ flowchart LR
 
 ## 14. Designs for after the first version
 
-*State: 2026-12-24, nothing of it is built.* For the packages of 7.3 that raise a question of design. What they do is in section 21 of the specification. **[A]** marks assumptions.
+*State: 2026-12-24. What is built is described in the sections above.* For the packages of 7.3 that raise a question of design. What they do is in section 21 of the specification. **[A]** marks assumptions.
 
 ### 14.1 Several clipboards
 
-Built; section 4.4 describes them. `#fullcopy` (14.3) is to take its choice from `Clipboards::pick` too. **`/scroll clipboard`** (W4) needs none of it: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
+Built; section 4.4 describes them. `#fullcopy` (14.3) is to take its choice from `Clipboards::pick` too. **`/scroll clipboard`** needs none of it: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
 
 *Decision: a random one per paste, not all of them on top of each other.* The documentation only says that several are loaded; a random turn as the only flag makes no sense otherwise **[A]**.
 
 ### 14.2 Any angle
 
-- **`common::slant::Slant`:** a 3 × 3 matrix with its inverse, `source_of(target)`, the box around the turned box, and `nearest_turn()`, the one of the 24 turns that is closest, for the states. Transforms use it too.
-- **`HeldClipboard`** keeps `Turn` and gets an optional `Slant`. Angles add up in the matrix; as soon as all its entries are within 10⁻⁹ of a quarter turn, the slant is dropped and the exact way of today runs. So four times `//rotate 45` is `//rotate 180`, block for block, and nobody without a slant pays for it.
-- **From the target to the source:** a second `Tile` beside `Turned` goes through the blocks of the target section, computes the first source position of a row and adds a constant step for each block, then rounds. Every block of the target has a source, so there are no holes. *Alternative: from the source to the target.* It leaves holes, which is why WorldEdit advises against such angles.
-- **Data of chests and signs** must not double: several target blocks can have the same source. Only the one nearest to its exact image gets the data, the others the bare block, blocks that hold items (`Fact` of the table) become air there.
-- **Limits:** `max-volume` counts the box around the turned box.
-- **Cost [A]:** 3 to 5 times that of an exact turn in the background, 5 to 10 ns per block, a tenth of writing.
-- **Tests:** four times 45 equals 180; turned by a and by -a the middle of a solid cube is unchanged; no hole in a turned solid box; the number of items is never higher than before; `//revolve 7` gives eight equal arms.
+Built; section 4.4 describes it. Transforms are to use `Slant` too.
 
 ### 14.3 Transforms and `#fullcopy`
 
@@ -1230,10 +1224,10 @@ pub trait Transform: Debug + Send + Sync {
 
 - **`Changes`** gives the computed section at a source position. `Relocated` computes it with the inner operation, on first request, and keeps it until the last target section that can reach it is done, in the way placements keep the things of a chunk (2.2). Without that an uneven shift would compute each section up to eight times.
 - **Reach:** that of the operation, grown by `offset` and `spread` (at most 128 blocks); for `rotate` and `scale` the source box as `Reach::area`, with the bound of `//deform` (65,536 chunks). What does not fit into memory goes the way of 2.9.
-- **`rotate` and `scale`** ask from the target to the source (14.2), so they leave no holes. **`spread`** goes from the source to the target; where two changes meet, the higher source in the order y, z, x wins, whatever the threads do.
+- **`rotate` and `scale`** ask from the target to the source, as `Slanted` (4.4), so they leave no holes. **`spread`** goes from the source to the target; where two changes meet, the higher source in the order y, z, x wins, whatever the threads do.
 - **A choice** (`t1,t2`) is a hash of seed and source position. For target-driven ones each part is gathered on its own and keeps only sources that chose it.
 - **Whole columns** (`//smooth`): the inner operation computes the column of the source, all its sections are kept. **Searches** (`//fill`) are wrapped in what they end with. **`gmegabuf`** needs a fixed order and is refused together with a transform.
-- **Data of blocks** moves along; `scale` above 1 puts it only once, as in 14.2.
+- **Data of blocks** moves along; `scale` above 1 puts it only once, as `Slanted` does (4.4).
 - **Not transformed:** entities, undo and redo, `//copy` and other commands that only read, orders of other plugins.
 - **`#fullcopy`** is no pattern in the sense of 2.3, since one block becomes many. In a text it parses to a choice "stamp"; if one occurs, the command wraps its operation in `Stamped`, which gathers like `Relocated`: for each section all changes in reach of the clipboard's size, then its blocks through `Tile`. Bound: 128 blocks a side and as many stamps in an edit as `max-volume` divided by the volume of the clipboard. Within `#offset`, `#spread` and other patterns that ask elsewhere it is an error.
 - **Tests:** `#offset` equals `//move` of the result; the same result for 1 and 8 workers and any order; `//gmask` counts at the target, the mask of `//replace` at the source; undo restores all; T1 (9.2) without a transform unchanged in counted instructions.

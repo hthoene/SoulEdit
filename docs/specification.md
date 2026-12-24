@@ -256,13 +256,14 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
 | `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
 | `#simplex`, `#perlin`, `#voronoi`, `#rmf` | `[scale=10][p…]` | Picks from the list by a smooth noise; neighbours tend to get the same block, and each choice gets its share of the blocks. Larger scale, larger patches. `patterns.fixed-noise = false` gives each edit patches of its own. | common |
-| `#relative` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. Holds for `=`, `#linear`, `#linear2d`, `#linear3d`, `#clipboard` and noise. | rare |
+| `#relative`, `#~` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. Holds for `=`, `#linear`, `#linear2d`, `#linear3d`, `#clipboard` and noise. | rare |
 | `#!x`, `#!y`, `#!z` | `[p]` | Hides one coordinate from `p`: the same result along that axis. `#!y[…]` gives columns. | rare |
 | `#buffer`, `#buffer2d` | `[p]` | Per tool binding, changes each position (each column) at most once until the tool is bound again or gets another `#buffer` with `/material`. A position that the mask of the brush kept out counts as changed. In commands the same as `p`. | rare |
 | `#color` | `[r][g][b]` or `[#hex]` | The full, opaque block whose colour is nearest. | rare |
 | `#lighten`, `#darken` | `[randomize=true][max-complexity=100]` | Swaps the existing block for a slightly lighter (darker) one of similar colour: one of the three nearest at random, or always the nearest. | rare |
-| `#saturate`, `#averagecolor` | `[r][g][b]` or `[#hex]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. | rare |
+| `#saturate`, `#averagecolor` | `[r][g][b][a=255]` or `[#hex][a=255]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. `a`, 0 to 255, is how strongly the colour counts: with 128 the block goes half as far, with 0 it stays. | rare |
 | `#desaturate` | `[percent]` | Swaps the existing block for one with so much less colour. | rare |
+| `#anglecolor` | `[distance=1]` | Swaps the ground for darker blocks of similar colour the steeper its surface is there, as if the light came from straight above. The slope is that of the steepest of the eight directions, measured over so many blocks, 1 to 16. All blocks below a surface follow it, as with the mask `/` (4.2). Level ground stays, as does what is no ground. | rare |
 
 An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20).
 
@@ -341,6 +342,8 @@ group   = "[" , mask , "]" ;
 | `#simplex[scale=10][min=0][max=100]` | Noise value in the range: connected patches instead of single blocks. | common |
 | `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range, 0 to 15: the higher of the two, that from the sky (whatever the time of day), or that from blocks. The server computes light a moment after an edit; until then the old levels count. Blocks of a clipboard have none. | rare |
 | `#haslight`, `#nolight` | Light level above 0, or 0. | rare |
+| `#brightness[min][max]` | The light the block itself gives, 0 to 15, whatever the light around it. | rare |
+| `#surfaceangle[min][max][depth=1]` | The top `depth` blocks of the ground, 1 to 128, where its surface is this steep in degrees: with 1 the same as `/[min d][max d][-o]` (4.2). | rare |
 | `#id`, `#data`, `#iddata` | Same kind, same state values, or both, as the clicked block (tools and brushes). | common |
 | `{[min][max]` | Distance from the clicked block or the placement position. | rare |
 | `#xaxis`, `#yaxis`, `#zaxis` | The line along x, y or z through the clicked block or the placement position. | rare |
@@ -637,7 +640,7 @@ Runs neighbour and shape updates for every block of the region: water flows, san
 
 > **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
 
-Repeats the region around the vertical axis through the placement position, `count` copies at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Angles must be multiples of 90, so `count` is 1 or 3. Copies turn as with `//rotate`. Air is not copied, so that copies which meet at the axis do not cut into each other; where they overlap, the later wins. `-m` copies only matching blocks; `-e` and `-b` as for `//move`. Other counts come later (section 21).
+Repeats the region around the vertical axis through the placement position, `count` copies (1 to 360) at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Copies turn as with `//rotate`: those at quarter turns are exact, the others take the nearest blocks. Air is not copied, so that copies which meet at the axis do not cut into each other; where they overlap, the later wins. `-m` copies only matching blocks; `-e` and `-b` as for `//move`.
 
 **The engine provides:** the state of the world before the edit for neighbours and overlapping sources across chunk borders; column access from top to bottom over the full height (smooth, overlay, naturalize, fall); a flood fill over any number of sections (hollow); several passes on an intermediate result (smooth); block entities, entities and biomes in the same history entry; planned trees as a list of blocks; neighbour updates as a separate pass (`//update`); generation apart from the world (`//regen`).
 
@@ -667,7 +670,9 @@ As `//copy` and `//cut`, except that `-e` leaves the entities **out**. In FAWE t
 
 > **`//rotate <y> [x=0] [z=0]`** · `souledit.clipboard.rotate` · core · any · no undo
 
-Turns the clipboard around its origin, clockwise seen from above, from east, from south. First around the vertical axis, then around x, then around z. Only multiples of 90; other angles come later (section 21). Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
+Turns the clipboard around its origin, clockwise seen from above, from east, from south. First around the vertical axis, then around x, then around z. Any number of degrees, also with a point; several turns add up, so four times 45 is exactly 180. Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
+
+Multiples of 90 are exact. At any other angle every block of the turned box takes the block that lies nearest to it, so there are no gaps. Edges get steps, thin walls become uneven, and here and there a single block comes twice or not at all. Blocks face the nearest quarter turn, signs, banners and heads the nearest sixteenth; entities turn exactly, item frames and paintings go to the nearest block and quarter. The data of a chest or sign goes to one block only: where it would come twice, the second has none, and a block with items in it becomes air there. The clipboard itself keeps all blocks, so turning on or back loses nothing. `max-volume` counts the box around the turned box, and `/schem save` writes the blocks as they would be pasted.
 
 > **`//flip [direction=me]`** (`//mirror`) · `souledit.clipboard.flip` · core · any (console with a direction) · no undo
 
@@ -826,10 +831,11 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 - The permission is checked again at every click. Losing it makes the brush do nothing, with a message.
 - Clicks within one tick count once (some clients send both the click on the block and in the air).
 - Brush edits have no result message; errors appear in the action bar.
+- **Off hand:** `-h` binds and changes the brush on the item there (11.2). It works with right clicks, since the game knows no left click of that hand, and only while the main hand holds nothing that has a click of its own: no bound brush or tool, no wand, no block to place. Sneaking, limits and the history are the same as with the main hand. The game asks for both hands at a click; one click stays one edit.
 
 ### 11.2 Settings of the held brush
 
-All need a held item with a brush, otherwise error. `player`, `no undo`. Each also works behind `/brush` (`/br target`, `/br scroll`, `/br primary` …).
+All need a held item with a brush, otherwise error. `player`, `no undo`. Each also works behind `/brush` (`/br target`, `/br scroll`, `/br primary` …). With **`-h`** each of them, up to `/scroll` in the table, and `/brush none` mean the item in the off hand; with `/primary` and `/secondary` the flag stands before the brush (`/primary -h sphere stone`), because behind it belongs to the brush.
 
 | Command | Default | Permission | Meaning | Priority |
 |---|---|---|---|---|
@@ -840,9 +846,10 @@ All need a held item with a brush, otherwise error. `player`, `no undo`. Each al
 | `/tracemask [mask]` (`/targetmask`) | `#existing` | `souledit.brush.options.tracemask` | What the view stops at; `#solid` looks through water and grass. | common |
 | `/smask [mask]` | none | `souledit.brush.options.mask` | Source mask: which blocks the brush may place. | rare |
 | `/target [0-3]` | 0 | `souledit.brush.options.target` | 0: the target block. 1: a point straight ahead whose distance follows the pitch of the view, up to `range`. 2: the same, the distance follows the player's height above the ground. 3: the free place at the hit side. Without argument: the next one. | rare |
+| `/targetoffset [blocks]` | 0 | `souledit.brush.options.targetoffset` | Moves the target up by so many blocks, with a negative number down. Without argument: 0. | rare |
 | `/primary [brush …]`, `/secondary [brush …]` | | `souledit.brush.options.primary`, `souledit.brush.options.secondary` and that of the brush | Brush for right click, for left click, each with settings of its own. `/size`, `/mask` and the like are about the one bound or chosen last; without a brush these commands only choose. | rare |
-| `/scroll <size\|range\|target\|pattern …\|mask …\|none>` | `none` | `souledit.brush.options.scroll` | Turning the mouse wheel by one slot changes the value instead of the slot, or goes to the next of the named patterns or masks. | rare |
-| `/savebrush <name> [-f]`, `/loadbrush <name>`, `/deletebrush <name>`, `//listbrush [part] [-p <page>]` | | `souledit.brush.preset` | Stores the brushes of both buttons with their settings, binds them again, forgets them, lists them. `savebrush` never overwrites without `-f`. A player has at most `brush.max-saved` (50) of them, kept as long as the bindings. | rare |
+| `/scroll <size\|range\|target\|pattern …\|mask …\|clipboard <file\|folder>\|none>` | `none` | `souledit.brush.options.scroll` | Turning the mouse wheel by one slot changes the value instead of the slot, or goes to the next of the named patterns or masks. With `clipboard` it goes through the schematics of a folder (at most `brush.max-schematics`), which `/brush clipboard` and `/brush copypaste` then paste; the name stands above the hotbar. A brush in the off hand gets the wheel under the same rule as clicks (11.1). | rare |
+| `/savebrush <name> [-f] [-g]`, `/loadbrush <name>`, `/deletebrush <name> [-g]`, `//listbrush [mine\|global\|part] [-d] [-n] [-p <page>]` | | `souledit.brush.preset` | Stores the brushes of both buttons with their settings, binds them again, forgets them, lists them. `savebrush` never overwrites without `-f`. A player has at most `brush.max-saved` (50) of them, kept as long as the bindings. `-g` with `souledit.brush.preset.global` saves and forgets them for everybody, at most `brush.max-shared` (200), kept for good; `/loadbrush` takes the player's own first. The list goes by name, with `-d` oldest first, with `-n` newest first. | rare |
 
 `/brush none` (`/brush unbind`) · `souledit.brush.none` removes the brush of the held item; without one, a message.
 
@@ -860,7 +867,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `cylinder` (`cyl`, `c`) | `<pattern> [radius=2] [height=1] [-h]` | As `//cyl`, from the target upwards, with a negative height downwards. `-h` only the wall. The height counts as brush size too. | core |
 | `set` | `<shape> [radius=5] <pattern>` | Fills the shape. | common |
 | `clipboard` (`copy`) | `[-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]` | Pastes the clipboard as it was when binding, of several one at random (8), centred on the target and standing on it; `-o` relative to its origin instead; `-r` random quarter turn per click. Other flags as `//paste`. No size setting; half of the longest side counts as its radius for `max-brush-radius`. After a restart it pastes what is in the clipboard at the click. | core |
-| `smooth` | `[radius=2] [iterations=4] [mask]` | `//smooth` in a cube around the target. | core |
+| `smooth` | `[radius=2] [iterations=4] [mask] [-n]` | `//smooth` in a cube around the target. `-n` takes only blocks of natural ground into account, `brush.natural-blocks`, so that buildings stay. | core |
 | `snowsmooth` | `[radius=2] [iterations=4] [-l <blocks=1>] [-m <mask>]` | `//snowsmooth` in a cube. | rare |
 | `gravity` (`grav`) | `[radius=5] [-h <height>]` | Lets blocks fall as `//fall`, from target + radius down to target - radius; `-h` takes that height above and below instead. | common |
 | `extinguish` (`ex`) | `[radius=5]` | Removes fire in the sphere. | common |
@@ -872,7 +879,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `erode`, `dilate` | `[radius=5]` | Wears terrain away, or lets it grow: `morph` with (2, 1, 5, 1), or (5, 1, 2, 1). | common |
 | `morph` | `[radius=5] [minErode=3] [erodePasses=1] [minDilate=3] [dilatePasses=1]` | Erosion: a solid block with at least `minErode` of six non-solid neighbours becomes the most frequent of them. Dilation: a non-solid block with at least `minDilate` solid neighbours becomes the most frequent of them. Ties go to the lower state id. Each pass reads the result of the one before. | common |
 | `snow` | `<shape> [radius=5] [-s]` | `/snow` in the shape, `-s` stacks layers. | rare |
-| `splatter` (`splat`) | `<pattern> [radius=5] [decay=1]` | Blots on surface blocks around the target, thinner towards the edge; a higher `decay` (0 to 10) thins faster. | common |
+| `splatter` (`splat`) | `<pattern> [radius=5] [decay=1]` | Blots on surface blocks around the target, thinner towards the edge; a higher `decay` (0 to 10) thins faster. With four or more arguments the form of FAWE, `<pattern> <radius> <seeds> <recursion> [solid=true]`: `seeds` blots (1 to 1,000) at random places, each grown `recursion` steps (0 to 100) along the surface; `solid` gives each blot one choice of the pattern. | common |
 | `scatter` | `<pattern> [radius=5] [points=5] [distance=1] [-o]` | Sets single surface blocks at random, at least `distance` apart; `-o` puts them on top. | common |
 | `paint`, `apply` | `<shape> [radius=5] [density=100] <set <pattern>\|forest <type>>`, `density` only with `paint` | `paint` applies the action to exposed blocks only, `apply` to every block. | rare |
 | `heightmap` | `<image\|#clipboard> [radius=5] [intensity=5] [-e] [-f] [-r]` | Raises terrain by the brightness of a grey image, scaled to the brush. `-e` lowers, `-f` counts from the clicked block, so that only what is lower is raised, `-r` varies the height a little at random. | rare |
@@ -1267,6 +1274,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
 | **A default above the player's limit is cut to it** (18), such as the 50 of `/removenear` with `max-radius = 30`. WorldEdit refuses the command. | Defaults are settings here and limits differ by group; nobody has typed the number that would be refused. |
+| **No gaps at angles between quarter turns** (7, 8). WorldEdit takes such angles for `//rotate` but advises against them, since blocks are missing in the result. | The gaps are a flaw nobody wants. It costs nothing at quarter turns. |
 | **`/butcher` without a radius reaches as far as `max-radius` for players with that limit** (13), and so does -1 there and in `/remove`. Without the limit, as for operators, it is all loaded chunks, as in the originals. | The limit would mean nothing if leaving out the radius lifted it. |
 | **`/butcher` and `/remove` leave out what the player may not damage** (13), and NPCs of plugins. | Loss of data: animals in protected areas, shopkeepers and the like. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
@@ -1291,7 +1299,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
-| **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
+| **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Files of Litematica are loaded** (9). Neither original does. | Builders on a server get many builds only in this format; it adds a format and changes nothing else. |
 | **Images of brushes are PNG files on the server** (11.4), no web addresses. | Players could make the server fetch any address. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
@@ -1304,11 +1312,15 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 **Where the public documentation contradicts itself or says nothing,** we chose:
 
 - `#lighten` and `#darken`: how far is not documented; we take the nearest colour that is lighter or darker at all, about a twentieth of the way from black to white.
+- `#anglecolor`: how dark a slope gets is not documented. We take the light that falls on it from straight above, so 45 degrees make a block about an eighth darker; very gentle slopes stay. A distance above 16 is refused, because all columns within it have to be kept as they were before the edit.
+- `#averagecolor` with a fourth value: how much it does is not documented. With 255 the block goes halfway, as without it.
 - `/[min][max]`: the distance over which degrees are measured is not documented; we take two blocks, as for the difference in height.
-- Two forms of a command: WorldEdit's current one. So `//sphere … -r` instead of the word for "raised", `-p <page>` for pages, `//regen [seed] -b` instead of a biome as first argument, `/brush splatter` with `decay`.
+- Two forms of a command: WorldEdit's current one. So `//sphere … -r` instead of the word for "raised", `-p <page>` for pages, `//regen [seed] -b` instead of a biome as first argument, `/brush splatter` with `decay` as third argument, FAWE's form only from four on.
 - `//chunk`: WorldEdit documents sections of 256 blocks, FAWE no height at all. We follow WorldEdit, with a setting for the full height.
 - Two radii: north-south first, as both command references say.
 - `//move -m` and `//stack -m`: "only matching blocks" and "others become air" are both documented; section 7 joins them.
+- `/targetoffset`: only the name is documented; we take it as height.
+- `/brush splatter` with seeds: each step, a neighbour of the blot on the surface joins with a chance of one half, so that the edges are ragged.
 - `/brush clipboard -m`: pastes what matches, as `//paste`, not the opposite.
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
@@ -1321,7 +1333,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/unstuck`: the nearest free place above, not the highest of the column.
 - `/up` and `/ceil` where the glass may not be placed: the player stays, instead of falling from up there.
 - `//hollow 0`: the same as 1.
-- `//revolve` leaves out air, and the later copy wins where two overlap.
+- `//revolve` leaves out air, and the later copy wins where two overlap. At most 360 copies.
 - `//fall`: the pattern goes where a block left and none came to lie, not into all air.
 - `//snowsmooth`: snow does not lie under water and takes the place of plants.
 - `//forest`: the ground has to be inside the selection, not the trunk, so that a selection up to the surface gets trees, as with `//overlay`.
@@ -1339,21 +1351,6 @@ Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](ht
 The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
 
 ### 21.1 To be built
-
-**W2 Any angle**
-
-- **`//rotate <y> [x] [z]`** takes any number of degrees. WorldEdit allows them but advises against it, since it leaves gaps. Here every block of the turned box takes the block that lies nearest to it, so there are none; edges get steps and thin walls uneven. Blocks face the nearest quarter turn, signs, banners and heads the nearest sixteenth. Entities turn exactly.
-- **`//revolve <count>`** takes any count up to 360. Copies at quarter turns are exact, the others as above.
-
-**W4 The rest of the brush settings**
-
-- **`-h`** with `/mask`, `/smask`, `/material`, `/size`, `/range`, `/tracemask`, `/target`, `/targetoffset`, `/scroll`, `/primary`, `/secondary` and `/brush none`, later also `/transform`: means the item in the off hand. A brush bound there works with the clicks of the off hand while the main hand holds nothing that has a click of its own.
-- **`/scroll clipboard <file|folder>`**: turning the mouse wheel changes which of these schematics `/brush clipboard` and `/brush copypaste` paste, the name stands above the hotbar.
-- **`/targetoffset [blocks]`** · `souledit.brush.options.targetoffset`: moves the target up by so many blocks, with a negative number down. Without argument 0. FAWE's documentation only has the name; that it means the height is our reading.
-- **`/savebrush <name> -g`** · `souledit.brush.preset.global`: saves for everybody. `/loadbrush` takes the player's own first. `/deletebrush <name> -g`.
-- **`//listbrush [mine|global|part] [-d] [-n] [-p <page>]`**: `-d` oldest first, `-n` newest first.
-- **`/brush smooth … -n`**: takes only blocks of natural ground into account, `brush.natural-blocks`.
-- **`/brush splatter <pattern> <radius> <seeds> <recursion> [solid=true]`**: with four or more arguments the form of FAWE. `seeds` blots, each grown `recursion` steps along the surface; `solid` gives each blot one choice of the pattern. Three arguments stay WorldEdit's `decay`.
 
 **W5 Paying blocks from the inventory**
 
@@ -1378,16 +1375,6 @@ Players with the mod WorldEdit CUI see their selection drawn by it, in all shape
 | `log.file` | a file for the lines of `log.commands`, besides the server's log |
 | `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
 
-**W8 The rest of the patterns and masks**
-
-| Entry | Meaning |
-|---|---|
-| `#anglecolor[distance=1]` | the existing block darkened by the slope of the ground there, measured over so many blocks; level ground stays |
-| `#saturate`, `#averagecolor` with a fourth `[a]` | how strongly the colour counts, 0 to 255 |
-| `#~[p]` | short for `#relative[p]`; stands only in an example of the documentation |
-| mask `#brightness[min][max]` | the light the block itself gives, 0 to 15 |
-| mask `#surfaceangle[min][max][depth=1]` | as `/[min d][max d]`, for the top `depth` blocks of the ground |
-
 **W9 `//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
 
 Digs caves into the selection. Per chunk up to `frequency` starts, in one of `rarity` chunks; each is a winding tunnel of `size`, or with a chance of `system rarity` percent `systems` rooms with several tunnels, or `pocket rarity` percent a group of `pocket min` to `pocket max` short ones. Tunnels end at the selection. Blocks next to water or lava stay, bedrock too. The defaults are settings. The numbers are those of the documentation, the shapes our own.
@@ -1400,7 +1387,7 @@ Lays an image from the folder of the brush images flat on the ground, one block 
 
 > **`//gtransform [transform]`** · `souledit.global-transform` · rare · any · no undo
 >
-> **`/transform [transform]`** · `souledit.brush.options.transform` · rare · player · no undo
+> **`/transform [transform] [-h]`** · `souledit.brush.options.transform` · rare · player · no undo
 >
 > **`/transforms [name|search] [-p <page>]`** · `souledit.help` · rare · any · no undo
 
@@ -1410,7 +1397,7 @@ A transform changes where and how the blocks of an edit are placed: for all edit
 |---|---|
 | `#offset[dx][dy][dz]` | shifted, at most 128 blocks |
 | `#spread[dx][dy][dz]` | each block shifted at random within these distances |
-| `#rotate[x][y][z]` | turned around the clicked block or the placement position, in degrees (as W2) |
+| `#rotate[x][y][z]` | turned around the clicked block or the placement position, in degrees (as `//rotate`) |
 | `#scale[x][y][z]` | larger or smaller from there, 0.1 to 16; a block becomes several |
 | `#pattern[p]` | always this pattern |
 | `#linear[t1,t2,…]`, `#linear3d[…]` | in turn, as the patterns of these names |
@@ -1494,6 +1481,7 @@ The recommendations hold for the first version.
 | `souledit.cancel.others` | cancelling edits of others |
 | `souledit.limits.others` | seeing the limits of others |
 | `souledit.schematic.overwrite`, `souledit.schematic.others` | overwriting, moving and deleting others' files; access to others' folders with `schematics.per-player` |
+| `souledit.brush.preset.global` | saving and deleting brushes for everybody |
 | `souledit.tool.cycler.any`, `souledit.superpickaxe.bedrock` | exceptions of these tools |
 | `souledit.bypass.regions` | edits, undo and redo outside the area a protection plugin allows |
 

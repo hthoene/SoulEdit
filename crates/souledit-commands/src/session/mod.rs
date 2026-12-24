@@ -2,6 +2,7 @@
 
 mod binding;
 mod clipboards;
+mod presets;
 mod selection;
 mod store;
 
@@ -11,7 +12,7 @@ use std::sync::{Arc, Weak};
 use serde::{Deserialize, Serialize};
 use souledit_core::clipboard::{ClipFile, Clipboard, Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::common::state::Turn;
+use souledit_core::common::slant::Pose;
 use souledit_core::common::tables::Tables;
 use souledit_core::parse::Context;
 use souledit_core::snapshot::Snapshot;
@@ -21,10 +22,11 @@ use crate::Command;
 use crate::global_mask::GlobalMasks;
 use crate::selection::Distribution;
 
-use clipboards::StoredMore;
+use clipboards::{StoredMore, StoredPose};
 
-pub use binding::{Aim, Binding, Grip, Loaded, Points, Scroll};
+pub use binding::{Aim, Binding, Grip, Loaded, Points, Preset, Scroll};
 pub use clipboards::{Clipboards, FromFile, Pick, Shelved, Stamp};
+pub use presets::SharedPresets;
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
 pub use store::{History, Ledger, Saving, Sessions, Slot, name_of, read_uuid, uuid};
@@ -56,7 +58,7 @@ pub struct Session {
     /// The brushes and tools, by the ids of the items they are bound to.
     pub bindings: BTreeMap<String, Binding>,
     /// Brushes that were saved, by their names.
-    pub presets: BTreeMap<String, Binding>,
+    pub presets: BTreeMap<String, Preset>,
     /// Whether the item of the wand to move with works like any other.
     pub navigation_off: bool,
     /// The super pickaxe.
@@ -118,9 +120,12 @@ impl Session {
         self.pickaxe.is_on || !self.bindings.is_empty()
     }
 
-    /// The names of the saved brushes.
-    pub fn preset_names(&self) -> Vec<String> {
-        self.presets.keys().cloned().collect()
+    /// The names of the saved brushes, also of those `shared` by all.
+    pub fn preset_names(&self, shared: &BTreeMap<String, Preset>) -> Vec<String> {
+        let others = shared
+            .keys()
+            .filter(|name| !self.presets.contains_key(*name));
+        self.presets.keys().chain(others).cloned().collect()
     }
 
     /// The brush that a click with this grip uses.
@@ -152,9 +157,9 @@ impl Session {
     }
 
     /// Turns or mirrors all clipboards; `false` if there are none.
-    pub fn turn_clipboards(&mut self, turn: Turn) -> bool {
+    pub fn turn_clipboards(&mut self, further: Pose) -> bool {
         let all = self.clipboards.as_mut();
-        all.map(|all| all.turn(turn)).is_some()
+        all.map(|all| all.turn(further)).is_some()
     }
 
     /// Notes where the clipboard lies on disk, for the file of the session, and answers this file.
@@ -166,7 +171,7 @@ impl Session {
         let file = Arc::clone(held.clipboard.content().ok()?.file()?);
         self.stored = Some(StoredClipboard {
             file: file.name().to_owned(),
-            turn: clipboards::written(held.turn),
+            pose: StoredPose::of(&held.pose),
             schematic: all.key().map(str::to_owned),
         });
         self.stored_more = StoredMore::of(all);
@@ -181,11 +186,11 @@ impl Session {
         stored: &StoredClipboard,
         more: Option<StoredMore>,
     ) {
-        let Some(turn) = clipboards::read(&stored.turn) else {
+        let Some(pose) = stored.pose.read() else {
             return;
         };
         let clipboard = Arc::new(clipboard);
-        let first = HeldClipboard { clipboard, turn };
+        let first = HeldClipboard { clipboard, pose };
         let first = Clipboards::one(first, stored.schematic.clone());
         self.clipboards = Some(match more {
             Some(more) => more.behind(first),
@@ -282,13 +287,13 @@ pub struct Inspected {
 }
 
 /// A clipboard on disk.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct StoredClipboard {
     /// The name of its file.
     file: String,
-    /// Where east, up and south point to now.
-    turn: [String; 3],
+    #[serde(flatten)]
+    pose: StoredPose,
     /// The key of the schematic it comes from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     schematic: Option<String>,

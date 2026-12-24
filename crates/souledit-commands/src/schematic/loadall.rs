@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use souledit_core::clipboard::HeldClipboard;
-use souledit_core::common::state::Turn;
+use souledit_core::common::slant::Pose;
 use soulkit::arguments;
 use soulkit::command::{Required, Switch};
 use soulkit::message::{Click, Message, Tone};
@@ -123,7 +123,7 @@ impl LoadAll {
         if let Some((file, blocks, remarks)) = read {
             let shelved = |file: &Arc<FromFile>| Shelved {
                 file: Arc::clone(file),
-                turn: Turn::IDENTITY,
+                pose: Pose::IDENTITY,
             };
             let first = Clipboards::one(HeldClipboard::new(blocks), Some(file.key.clone()));
             let others = self.found.iter().filter(|other| !Arc::ptr_eq(other, &file));
