@@ -295,7 +295,7 @@ impl Home {
                     generate: start.generate,
                     allowed: start.allowed,
                     breaker: start.breaker,
-                    payment: None,
+                    payment: start.payment,
                     recorder: start.recorder,
                 });
                 self.listeners.insert(id, (whose, listener));
@@ -415,6 +415,7 @@ mod tests {
             generate: false,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: None,
         };
         Message::Start(session, start, Box::new(Silent), handle.cloned())

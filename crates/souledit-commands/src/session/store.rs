@@ -1,7 +1,7 @@
 //! Keeps the sessions in memory and as small files. Files are only touched by the functions that
 //! say so; they belong into the background.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -460,7 +460,7 @@ impl Sessions {
 
     /// Writes a session to its file if it has changed. It names the clipboard only if this is on disk
     /// as a whole.
-    fn save(&self, slot: &Slot) -> io::Result<()> {
+    pub fn save(&self, slot: &Slot) -> io::Result<()> {
         let _file = slot.file.lock().unwrap_or_else(PoisonError::into_inner);
         let (json, file) = {
             let mut state = slot.state();
@@ -595,6 +595,20 @@ impl Sessions {
             slots.remove(&slot.sender);
         }
         Ok(())
+    }
+
+    /// Takes the items that are owed to a player, to be handed over now. They are out of the file
+    /// before, so nobody gets them twice. Touches files.
+    pub fn take_owed(&self, slot: &Slot) -> io::Result<BTreeMap<String, u64>> {
+        if slot.with(|session| session.owed.is_empty()) {
+            return Ok(BTreeMap::new());
+        }
+        let owed = slot.change(|session| std::mem::take(&mut session.owed));
+        if let Err(error) = self.save(slot) {
+            slot.change(|session| session.owe(owed));
+            return Err(error);
+        }
+        Ok(owed)
     }
 
     /// Notes that a player has left; [`saving`](Self::saving) has to follow.
@@ -858,6 +872,25 @@ mod tests {
         let later = Sessions::new(sessions.folder().to_owned(), Arc::new(Memory::new(0)));
         later.sweep(now, KEEP).unwrap();
         assert!(!sessions.folder().join("block-0-1--2-3").exists());
+    }
+
+    #[test]
+    fn owed_items_are_out_of_the_file_before_they_are_handed_over() {
+        let sessions = sessions("owed");
+        let now = SystemTime::now();
+        let slot = join(&sessions, now);
+        let owed = BTreeMap::from([("minecraft:stone".to_owned(), 70)]);
+        for _ in 0..2 {
+            slot.change(|session| session.owe(owed.clone()));
+        }
+        leave(&sessions, now);
+        drop(slot);
+        let slot = join(&sessions, now);
+        assert_eq!(sessions.take_owed(&slot).unwrap()["minecraft:stone"], 140);
+        // The server stops before anything else is saved.
+        let later = Sessions::new(sessions.folder().to_owned(), Arc::new(Memory::new(0)));
+        let slot = join(&later, now);
+        assert!(later.take_owed(&slot).unwrap().is_empty());
     }
 
     #[test]

@@ -50,6 +50,8 @@ fn named(settings: &Settings) -> impl Iterator<Item = (&'static str, &str)> {
     ];
     let lists = [
         ("blocks.disallowed", &settings.blocks.disallowed),
+        ("inventory.free", &settings.inventory.free),
+        ("inventory.never", &settings.inventory.never),
         ("naturalize.ground", &ground.ground),
         ("plants.left-out", &settings.plants.left_out),
         ("tools.cycler-blocks", &settings.tools.cycler_blocks),

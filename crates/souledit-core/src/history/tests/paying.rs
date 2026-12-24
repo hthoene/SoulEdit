@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use super::*;
 use crate::engine::{Answer, Charge, Items, Payment, Purse, Terms};
 use crate::history::{Gains, Paid, Payer, Settlement};
+use crate::op::Within;
 use crate::prices::{Price, Prices};
 
 const PLAYER: u128 = 7;
@@ -162,7 +163,7 @@ impl Shop {
         self.sim.engine.submit(edit);
     }
 
-    fn edit(&self, operation: Operation, recorder: Box<dyn Recorder>) -> Edit {
+    fn edit(operation: Operation, recorder: Box<dyn Recorder>) -> Edit {
         Edit {
             session: SessionId(1),
             urgency: Urgency::Bulk,
@@ -202,7 +203,7 @@ impl Shop {
             earns: gains == Gains::Given,
             keeps_data: false,
         };
-        let edit = self.edit(operation, Box::new(recorder));
+        let edit = Self::edit(operation, Box::new(recorder));
         let earner = PLAYER;
         (edit, Settlement { terms, earner })
     }
@@ -237,7 +238,7 @@ impl Shop {
         let settlement = replay.settle(now, priced).unwrap();
         let edit = Edit {
             entities: replay.entities,
-            ..self.edit(replay.operation, replay.recorder)
+            ..Self::edit(replay.operation, replay.recorder)
         };
         Some((edit, settlement))
     }
@@ -383,7 +384,7 @@ fn nothing_is_doubled(seed: u64) {
     for step in 0..40 {
         // Who gets items and takes the edit back without paying has both. Only somebody who need not
         // pay can do that.
-        let gives_back = seed % 2 == 0;
+        let gives_back = seed.is_multiple_of(2);
         shop.gives_back = gives_back && rng.below(2) == 0;
         let next = match rng.below(6) {
             0..2 => {
@@ -509,7 +510,7 @@ fn whatever_ends_an_edit_the_rest_of_the_items_comes_back() {
                 assert_eq!(shop.wealth(), start, "{case}, {direction:?}");
             }
             assert_world(&shop.sim, &world, &case);
-            assert_eq!(shop.bag.0.lock().unwrap().items[&*"stone"], 10_000);
+            assert_eq!(shop.bag.0.lock().unwrap().items["stone"], 10_000);
         }
     }
 }
@@ -545,11 +546,58 @@ fn what_dropped_is_paid_when_it_is_put_back() {
     assert_eq!(shop.done(Undo).unpaid[0].count, 1);
     shop.done(Redo);
     shop.bag.give("chest", 1);
-    assert!(shop.done(Undo).unpaid.is_empty());
+    assert_eq!(shop.done(Undo).unpaid, []);
     let content = shop.sim.world.section(at.section()).unwrap();
     assert_eq!(content.blocks.get(at.index()), shop.sim.id("chest"));
     assert!(content.block_entities.iter().all(|e| e.data != data(3)));
     assert!(!shop.bag.take("chest"));
+}
+
+/// Adds one entity that nobody had, as pasting does.
+#[derive(Debug)]
+struct Pasted;
+
+impl EntityOperation for Pasted {
+    fn within(&self) -> Within {
+        Within::Nowhere
+    }
+
+    fn removed(&mut self) -> Result<Vec<Entity>, RecordError> {
+        Ok(Vec::new())
+    }
+
+    fn creates(&self) -> bool {
+        true
+    }
+
+    fn added(&mut self) -> Result<Vec<Entity>, RecordError> {
+        Ok(vec![Entity {
+            uuid: 5,
+            pos: [1.0; 3],
+            data: data(1),
+        }])
+    }
+}
+
+#[test]
+fn whoever_pays_pastes_neither_entities_nor_contents() {
+    for pays in [false, true] {
+        let mut shop = stone_shop(0);
+        shop.bag.give("chest", 32 * 32 * 32);
+        let operation = Operation::Block(Box::new(Scatter {
+            bounds: area([0; 3], [15; 3]),
+            seed: 1,
+            to: vec![shop.sim.id("air")],
+            chest: shop.sim.id("chest"),
+        }));
+        let (edit, settlement) = shop.place(operation, Gains::Nothing);
+        let entities = Some(Box::new(Pasted) as _);
+        shop.submit(Edit { entities, ..edit }, pays.then_some(settlement));
+        assert!(shop.finish().changed > 0);
+        let is_free = !pays;
+        assert_eq!(!shop.sim.world.all_entities().is_empty(), is_free);
+        assert_eq!(!shop.contents(&[]).is_empty(), is_free);
+    }
 }
 
 #[test]

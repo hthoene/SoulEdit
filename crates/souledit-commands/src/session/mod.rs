@@ -77,6 +77,9 @@ pub struct Session {
     /// What there is besides it.
     #[serde(rename = "more-clipboards", skip_serializing_if = "Option::is_none")]
     stored_more: Option<StoredMore>,
+    /// Items that go back to the player and could not be handed over yet, by their names.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub owed: BTreeMap<String, u64>,
     /// The time zone of the dates in `/snapshot`; `None` for that of the settings.
     pub time_zone: Option<String>,
     /// The name of the snapshot that `/restore` takes; `None` for the newest one.
@@ -100,6 +103,14 @@ impl Session {
     /// All clipboards.
     pub const fn clipboards(&self) -> Option<&Clipboards> {
         self.clipboards.as_ref()
+    }
+
+    /// These items go to the player as soon as that is possible.
+    pub fn owe(&mut self, items: impl IntoIterator<Item = (String, u64)>) {
+        for (item, count) in items {
+            let owed = self.owed.entry(item).or_default();
+            *owed = owed.saturating_add(count);
+        }
     }
 
     /// Whether clicks with items other than the wands can do something.

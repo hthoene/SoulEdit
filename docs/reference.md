@@ -2192,6 +2192,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.history.rollback` | operators | `//frb` |
 | `souledit.history.undo` | operators | `/undo` |
 | `souledit.history.undo.others` | operators | Taking back the edits of others. |
+| `souledit.inventory.unrestricted` | operators | Edits that cost no items although `inventory.enable` is on. |
 | `souledit.limit` | operators | `//limit` |
 | `souledit.limit.unrestricted` | operators | No limits but those of the history. |
 | `souledit.limits` | operators | `//limits` |
@@ -2440,6 +2441,16 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | Setting | Default | What it does |
 |---|---|---|
 | `region-restrictions` | `true` | Whether every edit, also //undo and //redo, leaves out blocks in protected areas that the player may not edit. The permission souledit.bypass.regions has the same effect as false for a single player. |
+
+### `[inventory]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enable` | `false` | Whether players pay for the blocks their edits place with items of their inventory. What they do not have is left out and listed. //undo gives back the items of blocks that still stand there. Operators do not pay unless the permission souledit.inventory.unrestricted is taken from them; the console and command blocks never do. Contents of chests and entities are not pasted by those who pay. |
+| `free-in-creative` | `false` | Whether players in creative mode do not pay. |
+| `give-back` | `false` | Whether players who pay get the items of the blocks their edits remove, as far as they fit into the inventory. //undo then takes them again, and leaves out what is missing. |
+| `free` | `["minecraft:water", "minecraft:lava", "minecraft:fire"]` | Blocks that cost nothing. With # in front they are tags of the game. |
+| `never` | `[]` | Blocks that nobody who pays can place, in the same way. |
 
 ### `[engine]`
 

@@ -1,5 +1,8 @@
 //! The permissions that belong to no command.
 
+/// Whoever has it pays for no edit.
+pub const UNPAID: &str = "souledit.inventory.unrestricted";
+
 /// Each with what it allows, for the server and the reference. A test finds those that are
 /// missing here.
 pub const EXTRA: &[(&str, &str)] = &[
@@ -27,6 +30,10 @@ pub const EXTRA: &[(&str, &str)] = &[
     (
         "souledit.history.undo.others",
         "Taking back the edits of others.",
+    ),
+    (
+        UNPAID,
+        "Edits that cost no items although `inventory.enable` is on.",
     ),
     (
         crate::limits::UNRESTRICTED,

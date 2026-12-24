@@ -35,6 +35,7 @@ pub struct Replay {
     pub entities: Option<Box<dyn EntityOperation>>,
     /// Chunks that the edit has changed and this leaves out, because they are gone.
     pub gone: usize,
+    is_redo: bool,
     turn: Box<dyn Settles>,
 }
 
@@ -50,6 +51,7 @@ trait Settles: Debug + Send {
 /// How an undo or redo goes about blocks that somebody pays for. What was mined, dropped or paid
 /// back must not come into the world once more, so it knows exactly where the edit stands.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools, reason = "independent facts")]
 struct Careful {
     /// Whether earlier undos and redos have not noted how far they came. Then it leaves blocks alone
     /// that are neither those before the edit nor those after it.
@@ -58,8 +60,6 @@ struct Careful {
     is_mixed: bool,
     /// Tells which blocks are not those of the edit.
     prices: Arc<Prices>,
-    /// Whether it is an undo. Nothing is paid then for what it puts back.
-    is_undo: bool,
     /// Whether it gets the items of the edit's blocks.
     earns: bool,
     /// Where they are not, for sections of the chunks at work.
@@ -171,6 +171,7 @@ impl Replay {
             info,
             operation,
             recorder: Box::new(recorder),
+            is_redo: direction == Direction::Redo,
             turn: Box::new(Turn(Arc::clone(&shared))),
             entities: has_entities.then(|| {
                 let to_add = Vec::new();
@@ -182,6 +183,11 @@ impl Replay {
 }
 
 impl Replay {
+    /// Whether it repeats the edit.
+    pub const fn is_redo(&self) -> bool {
+        self.is_redo
+    }
+
     /// Decides how it is paid; without this call nobody pays, whatever the edit has cost. `now` is
     /// how the one who asks for it pays at present, `None` if they do not. `priced` answers the
     /// prices with these blocks for free. Touches files.
@@ -245,7 +251,6 @@ impl<S: Storage> Settles for Turn<S> {
             is_vague: shared.is_mixed && moves.is_none() || ending.is_none(),
             is_mixed: is_mixed && gains != Gains::Nothing,
             prices,
-            is_undo,
             earns: settlement.as_ref().is_some_and(|all| all.terms.earns),
             others: Mutex::default(),
             only_moves,
@@ -375,26 +380,26 @@ impl<S: Storage> Shared<S> {
                 .is_some_and(|moves| moves.is_undone(at) == leaves_undone(self.direction))
     }
 
-    /// The blocks it is about, if somebody pays or has paid: without those that are the same before
+    /// The blocks it is about if somebody pays or has paid: without those that are the same before
     /// and after the edit, which are not its own.
     fn own_blocks(
         &self,
+        careful: &Careful,
         world: &SectionContent,
         from: &SectionContent,
         to: &SectionContent,
         compared: &mut Section,
-    ) -> Option<BlockSet> {
-        let careful = self.careful.get()?;
+    ) -> BlockSet {
         let mut own = differing_blocks(from, to, compared);
         if careful.is_vague {
             let mut neither = differing_blocks(from, world, compared);
             neither.intersect(&differing_blocks(to, world, compared));
             own.subtract(&neither);
         }
-        if careful.is_undo {
+        if self.direction == Direction::Undo {
             own.subtract(&careful.kept_items(world, from, to, compared));
         }
-        Some(own)
+        own
     }
 
     /// Notes in which sections of a chunk it is done, or not after all.
@@ -499,17 +504,19 @@ impl<S: Storage> ReplayOperation<S> {
                 // The world has become lower.
                 return Ok(());
             };
-            let own = self.shared.own_blocks(world, from, to, compared);
-            self.shared
-                .note_truth(chunk, world, from, to, own.as_ref(), compared)?;
             let biomes = to.biomes.as_ref().map_or(BlockSet::EMPTY, set_values);
-            let blocks = own.unwrap_or_else(|| set_values(&to.blocks));
-            put(into, to, &blocks, &biomes);
             let Some(careful) = self.shared.careful.get() else {
+                self.shared
+                    .note_truth(chunk, world, from, to, None, compared)?;
+                put(into, to, &set_values(&to.blocks), &biomes);
                 return Ok(());
             };
+            let own = self.shared.own_blocks(careful, world, from, to, compared);
+            self.shared
+                .note_truth(chunk, world, from, to, Some(&own), compared)?;
+            put(into, to, &own, &biomes);
             let mut to_do = differing_blocks(to, world, compared);
-            to_do.intersect(&blocks);
+            to_do.intersect(&own);
             if to_do.is_empty() && to.differing_biomes(world).is_empty() {
                 done.push(at.y);
             }
@@ -629,8 +636,10 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
         self.shared.each_section(chunk, |at, from, to, compared| {
             match old.iter().find(|section| section.y == at.y) {
                 Some(world) => {
-                    let own = self.shared.own_blocks(world, from, to, compared);
-                    let own = own.as_ref();
+                    let careful = self.shared.careful.get();
+                    let own = careful
+                        .map(|c| Box::new(self.shared.own_blocks(c, world, from, to, compared)));
+                    let own = own.as_deref();
                     self.shared
                         .note_truth(chunk, world, from, to, own, compared)
                 }

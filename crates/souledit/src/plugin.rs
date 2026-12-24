@@ -18,6 +18,7 @@ use soulkit_server::{Soon, Texts, Wait};
 
 use crate::input::{self, Commands};
 use crate::outline::Drawn;
+use crate::purse::Returns;
 use crate::server::{Running, Shared};
 use crate::{chunks, exchange, players, reload};
 
@@ -89,6 +90,7 @@ impl ConcurrentPlugin for SoulEdit {
             texts: Texts::new("souledit"),
             running: OnceLock::new(),
             drawn: Drawn::default(),
+            returns: Returns::default(),
             chunks: chunks::Work::default(),
             started: Instant::now(),
         });
@@ -144,6 +146,7 @@ impl ConcurrentPlugin for SoulEdit {
         if let Some(running) = self.shared.running.get() {
             running.edits.stop();
         }
+        Returns::stop(&self.shared);
         self.shared.saving.finish();
         while !players::save_step(&self.shared) {}
         Ok(())

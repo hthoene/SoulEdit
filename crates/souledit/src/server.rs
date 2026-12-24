@@ -20,7 +20,7 @@ use souledit_commands::{
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::{Fact, StateId, StateSet};
-use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
+use souledit_core::engine::{Allowed, Payment, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
@@ -49,6 +49,7 @@ use crate::input::Commands;
 use crate::items;
 use crate::mobs::Mobs;
 use crate::outline::Drawn;
+use crate::purse::{self, Paying, PriceLists, Returns};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -65,6 +66,8 @@ pub struct Shared {
     pub running: OnceLock<Running>,
     /// Who is shown an outline.
     pub drawn: Drawn,
+    /// Items on their way back to players.
+    pub returns: Returns,
     /// Deletes chunks.
     pub chunks: chunks::Work,
     /// The beginning of our clock.
@@ -78,11 +81,19 @@ pub struct Running {
     tables: RwLock<Tables>,
     /// How often that has happened.
     reloads: AtomicU64,
+    /// What blocks cost.
+    pub prices: PriceLists,
     /// All edits.
     pub edits: Edits,
 }
 
 impl Shared {
+    /// The payment of an edit. The first one takes a few milliseconds.
+    fn pay(self: &Arc<Self>, pays: Option<(Paying, bool)>) -> Option<(Payment, core::Paid)> {
+        let running = self.running.get()?;
+        pays.map(|(pays, drops)| pays.edit(self, running, drops))
+    }
+
     /// Notes for the placeholders what an edit has changed.
     fn has_changed(&self, whose: Sender, summary: &Summary) {
         if let Some(slot) = self.state.sessions.ready(whose) {
@@ -248,6 +259,14 @@ impl Replaying {
                 .prepare(history, &running.names(), deleted, is_loaded)?
         };
         let world = found.get()?;
+        let pays = self.server().pays();
+        let payment = match purse::replay(&self.shared, running, pays, &replay) {
+            Ok(payment) => payment,
+            Err(error) => {
+                self.steps.failed(&error);
+                return None;
+            }
+        };
         Some(Start {
             whose: self.whose,
             world: world.0,
@@ -259,6 +278,7 @@ impl Replaying {
             // Of the one who has typed it, not of the one whose edits they are.
             allowed: self.server().allowed(world),
             breaker: None,
+            payment,
             recorder: Some(replay.recorder),
         })
     }
@@ -270,6 +290,7 @@ impl Running {
         Self {
             tables: RwLock::new(tables),
             reloads: AtomicU64::new(0),
+            prices: PriceLists::default(),
             edits,
         }
     }
@@ -454,11 +475,14 @@ impl<P: Place> Server<P> {
                 .player()
                 .filter(|_| edit.drops)
                 .map(|player| player.uuid().to_u128()),
+            payment: None,
             recorder: None,
         };
+        let pays = self.pays().map(|pays| (pays, edit.drops));
         let work = match edit.recording {
-            None => Work::Ready(start),
-            Some(recording) => self.recorded(start, edit.world, recording, running.names()),
+            None if pays.is_none() => Work::Ready(start),
+            None => self.unrecorded(start, pays),
+            Some(recording) => self.recorded(start, edit.world, recording, running.names(), pays),
         };
         let order = Order {
             session: session(self.sender),
@@ -483,6 +507,15 @@ impl<P: Place> Server<P> {
         }
     }
 
+    /// The edit without a recorder. Its prices may have to be made out first, in the background.
+    fn unrecorded(&self, start: Start, pays: Option<(Paying, bool)>) -> Work {
+        let shared = Arc::clone(&self.shared);
+        Work::Prepare(Box::new(move || {
+            let payment = shared.pay(pays).map(|(payment, _)| payment);
+            Ok(Some(Start { payment, ..start }))
+        }))
+    }
+
     /// The edit with a recorder. The first one of a session opens the history in the background.
     fn recorded(
         &self,
@@ -490,6 +523,7 @@ impl<P: Place> Server<P> {
         world: String,
         recording: Recording,
         names: core::Tables,
+        pays: Option<(Paying, bool)>,
     ) -> Work {
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let info = core::EditInfo {
@@ -501,12 +535,19 @@ impl<P: Place> Server<P> {
             world,
             command: recording.command,
         };
-        let with = move |history: &History| Start {
-            recorder: Some(Box::new(history.recorder(info, names, recording.keep))),
-            ..start
+        let is_paid = pays.is_some();
+        let shared = Arc::clone(&self.shared);
+        let with = move |history: &History| {
+            let (payment, paid) = shared.pay(pays).unzip();
+            let recorder = history.recorder(info, names, recording.keep).paid(paid);
+            Start {
+                payment,
+                recorder: Some(Box::new(recorder)),
+                ..start
+            }
         };
         let slot = self.shared.state.sessions.get(self.sender);
-        if let Some(history) = slot.history() {
+        if let Some(history) = slot.history().filter(|_| !is_paid) {
             return Work::Ready(with(history));
         }
         let shared = Arc::clone(&self.shared);

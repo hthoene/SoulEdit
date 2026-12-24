@@ -12,6 +12,7 @@ mod names;
 mod outline;
 mod players;
 mod plugin;
+mod purse;
 mod reload;
 mod server;
 

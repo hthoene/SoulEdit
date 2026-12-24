@@ -289,7 +289,7 @@ impl Till {
 
     /// Takes a chunk whose blocks are counted.
     pub fn take(&mut self, mut column: Column) {
-        for (state, count) in column.refused.drain(..) {
+        for (state, count) in column.dues().refused.drain(..) {
             *self.refused.entry(state).or_default() += u64::from(count);
         }
         self.waiting.push_back(column);
@@ -301,7 +301,7 @@ impl Till {
         let mut lacks = false;
         for &(item, count) in columns
             .iter()
-            .flat_map(|c| &c.bills)
+            .flat_map(|c| c.bills())
             .flat_map(|b| &b.charge)
         {
             if self.spent.contains(&item) {
@@ -330,7 +330,7 @@ impl Till {
 
     /// What a chunk has paid that is not written and never will be.
     pub fn drop_paid(&mut self, column: &Column) {
-        for bill in column.bills.iter().skip(column.written) {
+        for bill in column.bills().iter().skip(column.written) {
             add_all(&mut self.back, bill.charge.iter().copied());
         }
     }
@@ -347,10 +347,10 @@ impl Till {
     pub fn correct(&mut self, column: &mut Column, truths: &[SectionContent]) {
         for truth in truths {
             let place = column.sections.iter().position(|new| new.y == truth.y);
-            let Some(place) = place.filter(|&place| place < column.bills.len()) else {
+            let Some(place) = place.filter(|&place| place < column.bills().len()) else {
                 continue;
             };
-            let others = column.bills[place].others.take();
+            let others = column.dues().bills[place].others.take();
             let mut others = others.unwrap_or_else(|| Box::new(BlockSet::EMPTY));
             let mut dearer = BlockSet::EMPTY;
             if let Some(known) = column.old_section(truth.y) {
@@ -382,18 +382,18 @@ impl Till {
                 let entities = section.block_entities.iter();
                 let entities = entities.filter(|entity| dearer.contains(entity.block));
                 given_up.block_entities.extend(entities.cloned());
-                column.given_up.push(given_up);
+                column.dues().given_up.push(given_up);
                 column.changed[place] = leave(&mut column.sections[place], &dearer);
             }
             let bill = self
                 .terms
                 .bill(truth, &column.sections[place], Some(others));
-            for (item, paid) in std::mem::take(&mut column.bills[place].charge) {
+            for (item, paid) in std::mem::take(&mut column.dues().bills[place].charge) {
                 let due = bill.charge.iter().find(|(other, _)| *other == item);
                 let too_much = paid.saturating_sub(due.map_or(0, |&(_, due)| due));
                 add_all(&mut self.back, (too_much > 0).then_some((item, too_much)));
             }
-            column.bills[place] = bill;
+            column.dues().bills[place] = bill;
         }
     }
 
@@ -448,7 +448,9 @@ impl Share {
     pub fn all_taken(self) -> impl Iterator<Item = (Item, u64)> {
         let paid = self.done - usize::from(self.failure.is_some());
         let columns = self.columns.into_iter().take(paid);
-        let bills = columns.flat_map(|column| column.bills);
+        let bills = columns
+            .filter_map(|column| column.dues)
+            .flat_map(|d| d.bills);
         self.left
             .into_iter()
             .chain(bills.flat_map(|bill| bill.charge))
@@ -474,11 +476,11 @@ impl Share {
         };
         self.done += 1;
         let mut place = 0;
-        while place < column.bills.len() {
+        while place < column.bills().len() {
             let has = |&(item, count): &(Item, u64)| {
                 self.left.get(&item).is_some_and(|&left| left >= count)
             };
-            let bill = &column.bills[place];
+            let bill = &column.bills()[place];
             if bill.charge.iter().all(has) {
                 for (item, count) in &bill.charge {
                     if let Some(left) = self.left.get_mut(item) {
@@ -514,14 +516,14 @@ impl Share {
                 self.spare.push(section);
                 column.sections.remove(place);
                 column.changed.remove(place);
-                column.bills.remove(place);
+                column.dues().bills.remove(place);
                 continue;
             }
-            let others = column.bills[place].others.take();
+            let others = column.dues().bills[place].others.take();
             let bill = column
                 .old_section(y)
                 .map(|old| self.terms.bill(old, &section, others));
-            column.bills[place] = bill.unwrap_or_default();
+            column.dues().bills[place] = bill.unwrap_or_default();
             column.sections[place] = section;
             column.changed[place] = changed;
             place += 1;

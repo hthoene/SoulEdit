@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use souledit_core::engine::{End, Failure, Summary};
+use souledit_core::engine::{End, Failure, Summary, merge};
 use souledit_core::history::{Direction, History, HistoryError, Replay, Storage, Tables};
 use soulkit::message::{Message, Tone};
 
@@ -121,6 +121,13 @@ impl Steps {
             .map_err(|error| unusable(&error))
     }
 
+    /// The edit that was [prepared](Self::prepare) last cannot run after all.
+    pub fn failed(&self, error: &HistoryError) {
+        let mut state = self.state();
+        state.is_running = false;
+        state.problem = Some(unusable(error));
+    }
+
     /// A step is over, also one that had nothing to do. Answers what to tell after the last one.
     pub fn finished(&self, summary: &Summary) -> Option<Vec<Message>> {
         let mut state = self.state();
@@ -129,6 +136,9 @@ impl Steps {
         state.sum.entities += summary.entities;
         state.sum.left_out += summary.left_out;
         state.sum.not_loaded += summary.not_loaded;
+        for one in &summary.unpaid {
+            merge(&mut state.sum.unpaid, one.clone());
+        }
         state.sum.took_ns += summary.took_ns;
         if summary.end != End::Done {
             if state.sum.end == End::Done {

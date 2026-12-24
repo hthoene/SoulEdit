@@ -1165,7 +1165,7 @@ impl Running {
         }
         self.queued_units -= cost;
         if let Some(till) = &mut self.till {
-            till.written(&column.bills[column.written..column.written + count]);
+            till.written(&column.bills()[column.written..column.written + count]);
         }
         column.written += count;
         if column.is_written() {

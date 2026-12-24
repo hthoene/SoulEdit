@@ -1,6 +1,6 @@
 //! What it costs to place blocks, in items.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::common::state::{Block, Fact, StateId, StateTable};
@@ -54,7 +54,7 @@ pub struct Prices {
 
 impl Prices {
     /// `items` are all items that place a block, each with a state of that block. Blocks named in
-    /// `free` cost nothing, those in `never` cannot be placed. Air is always free.
+    /// `free`, alone or with `#` as a tag, cost nothing, those in `never` cannot be placed. Air is always free.
     pub fn new<'a>(
         table: &Arc<StateTable>,
         items: impl IntoIterator<Item = (&'a str, StateId)>,
@@ -74,10 +74,18 @@ impl Prices {
             });
         }
         let crops: HashSet<_> = table.tag(CROPS).unwrap_or(&[]).iter().collect();
-        let has = |list: &[String], name: &str| {
-            let short = name.strip_prefix("minecraft:").unwrap_or(name);
-            list.iter().any(|entry| entry == name || entry == short)
+        let tagged = |list: &[String]| -> HashSet<_> {
+            let tags = list.iter().filter_map(|entry| entry.strip_prefix('#'));
+            let blocks = tags.filter_map(|tag| table.tag(tag));
+            blocks.flatten().copied().collect()
         };
+        let (free, never) = ((free, tagged(free)), (never, tagged(never)));
+        let has = |(list, tagged): &(&[String], HashSet<_>), name: &str, state: StateId| {
+            let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            let is_tagged = || table.id_of(state).is_some_and(|id| tagged.contains(&id));
+            list.iter().any(|entry| entry == name || entry == short) || is_tagged()
+        };
+        let mut unpriced = BTreeSet::new();
         let air = table.with_fact(Fact::Air);
         let mut states = Vec::new();
         for state in table.states() {
@@ -86,10 +94,11 @@ impl Prices {
                 if air.contains(state) {
                     return Price::Free;
                 }
-                if has(never, name) {
+                if has(&never, name, state) {
                     return Price::Impossible;
                 }
-                if has(free, name) {
+                if has(&free, name, state) {
+                    unpriced.insert(name.to_owned());
                     return Price::Free;
                 }
                 let grows = table.id_of(state).is_some_and(|id| crops.contains(&id));
@@ -104,14 +113,11 @@ impl Prices {
             });
             states.push(price);
         }
-        let mut free = free.to_vec();
-        free.sort_unstable();
-        free.dedup();
         Self {
             table: Arc::clone(table),
             states,
             items: names,
-            free,
+            free: unpriced.into_iter().collect(),
         }
     }
 
@@ -299,7 +305,11 @@ mod tests {
         assert_eq!(exchange("snow[layers=1]", "snow[layers=3]"), [2, 0]);
         assert_eq!(exchange("snow[layers=3]", "snow[layers=1]"), [0, 2]);
         assert_eq!(exchange("snow[layers=3]", "torch"), [1, 3]);
-        let never = Prices::new(&table, items, &[], &["minecraft:torch".to_owned()]);
+        assert_eq!(prices.free(), ["minecraft:water"]);
+        let tag = [format!("#{CROPS}")];
+        let never = Prices::new(&table, items, &tag, &["minecraft:torch".to_owned()]);
+        assert_eq!(never.of(state("wheat[age=1]")), Price::Free);
+        assert_eq!(never.free(), ["minecraft:wheat"]);
         assert_eq!(never.of(state("torch")), Price::Impossible);
     }
 }
