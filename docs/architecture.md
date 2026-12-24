@@ -31,7 +31,7 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 
 ## 0. The plan in ten sentences
 
-1. Three crates: the engine and its data types, the commands, and a thin plugin crate that alone knows Soulshale.
+1. Four crates: the engine and its data types, what runs it on a Soulshale server, the commands, and a thin plugin crate that connects them. Other plugins use the first two as a library.
 2. The world's thread only copies: it reads old sections and writes finished ones. Everything else happens in the background.
 3. Reading costs 2 ns per block, writing 56 ns **[M]**. So writing is the bottleneck, and all of the budget logic is about writing.
 4. The unit of work on the world's thread is a section (16×16×16), not a chunk: a chunk of 16 to 24 full sections costs 3.6 to 5.5 ms, too much for one step.
@@ -48,13 +48,16 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 
 ```mermaid
 flowchart TD
-    plugin["souledit (cdylib)<br/>server adapter, executor, events"]
+    plugin["souledit (cdylib)<br/>commands and events of the server"]
+    world["souledit-world (rlib)<br/>world access, executor, order of edits"]
     commands["souledit-commands (rlib)<br/>commands, sessions, brushes, texts"]
     core["souledit-core (rlib)<br/>engine, data types, shapes, patterns, history, formats"]
     kit["soulkit (library)<br/>commands, settings, messages, files, positions"]
     server["soulkit-server (library)<br/>brings the SDK and, on wasm32 only, the guest"]
     plugin --> commands --> core --> kit
+    plugin --> world --> core
     plugin --> core
+    world --> server
     commands --> kit
     plugin --> server --> kit
 ```
@@ -63,9 +66,10 @@ flowchart TD
 |---|---|---|---|
 | `souledit-core` | Block data, shapes, masks, patterns, expressions, operations, the edit engine as a state machine, history, clipboard, schematic formats, NBT | small permissive crates: `soulkit` without its features; `lz4_flex`, `flate2` (pure Rust backend), `crc32fast`, `rustc-hash`, `png` | Soulshale, clocks, threads, global state; `unsafe` (`forbid`) |
 | `souledit-commands` | Commands and their logic, argument types of our own, sessions, brushes and tools, limits, settings, message keys | `souledit-core`, `soulkit`, `serde`, `serde_json` | Soulshale; `unsafe` (`forbid`) |
-| `souledit` | Implements the ports of the other two with the SDK: world access, edits, commands, clicks, placeholders, protection | both, `soulkit`, `soulkit-server`, which hands on the SDK | game logic, parsing, algorithms |
+| `souledit-world` | Implements the ports of the core with the SDK, for any plugin: world access, running edits, block tables, protection | `souledit-core`, `soulkit-server`, which hands on the SDK | `souledit-commands`; names, permissions, settings and texts of a plugin; game logic, parsing, algorithms |
+| `souledit` | Implements the ports of the commands: commands, clicks, placeholders, outline, orders for edits | the other three, `soulkit`, `soulkit-server` | game logic, parsing, algorithms |
 
-Files are read and written with `std::fs` in all three crates; it works natively and in the WASM folder `/data`. Paths come from the plugin crate.
+Files are read and written with `std::fs` in all crates; it works natively and in the WASM folder `/data`. Paths come from the plugin crate.
 
 ### Modules
 
@@ -93,12 +97,16 @@ Files are read and written with `std::fs` in all three crates; it works natively
 | `session` | session, bindings, persistence |
 | `region`, `selection`, `clipboard`, `schematic`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
-| `souledit` | Holds |
+| `souledit-world` | Holds |
 |---|---|
-| `server` | the server as the sender of a command sees it, and the answers to commands |
 | `tables` | filling the `StateTable` |
 | `world` | the only place that reads and writes the world; protection |
 | `runtime` | one engine per world and the task that calls it, the order of each session's edits over all worlds; chunk requests and tickets follow with 6b |
+
+| `souledit` | Holds |
+|---|---|
+| `server` | the server as the sender of a command sees it, and the answers to commands |
+| `mobs`, `facts` | which entities are what kind of mob; what `//chunkinfo` tells |
 | `input`, `players` | commands and clicks; sessions that come and go |
 | `outline` | display of the selection |
 
@@ -129,10 +137,13 @@ SoulEdit uses the parts one by one and not `Kit`, because its commands need more
 | `Outcome` | commands and adapter | what a command wants: an edit, a query, a change of the session, a message, a teleport |
 | `Host` | commands and adapter | permissions, view, held item, online players, texts, protection |
 
-**Decision: three crates.**
+**Decision: four crates.**
 - *Two crates* (Soulshale's suggestion): works, but commands and engine then see each other's internals, and SoulGuard, which needs shapes and NBT, would pull in every command.
 - *Many small crates* (one per area): more manifests, slower full builds, and the borders are not proven yet.
-- Three keeps the layers honest because the compiler checks them. Splitting further later is cheap.
+- Core, commands and plugin keep the layers honest because the compiler checks them. Splitting further later is cheap.
+- *The engine on a server inside the plugin crate*, as it was first: a second plugin could then only copy it. As a crate of its own it costs nothing: with the link-time optimization of a release the same code comes out.
+
+**Other plugins use `souledit-core` and `souledit-world` as a library**, by a tag of this repository and with the same commit of SoulKit, without SoulEdit on the server. The documentation of `souledit-world` lists its functions and the calls a plugin has to make; `examples/clearing.rs` there is a whole plugin with a backup. The check builds it for both targets, and a test finds names, permissions and texts of a plugin in the crate. What a plugin needs from a history file without an undo is in 3.4.
 
 **Decision: commands return an `Outcome` instead of calling the server.** Every command can then be tested without a server, and the adapter stays small. The price is one more type; direct calls would have been shorter to write.
 
@@ -475,6 +486,15 @@ The history must be on disk before the world changes, yet the old content must b
 - **Limits:** after each edit the oldest ones are deleted beyond `max-history-days` and `max-history-mb`. If the running edit alone exceeds the limit, it stops as incomplete.
 - **Another game version:** states are looked up by name. If the data version is older and a name is unknown, the undo is refused with a clear message. With **[S8]** the data could be upgraded.
 - **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. The engine does that for all edits (6.7).
+
+### 3.4 Old content for other purposes
+
+`OldContent` reads from the file of an edit what was there before, for example as a backup of a region that is emptied. It needs that file alone, neither the index nor the other edits, and changes nothing in it.
+
+- `History::old_content` opens an edit of a list, wherever undo and redo stand, `OldContent::read` any such file. Both check the whole file first; in memory stay the places of the chunks, 24 bytes for each record.
+- `each_section` gives the sections of a chunk between two heights, with later corrections, `lay_over` puts them over sections that an operation computes, `removed_entities` gives the entities. Several jobs can call them at once; they share the file only while one reads.
+- Sections that were recorded but never written are included, unlike with an undo: what was there is right for them too, and whoever has replaced the region in another way needs it. `is_complete` says whether the edit came to its end.
+- `KeepLimits::edits` limits how many files a history keeps. SoulEdit has no such limit.
 
 ---
 
