@@ -22,9 +22,9 @@ const SECTIONS_AT_ONCE: usize = 256;
 /// The formula is asked for so many blocks at once.
 const LAYER_BLOCKS: usize = 256;
 /// Up to so many chunks are read at once before anything is computed.
-const SMALL: u64 = 256;
+pub(super) const SMALL: u64 = 256;
 /// The blocks may come from an area of at most so many chunks.
-const MOST_CHUNKS: u64 = 1 << 16;
+pub(super) const MOST_CHUNKS: u64 = 1 << 16;
 /// The places of up to so many blocks are measured at once if the formula is quick.
 const FEW: u64 = 4096;
 /// The most sections of a clipboard that one section keeps unpacked.
@@ -96,7 +96,7 @@ fn place(space: &Space, variables: &[f64]) -> Option<BlockPos> {
 }
 
 /// The number of chunks a box touches.
-fn chunk_count(area: &BlockBox) -> u64 {
+pub(super) fn chunk_count(area: &BlockBox) -> u64 {
     let (low, high) = (area.min().section(), area.max().section());
     let [x, z] = [(low.x, high.x), (low.z, high.z)].map(|(low, high)| high.abs_diff(low));
     (u64::from(x) + 1) * (u64::from(z) + 1)

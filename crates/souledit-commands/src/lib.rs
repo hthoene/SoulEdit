@@ -17,6 +17,7 @@ pub mod edit;
 pub mod exchange;
 pub mod foreign;
 pub mod global_mask;
+pub mod global_transform;
 mod host;
 pub mod limits;
 pub mod mobs;

@@ -69,7 +69,7 @@ pub(crate) fn shares(reader: &mut Reader<'_>) -> Result<Vec<Share>, ParseError> 
 }
 
 /// Reads `70%` if it comes next.
-fn share(reader: &mut Reader<'_>) -> Result<Option<f64>, ParseError> {
+pub(crate) fn share(reader: &mut Reader<'_>) -> Result<Option<f64>, ParseError> {
     let start = reader.at();
     let number = reader.word(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+'));
     let share = !number.text.is_empty() && reader.peek() == Some('%');

@@ -9,7 +9,7 @@ use crate::parse::{Named, ParseError, Reader};
 use crate::pattern::PatternPlan;
 
 /// The range of a scale.
-const SCALES: std::ops::RangeInclusive<f64> = 0.01..=1_000_000.0;
+pub(crate) const SCALES: std::ops::RangeInclusive<f64> = 0.01..=1_000_000.0;
 
 pub const NAMED: Named<PatternPlan> = Named {
     names: &["#linear3d", "#l3d"],
@@ -25,10 +25,6 @@ pub(super) fn stripes<const N: usize>(
     axes: [usize; N],
 ) -> Result<PatternPlan, ParseError> {
     let (cycle, choices, looks) = cycle(reader)?;
-    let mut coordinates = reader.context().coordinates();
-    for axis in (0..3).filter(|axis| !axes.contains(axis)) {
-        coordinates.hidden[axis] = true;
-    }
     let mut scales = [1.0; 3];
     for axis in axes {
         match reader.optional_bracket(|r| r.number(SCALES))? {
@@ -36,13 +32,26 @@ pub(super) fn stripes<const N: usize>(
             None => break,
         }
     }
-    let pick = Stripes {
+    let mut coordinates = reader.context().coordinates();
+    for axis in (0..3).filter(|axis| !axes.contains(axis)) {
+        coordinates.hidden[axis] = true;
+    }
+    let pick = striped(coordinates, cycle, scales);
+    let choose = Choose { pick, choices };
+    Ok(PatternPlan::looking(Box::new(choose), looks))
+}
+
+/// The rule that takes the places of a cycle in diagonal stripes.
+pub(crate) const fn striped(
+    coordinates: Coordinates,
+    cycle: Vec<u16>,
+    scales: [f64; 3],
+) -> impl Pick + use<> {
+    Stripes {
         cycle,
         scales,
         coordinates,
-    };
-    let choose = Choose { pick, choices };
-    Ok(PatternPlan::looking(Box::new(choose), looks))
+    }
 }
 
 #[derive(Debug)]

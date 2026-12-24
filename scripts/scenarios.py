@@ -380,6 +380,45 @@ def global_masks(server, tester):
     player.leave()
 
 
+def transforms(server, tester):
+    """`//gtransform` for commands and brushes, `/transform` for one brush, and what `/undo` makes of it."""
+    server.ask("forceload add 240 208 271 223", "force loaded")
+    for line in ("//world overworld", "//pos1 250,-50,210", "//pos2 253,-47,213", "/placement pos1"):
+        server.say(line)
+    source, moved = (250, -50, 210), (257, -47, 210)
+    server.say("//gtransform #offset[7][3][0]")
+    assert " 64 " in f" {run(server, '//set gold_block')}"
+    # Over the edge of a chunk and of a section.
+    expect(server, moved, "gold_block")
+    assert server.is_block(source, "air")
+    run(server, "/undo")
+    assert server.is_block(moved, "air")
+    server.say("//gtransform #scale[2][1][1]&#rotate[0][90][0]&#pattern[glass]")
+    assert " 128 " in f" {run(server, '//set gold_block')}"
+    run(server, "/undo")
+    server.say("//gtransform #spread[3][3][3]")
+    run(server, "//fill gold_block 2")
+    run(server, "/undo")
+    server.say("//gtransform")
+    server.say("/placement")
+    server.ask("//count gold_block,glass", "0 of 64")
+
+    player = builder(server, tester, name="Shifter")
+    above, higher = (0, -57, 3), (0, -53, 3)
+    player.slowly("/brush sphere gold_block 1", "/transform #offset[0][4][0]", "use main")
+    expect(server, above, "gold_block")
+    stays(server, AIM, "grass_block")
+    player.slowly("/undo", "//gtransform #offset[0][4][0]", "use main")
+    expect(server, higher, "gold_block")
+    stays(server, above, "air")
+    player.slowly("/undo", "/transform", "//gtransform", "use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    stays(server, higher, "air")
+    player.leave()
+
+
 def blocks_of_the_player(server, tester):
     player = builder(server, tester, name="Holder")
 
@@ -1349,6 +1388,7 @@ CHECKS = [
     ("the clipboard brush", clipboard_brush),
     ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
     ("//gmask with a command, a brush and //paste, //gsmask, //history and /patterns", global_masks),
+    ("//gtransform for commands and brushes, /transform", transforms),
     ("noise, colours, light, slope and other rare patterns and masks", rare_patterns),
     ("biomes and chunks from the console", biomes),
     ("removing mobs and things, and bringing them back", entities),

@@ -7,8 +7,8 @@ use soulkit::area;
 use crate::{Command, Group};
 
 area! { Command:
-    cancel, confirm, fast, gmask, gsmask, help, limit, limits, masks, patterns, perf, placement, reload, searchitem, souledit_help, status,
-    toggleplace, tz, version, wea, world,
+    cancel, confirm, fast, gmask, gsmask, gtransform, help, limit, limits, masks, patterns, perf, placement, reload, searchitem, souledit_help, status,
+    toggleplace, transforms, tz, version, wea, world,
 }
 
 /// `/souledit …`

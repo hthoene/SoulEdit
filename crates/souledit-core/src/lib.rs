@@ -21,5 +21,6 @@ pub mod relief;
 pub mod sim;
 pub mod snapshot;
 pub mod trace;
+pub mod transform;
 pub mod upgrade;
 pub mod world;

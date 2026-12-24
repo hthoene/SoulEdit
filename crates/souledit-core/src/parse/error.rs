@@ -28,6 +28,8 @@ pub enum ParseErrorKind {
     NoPattern,
     /// A mask has to come here.
     NoMask,
+    /// A transform has to come here.
+    NoTransform,
     /// A name has to come here.
     NoName,
     /// A number has to come here.
@@ -59,6 +61,8 @@ pub enum ParseErrorKind {
     UnknownPattern(String),
     /// There is no mask of this name.
     UnknownMask(String),
+    /// There is no transform of this name.
+    UnknownTransform(String),
     /// The block, or every block if none is named, has no such property.
     UnknownProperty {
         /// The block.
@@ -81,6 +85,8 @@ pub enum ParseErrorKind {
     RepeatedProperty(String),
     /// A share alone: `5%dirt`. What is meant is mostly the mask `%5`.
     SingleShare(f64),
+    /// A share alone, with no second transform.
+    LonelyTransform,
     /// The shares repeat more blocks in turn than this.
     LongCycle(u32),
     /// It would look for blocks further away than [`MAX_DISTANCE`].
@@ -137,6 +143,7 @@ impl ParseErrorKind {
             Self::Unexpected(c) => ("pattern-mask.error.unexpected", vec![c.to_string()]),
             Self::NoPattern => ("pattern-mask.error.no-pattern", vec![]),
             Self::NoMask => ("pattern-mask.error.no-mask", vec![]),
+            Self::NoTransform => ("transform.error.none", vec![]),
             Self::NoName => ("pattern-mask.error.no-name", vec![]),
             Self::NoNumber => ("pattern-mask.error.no-number", vec![]),
             Self::NoWholeNumber => ("pattern-mask.error.no-whole-number", vec![]),
@@ -157,6 +164,7 @@ impl ParseErrorKind {
                 ("pattern-mask.error.unknown-pattern", vec![name.clone()])
             }
             Self::UnknownMask(name) => ("pattern-mask.error.unknown-mask", vec![name.clone()]),
+            Self::UnknownTransform(name) => ("transform.error.unknown", vec![name.clone()]),
             Self::UnknownProperty {
                 block: Some(block),
                 property,
@@ -183,6 +191,7 @@ impl ParseErrorKind {
             Self::SingleShare(share) => {
                 ("pattern-mask.error.single-share", vec![share.to_string()])
             }
+            Self::LonelyTransform => ("transform.error.single-share", vec![]),
             Self::LongCycle(limit) => ("pattern-mask.error.long-cycle", vec![limit.to_string()]),
             Self::TooFar => ("pattern-mask.error.too-far", vec![MAX_DISTANCE.to_string()]),
             Self::TooDeep => ("pattern-mask.error.too-deep", vec![]),
