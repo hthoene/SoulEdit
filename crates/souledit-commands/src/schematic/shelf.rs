@@ -68,6 +68,19 @@ impl Shelf {
         }
     }
 
+    /// The files in the folder of another plugin, for that plugin.
+    pub fn of_plugin(folder: PathBuf, settings: &settings::Schematics) -> Self {
+        Self {
+            folder,
+            own: None,
+            follows_links: settings.allow_symlinks,
+            sees_others: true,
+            changes_others: true,
+            owner: None,
+            fits: is_schematic,
+        }
+    }
+
     /// The images for brushes, which are everybody's. `home` is the folder of the plugin.
     pub fn of_images(home: &Path, settings: &settings::Brushes) -> Self {
         Self {

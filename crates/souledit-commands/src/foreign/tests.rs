@@ -1,5 +1,7 @@
 //! Orders of plugins through the engine, in a small world.
 
+mod clipboards;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -55,6 +57,7 @@ struct Running {
     plugin: Plugin,
     /// The engine knows them by their ids here.
     orders: Orders<Turn, u128>,
+    clipboards: Clipboards,
     /// Handed on and not yet with the engine.
     inbox: RefCell<Vec<(SessionId, Turn)>>,
     queue: Queue<Turn>,
@@ -63,6 +66,7 @@ struct Running {
     world: SimWorld,
     begun: HashMap<EditId, (SessionId, u128)>,
     problems: HashMap<u128, Arc<Replaying>>,
+    copying: HashMap<u128, Copying>,
     ended: Vec<Ended>,
     now_ms: Cell<u64>,
     /// The most edits that the engine had at the same time.
@@ -77,6 +81,7 @@ fn set(id: u128, area: [[i32; 3]; 2], pattern: &str) -> EditRequest {
             area: Area::Cuboid(area.map(block)),
             pattern: pattern.to_owned(),
             mask: None,
+            clipboard: None,
         },
         player: None,
         protect: None,
@@ -86,10 +91,17 @@ fn set(id: u128, area: [[i32; 3]; 2], pattern: &str) -> EditRequest {
     }
 }
 
+/// Replaces only what a mask matches.
+fn mask_with(request: &mut EditRequest, only: Option<&str>) {
+    if let Step::Set { mask, .. } = &mut request.step {
+        *mask = only.map(str::to_owned);
+    }
+}
+
 /// The field with a mistake of the calling plugin.
 fn wrong_field(refused: &Refused) -> Option<&'static str> {
     match refused {
-        Refused::NeedsPlayer(field) => Some(field),
+        Refused::NeedsPlayer(field) | Refused::Wrong(field, _) => Some(field),
         Refused::BadArea(_) => Some("area"),
         _ => None,
     }
@@ -116,6 +128,7 @@ impl Running {
             server: Server::new(name),
             plugin: Plugin::new("my-arena"),
             orders: Orders::default(),
+            clipboards: Clipboards::default(),
             inbox: RefCell::default(),
             queue: Queue::default(),
             engine: Engine::new(workers, memory, Settings::default()),
@@ -123,6 +136,7 @@ impl Running {
             world: SimWorld::new(-4..=19, stone, clock),
             begun: HashMap::new(),
             problems: HashMap::new(),
+            copying: HashMap::new(),
             ended: Vec::new(),
             now_ms: Cell::new(0),
             most: 0,
@@ -130,15 +144,21 @@ impl Running {
     }
 
     fn make(&self, request: EditRequest) -> Result<ForeignEdit, Refused> {
+        self.around(|around| around.edit(&self.plugin, request))
+    }
+
+    fn around<T>(&self, ask: impl FnOnce(&Around<'_>) -> T) -> T {
         let around = Around {
             host: &self.server,
             state: &self.server.state,
             tables: &tables(),
             max_changed: 5_000,
+            clipboards: &self.clipboards,
+            now_ms: self.now_ms.get(),
             time_ms: 1_000,
             seed: 1,
         };
-        around.edit(&self.plugin, request)
+        ask(&around)
     }
 
     fn enter(&self, order: Order, work: Work) -> Result<Entered, Refused> {
@@ -227,9 +247,16 @@ impl Running {
     }
 
     fn over(&mut self, session: SessionId, id: u128, summary: &Summary) {
-        let problem = self.problems.remove(&id).and_then(|one| one.problem());
+        let mut problem = self.problems.remove(&id).and_then(|one| one.problem());
+        if let Some(copying) = self.copying.remove(&id) {
+            match copying.end() {
+                Ok((_, name, held)) => self.clipboards.keep(&self.plugin, name, held, 0),
+                Err(why) => problem = why,
+            }
+        }
         let submit = |session, turn| self.inbox.borrow_mut().push((session, turn));
-        let (now, what) = (self.now_ms.get(), (summary, problem));
+        let result = problem.map_or_else(|| Ok(Found::default()), Err);
+        let (now, what) = (self.now_ms.get(), (summary, result));
         let ended = self.orders.finished(&self.plugin, id, what, now, &submit);
         self.ended.push(ended.unwrap());
         if let Some(next) = self.queue.next(session) {
@@ -485,6 +512,7 @@ fn what_cannot_be_carried_out_is_refused_with_a_reason() {
             area,
             pattern: pattern.to_owned(),
             mask: mask.map(str::to_owned),
+            clipboard: None,
         };
         let refused = sim.make(EditRequest { step, ..small(7) }).err();
         refused.unwrap()
@@ -523,6 +551,8 @@ fn what_cannot_be_carried_out_is_refused_with_a_reason() {
         state: &sim.server.state,
         tables: &tables(),
         max_changed: UNLIMITED,
+        clipboards: &sim.clipboards,
+        now_ms: 0,
         time_ms: 0,
         seed: 1,
     };
@@ -536,13 +566,11 @@ fn a_mask_replaces_and_the_player_finds_the_edit_in_the_history() {
     let mut sim = Running::new("foreign-replace");
     sim.run(set(1, [[0, 0, 0], [4, 9, 9]], "dirt"));
     let mut request = small(2);
-    let Step::Set { mask, .. } = &mut request.step;
-    *mask = Some("dirt".to_owned());
+    mask_with(&mut request, Some("dirt"));
     request.player = Some(ANNA);
     assert_eq!(sim.run(request).changed, 0);
     let mut request = set(3, SMALL, "sand");
-    let Step::Set { mask, .. } = &mut request.step;
-    *mask = Some("dirt".to_owned());
+    mask_with(&mut request, Some("dirt"));
     request.player = Some(ANNA);
     assert_eq!(sim.run(request).changed, 500);
     assert!(sim.is_all([[5, 0, 0], [9, 9, 9]], "stone"));
@@ -689,8 +717,7 @@ fn overlapping(seed: u64, count: u128, keepers: &[Keeper]) -> Vec<EditRequest> {
             ("air", Some("oak_log")),
         ][usize::try_from(below(6)).unwrap()];
         let mut request = set(id, [min, max], pattern);
-        let Step::Set { mask: into, .. } = &mut request.step;
-        *into = mask.map(str::to_owned);
+        mask_with(&mut request, mask);
         request.keeper = Some(keepers[usize::try_from(below(99)).unwrap() % keepers.len()]);
         if request.keeper == Some(Keeper::Player) {
             request.player = Some(ANNA);

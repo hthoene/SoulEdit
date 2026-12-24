@@ -88,6 +88,21 @@ pub fn paste(
     parts: Parts,
     context: &Context,
 ) -> Result<Pasted, Failure> {
+    let region = call.region_of(world, Arc::new(held.bounds_at(at)))?;
+    let most = call.limits().get(Limit::Entities);
+    let (operation, entities) = paste_into(&region, held, at, (parts, most), context);
+    Ok((region, operation, entities))
+}
+
+/// What puts a clipboard into a part of a world, its origin at a block, with at most so many
+/// entities.
+pub fn paste_into(
+    region: &Region,
+    held: &HeldClipboard,
+    at: BlockPos,
+    (parts, most): (Parts, u64),
+    context: &Context,
+) -> (Operation, Option<Box<dyn EntityOperation>>) {
     let states = &context.states;
     let mut skipped = StateSet::new();
     if !parts.air {
@@ -103,11 +118,9 @@ pub fn paste(
         mask: parts.mask.map(|mask| mask.into_mask(states)),
         biomes: parts.biomes,
     };
-    let bounds = held.bounds_at(at);
-    let region = call.region_of(world, Arc::new(bounds))?;
     let paste = Paste {
         tile: held.tile(states, filter),
-        corner: bounds.min(),
+        corner: held.bounds_at(at).min(),
         bounds: region.shape.bounds(),
         biomes: parts.biomes,
         shared: Arc::clone(&context.shared),
@@ -116,9 +129,9 @@ pub fn paste(
         held: held.clone(),
         at,
         bounds: region.shape.bounds(),
-        most: call.limits().get(Limit::Entities),
+        most,
         seed: context.random().at(at),
     });
     let entities = entities.map(|entities| Box::new(entities) as _);
-    Ok((region, Operation::Block(Box::new(paste)), entities))
+    (Operation::Block(Box::new(paste)), entities)
 }

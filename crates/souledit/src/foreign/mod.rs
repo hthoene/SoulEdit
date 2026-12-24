@@ -1,18 +1,21 @@
 //! What other plugins can do with `SoulEdit`: the functions that `souledit-api` describes. Nothing
 //! runs until one of them is called.
 
+mod clipboards;
 mod orders;
 mod words;
 
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Weak};
 
-use souledit_api as api;
+use souledit_api::{self as api, clipboard};
 use souledit_commands::State;
-use souledit_commands::foreign::{Around, Cancelled, Plugin, Refused, TextKind};
+use souledit_commands::foreign::{Around, Cancelled, Clipboards, Found, Plugin, Refused, TextKind};
 use souledit_commands::limits::UNLIMITED;
 use souledit_core::history::Direction;
-use souledit_world::Handle;
 use soulkit_api::Fault;
+use soulkit_server::Soon;
 use soulkit_server::api::{Gate, Tell, offer};
 use soulkit_server::sdk::Concurrent;
 use soulkit_server::sdk::prelude::*;
@@ -20,7 +23,7 @@ use soulkit_server::sdk::prelude::*;
 use crate::players;
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Server, Shared, random, unix_ms};
-use orders::{Job, finished};
+use orders::{Hold, Job, finished};
 
 pub use orders::stop;
 
@@ -28,15 +31,24 @@ pub use orders::stop;
 #[derive(Debug)]
 pub struct Interface {
     gate: Gate,
-    orders: souledit_commands::foreign::Orders<Job, Handle>,
+    orders: souledit_commands::foreign::Orders<Job, Hold>,
+    clipboards: Clipboards,
+    /// Lets go of clipboards that nobody uses, once a minute as long as there are any.
+    sweeping: Soon,
+    /// The folder with those of all plugins, if they can be reached.
+    plugins: Option<PathBuf>,
     /// Tells the ends of the orders.
     done: Tell<api::Done>,
 }
 
 impl Interface {
-    pub fn new(state: &Arc<State>) -> Self {
+    /// `shared` is what will hold it. The folders of other plugins lie in `plugins`.
+    pub fn new(state: &Arc<State>, shared: &Weak<Shared>, plugins: Option<PathBuf>) -> Self {
         let state = Arc::clone(state);
         Self {
+            clipboards: Clipboards::default(),
+            sweeping: clipboards::sweeping(Weak::clone(shared)),
+            plugins,
             gate: Gate::new(move || state.settings(), |settings| &settings.api),
             orders: souledit_commands::foreign::Orders::default(),
             done: Tell::new(api::DONE),
@@ -77,12 +89,47 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
         .function(&api::CANCEL, |plugin, _, call, which| {
             cancel(&plugin.shared, &Plugin::new(call.caller()), which.id)
         })
+        .function(&clipboard::LOAD, |plugin, _, call, load| {
+            orders::load(&plugin.shared, &Plugin::new(call.caller()), load)
+        })
+        .function(&clipboard::SAVE, |plugin, _, call, save| {
+            orders::save(&plugin.shared, &Plugin::new(call.caller()), save)
+        })
+        .function(&clipboard::COPY, |plugin, _, call, copy| {
+            orders::copy(&plugin.shared, &Plugin::new(call.caller()), copy)
+        })
+        .function(&clipboard::MAKE, |plugin, _, call, make| {
+            clipboards::make(&plugin.shared, &Plugin::new(call.caller()), make)
+        })
+        .function(&clipboard::PUT, |plugin, _, call, put| {
+            clipboards::put(&plugin.shared, &Plugin::new(call.caller()), put)
+        })
+        .function(&clipboard::READ, |plugin, _, call, read| {
+            clipboards::read(&plugin.shared, &Plugin::new(call.caller()), &read)
+        })
+        .function(&clipboard::GIVE, |plugin, _, call, to| {
+            clipboards::give(&plugin.shared, &Plugin::new(call.caller()), &to)
+        })
+        .function(&clipboard::TAKE, |plugin, _, call, from| {
+            clipboards::take(&plugin.shared, &Plugin::new(call.caller()), from)
+        })
+        .function(&clipboard::LIST, |plugin, _, call, ()| {
+            let by = Plugin::new(call.caller());
+            let all = plugin.shared.foreign.clipboards.list(&by).into_iter();
+            Ok(clipboard::All::new(all.map(words::about).collect()))
+        })
+        .function(&clipboard::DROP, |plugin, _, call, named| {
+            let by = Plugin::new(call.caller());
+            plugin.shared.foreign.clipboards.drop_one(&by, &named.name);
+            Ok(())
+        })
         .register()?;
     load.on::<event::PluginDisable>()
         .handle(|plugin, _, gone| {
             // Its orders go on, and its history opens again with the next one.
-            let sender = Plugin::new(gone.plugin()).sender();
-            plugin.shared.state.sessions.quit(sender);
+            let by = Plugin::new(gone.plugin());
+            plugin.shared.foreign.clipboards.forget(&by);
+            plugin.shared.state.sessions.quit(by.sender());
             players::save(&plugin.shared);
             Ok(())
         })?;
@@ -102,6 +149,8 @@ fn around<T>(
         state: &shared.state,
         tables: &running.tables(),
         max_changed: u64::try_from(most).unwrap_or(UNLIMITED),
+        clipboards: &shared.foreign.clipboards,
+        now_ms: shared.now_ms(),
         time_ms: unix_ms(),
         seed: random(),
     };
@@ -125,8 +174,13 @@ fn progress(shared: &Shared, by: &Plugin, id: Uuid) -> Result<api::Progress, Fau
 
 fn cancel(shared: &Arc<Shared>, by: &Plugin, id: Uuid) -> Result<api::Progress, Fault> {
     match shared.foreign.orders.cancel(by, id.to_u128()) {
-        Some(Cancelled::Waiting(job)) => finished(shared, &job.name, &orders::CANCELLED, None),
-        Some(Cancelled::HandedOn(session, handle)) => {
+        Some(Cancelled::Waiting(job)) => {
+            finished(shared, &job.name, &orders::CANCELLED, Ok(Found::default()))
+        }
+        Some(Cancelled::HandedOn(_, Hold::File(is_cancelled))) => {
+            is_cancelled.store(true, Relaxed);
+        }
+        Some(Cancelled::HandedOn(session, Hold::Edit(handle))) => {
             if let Some(running) = shared.running.get() {
                 running.edits.cancel_one(session, &handle);
             }

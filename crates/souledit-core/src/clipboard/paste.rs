@@ -7,7 +7,7 @@ use crate::common::context::Tile;
 use crate::common::pos::{BlockBox, BlockPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shared::{Failure, Shared};
-use crate::op::{BlockOperation, Reach};
+use crate::op::{BlockOperation, Reach, empty_replaced};
 use crate::pattern::gather::coordinates;
 use crate::world::OldWorld;
 
@@ -42,10 +42,14 @@ impl BlockOperation for Paste {
         self.shared.failure()
     }
 
-    fn compute(&self, at: SectionPos, _: &dyn OldWorld, new: &mut SectionContent) {
+    fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
         let set = BlockSet::from_box(at, &self.bounds);
         if let Err(error) = put(&*self.tile, self.corner, (at, &set), new) {
             self.shared.fail(Failure::Clipboard(error.to_string()));
+        }
+        // Chests of a clipboard that came without their data.
+        if let Some(old) = old.section(at) {
+            empty_replaced(old, new);
         }
     }
 }

@@ -1,6 +1,7 @@
 //! The plugin's life: what it registers, starts and saves.
 
 use std::convert::Infallible;
+use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -34,6 +35,9 @@ const DEFAULT_CLIPBOARDS: ClipboardRoom = ClipboardRoom {
 /// How many folders above that of the plugin the folder with the backups is looked for: that of the
 /// server is two above `plugins/souledit`. The sandbox shows nothing outside of the plugin's own.
 const FOLDERS_BELOW_SERVER: usize = by_target(2, 0);
+
+/// Whether the folders of other plugins beside our own can be read. The sandbox shows none of them.
+const REACHES_OTHERS: bool = by_target(true, false);
 
 /// The time between a change of a session and its saving, so that many changes make one file.
 const SAVE_DELAY: Duration = Duration::from_secs(5);
@@ -69,6 +73,8 @@ impl ConcurrentPlugin for SoulEdit {
         let folder = data_dir()?;
         let server = folder.ancestors().nth(FOLDERS_BELOW_SERVER);
         let server = server.unwrap_or(&folder).to_owned();
+        let plugins = folder.parent().filter(|_| REACHES_OTHERS);
+        let plugins = plugins.map(Path::to_owned);
         let (state, problems) = State::open(folder, server, DEFAULT_CLIPBOARDS);
         let state = Arc::new(state);
         let wait = Wait {
@@ -85,7 +91,7 @@ impl ConcurrentPlugin for SoulEdit {
                     Ok::<_, Infallible>(())
                 })
             },
-            foreign: Interface::new(&state),
+            foreign: Interface::new(&state, shared, plugins),
             names: Arc::new(Names::new(state.roots())),
             state,
             texts: Texts::new("souledit"),

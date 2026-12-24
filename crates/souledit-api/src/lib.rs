@@ -42,6 +42,7 @@
 //! |---|---|
 //! | [`Edit`], [`undo`], [`redo`] | orders: they return at once, and [`EDITS`] hears the end |
 //! | [`GET`], [`CANCEL`] | how far an order is, and ending it early |
+//! | [`clipboard`] | loading, saving, copying and filling clipboards, and handing them to players |
 //! | [`CHECK`] | whether a pattern or mask can be read, before it is needed |
 //! | [`selection`], [`select`] | what a player has selected |
 //! | [`SOULEDIT`] | calls the functions, and says whether `SoulEdit` is there |
@@ -57,17 +58,19 @@
 
 #![forbid(unsafe_code)]
 
+pub mod clipboard;
 mod edit;
 mod selection;
 
 use soulkit_api::Api;
 
 pub use edit::{
-    Again, CANCEL, CHECK, DONE, Done, EDITS, Edit, End, GET, Kind, Progress, REDO, START, State,
-    Step, Text, TextKind, UNDO, Which, Whose, redo, undo,
+    Again, Axis, CANCEL, CHECK, DONE, Done, EDITS, Edit, End, GET, Kind, Progress, REDO, START,
+    State, Step, Text, TextKind, UNDO, Which, Whose, redo, undo,
 };
 pub use selection::{select, selection};
-pub use soulkit_api::{Fault, Outcome, Reason, Refused, Shape, Taken, orders::new_id, sdk};
+pub use soulkit_api::section::{self, Section};
+pub use soulkit_api::{Bytes, Fault, Outcome, Reason, Refused, Shape, Taken, orders::new_id, sdk};
 
 /// The version of the interface, not that of the plugin.
 pub const VERSION: (u32, u32) = (1, 0);
@@ -96,14 +99,29 @@ between plugins describes it.
   next. Up to eight edits without a history run side by side.
 - **A refusal** is an answer with the fields `refused` (a word), `text` (one sentence for a log) and \
   sometimes more. Nothing has changed then. `not-loaded`: the world is not loaded. `offline`: the \
-  player is not in the game. `limit`: the plugin has as many open orders as `limit` says. \
+  player is not in the game. `limit`: something is more than allowed, such as the open orders of the \
+  plugin, with the most in `limit` if it is a number of the settings. \
   `unreadable`: `field` names the text that cannot be read, `at` the number of characters before the \
-  mistake and `length` how many are wrong. `not-found`: there is no order with this id. `off`: the \
+  mistake and `length` how many are wrong; for `file` only the text says what is wrong. `not-found`: \
+  there is no such order or clipboard, as `what` says. `closed`: nothing more goes into this clipboard. `off`: the \
   operator does not want it. `stopping`: SoulEdit starts or stops.
 - **Unknown fields and wrong values** are mistakes in the calling plugin: the call fails, and its text \
   names the field.
 - **A WASM plugin** needs the consent of the operator for the restricted functions: \
   `/wasm grant <plugin> plugins.call.souledit`.";
+
+    const ABOUT_CLIPBOARDS: &str = "\
+A clipboard has a name and belongs to the plugin that has made it, at most 256 for each. It is there \
+from the end of the order that loads or copies it, or from `clipboard.make` on; one with the same name \
+gives way. It goes when nobody has used it for as long as `api.clipboard-minutes` says, or when its \
+plugin goes. An order that has begun with it goes on in any case.
+
+- **Places** in a clipboard count from its lowest corner, as it would be pasted. However a player has \
+  turned a clipboard, by quarters or by any other angle, a plugin sees the result.
+- **A player can hold several clipboards.** `clipboard.take` takes the first one and says how many there \
+  are; `clipboard.give` puts one in the place of all.
+- **Sections** are 16 x 16 x 16 blocks. The numbers of block states are those of the server and hold \
+  until it stops.";
 
     #[test]
     fn the_reference_is_up_to_date() {
@@ -115,6 +133,17 @@ between plugins describes it.
         page.function(&UNDO);
         page.function(&REDO);
         page.function(&CHECK);
+        page.section("Clipboards", ABOUT_CLIPBOARDS);
+        page.function(&clipboard::LOAD);
+        page.function(&clipboard::SAVE);
+        page.function(&clipboard::COPY);
+        page.function(&clipboard::MAKE);
+        page.function(&clipboard::PUT);
+        page.function(&clipboard::READ);
+        page.function(&clipboard::GIVE);
+        page.function(&clipboard::TAKE);
+        page.function(&clipboard::LIST);
+        page.function(&clipboard::DROP);
         page.section("Events", "");
         page.event(&DONE);
         page.section("The selection of a player", selection::ABOUT);

@@ -2441,6 +2441,7 @@ What other plugins may do with this one.
 | `max-open-orders` | `64` | How many orders of one plugin may wait or run at a time. An order is what takes longer than a moment. |
 | `log-changes` | `false` | Whether each change another plugin makes is a line in the log. |
 | `max-changed-blocks` | `-1` | The most blocks that an edit of another plugin may change; then it stops. -1 means no limit. If the edit is for a player, the limits of that player hold instead. |
+| `clipboard-minutes` | `10` | After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that plugin is switched off. |
 
 ### `[clipboard]`
 

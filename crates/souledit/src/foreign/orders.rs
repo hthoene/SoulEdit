@@ -2,11 +2,14 @@
 //! `souledit_commands::foreign::Orders` decides.
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
-use souledit_api as api;
+use souledit_api::{self as api, clipboard};
 use souledit_commands::edit;
 use souledit_commands::foreign::{
-    ForeignEdit, Keeper, Keeping, Kind, Order, Plugin, Replaying, Touched,
+    Copying, FileWork, Filed, ForeignEdit, Found, Keeper, Keeping, Kind, Order, Plugin, Replaying,
+    SaveRequest, Step, Touched,
 };
 use souledit_commands::session::{Sender, Slot};
 use souledit_core::engine::{Allowed, End, Progress, RecordError, SessionId, Summary};
@@ -46,7 +49,7 @@ pub struct Name {
 #[derive(Debug)]
 pub struct Job {
     pub name: Name,
-    handle: Handle,
+    hold: Hold,
     what: What,
 }
 
@@ -55,6 +58,29 @@ enum What {
     Edit(Box<ForeignEdit>),
     /// An undo or redo, and the session with the history.
     Replay(Arc<Replaying>, Arc<Slot>),
+    /// A copy and what it fills.
+    Copy(Box<ForeignEdit>, Copying),
+    /// Loading or saving.
+    File(Box<FileWork>),
+}
+
+/// What ends an order that has begun.
+#[derive(Clone, Debug)]
+pub enum Hold {
+    /// The engine knows it by this.
+    Edit(Handle),
+    /// Once it is `true`.
+    File(Arc<AtomicBool>),
+}
+
+/// Work on a file, which ends its order in any case: also if nobody goes on with it, because the
+/// server stops.
+struct Filing {
+    shared: Arc<Shared>,
+    name: Name,
+    /// `None` once it is over.
+    work: Option<Box<FileWork>>,
+    started: Instant,
 }
 
 /// Hears of an order.
@@ -66,6 +92,8 @@ struct Report {
     whose: Sender,
     /// Why nothing could be done.
     problem: Problem,
+    /// What a copy fills.
+    copying: Option<Copying>,
     /// The player who reads how it went.
     told: Option<Told>,
 }
@@ -94,11 +122,16 @@ pub fn edit(shared: &Arc<Shared>, by: &Plugin, edit: api::Edit) -> Result<Taken<
         return Ok(known);
     }
     let request = words::request(edit)?;
+    let kind = match request.step {
+        Step::Set { .. } => Kind::Set,
+        Step::Paste(_) => Kind::Paste,
+        Step::Blocks { .. } => Kind::Blocks,
+    };
     let (id, player, keeper) = (request.id, request.player, request.keeper());
     let edit = around(shared, by, |around| around.edit(by, request))?;
     let order = Order {
         id,
-        kind: Kind::Set,
+        kind,
         player,
         keeper,
         touched: Some(Touched::by(&edit.edit.world, &edit.edit.operation)),
@@ -131,6 +164,83 @@ pub fn replay(
     enter(shared, by, order, What::Replay(Arc::new(replaying), slot))
 }
 
+/// Takes the order of a copy.
+pub fn copy(
+    shared: &Arc<Shared>,
+    by: &Plugin,
+    copy: clipboard::Copy,
+) -> Result<Taken<api::Done>, Fault> {
+    let id = copy.id;
+    if let Some(known) = known(shared, by, id) {
+        return Ok(known);
+    }
+    let request = words::copy(copy)?;
+    let (edit, copying) = around(shared, by, |around| around.copy(by, request))?;
+    let order = Order {
+        id: id.to_u128(),
+        kind: Kind::Copy,
+        player: None,
+        keeper: Keeper::Nobody,
+        touched: Some(Touched::by(&edit.edit.world, &edit.edit.operation)),
+    };
+    enter(shared, by, order, What::Copy(Box::new(edit), copying))
+}
+
+/// Takes the order to load a clipboard.
+pub fn load(
+    shared: &Arc<Shared>,
+    by: &Plugin,
+    load: clipboard::Load,
+) -> Result<Taken<api::Done>, Fault> {
+    if let Some(known) = known(shared, by, load.id) {
+        return Ok(known);
+    }
+    let source = words::source(load.file, load.bytes)?;
+    let home = shared.foreign.home(by);
+    let work = around(shared, by, |around| {
+        around.load(by, load.name, source, home.as_deref())
+    })?;
+    file(shared, by, (load.id, Kind::Load), work)
+}
+
+/// Takes the order to save one.
+pub fn save(
+    shared: &Arc<Shared>,
+    by: &Plugin,
+    save: clipboard::Save,
+) -> Result<Taken<api::Done>, Fault> {
+    if let Some(known) = known(shared, by, save.id) {
+        return Ok(known);
+    }
+    let request = SaveRequest {
+        name: save.name,
+        file: save.file,
+        format: save.format,
+        overwrite: save.overwrite,
+    };
+    let home = shared.foreign.home(by);
+    let work = around(shared, by, |around| {
+        around.save(by, request, home.as_deref())
+    })?;
+    file(shared, by, (save.id, Kind::Save), work)
+}
+
+fn file(
+    shared: &Arc<Shared>,
+    by: &Plugin,
+    (id, kind): (Uuid, Kind),
+    work: FileWork,
+) -> Result<Taken<api::Done>, Fault> {
+    let order = Order {
+        id: id.to_u128(),
+        kind,
+        player: None,
+        keeper: Keeper::Nobody,
+        touched: None,
+    };
+    enter(shared, by, order, What::File(Box::new(work)))
+}
+
 /// What a call answers whose order is known already.
 fn known(shared: &Shared, by: &Plugin, id: Uuid) -> Option<Taken<api::Done>> {
     let orders = &shared.foreign.orders;
@@ -148,10 +258,14 @@ fn enter(
     if shared.running.get().is_none() {
         return Err(words::not_ready().into());
     }
-    let (id, handle) = (order.id, Handle::new());
+    let id = order.id;
+    let hold = match &what {
+        What::File(work) => Hold::File(work.cancelling()),
+        _ => Hold::Edit(Handle::new()),
+    };
     let job = Job {
         name: Name { by: by.clone(), id },
-        handle: handle.clone(),
+        hold: hold.clone(),
         what,
     };
     let at = (shared.foreign.gate.most_open_orders(), shared.now_ms());
@@ -159,7 +273,7 @@ fn enter(
     let entered = shared
         .foreign
         .orders
-        .enter(by, order, (job, handle), at, &submit);
+        .enter(by, order, (job, hold), at, &submit);
     let entered = entered.map_err(|refused| words::fault(&shared.texts, &refused))?;
     Ok(words::taken(&shared.texts, by, entered))
 }
@@ -169,17 +283,38 @@ fn submit(shared: &Arc<Shared>, session: SessionId, job: Job) {
     let Some(running) = shared.running.get() else {
         return;
     };
-    let Job { name, handle, what } = job;
+    let Job { name, hold, what } = job;
+    let (what, handle) = match (what, hold) {
+        (What::File(work), _) => {
+            let mut filing = Filing {
+                shared: Arc::clone(shared),
+                name,
+                work: Some(work),
+                started: Instant::now(),
+            };
+            return running.edits.work_through(move || filing.step(), drop);
+        }
+        (what, Hold::Edit(handle)) => (what, handle),
+        // Only files have it.
+        (what, Hold::File(_)) => (what, Handle::new()),
+    };
     let whose = name.by.sender();
     let mut report = Report {
         shared: Arc::clone(shared),
         name,
         whose,
         problem: Problem::None,
+        copying: None,
         told: None,
     };
     let work = match what {
         What::Edit(edit) => work(shared, *edit, &mut report),
+        What::Copy(edit, copying) => {
+            report.copying = Some(copying);
+            work(shared, *edit, &mut report)
+        }
+        // It has gone its own way.
+        What::File(_) => return,
         What::Replay(replaying, slot) => {
             report.problem = Problem::Of(Arc::clone(&replaying));
             let shared = Arc::clone(shared);
@@ -263,11 +398,16 @@ fn recorded(shared: &Shared, start: Start, keeping: Keeping) -> Result<Start, Re
 
 /// An order is over, also one that never began: lets those begin that have waited for it, and tells
 /// the plugin. Never with a lock held.
-pub fn finished(shared: &Arc<Shared>, name: &Name, summary: &Summary, problem: Option<Message>) {
+pub fn finished(
+    shared: &Arc<Shared>,
+    name: &Name,
+    summary: &Summary,
+    result: Result<Found, Message>,
+) {
     let Name { by, id } = name;
     let submit = |session, job| submit(shared, session, job);
     let (orders, now) = (&shared.foreign.orders, shared.now_ms());
-    if let Some(ended) = orders.finished(by, *id, (summary, problem), now, &submit) {
+    if let Some(ended) = orders.finished(by, *id, (summary, result), now, &submit) {
         shared
             .foreign
             .done
@@ -278,7 +418,46 @@ pub fn finished(shared: &Arc<Shared>, name: &Name, summary: &Summary, problem: O
 /// Ends the orders that have not begun and lets none begin any more. Before the edits are stopped.
 pub fn stop(shared: &Arc<Shared>) {
     for job in shared.foreign.orders.stop() {
-        finished(shared, &job.name, &STOPPED, None);
+        finished(shared, &job.name, &STOPPED, Ok(Found::default()));
+    }
+}
+
+impl Filing {
+    /// Goes on for a millisecond or two; answers at the end.
+    fn step(&mut self) -> Option<()> {
+        let filed = self.work.as_mut()?.step()?;
+        // It must let go of everything before the next one begins.
+        self.work = None;
+        let took = u64::try_from(self.started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let mut summary = Summary {
+            took_ns: took,
+            ..never(End::Done)
+        };
+        let result = match filed {
+            Filed::Done(found, clipboard) => {
+                if let Some((name, held)) = clipboard {
+                    self.shared
+                        .foreign
+                        .keep(&self.shared, &self.name.by, name, held);
+                }
+                Ok(found)
+            }
+            Filed::Cancelled => {
+                summary.end = End::Cancelled;
+                Ok(Found::default())
+            }
+            Filed::Failed(why) => Err(why),
+        };
+        finished(&self.shared, &self.name, &summary, result);
+        Some(())
+    }
+}
+
+impl Drop for Filing {
+    fn drop(&mut self) {
+        if self.work.take().is_some() {
+            finished(&self.shared, &self.name, &STOPPED, Ok(Found::default()));
+        }
     }
 }
 
@@ -289,13 +468,24 @@ impl Listener for Report {
     }
 
     fn finished(&mut self, summary: &Summary) {
-        let problem = match &self.problem {
+        let mut problem = match &self.problem {
             Problem::None => None,
             Problem::WorldGone(world) => {
                 Some(Message::new("common.edit.world-gone").arg(world.clone()))
             }
             Problem::Of(replaying) => replaying.problem(),
         };
+        let mut found = Found::default();
+        if let Some(copying) = self.copying.take() {
+            match copying.end() {
+                Ok((copied, name, held)) => {
+                    let by = &self.name.by;
+                    self.shared.foreign.keep(&self.shared, by, name, held);
+                    found = copied;
+                }
+                Err(why) => problem = problem.or(why),
+            }
+        }
         self.shared.has_changed(self.whose, summary);
         if let Some(told) = self.told.take() {
             let lines = match &problem {
@@ -305,7 +495,8 @@ impl Listener for Report {
             let to = Sender::Player(told.player);
             Server::new(Arc::clone(&self.shared), to, Anywhere).send(lines);
         }
-        finished(&self.shared, &self.name, summary, problem);
+        let result = problem.map_or(Ok(found), Err);
+        finished(&self.shared, &self.name, summary, result);
         // Files that nobody uses any more.
         self.shared.saving.ask();
     }

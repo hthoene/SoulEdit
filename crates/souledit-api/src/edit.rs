@@ -1,16 +1,33 @@
 //! Edits, how far they are, and taking them back.
 
 use soulkit_api::orders::new_id;
-use soulkit_api::sdk::{Ctx, Result as SdkResult, Uuid};
+use soulkit_api::sdk::{BlockPos, Ctx, Result as SdkResult, Uuid};
 use soulkit_api::{Event, Fault, Function, Orders, Outcome, Shape, Taken, record, words};
 
 use crate::SOULEDIT;
+use crate::clipboard::{About, Placed};
 
 words! {
     /// What an edit does.
     pub enum Step {
         /// Puts `pattern` on the blocks of `area`, or only on those that `mask` matches.
         Set = "set",
+        /// Puts `clipboard` into `world`, its origin at `at`.
+        Paste = "paste",
+        /// Puts `sections` into `world`.
+        Blocks = "blocks",
+    }
+}
+
+words! {
+    /// An axis of the world.
+    pub enum Axis {
+        /// From west to east.
+        X = "x",
+        /// From below to above.
+        Y = "y",
+        /// From north to south.
+        Z = "z",
     }
 }
 
@@ -27,7 +44,7 @@ words! {
 }
 
 record! {
-    /// An edit. [`Edit::set`] makes one.
+    /// An edit. [`Edit::set`], [`Edit::paste`] and [`Edit::blocks`] make one.
     ///
     /// A plugin has no hands, no place and no selection, also when there is a player: in patterns and
     /// masks its area stands for the selection, distances count from the lowest corner of it, and
@@ -38,13 +55,35 @@ record! {
         id: Uuid,
         /// What to do.
         r#do: Step,
-        /// Where. With `set` it has to be there.
+        /// Where. Only with `set`, which needs it.
         area: Option<Shape>,
-        /// The new blocks, as players type them: `stone`, `50%stone,dirt`, `#simplex[5][…]`. With `set`
-        /// it has to be there.
+        /// The new blocks, as players type them: `stone`, `50%stone,dirt`, `#simplex[5][…]`. Only with
+        /// `set`, which needs it.
         pattern: Option<String>,
-        /// Which blocks to replace, as players type it: `air`, `!#solid`, `=y<64`. Missing: all.
+        /// With `set`: which blocks to replace, as players type it: `air`, `!#solid`, `=y<64`. With
+        /// `paste`: which blocks of the clipboard to paste, as with `//paste -m`. Missing: all.
         mask: Option<String>,
+        /// The name of a clipboard of the calling plugin. `paste` needs it; with `set` it is what
+        /// `#clipboard` means in the texts.
+        clipboard: Option<String>,
+        /// The id of the world, for `paste` and `blocks`.
+        world: Option<String>,
+        /// Where the origin of the clipboard comes to lie, for `paste`.
+        at: Option<BlockPos>,
+        /// For `paste`: mirrors the clipboard along this axis, before it is turned.
+        flip: Option<Axis>,
+        /// For `paste`: turns the clipboard about its origin and the vertical axis, by any number of
+        /// degrees, clockwise seen from above, as `//rotate`. Missing: not at all.
+        turn: Option<f64>,
+        /// For `paste`: whether the air in the clipboard is pasted. Missing: `true`.
+        air: Option<bool>,
+        /// For `paste`: whether its entities are. Missing: `false`.
+        entities: Option<bool>,
+        /// For `paste`: whether its biomes are. Missing: `false`.
+        biomes: Option<bool>,
+        /// The blocks, for `blocks`: 1 to 100 sections, each place once. A block that takes data, such
+        /// as a chest, is empty afterwards. For more, fill a clipboard and paste it.
+        sections: Option<Vec<Placed>>,
         /// For whom the edit is. They have to be in the game. Their limits hold, and the next fields
         /// have other defaults.
         player: Option<Uuid>,
@@ -62,14 +101,22 @@ record! {
 }
 
 impl Edit {
-    /// Puts a pattern on an area, with a new id.
-    pub fn set(area: Shape, pattern: impl Into<String>) -> Self {
+    fn new(step: Step) -> Self {
         Self {
             id: new_id(),
-            r#do: Step::Set,
-            area: Some(area),
-            pattern: Some(pattern.into()),
+            r#do: step,
+            area: None,
+            pattern: None,
             mask: None,
+            clipboard: None,
+            world: None,
+            at: None,
+            flip: None,
+            turn: None,
+            air: None,
+            entities: None,
+            biomes: None,
+            sections: None,
             player: None,
             protect: None,
             limit: None,
@@ -78,7 +125,80 @@ impl Edit {
         }
     }
 
-    /// Only blocks that this mask matches.
+    /// Puts a pattern on an area, with a new id.
+    pub fn set(area: Shape, pattern: impl Into<String>) -> Self {
+        Self {
+            area: Some(area),
+            pattern: Some(pattern.into()),
+            ..Self::new(Step::Set)
+        }
+    }
+
+    /// Pastes a clipboard of this plugin with its origin at a block, with a new id. Without its
+    /// entities and biomes.
+    pub fn paste(clipboard: impl Into<String>, world: impl Into<String>, at: BlockPos) -> Self {
+        Self {
+            clipboard: Some(clipboard.into()),
+            world: Some(world.into()),
+            at: Some(at),
+            ..Self::new(Step::Paste)
+        }
+    }
+
+    /// Puts sections into a world, with a new id: 1 to [`MOST_SECTIONS`](crate::clipboard::MOST_SECTIONS), together below 1 MiB.
+    pub fn blocks(world: impl Into<String>, sections: Vec<Placed>) -> Self {
+        Self {
+            world: Some(world.into()),
+            sections: Some(sections),
+            ..Self::new(Step::Blocks)
+        }
+    }
+
+    /// Pastes the clipboard turned by so many degrees about the vertical axis, clockwise seen from
+    /// above.
+    #[must_use]
+    pub fn turned(self, degrees: f64) -> Self {
+        let turn = Some(degrees);
+        Self { turn, ..self }
+    }
+
+    /// Pastes the clipboard mirrored along an axis, before it is turned.
+    #[must_use]
+    pub fn flipped(self, axis: Axis) -> Self {
+        let flip = Some(axis);
+        Self { flip, ..self }
+    }
+
+    /// Leaves the world as it is where the clipboard has air.
+    #[must_use]
+    pub fn without_air(self) -> Self {
+        let air = Some(false);
+        Self { air, ..self }
+    }
+
+    /// Pastes the entities of the clipboard too.
+    #[must_use]
+    pub fn with_entities(self) -> Self {
+        let entities = Some(true);
+        Self { entities, ..self }
+    }
+
+    /// Pastes the biomes of the clipboard too.
+    #[must_use]
+    pub fn with_biomes(self) -> Self {
+        let biomes = Some(true);
+        Self { biomes, ..self }
+    }
+
+    /// What `#clipboard` means in the pattern and the mask of [`set`](Self::set).
+    #[must_use]
+    pub fn clipboard(self, name: impl Into<String>) -> Self {
+        let clipboard = Some(name.into());
+        Self { clipboard, ..self }
+    }
+
+    /// Only blocks that this mask matches: of the world with [`set`](Self::set), of the clipboard with
+    /// [`paste`](Self::paste).
     #[must_use]
     pub fn replacing(self, mask: impl Into<String>) -> Self {
         let mask = Some(mask.into());
@@ -242,6 +362,16 @@ words! {
     pub enum Kind {
         /// An edit that sets blocks.
         Set = "set",
+        /// An edit that pastes a clipboard.
+        Paste = "paste",
+        /// An edit that puts sections into a world.
+        Blocks = "blocks",
+        /// Copying an area into a clipboard.
+        Copy = "copy",
+        /// Loading a clipboard.
+        Load = "load",
+        /// Saving one.
+        Save = "save",
         /// Taking an edit back.
         Undo = "undo",
         /// Repeating one.
@@ -279,7 +409,7 @@ record! {
         kind: Kind,
         /// How it has ended.
         end: End,
-        /// What went wrong, one English sentence for a log.
+        /// What went wrong, in English for a log. With `done`: what of a file did not come along.
         text: Option<String>,
         /// Blocks it has changed.
         changed: u64,
@@ -290,6 +420,10 @@ record! {
         not_loaded: u64,
         /// The time from its beginning, in milliseconds.
         took_ms: u64,
+        /// The clipboard, after `clipboard.load` and `clipboard.copy`.
+        clipboard: Option<About>,
+        /// The file with its extension, after `clipboard.load` and `clipboard.save`.
+        file: Option<String>,
     }
 }
 
@@ -307,6 +441,8 @@ impl Done {
             left_out: 0,
             not_loaded: 0,
             took_ms: 0,
+            clipboard: None,
+            file: None,
         }
     }
 }

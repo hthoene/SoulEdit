@@ -90,6 +90,9 @@ api_settings! {
         /// The most blocks that an edit of another plugin may change; then it stops. -1 means no limit.
         /// If the edit is for a player, the limits of that player hold instead.
         max_changed_blocks: i64 = -1 => Whole(-1, i64::MAX),
+        /// After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that
+        /// plugin is switched off.
+        clipboard_minutes: u32 = 10 => Whole(0, 10_080),
     }
 }
 
@@ -543,8 +546,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Ninety-four settings, 54 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 180);
+        // Ninety-five settings, 54 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 181);
     }
 
     #[test]
