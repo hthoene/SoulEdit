@@ -12,9 +12,9 @@ use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos};
 use crate::common::section::{BlockEntity, Section};
-use crate::common::state::{Block, DataVersion, Fact, StateId, StateTable};
+use crate::common::state::{DataVersion, Fact, StateId, StateTable};
 use crate::engine::Permit;
-use crate::entity::{LIMITS, place, riders_mut, set_place, uuid};
+use crate::entity::{LIMITS, gather_riders, uuid};
 use crate::upgrade::{Origin, Upgraders};
 use crate::world::Entity;
 
@@ -23,8 +23,6 @@ const FARTHEST: u32 = 1 << 30;
 
 /// Since this version blocks have names; before it their numbers have to be known.
 const OLDEST: DataVersion = DataVersion(1451);
-/// Before this version the data of trapped chests had the type of the others.
-const TRAPPED_CHESTS: DataVersion = DataVersion(1624);
 
 /// What the outline of a file says about the whole.
 #[derive(Debug)]
@@ -504,20 +502,10 @@ impl Packing {
         let blocks = &self.blocks;
         let entities = entities.filter(|entity| with_data.contains(blocks.get(entity.block)));
         let mut entities: Vec<_> = entities.collect();
-        if parts.origin.version() < TRAPPED_CHESTS {
+        for entity in &mut entities {
             let states = &parts.bounds.states;
-            let is_trapped = |state| {
-                let block = states.block_of(state).map(Block::name);
-                block == Some("minecraft:trapped_chest")
-            };
-            for entity in entities
-                .iter_mut()
-                .filter(|e| is_trapped(blocks.get(e.block)))
-            {
-                let mut data = entity.data.decode(LIMITS)?;
-                data.insert("id", Tag::String("minecraft:trapped_chest".to_owned()));
-                entity.data = EncodedCompound::new(&data)?;
-            }
+            let state = blocks.get(entity.block);
+            entity.data = parts.origin.for_block(state, states, &entity.data)?;
         }
         let biomes = has_biomes.then_some(&mut self.biomes);
         let put = self.builder.put(at, &mut self.blocks, entities, biomes);
@@ -540,19 +528,5 @@ fn full(missing: Missing) -> FormatError {
         Missing::FileFull => FormatError::DiskFull,
         Missing::Disk(kind) => FormatError::Io(kind.into()),
         _ => FormatError::MemoryFull,
-    }
-}
-
-/// Puts riders on what carries them if they are somewhere else, as in files whose places are
-/// counted differently.
-fn gather_riders(data: &mut Compound, pos: [f64; 3]) {
-    const FAR: f64 = 64.0;
-    for rider in riders_mut(data) {
-        let own = place(rider);
-        let is_far = |own: [f64; 3]| own.iter().zip(pos).any(|(own, at)| (own - at).abs() > FAR);
-        if own.is_some_and(is_far) {
-            set_place(rider, pos);
-        }
-        gather_riders(rider, own.filter(|&own| !is_far(own)).unwrap_or(pos));
     }
 }

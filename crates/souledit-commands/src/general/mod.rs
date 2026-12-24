@@ -8,7 +8,7 @@ use crate::{Command, Group};
 
 area! { Command:
     cancel, confirm, fast, gmask, gsmask, help, limit, limits, masks, patterns, perf, placement, reload, searchitem, souledit_help, status,
-    toggleplace, version, wea, world,
+    toggleplace, tz, version, wea, world,
 }
 
 /// `/souledit …`

@@ -107,6 +107,20 @@ pub(crate) fn place(data: &Compound) -> Option<[f64; 3]> {
     three(data.get("Pos")?)
 }
 
+/// Puts riders on what carries them if they are somewhere else, as in files whose places are
+/// counted differently.
+pub(crate) fn gather_riders(data: &mut Compound, pos: [f64; 3]) {
+    const FAR: f64 = 64.0;
+    for rider in riders_mut(data) {
+        let own = place(rider);
+        let is_far = |own: [f64; 3]| own.iter().zip(pos).any(|(own, at)| (own - at).abs() > FAR);
+        if own.is_some_and(is_far) {
+            set_place(rider, pos);
+        }
+        gather_riders(rider, own.filter(|&own| !is_far(own)).unwrap_or(pos));
+    }
+}
+
 /// Three numbers of a list.
 pub(crate) fn three(tag: &Tag) -> Option<[f64; 3]> {
     let Tag::List(numbers) = tag else {
