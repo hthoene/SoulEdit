@@ -292,13 +292,15 @@ impl Edits {
         loop {
             worlds.retain(|world| self.work(world, None));
             if worlds.is_empty() {
+                // What still waits learns that it is over, such as a file that is half written.
+                while self.0.background.work_here() {}
                 return;
             }
             if start.elapsed() > STOP_WAIT {
                 error!("some edits did not end in time; their history may lack its last entry");
                 return;
             }
-            // No worker comes any more if only the plugin is switched off.
+            // The server starts no more tasks of a plugin that is being switched off.
             if !self.0.background.work_here() {
                 std::thread::sleep(Duration::from_millis(1));
             }
