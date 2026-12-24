@@ -11,7 +11,7 @@ listed with one slash can also be typed with two.
 
 ## General
 
-`/souledit` can also be typed as `/se`, `/worldedit`, `/we`, `/fawe`.
+`/souledit` can also be typed as `/se`.
 
 ### `//cancel [player]`
 
@@ -2203,7 +2203,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `familiar-names` | `true` | Whether SoulEdit also answers to names builders know from elsewhere: /worldedit, /we, /fawe and the tools without /tool, such as /tree. A name another plugin has already taken stays with it. |
+| `familiar-names` | `true` | Whether the tools also answer without /tool, such as /tree. A name another plugin has already taken stays with it. |
 
 ### `[permissions]`
 

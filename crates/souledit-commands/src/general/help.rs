@@ -43,7 +43,7 @@ mod tests {
         assert_eq!(shown.len(), 10);
         assert!(server.type_line("//help -p 99")[0].starts_with("The last page is "));
         assert_eq!(server.type_line("/souledit").len(), 5);
-        assert_eq!(server.type_line("//help -s we").len(), 5);
+        assert_eq!(server.type_line("//help -s se").len(), 5);
         server.denied.push("souledit.status");
         assert_eq!(server.type_line("/souledit").len(), 4);
         assert_eq!(server.type_line("//help se status"), ["Unknown command."]);

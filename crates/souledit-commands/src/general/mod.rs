@@ -12,4 +12,4 @@ area! { Command:
 }
 
 /// `/souledit …`
-static SOULEDIT: Group = Group::new(&["souledit", "se"]).familiar(&["worldedit", "we", "fawe"]);
+static SOULEDIT: Group = Group::new(&["souledit", "se"]);
