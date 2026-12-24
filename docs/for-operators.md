@@ -8,6 +8,7 @@
 - [Deleting chunks](#deleting-chunks)
 - [Finer colours for colour patterns](#finer-colours-for-colour-patterns)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
+- [Building with items from the inventory](#building-with-items-from-the-inventory)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
 - [Switching things off, keeping an eye on it](#switching-things-off-keeping-an-eye-on-it)
@@ -61,6 +62,7 @@ souledit.schematic.delete
 | `souledit.limit.unrestricted` | no limits but those of the history |
 | `souledit.bypass.regions` | edits in protected areas |
 | `souledit.bypass.regions.switch` | the same, switched on with `//wea` |
+| `souledit.inventory.unrestricted` | blocks for nothing where others [pay with items](#building-with-items-from-the-inventory) |
 | `souledit.nbt` | data in patterns: chests with any items, command blocks with commands |
 | `souledit.fast` | edits that cannot be undone |
 | `souledit.history.*.others`, `souledit.cancel.others` | taking back and stopping what others do |
@@ -186,6 +188,22 @@ SoulEdit asks Soulshale before it changes anything, and Soulshale asks whatever 
 - **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
 
 Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
+
+## Building with items from the inventory
+
+On a survival server players can edit with what they have:
+
+```toml
+[inventory]
+enable = true
+```
+
+- **An edit places only what the player has** and takes it out of the inventory. The rest stays as it was, and the message lists the items that were missing. `//undo` gives back the items of the blocks that still stand there.
+- **Operators do not pay**, because they have `souledit.inventory.unrestricted`. Take it from them to try it out. `free-in-creative = true` spares everybody in creative mode.
+- **What an edit removes is gone.** With `give-back = true` its items go into the inventory as far as they fit. Then `//cut` digs out whole hills for nothing, so set `max-changes` as well.
+- **`free` and `never`** list blocks that cost nothing and blocks that nobody who pays can place, such as `never = ["spawner", "#beds"]`. Water, lava and fire are free.
+- **Contents of chests, texts of signs and entities are not pasted** by those who pay.
+- **Nobody loses items** when they leave or the server stops in the middle of an edit: they get the rest when they are back, within `session.keep-days`. Only a crash can cost the items of the edits that were running.
 
 ## Placeholders
 

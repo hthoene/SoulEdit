@@ -17,6 +17,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `//rotate` takes any angle, also `22.5`, without gaps in the result; several turns add up, so four times 45 is exactly 180. `//revolve` takes any count from 1 to 360. Quarter turns are as exact and fast as before.
 - `#anglecolor` darkens the ground the steeper it is. The mask `#brightness[1][15]` finds blocks that give light, `#surfaceangle[30][90][3]` the top three blocks of steep ground. `#saturate` and `#averagecolor` take a fourth value for how strongly the colour counts, and `#~` is short for `#relative`.
 - `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
+- Players can pay for blocks with items: with `inventory.enable = true` an edit places only what the player has in the inventory, lists what was missing, and `//undo` gives the items back. `give-back`, `free`, `never` and `free-in-creative` adjust it, and `souledit.inventory.unrestricted`, which operators have, edits for nothing. It is off by default. [How it works](docs/for-operators.md#building-with-items-from-the-inventory).
 
 ## 0.1.0
 

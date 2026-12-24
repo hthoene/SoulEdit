@@ -244,6 +244,7 @@ mod tests {
                 text: format!("{name}{values}"),
                 facts: Vec::from_iter((name == "minecraft:air").then_some(Fact::Air)),
                 map_color: 0,
+                light: 0,
             });
             builder.add_block(&name, first, first, infos).unwrap();
         }

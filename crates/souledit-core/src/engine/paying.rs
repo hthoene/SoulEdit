@@ -301,7 +301,7 @@ impl Till {
         let mut lacks = false;
         for &(item, count) in columns
             .iter()
-            .flat_map(|c| c.bills())
+            .flat_map(Column::bills)
             .flat_map(|b| &b.charge)
         {
             if self.spent.contains(&item) {
