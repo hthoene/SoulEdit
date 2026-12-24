@@ -4,6 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- `/brush spline <pattern> -o` joins whole shapes: click several lines or loops of blocks, then the last one again, and a smooth hull connects them, such as a tube, a trunk or a tail. `brush.outline-reach` sets how far an outline may reach from your click.
 - `/restore` brings the selection back from a backup of the world, with `-b` its biomes and with `-e` its entities; `/undo` takes it back. `/snapshot list` shows the backups, `/snapshot use`, `sel`, `before` and `after` choose one, also with dates such as `"last friday"`, and `/souledit tz` sets your time zone for them.
 - It reads Soulshale's own backups, also the incremental ones, copies of folders, `.zip`, `.tar`, `.tar.gz` and `.tar.zst`, from Minecraft 1.13 on. The new settings are in `[snapshots]`; the folder is `backups` by default. The WASM build sees only backups in its own folder.
 - `/schem load` reads `.litematic` files of the client mod Litematica from Minecraft 1.13 on: all regions with chests, signs and entities, upgraded if they are of an older version. Saving stays with the other formats.

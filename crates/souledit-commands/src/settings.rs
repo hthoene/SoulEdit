@@ -411,6 +411,8 @@ settings! {
         /// How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory
         /// it needs meanwhile grows with the cube of this.
         copy_reach: u32 = 32 => Whole(1, 48),
+        /// How many blocks from the clicked one an outline may reach that /brush spline -o joins.
+        outline_reach: u32 = 128 => Whole(1, 1_000),
         /// The most commands that one click with the command brushes runs.
         max_commands: u32 = 100 => Whole(1, 1_000),
         /// The most brushes that a player can save with /savebrush.
@@ -584,8 +586,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Ninety-three settings, 54 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 179);
+        // Ninety-four settings, 54 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 180);
     }
 
     #[test]

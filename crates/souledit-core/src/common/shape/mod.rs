@@ -8,6 +8,7 @@
 mod cone;
 mod disc;
 mod hull;
+mod joined;
 mod outline;
 mod path;
 mod pyramid;
@@ -32,6 +33,7 @@ pub use ellipsoid::{Ellipsoid, EllipsoidSelection};
 pub use extend::ExtendSelection;
 pub use fuzzy::{FoundBlocks, FuzzySelection};
 pub use hull::Hull;
+pub use joined::{Joined, Outline};
 pub use outline::Line;
 pub use path::{Bend, Path, bent, hanging};
 pub use polygon::{Polygon, PolygonSelection};

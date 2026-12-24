@@ -1319,13 +1319,14 @@ Binds a brush that puts a sphere around the block you look at.
 - Permission: `souledit.brush.sphere`
 - Only for players in the game
 
-### `/brush spline <pattern> [radius=0] [-h]`
+### `/brush spline <pattern> [radius=0] [-h] [-o]`
 
 Binds a brush that draws a smooth curve through the points you click.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - `radius` – a number from 0 to 4294967295
 - `-h` – Only the outer layer.
+- `-o` – Joins whole outlines, the lines and loops of blocks you click, with a smooth hull.
 - Permission: `souledit.brush.spline`
 - Only for players in the game
 
@@ -2569,6 +2570,7 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `max-image-size` | `4096` | The most pixels such an image may have along each side. |
 | `max-schematics` | `100` | The most schematics that a brush reads from a folder. |
 | `copy-reach` | `32` | How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory it needs meanwhile grows with the cube of this. |
+| `outline-reach` | `128` | How many blocks from the clicked one an outline may reach that /brush spline -o joins. |
 | `max-commands` | `100` | The most commands that one click with the command brushes runs. |
 | `max-saved` | `50` | The most brushes that a player can save with /savebrush. |
 | `max-shared` | `200` | The most brushes that can be saved for everybody with /savebrush -g. |
