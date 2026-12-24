@@ -181,6 +181,7 @@ similar_names = "allow"
 # Part 2: SoulEdit
 
 - **Crates:** `souledit-core`, `souledit-world`, `souledit-commands`, `souledit-web`, `souledit-no-web`, `souledit-api`, `souledit`. Whatever talks to a server on the web is in `souledit-web`, which the WASM build does not have. `souledit-world` belongs to the layer that knows Soulshale, but to no plugin: others use it as a library, so what is public there stays small and documented. Who may depend on what is in section 1 of the architecture plan.
+- **Our own names:** commands, aliases and arguments are those people know from the original plugin, but no command or alias stands for that plugin's own name, not even behind a setting: no `/worldedit`, `/we`, `/fawe`, `/worldguard`, `/wg`, `/plotsquared`, `/p2`, `/ps`, `/2` or `/plotme`. A plugin goes by its own name: `/souledit`, `/soulguard`, `/soulplots`.
 - **One place writes the world:** the module `world` of `souledit-world`. Every write goes through the engine and carries the id of its edit.
 - **History before world:** no code path changes blocks or entities before the old content is recorded, except with `//fast on`.
 - **An edit reads the world as it was before the edit.** An operation declares its reach and never reads beyond it.
