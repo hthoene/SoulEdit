@@ -2,15 +2,16 @@
 
 use souledit_core::op::Weather;
 use soulkit::arguments;
-use soulkit::command::{Optional, Or, Switch};
+use soulkit::command::{Optional, Preset, Switch};
 use soulkit::command::kind::SIZE;
 
 use super::nearby::{LENGTH, Place};
 use crate::{Command, SoulEdit};
+use crate::sizes::within_radius;
 
 arguments! {
     struct Input for SoulEdit {
-        radius: f64 = Or(SIZE, "10"),
+        radius: f64 = Preset(within_radius(SIZE), "10", "snow-radius", "The radius of /snow."),
         height: Option<u32> = Optional(LENGTH),
         stack: bool = Switch('s'),
     }

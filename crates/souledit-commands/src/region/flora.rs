@@ -5,7 +5,7 @@ use std::sync::Arc;
 use souledit_core::common::state::{Fact, StateId, StateSet, StateTable};
 use souledit_core::op::{Bed, Flora, Operation};
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::Preset;
 use soulkit::command::kind::Decimal;
 
 use crate::blocks::named_states;
@@ -13,7 +13,7 @@ use crate::{Command, SoulEdit};
 
 arguments! {
     struct Input for SoulEdit {
-        density: f64 = Or(Decimal(0.0, 100.0), "10"),
+        density: f64 = Preset(Decimal(0.0, 100.0), "10", "flora-density", "In how many percent of the columns //flora plants something."),
     }
 }
 

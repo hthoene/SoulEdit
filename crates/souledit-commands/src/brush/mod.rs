@@ -321,7 +321,7 @@ fn wanted(call: &Call<'_>, brush: &Brush, binding: &Binding) -> Result<Option<Wa
     context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
     let caller = WithOwn {
         caller: call.host,
-        own: context.into(),
+        own: call.host.own().within(context),
     };
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
     loads(&mut given, call)
@@ -489,7 +489,7 @@ fn aim(call: &Call<'_>, binding: &Binding) -> Result<(Sight, Context), Failure> 
     context.captured = call.captured(binding.trace_captured.as_ref(), stops)?;
     let caller = WithOwn {
         caller: call.host,
-        own: context.into(),
+        own: call.host.own().within(context),
     };
     let stops = Kind::parse(&BlockMask, stops, &caller)?;
     let sight = call
@@ -532,7 +532,7 @@ fn paint(
     context.marks = Some(Arc::clone(&binding.marks));
     let mut caller = WithOwn {
         caller: call.host,
-        own: context.into(),
+        own: call.host.own().within(context),
     };
     // The same context, so that its random choices are others than those of the arguments.
     let mask = limit(call, &mut caller, (&binding.mask, &binding.mask_captured))?;

@@ -354,3 +354,35 @@ fn grass_grows_on_dirt_under_the_sky() {
         expected[5] = "grass_block[snowy=false]";
     }
 }
+
+#[test]
+fn a_radius_nobody_has_typed_comes_from_the_settings_and_is_cut_to_the_limit() {
+    let mut server = Server::new("defaults");
+    let cleared = |server: &Server, line: &str| {
+        let mut world = empty();
+        fill(&mut world, LOW, HIGH, "stone");
+        run(server, &mut world, line);
+        count(&world, [0, 64, -5], [20, 64, -5], "air")
+    };
+    server.configure("defaults = { removenear-radius = 4, snow-radius = 2.5 }");
+    // One block less to each side.
+    assert_eq!(cleared(&server, "/removenear stone"), 7);
+    assert_eq!(cleared(&server, "/removenear stone 2"), 3);
+    let usage =
+        |server: &Server, name: &str| server.type_line(&format!("//help {name}"))[0].clone();
+    assert_eq!(
+        usage(&server, "/removenear"),
+        "/removenear <mask> [radius=4]"
+    );
+    assert!(usage(&server, "/snow").starts_with("/snow [radius=2.5] "));
+
+    server.denied.push(UNRESTRICTED);
+    server.configure("defaults.removenear-radius = 4\nlimits.default.max-radius = 3");
+    let server = server.again();
+    assert_eq!(cleared(&server, "/removenear stone"), 5);
+    assert_eq!(
+        usage(&server, "/removenear"),
+        "/removenear <mask> [radius=3]"
+    );
+    assert!(server.type_line("/removenear stone 4")[0].contains("at most 3"));
+}

@@ -207,7 +207,7 @@ impl<K: Kind<SoulEdit>> Kind<SoulEdit> for Later<K> {
                 text,
                 &WithOwn {
                     caller,
-                    own: own.into(),
+                    own: caller.own().within(own),
                 },
             )?,
             None => self.0.parse(text, caller)?,

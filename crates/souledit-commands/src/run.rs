@@ -190,10 +190,10 @@ pub fn run(
         Err(Failure::Confirmed(command, line)) => {
             match attempt(command, &line, sender, state, host, true) {
                 Ok(outcome) => outcome,
-                Err(failure) => explain(command, &line, failure),
+                Err(failure) => explain(command, &line, failure, host),
             }
         }
-        Err(failure) => explain(command, line, failure),
+        Err(failure) => explain(command, line, failure, host),
     }
 }
 
@@ -251,9 +251,9 @@ fn attempt(
     answer
 }
 
-pub(crate) fn explain(command: &Command, line: &str, failure: Failure) -> Outcome {
+pub(crate) fn explain(command: &Command, line: &str, failure: Failure, host: &dyn Host) -> Outcome {
     let lines = match failure {
-        Failure::Wrong(failure) => command::run::explain(command, line, &failure),
+        Failure::Wrong(failure) => command::run::explain_to(command, line, &failure, host),
         Failure::Confirm { why, seconds } => {
             let click = Message::text("//confirm")
                 .tone(Tone::Command)
