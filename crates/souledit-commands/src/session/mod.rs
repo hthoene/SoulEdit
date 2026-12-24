@@ -25,7 +25,7 @@ use crate::selection::Distribution;
 
 use clipboards::{StoredMore, StoredPose};
 
-pub use binding::{Aim, Binding, Grip, Loaded, Points, Preset, Scroll};
+pub use binding::{Aim, Binding, Grip, Loaded, Points, Preset, Preview, Scroll};
 pub use clipboards::{Clipboards, FromFile, Pick, Shelved, Stamp};
 pub use presets::SharedPresets;
 pub use selection::{Selections, Which, explain as explain_selection};
@@ -149,6 +149,11 @@ impl Session {
         bindings.any(|whole| whole.side(whole.is_secondary_set).scroll != Scroll::None)
     }
 
+    /// Whether a brush shows what its next click does.
+    pub fn expects_previews(&self) -> bool {
+        self.bindings.values().any(shows_preview)
+    }
+
     /// Replaces all clipboards by a copy. Edits that use the old ones keep them.
     pub fn set_clipboard(&mut self, clipboard: Option<HeldClipboard>) {
         self.clipboards = clipboard.map(|held| Clipboards::one(held, None));
@@ -267,6 +272,11 @@ impl Session {
         context.origin = self.place(world, position).ok();
         context
     }
+}
+
+/// Whether the brush that the settings of an item are about shows what its next click does.
+pub fn shows_preview(whole: &Binding) -> bool {
+    whole.side(whole.is_secondary_set).preview != Preview::None
 }
 
 /// A list of snapshots as somebody has seen it.

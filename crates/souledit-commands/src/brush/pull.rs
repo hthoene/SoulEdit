@@ -35,4 +35,5 @@ pub const BRUSH: Brush = Brush::new(
         };
         Ok((region, Operation::whole(pull)).into())
     },
-);
+)
+.with_view();

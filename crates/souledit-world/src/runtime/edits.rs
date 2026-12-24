@@ -11,7 +11,8 @@ use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::common::storage::Folder;
 use souledit_core::engine::{
-    End, Failure, Memory, Progress, SessionId, Sessions, Settings, Summary, retain_unused,
+    End, Failure, Memory, Progress, Rehearsal, SessionId, Sessions, Settings, Summary,
+    retain_unused,
 };
 use souledit_core::world::WorldError;
 use soulkit::command::Sender;
@@ -151,6 +152,42 @@ impl Edits {
         if let Some(edits) = edits {
             edits.read_now(ctx, &self.0.with_data);
         }
+    }
+
+    /// Finds out what an edit would change after all that are ordered in its world, without changing
+    /// anything. It is no order: nobody waits for it, it loads no chunks, and it leaves entities out. An
+    /// earlier rehearsal of the session is called off.
+    pub fn rehearse(&self, session: SessionId, work: Work, rehearsal: Rehearsal) {
+        if self.0.stopping.load(Relaxed) {
+            return;
+        }
+        let this = self.clone();
+        let begin = move |start: Start| {
+            let world = this.world(start.world);
+            this.tell(&world, Message::Rehearse(session, start, rehearsal));
+        };
+        match work {
+            Work::Ready(start) => begin(start),
+            Work::Prepare(prepare) => self.0.background.run(true, move || {
+                if let Ok(Some(start)) = prepare() {
+                    begin(start);
+                }
+            }),
+        }
+    }
+
+    /// Calls the rehearsal of a session in a world off.
+    pub fn stop_rehearsing(&self, session: SessionId, world: WorldHandle) {
+        let known = lock(&self.0.worlds).get(&key(world)).cloned();
+        if let Some(world) = known {
+            self.tell(&world, Message::StopRehearsing(session));
+        }
+    }
+
+    /// How many edits of a world are over: another number after each.
+    pub fn over_in(&self, world: WorldHandle) -> u64 {
+        let known = lock(&self.0.worlds).get(&key(world)).cloned();
+        known.map_or(0, |world| world.over())
     }
 
     /// Calls `step` in the background until it answers something, and `tell` with that. A step

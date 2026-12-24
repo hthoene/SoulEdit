@@ -171,6 +171,7 @@
   "souledit.brush.scroll.target": "The mouse wheel now changes the target.",
   "souledit.brush.scroll.too-much": "Only pattern, mask and clipboard take more arguments.",
   "souledit.brush.scroll.values": "patterns or masks one after the other, for clipboard a schematic or folder",
+  "souledit.brush.scroll.visual": "The mouse wheel now changes what you see of the next click.",
   "souledit.brush.secondary.bound": "%s is now the brush of the left button of %s.",
   "souledit.brush.secondary.chosen": "Commands such as /size now change the brush of the left button.",
   "souledit.brush.secondary.flag-h": "The brush in your off hand.",
@@ -240,5 +241,10 @@
   "souledit.brush.transform.help": "Moves, turns, scales or scatters what the brush in your hand places, without a transform no more.",
   "souledit.brush.transform.removed": "The brush places its blocks as they are again.",
   "souledit.brush.transform.set": "The brush now places its blocks with %s.",
+  "souledit.brush.visualize.blocks": "You now see which blocks the next click with this brush changes.",
+  "souledit.brush.visualize.flag-h": "The brush in your off hand.",
+  "souledit.brush.visualize.help": "Chooses what you see of the next click with the brush in your hand: 0 nothing, 1 the block it works at, 2 all blocks it changes. Only you see it. Without a number the next one.",
+  "souledit.brush.visualize.none": "You no longer see what the next click with this brush does.",
+  "souledit.brush.visualize.target": "You now see the block the next click with this brush works at.",
   "souledit.brush.wand": "%s is a wand. Take another item."
 }

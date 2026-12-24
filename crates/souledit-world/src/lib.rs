@@ -8,6 +8,7 @@
 //! | [`Edits`], [`Config`] | takes [`Order`]s and runs them, one after another for each session |
 //! | [`Order`], [`Work`], [`Start`], [`Listener`] | what to do, and who hears how it goes |
 //! | [`Edits::submit_as`], [`Handle`], [`Edits::cancel_one`] | cancels one order and leaves the others of its session alone |
+//! | [`Edits::rehearse`] | finds out what an edit would change, without changing it |
 //! | [`Edits::activity`], [`WorldActivity`] | what runs now and what it costs |
 //! | [`Edits::reserve`], [`Reservation`] | keeps edits out of chunks while somebody else works on them |
 //! | [`Upgrader`] | what content of older versions of the game is now |
