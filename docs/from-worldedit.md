@@ -147,16 +147,18 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `.litematic` | planned later |
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
-| Restoring from backups: `/restore`, `/snapshot` | planned later |
-| The action `item` of `/brush paint` and `/brush apply` | waits for Soulshale |
-| `/scroll clipboard`, `/scroll visual`, `/visualize`, `/savebrush -g`, `-h` of the brush settings for the off hand | planned later |
-| Several clipboards at once, `//lazycopy`, `//lazycut`, `//place`, transforms, `//caves` | planned later |
-| Angles between multiples of 90 for `//rotate`, other counts than 1 and 3 for `//revolve` | planned later |
-| Editing with blocks from the inventory | planned later |
-| Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned later |
-| Scripts, `/schem share`, loading from web addresses, `//image`, `/cfi` | open: they run foreign code or make the server fetch any address |
-| Setting light, `//fixlighting` | the server computes light itself after every edit |
-| `//inspect`, `//frb`: who has changed what | a plugin for logging does that, and also sees changes by hand |
-| `//reorder`, `//watchdog`, `/we trace`, `/we report`, `threads` | not planned: they are for the inner workings of the other programs |
+| Restoring from backups: `/restore`, `/snapshot` | planned |
+| Several clipboards at once (`/schem loadall`, `unload`), `//lazycopy`, `//lazycut`, `//place`, `/schem delete *` | planned |
+| `/scroll clipboard`, `/savebrush -g`, `/targetoffset`, `-h` of the brush settings for the off hand | planned |
+| `//inspect`, `//frb`: who has changed what with SoulEdit, and taking it back | planned. Changes by hand are the job of a logging plugin |
+| Angles between multiples of 90 for `//rotate`, other counts than 1 and 3 for `//revolve` | planned |
+| Editing with blocks from the inventory | planned |
+| Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
+| Transforms, `/visualize`, `//caves`, `//image`, `#fullcopy`, `#anglecolor`, `#brightness`, `#surfaceangle`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
+| The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
+| `/schem share`, `/download`, loading from web addresses | open: players could make the server fetch any address |
+| Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |
+| `//setblocklight`, `//setskylight`, `//removelight` | not planned: the server computes light itself. The block `light` does it: `//replace air light[level=12]` |
+| `/cfi`, `//reorder`, `//watchdog`, `//timeout`, `//tips`, `/we trace`, `threads` | not planned: not working there either, or for the inner workings of the other programs |
 
-Section 21 of the [specification](specification.md#21-later-with-reasons) gives the reasons.
+Section 21 of the [specification](specification.md#21-after-the-first-version) gives the reasons.

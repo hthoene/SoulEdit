@@ -52,7 +52,7 @@ mod tests {
             server.type_line("/chunkinfo"),
             [
                 "Chunk 0, -1",
-                "Region file: r.0.-1.mca",
+                "Region file: r.0.-1",
                 "Blocks and entities tick.",
                 "Block entities: 3",
                 "Entities: 12",
