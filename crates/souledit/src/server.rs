@@ -310,7 +310,7 @@ impl Running {
 
     /// Who upgrades content of older versions of the game.
     fn upgrade(&self) -> Arc<dyn Upgrade> {
-        Arc::new(Upgrader(self.edits.clone()))
+        Arc::new(Upgrader(Some(self.edits.clone())))
     }
 }
 
