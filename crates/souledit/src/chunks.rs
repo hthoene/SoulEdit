@@ -16,7 +16,7 @@ use soulkit_server::sdk::abi::trim::trim_keep;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::raw::trim;
 use soulkit_server::sdk::{Error, ErrorCode, Owner, raw, scheduler, warn};
-use soulkit_server::worlds;
+use soulkit_server::{trouble, worlds};
 
 use crate::facts;
 use crate::server::{self, Server, Shared};
@@ -169,6 +169,7 @@ fn tidy(shared: &Shared) {
     let ground = |world: &str| Field::new(shared, worlds::find(world)?, None);
     let settings = shared.state.settings();
     if let Err(e) = deletion::tidy(&shared.state.deleted, &settings, now_ms(), ground) {
+        trouble::note("removing deleted chunks", &"not removed");
         warn!("Deleted chunks that are kept too long cannot be removed: {e}");
     }
 }

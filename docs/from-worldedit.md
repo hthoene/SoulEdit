@@ -98,8 +98,8 @@ They stand in `plugins/souledit/config.toml`, each with its default and an expla
 | `navigationUseGlass` | `navigation.hold` |
 | `allowedDataCycleBlocks` | `tools.cycler-blocks` |
 | `saveDir`, `allowSymlinks` | `schematics.folder`, `schematics.allow-symlinks` |
-| `butcherDefaultRadius`, `butcherMaxRadius` | `butcher.default-radius`; the most is `max-radius` |
-| `logCommands` | `log.commands`; they stand in the server's log |
+| `butcherDefaultRadius`, `butcherMaxRadius` | `butcher.default-radius`, `butcher.max-radius`; the latter also holds for operators and the brush |
+| `logCommands`, `logFile` | `log.commands`; they stand in the server's log, and also in the file of `log.file` if you name one |
 | `defaultLocale` | none: every player reads the language of their client, if there is a file for it |
 | `calculationTimeout`, `maxCalculationTimeout` | none: formulas stop after a number of steps |
 | `snapshotRepo` | `snapshots.folder`, here `backups` instead of none |
@@ -161,7 +161,6 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
-| `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |
 | `//setblocklight`, `//setskylight`, `//removelight` | not planned: the server computes light itself. The block `light` does it: `//replace air light[level=12]` |

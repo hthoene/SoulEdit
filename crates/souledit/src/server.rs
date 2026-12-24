@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, OnceCell};
 use std::hash::{BuildHasher as _, RandomState};
+use std::io;
 use std::ops::RangeInclusive;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -12,12 +13,13 @@ use std::time::{Instant, SystemTime};
 use souledit_commands::blocks::narrow;
 use souledit_commands::global_mask::KeptOut;
 use souledit_commands::history::{self, Steps};
+use souledit_commands::log::CommandLog;
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::settings::Spot;
 use souledit_commands::web::Web;
 use souledit_commands::{
-    Activity, ChunkFacts, Hand, Handler, Host, Look, Move, NewEdit, NewReplay, Next, Own,
+    Activity, ChunkFacts, Command, Hand, Handler, Host, Look, Move, NewEdit, NewReplay, Next, Own,
     PlayerNames, Recording, Registry, RunningEdit, SoulEdit, State, Task, Tell, edit,
 };
 use souledit_core::common::context::{BlockContent, NoBlock};
@@ -36,15 +38,17 @@ use souledit_world::{
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
 use soulkit::message::{Message, Tone};
+use soulkit::report::{AboutServer, Troubles};
 use soulkit::selection::Selection;
 use soulkit_server::register::Names;
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::services::{self, Contract};
 use soulkit_server::sdk::{
-    Concurrent, Owner, WorldHandle, error, registry_entries, scheduler, server, warn,
+    Concurrent, Owner, WorldHandle, error, info, registry_entries, registry_tags, scheduler,
+    server, warn,
 };
-use soulkit_server::{Soon, Texts, Who, who, worlds};
+use soulkit_server::{Soon, Texts, Who, trouble, who, worlds};
 
 use crate::chunks;
 use crate::facts;
@@ -65,6 +69,10 @@ pub struct Shared {
     pub names: Arc<Names<SoulEdit, Handler>>,
     /// Saves the sessions that have changed.
     pub saving: Soon,
+    /// The commands on their way to the file of `log.file`.
+    pub log: CommandLog,
+    /// Brings them there.
+    pub logging: Soon,
     /// All texts.
     pub texts: Texts,
     /// Known from `enable` on; no command runs earlier.
@@ -110,8 +118,11 @@ impl Shared {
         u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
-    /// Notes for the placeholders what an edit has changed.
+    /// Notes for the placeholders what an edit has changed, and for a report why it has failed.
     pub fn has_changed(&self, whose: Sender, summary: &Summary) {
+        if let Some(problem) = edit::problem(summary) {
+            trouble::note("an edit", &problem);
+        }
         if let Some(slot) = self.state.sessions.ready(whose) {
             slot.has_changed(summary.changed);
         }
@@ -157,6 +168,16 @@ impl Shared {
             recorder: Some(replay.recorder),
         };
         Ok(Some((start, world)))
+    }
+
+    /// Brings the commands that wait into the file of `log.file`. Touches files.
+    pub fn write_log(&self) -> io::Result<()> {
+        if let Some(file) = self.state.command_log() {
+            return self.log.write(&file);
+        }
+        // It has been switched off meanwhile.
+        self.log.clear();
+        Ok(())
     }
 
     /// Reads the texts an admin has changed and takes the colours of the settings. Touches files.
@@ -680,6 +701,7 @@ impl<P: Place> Server<P> {
             server.shared.saving.ask();
             let carried_out = next.map(|next| carry_out(&server, next(&server)));
             if let Some(Err(e)) = carried_out {
+                trouble::note("going on after a task", &e);
                 error!("A command could not go on after its task: {e}");
             }
         };
@@ -749,8 +771,22 @@ impl<P: Place> Server<P> {
         Who::new(self.sender, self.place.owner())
     }
 
+    /// Notes a command of the sender where the settings want it.
+    pub fn log(&self, command: &Command, line: &str) {
+        let shared = &self.shared;
+        if !shared.state.settings().log.commands {
+            return;
+        }
+        let line = format!("{}: {} {line}", self.sender_name(), command.typed());
+        info!("{line}");
+        if shared.state.command_log().is_some() {
+            shared.log.add(SystemTime::now(), line.trim_end());
+            shared.logging.ask();
+        }
+    }
+
     /// Who it is, for the log.
-    pub fn sender_name(&self) -> String {
+    fn sender_name(&self) -> String {
         let id = match self.sender {
             Sender::Console => return "Console".to_owned(),
             Sender::Block(_, at) => return format!("Command block at {at:?}"),
@@ -950,11 +986,13 @@ fn wait_then(
         let waited = panic::catch_unwind(AssertUnwindSafe(|| task.wait(&mut show)));
         if waited.is_err() {
             error!("A task has failed while it waited for a server on the web");
+            trouble::note("waiting for a server on the web", &"panicked");
         }
         then(task, shown);
     });
     if let Err(e) = spawned {
         warn!("There is no thread to wait for a server on the web: {e}");
+        trouble::note("waiting for a server on the web", &e);
         if let Some((task, shown, then)) = take(&all) {
             then(task, shown);
         }
@@ -995,6 +1033,7 @@ impl<P: Place> Host for Server<P> {
                 .change::<crate::plugin::SoulEdit, Concurrent>(ctx, roots, &commands)
         };
         if let Err(e) = scheduler::run_on(Owner::Global, 0, change) {
+            trouble::note("changing the names of commands", &e);
             error!("The names of the commands cannot be changed: {e}");
         }
     }
@@ -1055,6 +1094,23 @@ impl<P: Place> Host for Server<P> {
             Registry::Items => "minecraft:item",
         })
         .unwrap_or_default()
+    }
+
+    fn registry(&self, name: &str, tags: bool) -> Option<Vec<String>> {
+        let ids = if tags {
+            registry_tags(name)
+        } else {
+            registry_entries(name)
+        };
+        ids.ok()
+    }
+
+    fn about_server(&self) -> AboutServer {
+        who::about_server()
+    }
+
+    fn troubles(&self) -> Troubles {
+        trouble::last()
     }
 
     fn target(&self, range: u32) -> Option<BlockPos> {
@@ -1138,7 +1194,10 @@ impl<P: Place> Host for Server<P> {
             .ok_or(NoBlock::Empty)?;
         let item = ctx.player(player.uuid()).slot(slot);
         let block = item.and_then(|item| items::block_of(&item, &running.tables().states));
-        let state = block.inspect_err(|e| warn!("the item in {slot} tells nothing: {e}"));
+        let state = block.inspect_err(|e| {
+            trouble::note("reading an item", e);
+            warn!("the item in {slot} tells nothing: {e}");
+        });
         let state = state.ok().flatten().ok_or(NoBlock::Empty)?;
         Ok(BlockContent { state, data: None })
     }
@@ -1212,7 +1271,10 @@ impl<P: Place> Host for Server<P> {
         let world = player.position().ok()?.world;
         let facts = facts::of_chunk(ctx, world, at);
         facts
-            .inspect_err(|e| warn!("a chunk tells nothing: {e}"))
+            .inspect_err(|e| {
+                trouble::note("reading a chunk", e);
+                warn!("a chunk tells nothing: {e}");
+            })
             .ok()?
     }
 

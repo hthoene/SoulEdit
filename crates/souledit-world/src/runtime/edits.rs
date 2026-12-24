@@ -16,9 +16,9 @@ use souledit_core::engine::{
 };
 use souledit_core::world::WorldError;
 use soulkit::command::Sender;
-use soulkit_server::Background;
 use soulkit_server::sdk::{Ctx, Owner, WorldHandle, error, scheduler};
 use soulkit_server::target::by_target;
+use soulkit_server::{Background, trouble};
 
 use super::board::Board;
 use super::world::{Message, Over, WorldEdits};
@@ -94,6 +94,7 @@ impl Edits {
         let memory = Arc::new(Memory::with_files(config.memory_bytes, Folder::new(folder)));
         // Only a crash leaves something there.
         if let Err(e) = memory.clear_files() {
+            trouble::note("emptying the folder for blocks that wait", &e);
             error!("the folder for blocks that wait cannot be emptied: {e}");
         }
         Self(Arc::new(Shared {
@@ -334,6 +335,7 @@ impl Edits {
                 return;
             }
             if start.elapsed() > STOP_WAIT {
+                trouble::note("stopping the edits", &"too slow");
                 error!("some edits did not end in time; their history may lack its last entry");
                 return;
             }
@@ -435,6 +437,7 @@ impl Edits {
             Ok(())
         });
         if let Err(e) = task {
+            trouble::note("working on a world", &e);
             error!("the edits of a world end, it takes no task: {e}");
             world.tell(Message::End(lost_world()));
             self.work(world, None);

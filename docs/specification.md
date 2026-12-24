@@ -1010,6 +1010,16 @@ Bound as brushes (11.1), to the kind of item in the hand. All `player`; those th
 | `/tool inspect [-p <page>]` (`//inspect`) | `souledit.tool.inspect` | tells which edits have changed the block | the same for the free place at the clicked side | rare |
 | `/tool none` (`unbind`) | none | removes the binding; for the wand items until the next `//wand` or `/tool selwand` | | core |
 
+Two commands tell about the block one looks at without a tool, up to `trace.max-range` away:
+
+> **`//nbtinfo`** · `souledit.tool.info` with `souledit.nbt` · rare · player · no undo
+
+The data of its block entity in colours, as far as `tools.info-max-length` allows. A click copies all of it, unless it has more than 32,000 bytes, which the client would not take. Without `souledit.nbt` it shows nothing of the data and names the permission.
+
+> **`//getlighting`** · `souledit.tool.info` · rare · player · no undo
+
+The light where the player stands, in the target block and above it, from the sky and from blocks.
+
 `tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker`, `info` and `inspect` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message (`tools.deltree-range`, `tools.deltree-max-blocks`). The right to a tool is asked at every click.
 
 `/tool inspect` lists the edits whose blocks are in a history and that are not undone, the newest first, `tools.inspect-lines` (10) a page: age, player, the block before and after, the command. Where only the biome was changed it names this. `/tool inspect -p 2` shows the next page about the same block, and so does a click on the last line. A click on an edit fills in the `//frb` (17) for its player and a time that reaches it, with the radius `tools.inspect-radius` (10). It only knows what SoulEdit has changed; what players change by hand is the job of a logging plugin.
@@ -1080,7 +1090,7 @@ Removes fire and soul fire in the cube of `/removenear`.
 
 Removes hostile mobs in a cylinder over the full height; with the radius -1 in all loaded chunks of the world. `butcher.default-radius` sets the default. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players stay, and so do NPCs that a plugin has spawned (nobody can take them away), and mobs a protection plugin does not let the player damage (2.6.9); the message gives the number of the latter. Something that carries a rider which is not meant stays as well. Undo restores the mobs with their data.
 
-For a player whose `max-radius` is limited, no radius and -1 mean that radius instead of all loaded chunks. A larger one is an error.
+For a player whose `max-radius` is limited, no radius and -1 mean that radius instead of all loaded chunks. A larger one is an error. `butcher.max-radius` (default -1, none) does the same for everybody, operators included, and also holds for `/brush butcher`.
 
 > **`/remove <type> <radius>`** (`/rem`, `/rement`) · `souledit.utility.remove` · common · world · undo
 
@@ -1269,15 +1279,21 @@ World in which commands work, instead of the player's own. Commands that need th
 
 Finds blocks and items whose id contains all words; `-b` only blocks, `-i` only items. A click copies the id.
 
+> **`//registry <registry> [text] [-p <page>]`** · `souledit.registry` · rare · any · no undo
+
+The ids of a registry of the server that contain all words, such as `//registry sound_event wood`; a click copies one. `_tag` behind the name lists the registry's tags: `block_tag`. The common names are suggested, all others of the server work too, those below `worldgen/` also without that.
+
 > **`/patterns [name|search] [-p <page>]`**, **`/masks [name|search] [-p <page>]`** · `souledit.help` · common · any · no undo
 >
 > **`/transforms [name|search] [-p <page>]`** · `souledit.help` · rare · any · no undo
 
 Lists the named patterns, masks or transforms with their arguments and what they do. A click on one, or a name that fits only one, shows an example as well, which a click copies.
 
-> **`/souledit <help|version|reload|status>`** (`/se`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
+> **`/souledit <help|version|reload|status|report>`** (`/se`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status`, `souledit.report` · core · any · no undo
 
 `version` shows version, format (native or WASM) and server; `reload` reads configuration, language files and the table of block colours (3.3) again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+
+`report` writes a file into `reports/` for whoever helps with a problem: versions, format, system, plugins, the number of players, settings that differ from the default, running edits, and the last 20 kinds of errors with how often and when. It is not sent anywhere. It holds no names of players, worlds and groups, no addresses and no paths: of settings only switches, numbers and ids of the game are shown, all others as `"changed"`, and of errors only their kind.
 
 **`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is.
 
@@ -1287,7 +1303,7 @@ Lists the named patterns, masks or transforms with their arguments and what they
 
 The time zone of the dates one types and reads with `/snapshot` (24): a name such as `Europe/Berlin` or a distance such as `+02:00`. Kept with the session.
 
-With `log.commands = true` the server's log names every command with its sender.
+With `log.commands = true` the server's log names every command with its sender. `log.file` names a file that gets the same lines with their time, counted from SoulEdit's folder; they are written in the background.
 
 ### Paying for blocks from the inventory
 
@@ -1463,17 +1479,6 @@ The order and the folders of each package are in section 7.3 of the [architectur
 **W6 Outlines through the client mod**
 
 Players with the mod WorldEdit CUI see their selection drawn by it, in all shapes, without `//drawsel`. `outline.client-mod = true` (default). `/souledit cui` exists because the mod may type it, and only repeats the greeting.
-
-**W7 Small things for the game and the console**
-
-| Entry | What it does |
-|---|---|
-| `//nbtinfo` · `souledit.tool.info` with `souledit.nbt` | the data of the target block, coloured, a click copies it |
-| `//getlighting` · `souledit.tool.info` | the light at the player and at the target block, from the sky and from blocks |
-| `//registry <registry> [text] [-p <page>]` · `souledit.registry` | the ids of a registry of the server (`block`, `item`, `biome`, `entity_type`, `block_tag` …) that contain all words; a click copies |
-| `/souledit report` · `souledit.report` | writes versions, format, settings that differ from the default, running edits and the last errors into `reports/`, without names of players, addresses or paths. It is not sent anywhere |
-| `log.file` | a file for the lines of `log.commands`, besides the server's log |
-| `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
 
 **With plans of their own:** finer colours for the colour patterns, the interface for other plugins.
 
@@ -1673,12 +1678,15 @@ All commands, from the entries above; what is built already is in the [reference
 | General and session | `//confirm` | `souledit.confirm` | common | any | no undo |
 | General and session | `//world` | `souledit.world` | common | any | no undo |
 | General and session | `/searchitem` | `souledit.search` | common | any | no undo |
+| General and session | `//registry` | `souledit.registry` | rare | any | no undo |
 | General and session | `/patterns`, `/masks` | `souledit.help` | common | any | no undo |
 | General and session | `/transforms` | `souledit.help` | rare | any | no undo |
 | General and session | `/souledit tz` | `souledit.timezone` | rare | any | no undo |
-| General and session | `/souledit` | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` | core | any | no undo |
+| General and session | `/souledit` | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status`, `souledit.report` | core | any | no undo |
 | Brushes | `/brush <type>` and settings | section 11 | section 11 | player | undo |
 | Tools | `/tool <name>`, bare names | section 12 | section 12 | player | undo |
+| Tools | `//nbtinfo` | `souledit.tool.info`, `souledit.nbt` | rare | player | no undo |
+| Tools | `//getlighting` | `souledit.tool.info` | rare | player | no undo |
 
 ## 24. Snapshots
 

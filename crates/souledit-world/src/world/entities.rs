@@ -8,7 +8,7 @@ use soulkit_server::sdk::abi::entities::{
 };
 use soulkit_server::sdk::abi::{Aabb, BlockPos, Uuid, Vec3};
 use soulkit_server::sdk::{Ctx, Error, ErrorCode, Key, Result, WorldHandle, warn};
-use soulkit_server::worlds;
+use soulkit_server::{trouble, worlds};
 
 use super::block_entities::put_name;
 
@@ -220,6 +220,7 @@ pub fn add(ctx: &Ctx<'_>, world: WorldHandle, entities: &[Entity]) -> Vec<Result
                         Err(Error::new(ErrorCode::NotLoaded, "the chunk is not loaded"))
                     }
                     Some(spawn_result::REFUSED) => {
+                        trouble::note("bringing back an entity", &"refused");
                         warn!("the server does not take back an entity");
                         Ok(false)
                     }
@@ -234,6 +235,7 @@ pub fn add(ctx: &Ctx<'_>, world: WorldHandle, entities: &[Entity]) -> Vec<Result
     let is_about_one = matches!(error.code(), ErrorCode::InvalidArgument | ErrorCode::Limit);
     match entities {
         [_] if is_about_one => {
+            trouble::note("bringing back an entity", &error);
             warn!("the server does not take back an entity: {error}");
             vec![Ok(false)]
         }

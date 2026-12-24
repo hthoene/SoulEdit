@@ -71,6 +71,31 @@ fn butcher_reaches_as_far_as_told() {
 }
 
 #[test]
+fn butcher_keeps_to_the_bound_of_the_server() {
+    let server = Server::new("butcher-bound");
+    let mobs = [("zombie", 12.5), ("zombie", 5_000.5), ("item", 5_000.5)];
+    server.configure("butcher.max-radius = 3");
+    let mut server = server.again();
+    assert!(server.type_line("//help butcher")[0].contains("[radius=3]"));
+    assert!(server.type_line("//help /brush butcher")[0].contains("[radius=3]"));
+    assert_eq!(gone(&server, "/butcher", &mobs), [0]);
+    assert_eq!(gone(&server, "/butcher -1", &mobs), [0]);
+    assert_eq!(gone(&server, "/butcher 3", &mobs), [0]);
+    let too_large = ["The radius 4 is too large; at most 3 is allowed for you."];
+    assert_eq!(server.type_line("/butcher 4"), too_large);
+    assert_eq!(
+        gone(&server, "/remove items -1", &mobs),
+        [2],
+        "that is not meant"
+    );
+
+    server.held = Some("minecraft:stick");
+    let too_large = ["Your brushes may have a size of at most 3."];
+    assert_eq!(server.type_line("/brush butcher 4"), too_large);
+    assert_ne!(server.type_line("/brush butcher"), too_large);
+}
+
+#[test]
 fn remove_takes_only_what_is_named() {
     let server = Server::new("remove");
     let things = [

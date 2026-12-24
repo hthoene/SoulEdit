@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use souledit_commands::log::CommandLog;
 use souledit_commands::permissions::EXTRA;
 use souledit_commands::settings::Engine;
 use souledit_commands::{ClipboardRoom, RENAMED_TEXTS, State};
@@ -43,6 +44,12 @@ const REACHES_OTHERS: bool = by_target(true, false);
 
 /// The time between a change of a session and its saving, so that many changes make one file.
 const SAVE_DELAY: Duration = Duration::from_secs(5);
+
+/// The same for the file of `log.file`.
+const LOG_WAIT: Wait = Wait {
+    quiet: Duration::from_secs(1),
+    most: Duration::from_secs(5),
+};
 
 /// The plugin while it is loaded.
 #[derive(Debug)]
@@ -91,6 +98,14 @@ impl ConcurrentPlugin for SoulEdit {
                         players::save(&shared);
                     }
                     Ok::<_, Infallible>(())
+                })
+            },
+            log: CommandLog::default(),
+            logging: {
+                let shared = Weak::clone(shared);
+                Soon::new("The file of log.file", LOG_WAIT, move || {
+                    let shared = shared.upgrade();
+                    shared.map_or(Ok(()), |shared| shared.write_log())
                 })
             },
             foreign: Interface::new(&state, shared, plugins),
@@ -165,6 +180,7 @@ impl ConcurrentPlugin for SoulEdit {
         Returns::stop(&self.shared);
         self.shared.foreign.tell_all(ctx);
         self.shared.saving.finish();
+        self.shared.logging.finish();
         while !players::save_step(&self.shared) {}
         Ok(())
     }
