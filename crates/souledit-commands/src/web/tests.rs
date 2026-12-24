@@ -17,7 +17,7 @@ use crate::permissions::EXTRA;
 use crate::preview::{Next, Watch};
 use crate::session::Preview;
 use crate::testing::Server;
-use crate::testing::world::{at, carry_out, empty, put, run, select};
+use crate::testing::world::{at, block, carry_out, empty, put, run, select};
 use crate::{Click, Outcome};
 
 /// Where the test puts files.
@@ -459,7 +459,7 @@ fn click(server: &mut Server, world: &mut SimWorld) -> String {
     server.sight = Some(Sight {
         at,
         before: at.offset([0, 1, 0]),
-        state: world.state(at).ok(),
+        state: world.state(at),
         is_hit: true,
     });
     let told = server.click("minecraft:stick").join("\n");
@@ -500,6 +500,7 @@ fn whole_builds_in_a_pattern_come_before_the_edit() {
     let Outcome::Edit(edit) = task.next().unwrap()(&server) else {
         panic!("it is an edit")
     };
+    drop(task);
     carry_out(edit, &mut world);
     // Each build is one block, two blocks beside its origin: four places, some of which may be one.
     assert!(count(&world, "stone") >= 2);
@@ -507,7 +508,7 @@ fn whole_builds_in_a_pattern_come_before_the_edit() {
     server = server.again();
     let bound = told(&server, &format!("/brush sphere #fullcopy[{one}] 0"));
     assert!(bound.contains("is now the brush"), "{bound}");
-    assert_eq!(fake.take_seen(), [one.clone()]);
+    assert_eq!(fake.take_seen(), [one.as_str()]);
     for restarts in [false, true] {
         server = server.again();
         if restarts {
@@ -523,7 +524,7 @@ fn whole_builds_in_a_pattern_come_before_the_edit() {
             assert_eq!(fake.take_seen(), [""; 0]);
             let answer = click(&mut server, &mut world);
             assert!(answer.contains("once more"), "{answer}");
-            assert_eq!(fake.take_seen(), [one.clone()]);
+            assert_eq!(fake.take_seen(), [one.as_str()]);
             server = server.again();
         }
         let mut world = floor();
@@ -534,7 +535,7 @@ fn whole_builds_in_a_pattern_come_before_the_edit() {
     // Another pattern of the brush.
     server = server.again();
     let answer = told(&server, &format!("/material #fullcopy[{one}][true]"));
-    assert_eq!(fake.take_seen(), [one.clone()], "{answer}");
+    assert_eq!(fake.take_seen(), [one.as_str()], "{answer}");
     server = server.again();
     let mut world = floor();
     click(&mut server, &mut world);
@@ -626,8 +627,10 @@ fn builds_in_a_pattern_follow_the_rules_of_the_web() {
         assert_eq!(answer.contains("2 blocks came without"), !may, "{answer}");
         let edit = server.edits.borrow_mut().pop().unwrap();
         carry_out(edit, &mut world);
-        assert_eq!(at(&world, [1, 63, 0]), "chest");
-        let all = format!("{world:?}");
-        assert_eq!(all.contains("op evil"), may);
+        assert!(at(&world, [1, 63, 0]).starts_with("chest"));
+        let section = world.section(block([1, 63, 0]).section()).unwrap();
+        let has_evil = |data: &[u8]| String::from_utf8_lossy(data).contains("op evil");
+        let mut all = section.block_entities.iter();
+        assert_eq!(all.any(|one| has_evil(one.data.as_bytes())), may);
     }
 }
