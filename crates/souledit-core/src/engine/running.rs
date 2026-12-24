@@ -39,6 +39,8 @@ const MAX_COMPUTING: u32 = 64;
 const MAX_SECTIONS: usize = 16;
 /// So often a chunk waits for the recorder because something else keeps changing it.
 const MAX_CORRECTIONS: u8 = 3;
+/// So long an edit waits for another plugin that is busy.
+const PATIENCE_NS: u64 = 5_000_000_000;
 
 /// What all edits of an engine work with.
 #[derive(Debug)]
@@ -139,6 +141,12 @@ pub(super) struct Running {
     counted_chunks: u64,
     to_record: Vec<Column>,
     ready: VecDeque<Column>,
+
+    /// Chunks whose work goes on with the next slice, because another plugin was busy.
+    put_off: Vec<Compute>,
+    can_put_off: bool,
+    /// How many chunks are computed.
+    computed_chunks: u64,
 
     jobs: u32,
     computing: u32,
@@ -302,6 +310,9 @@ impl Running {
             counted_chunks: 0,
             to_record: Vec::new(),
             ready: VecDeque::new(),
+            put_off: Vec::new(),
+            can_put_off: false,
+            computed_chunks: 0,
             jobs: 0,
             computing: 0,
             queued_units: 0,
@@ -335,6 +346,7 @@ impl Running {
         self.chunks = self.plan.len();
         self.chunk_units = self.plan.heights.clone().count() as u64 * units(4096);
         self.in_order = operation.reach().in_order.then(Arc::default);
+        self.can_put_off = operation.can_put_off();
         self.operation = Some(Arc::new(operation));
         let waiting = self.plan.waiting_sections() * SECTION_BYTES as u64;
         self.shelf = memory
@@ -635,6 +647,7 @@ impl Running {
             },
             area: self.area.clone(),
             unpacked: ViewCache::default(),
+            later: self.can_put_off.then(Box::default),
         };
         if view.column(chunk).is_none() {
             tools.give_view(view);
@@ -645,6 +658,11 @@ impl Running {
         let heights = self.plan.heights.clone();
         let new: Vec<_> = heights.map(|y| tools.pool.take(y)).collect();
         let kept = new.len() * if self.shelf.is_some() { 2 } else { 1 };
+        let urgency = if step == Step::ReadEarly {
+            Urgency::Interactive
+        } else {
+            self.urgency
+        };
         let compute = Compute {
             number,
             chunk,
@@ -655,16 +673,14 @@ impl Running {
             permit: tools.memory.take(kept * SECTION_BYTES),
             new,
             at: Place::START,
+            urgency,
+            put_off: None,
+            since: None,
             computed: None,
             spare: Vec::new(),
         };
         self.jobs += 1;
         self.computing += 1;
-        let urgency = if step == Step::ReadEarly {
-            Urgency::Interactive
-        } else {
-            self.urgency
-        };
         if let Some(queue) = &self.in_order {
             queue.push(compute);
             tools.run_next(self.id, urgency, Arc::clone(queue));
@@ -870,6 +886,35 @@ impl Running {
         }
     }
 
+    /// Takes a chunk back whose work has to go on later. If nothing has got on for too long, the edit
+    /// ends.
+    pub fn put_off<E: Executor>(&mut self, tools: &mut Tools<E>, mut compute: Compute) {
+        let now = tools.executor.now_ns();
+        let place = compute.standstill(self.computed_chunks);
+        let since = compute.since.filter(|since| since.0 == place);
+        let since = since.unwrap_or_else(|| Box::new((place, now)));
+        let (_, began) = *since;
+        compute.since = Some(since);
+        let failure = compute.put_off.take();
+        if now - began >= PATIENCE_NS
+            && let Some(failure) = failure
+        {
+            compute.computed = Some(Err(*failure));
+            return self.computed(tools, compute.into_computed());
+        }
+        self.put_off.push(compute);
+        if self.cancelled.load(Relaxed) {
+            self.go_on(tools);
+        }
+    }
+
+    /// Goes on with the chunks that were put off.
+    pub fn go_on<E: Executor>(&mut self, tools: &Tools<E>) {
+        for compute in self.put_off.drain(..) {
+            tools.run_pieces(self.id, compute.urgency, compute);
+        }
+    }
+
     /// Takes a computed chunk back.
     pub fn computed<E: Executor>(&mut self, tools: &mut Tools<E>, computed: Computed) {
         let Computed {
@@ -880,6 +925,7 @@ impl Running {
         } = computed;
         self.jobs -= 1;
         self.computing -= 1;
+        self.computed_chunks += 1;
         tools.give_all(spare);
         match column {
             // Behind the block at which the limit ends the edit.
@@ -1260,6 +1306,8 @@ impl Running {
         if let Some(work) = &mut self.entities {
             work.end();
         }
+        // They come back at once.
+        self.go_on(tools);
         self.drop_waiting(tools);
         self.go_on_with_entities(tools);
     }

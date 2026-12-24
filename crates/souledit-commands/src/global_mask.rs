@@ -15,7 +15,7 @@ use souledit_core::common::shared::{self, Shared};
 use souledit_core::engine::{End, Summary};
 use souledit_core::mask::Mask;
 use souledit_core::op::{Operation, Reach};
-use souledit_core::world::OldWorld;
+use souledit_core::world::{Later, OldWorld};
 use soulkit::command::Kind;
 use soulkit::command::caller::WithOwn;
 use soulkit::message::{Click, Message, Tone};
@@ -116,7 +116,8 @@ impl Mask for Limit {
         }
         let asked = set.clone();
         self.mask.retain(at, old, set);
-        if *set != asked {
+        // Without an answer of another plugin nothing is refused yet.
+        if *set != asked && !old.later().is_some_and(Later::is_asked) {
             self.has_refused.store(true, Relaxed);
         }
     }

@@ -176,7 +176,7 @@ impl MobKinds for Farm {
 }
 
 /// The names of its blocks and biomes.
-fn names() -> souledit_core::history::Tables {
+pub fn names() -> souledit_core::history::Tables {
     tables().into()
 }
 
@@ -591,8 +591,8 @@ impl Host for Server {
         Some(Arc::new(Renaming::new(1)))
     }
 
-    fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {
-        Some(-64..=319)
+    fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {
+        (world != world::GONE).then_some(-64..=319)
     }
 
     fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts> {

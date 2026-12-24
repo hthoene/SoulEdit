@@ -10,6 +10,8 @@ use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::StateId;
 
+pub use crate::foreign::Later;
+
 /// The live world, usable only on its own thread and during one slice of work. Nothing else
 /// happens in the world between two calls of the same slice.
 pub trait WorldAccess {
@@ -44,7 +46,7 @@ pub trait WorldAccess {
 
     /// Asks for a chunk without waiting, and has it generated if `generate` and it never was. The
     /// request ends in [`arrived`](Self::arrived), also one that the server refuses. The world
-    /// keeps the chunk for a while after that, not forever.
+    /// keeps the chunk until [`release`](Self::release), as far as it can.
     fn request(&mut self, chunk: ChunkPos, generate: bool);
 
     /// The requests that have ended since the last call, and whether the chunk was there then.
@@ -68,8 +70,8 @@ pub trait WorldAccess {
     /// is one with this id or the server does not take it.
     fn add_entities(&mut self, entities: &[Entity]) -> Vec<Result<bool, WorldError>>;
 
-    /// A requested chunk is no longer needed: the world saves and unloads it soon, unless
-    /// something else keeps it.
+    /// A requested chunk is no longer needed, whether it has arrived or not: the world saves and
+    /// unloads it soon, unless something else keeps it.
     fn release(&mut self, chunk: ChunkPos);
 }
 
@@ -96,6 +98,11 @@ pub trait OldWorld {
     /// The light of a section: `None` above and below the world, for blocks that are in no world,
     /// such as those of a clipboard, and if [`Reach`](crate::op::Reach) does not ask for it.
     fn light(&self, _at: SectionPos) -> Option<&SectionLight> {
+        None
+    }
+
+    /// Where to ask for the work to be put off, if it can be done again from the beginning.
+    fn later(&self) -> Option<&Later> {
         None
     }
 

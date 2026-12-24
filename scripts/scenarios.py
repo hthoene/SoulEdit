@@ -964,29 +964,31 @@ def defaults(server, tester):
 
 
 def deleted_chunks(server, _):
-    """Deletes 8 chunks but the one that stays loaded, and brings them back."""
+    """Deletes 8 chunks in a row but the first, which stays loaded with the ring around it, and
+    brings them back."""
     server.say("//world overworld")
     if server.wasm:
-        server.say("//pos1 640,-50,640")
-        server.say("//pos2 703,-50,671")
+        server.say("//pos1 2048,-50,2048")
+        server.say("//pos2 2175,-50,2063")
         server.ask("delchunks", "cannot be deleted here")
         return
-    corner, kept = (703, -50, 671), (640, -50, 640)
+    corner, kept = (2175, -50, 2063), (2048, -50, 2048)
 
     def load():
-        server.ask("forceload add 640 640 703 671", "force loaded")
+        server.ask("forceload add 2048 2048 2175 2063", "force load")
 
     def delete():
         """Lets go of all chunks but the first and deletes the selection."""
-        server.ask("forceload remove 656 640 703 671", "force loaded")
-        server.ask("forceload remove 640 656 655 671", "force loaded")
+        server.ask("forceload remove 2064 2048 2175 2063", "force load")
+        # The server lets go of them in the next ticks.
+        time.sleep(1)
         server.ask("delchunks", "That deletes 8 chunks")
         start = len(server.lines)
-        server.ask("//confirm", "7 chunks deleted", 60)
-        server.wait_for("1 stay because something keeps them loaded", 5, start)
+        server.ask("//confirm", "4 chunks deleted", 60)
+        server.wait_for("4 stay because something keeps them loaded", 5, start)
 
     load()
-    for line in ("//pos1 640,-50,640", "//pos2 703,-50,671"):
+    for line in ("//pos1 2048,-50,2048", "//pos2 2175,-50,2063"):
         server.say(line)
     run(server, "//set stone")
     delete()
@@ -994,15 +996,63 @@ def deleted_chunks(server, _):
     server.ask("//confirm", "stay because they were saved more recently", 60)
     load()
     expect(server, corner, "air", 60)
-    server.ask("//undo", "7 chunks were left out", 60)
+    server.ask("//undo", "4 chunks were left out", 60)
     expect(server, kept, "air")
     # They are there again, so the old ones come back only once the new ones are gone.
-    server.ask("restorechunks", "7 stay as they are", 60)
+    server.ask("restorechunks", "4 stay as they are", 60)
     delete()
-    server.ask("restorechunks 2", "7 chunks brought back", 60)
+    server.ask("restorechunks 2", "4 chunks brought back", 60)
     load()
     expect(server, corner, "stone", 60)
     run(server, "//set air")
+
+
+def three_worlds(server, tester):
+    """Edits in three worlds at once that need more chunks than the server keeps for one plugin (512):
+    copies keep what they have read, and //set beside them has to get along with what is left."""
+    side, blocks = 320, "819,200"
+    worlds = ("overworld", "the_nether", "the_end")
+
+    def at_once(copies, line):
+        """Has the players and the console work side by side until all are done."""
+        starts = [len(player.heard) for player in players]
+        for player in players:
+            player.do(copies)
+        assert blocks in (told := run(server, line, 120)), told
+        for player, start in zip(players, starts):
+            told = " ".join(player.wait_for("chat", start, 120))
+            assert blocks in told, f"{player.name}: {told}"
+
+    def let_go():
+        """All chunks are unloaded, so nothing keeps them any more."""
+        places = [(world, 8192) for world in worlds] + [("overworld", 12288)]
+        until = time.monotonic() + 60
+        for world, x in places:
+            for dx in range(0, side, 64):
+                for z in range(0, side, 64):
+                    ask = f"execute in {world} if loaded {x + dx} 100 {z}"
+                    while "passed" in server.ask(ask, "Test (passed|failed)"):
+                        assert time.monotonic() < until, f"{x + dx} {z} in {world} stays loaded"
+                        time.sleep(0.2)
+
+    def corners(x):
+        return f"//pos1 {x},100,0", f"//pos2 {x + side - 1},107,{side - 1}"
+
+    players = [server.join(tester, name) for name in ("Over", "Nether", "End")]
+    for player, world in zip(players, worlds):
+        player.slowly(f"//world {world}", *corners(8192))
+    for line in ("//world overworld", *corners(12288)):
+        server.say(line)
+    time.sleep(0.5)
+    at_once("//set stone", "//set stone")
+    let_go()
+    at_once("//copy", "//set glass")
+    let_go()
+    told = server.ask("//count glass", "Matching blocks", 60)
+    assert f"Matching blocks: {blocks} of" in told, told
+    at_once("//set air", "//set air")
+    for player in players:
+        player.leave()
 
 
 def older_files(server, _):
@@ -1088,6 +1138,7 @@ CHECKS = [
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
     ("deleting chunks and bringing them back", deleted_chunks),
+    ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
 ]
 
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is

@@ -13,6 +13,7 @@ mod colors;
 pub mod deletion;
 pub mod edit;
 pub mod exchange;
+pub mod foreign;
 pub mod global_mask;
 mod host;
 pub mod limits;

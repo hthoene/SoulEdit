@@ -71,10 +71,18 @@ impl<E: Executor> Engine<E> {
     /// Keeps the chunks that no edit needs for somebody else and answers which these are. Edits that
     /// come later and need one of them wait for [`release`](Self::release). Only one reservation
     /// at a time.
-    pub fn reserve(&mut self, mut chunks: Vec<ChunkPos>) -> Vec<ChunkPos> {
+    pub fn reserve(
+        &mut self,
+        world: &mut impl WorldAccess,
+        mut chunks: Vec<ChunkPos>,
+    ) -> Vec<ChunkPos> {
         chunks.retain(|&chunk| !self.running.iter().any(|edit| edit.uses(chunk)));
         for (_, edit) in &self.new {
             retain_unused(&edit.operation, &mut chunks);
+        }
+        // An edit that is over may have left them loaded.
+        for &chunk in &chunks {
+            self.tools.loading.give_up(world, chunk);
         }
         self.reserved.clone_from(&chunks);
         chunks
@@ -97,17 +105,22 @@ impl<E: Executor> Engine<E> {
 
     /// Ends the edits of a session.
     pub fn cancel(&mut self, session: SessionId) {
-        self.end(&End::Cancelled, |of| of == session);
+        self.end(&End::Cancelled, |_, of| of == session);
+    }
+
+    /// Ends one edit and no other of its session. Nothing happens if it is over.
+    pub fn cancel_one(&mut self, edit: EditId) {
+        self.end(&End::Cancelled, |id, _| id == edit);
     }
 
     /// Ends all edits, because the server stops or the world is gone. The jobs still have to come
     /// back: call [`settle`](Self::settle) until nothing is left.
     pub fn end_all(&mut self, end: &End) {
-        self.end(end, |_| true);
+        self.end(end, |_, _| true);
     }
 
-    fn end(&mut self, end: &End, of: impl Fn(SessionId) -> bool) {
-        for (id, edit) in self.new.extract_if(.., |(_, edit)| of(edit.session)) {
+    fn end(&mut self, end: &End, of: impl Fn(EditId, SessionId) -> bool) {
+        for (id, edit) in self.new.extract_if(.., |(id, edit)| of(*id, edit.session)) {
             self.finished.push(Finished {
                 id,
                 session: edit.session,
@@ -122,7 +135,7 @@ impl<E: Executor> Engine<E> {
             });
         }
         for edit in &mut self.running {
-            if of(edit.session) {
+            if of(edit.id, edit.session) {
                 edit.end_early(&mut self.tools, end.clone());
             }
         }
@@ -157,6 +170,7 @@ impl<E: Executor> Engine<E> {
         let missing = self.tools.loading.collect(world);
         for edit in &mut self.running {
             edit.try_again(&missing);
+            edit.go_on(&self.tools);
         }
         self.pass_again();
         self.work(world, budget);
@@ -364,6 +378,7 @@ impl<E: Executor> Engine<E> {
             match content {
                 Content::Searched(search) => edit.searched(&mut self.tools, *search),
                 Content::Computed(computed) => edit.computed(&mut self.tools, *computed),
+                Content::PutOff(compute) => edit.put_off(&mut self.tools, *compute),
                 Content::Packed(packing) => edit.packed(&mut self.tools, *packing),
                 Content::Recorded(record) => edit.recorded(&mut self.tools, *record),
                 Content::Entities(job, result) => {

@@ -73,6 +73,10 @@ impl BlockOperation for Whole {
         self.operation.failure()
     }
 
+    fn can_repeat(&self) -> bool {
+        false
+    }
+
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
         let computed = self.computed.get_or_init(|| {
             let mut sections = NewSections::default();

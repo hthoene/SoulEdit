@@ -267,9 +267,57 @@ impl<S: Storage> History<S> {
         tables: &Tables,
         gone: HashSet<ChunkPos>,
     ) -> Result<Option<Replay>, HistoryError> {
-        let Some(entry) = self.next(direction) else {
-            return Ok(None);
-        };
+        let next = self.next(direction);
+        next.map(|entry| self.replay_entry(entry, direction, tables, gone))
+            .transpose()
+    }
+
+    /// Finds an edit by its id. Reads the beginning of one file after the other, those of the
+    /// latest edits first. Touches files.
+    pub fn find(&self, id: u128) -> Result<Option<Entry>, HistoryError> {
+        let mut failed = None;
+        for entry in self.entries().into_iter().rev() {
+            match self.info(entry.number) {
+                Ok(info) if info.id == id => return Ok(Some(entry)),
+                Ok(_) => {}
+                // It may be another one that cannot be read.
+                Err(error) => failed = failed.or(Some(error)),
+            }
+        }
+        failed.map_or(Ok(None), Err)
+    }
+
+    /// As [`replay`](Self::replay) for a chosen edit, wherever it stands; `None` if it is in that
+    /// state already or no longer there. Where later edits have changed the same blocks, what they
+    /// have left there is replaced as well. The chunks in `gone` are left out, as with
+    /// [`replay_without`](Self::replay_without). Touches files.
+    pub fn replay_one(
+        &self,
+        number: u32,
+        direction: Direction,
+        tables: &Tables,
+        gone: HashSet<ChunkPos>,
+    ) -> Result<Option<Replay>, HistoryError> {
+        let is_undone = direction == Direction::Redo;
+        let mut entries = self.entries().into_iter();
+        let entry = entries.find(|entry| entry.number == number && entry.is_undone == is_undone);
+        entry
+            .map(|entry| {
+                if entry.is_damaged {
+                    return Err(HistoryError::Damaged);
+                }
+                self.replay_entry(entry, direction, tables, gone)
+            })
+            .transpose()
+    }
+
+    fn replay_entry(
+        &self,
+        entry: Entry,
+        direction: Direction,
+        tables: &Tables,
+        gone: HashSet<ChunkPos>,
+    ) -> Result<Replay, HistoryError> {
         let mut file = match self.0.storage.open(&file_name(entry.number)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 // Somebody has deleted it.
@@ -296,7 +344,7 @@ impl<S: Storage> History<S> {
         })?;
         self.0.storage.open(INDEX)?.sync()?;
         let journal = Journal::resume(file, &contents, tables)?;
-        Ok(Some(Replay::new(
+        Ok(Replay::new(
             self.clone(),
             entry,
             direction,
@@ -304,7 +352,7 @@ impl<S: Storage> History<S> {
             contents,
             tables.clone(),
             gone,
-        )))
+        ))
     }
 
     /// Deletes all history, also what could not be used. No edit of the session may be running.

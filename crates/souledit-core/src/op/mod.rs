@@ -124,6 +124,12 @@ pub trait BlockOperation: Debug + Send + Sync {
     /// be put in. Writing the old state again is allowed and counts as no change.
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent);
 
+    /// Whether a section can be computed again from the beginning after it was
+    /// [put off](OldWorld::later). Not if something is kept from one section for others.
+    fn can_repeat(&self) -> bool {
+        true
+    }
+
     /// Whether a section can take so long that the WASM build has to compute it in parts. Then
     /// [`compute_part`](Self::compute_part) for all blocks in turn, in any parts, has to give the
     /// same as `compute`.
@@ -161,6 +167,12 @@ pub trait ColumnOperation: Debug + Send + Sync {
     /// engine ends the edit.
     fn failure(&self) -> Option<&Failure> {
         None
+    }
+
+    /// Whether a chunk can be computed again from the beginning, as with
+    /// [`BlockOperation::can_repeat`].
+    fn can_repeat(&self) -> bool {
+        true
     }
 
     /// Does a part of what [`compute`](Self::compute) would do for a chunk and keeps it for that.
@@ -215,6 +227,17 @@ impl Operation {
             Self::Column(op) => op.reach(),
             Self::Search(op) => op.reach(),
         }
+    }
+
+    /// Whether its work can be put off because another plugin is busy.
+    pub(crate) fn can_put_off(&self) -> bool {
+        let reach = self.reach();
+        let can_repeat = match self {
+            Self::Block(op) => op.can_repeat(),
+            Self::Column(op) => op.can_repeat(),
+            Self::Search(_) => false,
+        };
+        reach.foreign && !reach.in_order && can_repeat
     }
 
     /// What went wrong while it was computed.

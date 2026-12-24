@@ -7,6 +7,7 @@
 //! | [`read_tables`], [`Tagging`] | the server's blocks, biomes and kinds of entities, which patterns, masks and files need |
 //! | [`Edits`], [`Config`] | takes [`Order`]s and runs them, one after another for each session |
 //! | [`Order`], [`Work`], [`Start`], [`Listener`] | what to do, and who hears how it goes |
+//! | [`Edits::submit_as`], [`Handle`], [`Edits::cancel_one`] | cancels one order and leaves the others of its session alone |
 //! | [`Edits::activity`], [`WorldActivity`] | what runs now and what it costs |
 //! | [`Edits::reserve`], [`Reservation`] | keeps edits out of chunks while somebody else works on them |
 //! | [`Upgrader`] | what content of older versions of the game is now |
@@ -41,7 +42,7 @@ mod tables;
 mod world;
 
 pub use runtime::{
-    Config, Edits, Listener, Order, Prepare, Rates, Reservation, Start, Work, WorldActivity,
+    Config, Edits, Handle, Listener, Order, Prepare, Rates, Reservation, Start, Work, WorldActivity,
 };
 pub use souledit_core::common::tables::Tables;
 pub use tables::{Tagging, read_tables};

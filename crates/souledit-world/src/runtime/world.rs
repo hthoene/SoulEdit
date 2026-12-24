@@ -16,7 +16,7 @@ use soulkit::command::Sender;
 use soulkit_server::sdk::{Ctx, Result, WorldHandle, error};
 
 use super::board::{Board, Meter};
-use super::{Listener, Start};
+use super::{Handle, Listener, Start};
 use crate::world::{Arrivals, Buffers, LiveWorld};
 use soulkit_server::{Background, by_target};
 
@@ -49,14 +49,19 @@ struct Home {
     buffers: Buffers,
     /// Whose edit it is and who hears of it.
     listeners: HashMap<EditId, (Sender, Box<dyn Listener>)>,
+    /// Who wants to reserve chunks and has no answer yet.
+    reserving: Vec<(Vec<ChunkPos>, mpsc::Sender<Vec<ChunkPos>>)>,
+    /// The edits that can be cancelled alone.
+    handles: Vec<(EditId, Handle)>,
     meter: Meter,
     slices: u32,
 }
 
 #[derive(Debug)]
 pub enum Message {
-    Start(SessionId, Start, Box<dyn Listener>),
+    Start(SessionId, Start, Box<dyn Listener>, Option<Handle>),
     Cancel(SessionId),
+    CancelOne(Handle),
     End(End),
     /// Answers which of the chunks no edit needs, and keeps new edits away from those.
     Reserve(Vec<ChunkPos>, mpsc::Sender<Vec<ChunkPos>>),
@@ -153,6 +158,8 @@ impl WorldEdits {
                     ),
                     buffers: Buffers::default(),
                     listeners: HashMap::new(),
+                    reserving: Vec::new(),
+                    handles: Vec::new(),
                     meter: Meter::new(0),
                     slices: 0,
                 })),
@@ -277,7 +284,7 @@ impl WorldEdits {
 impl Home {
     fn take(&mut self, message: Message) {
         match message {
-            Message::Start(session, start, listener) => {
+            Message::Start(session, start, listener, handle) => {
                 let whose = start.whose;
                 let id = self.engine.submit(Edit {
                     session,
@@ -291,15 +298,22 @@ impl Home {
                     recorder: start.recorder,
                 });
                 self.listeners.insert(id, (whose, listener));
-            }
-            Message::Cancel(session) => self.engine.cancel(session),
-            Message::End(end) => self.engine.end_all(&end),
-            Message::Reserve(chunks, answer) => {
-                // Whoever has asked may have given up.
-                if answer.send(self.engine.reserve(chunks)).is_err() {
-                    self.engine.release();
+                if let Some(handle) = handle {
+                    if handle.is_cancelled() {
+                        self.engine.cancel_one(id);
+                    }
+                    self.handles.push((id, handle));
                 }
             }
+            Message::Cancel(session) => self.engine.cancel(session),
+            Message::CancelOne(handle) => {
+                let known = self.handles.iter().find(|(_, other)| other.is(&handle));
+                if let Some((id, _)) = known {
+                    self.engine.cancel_one(*id);
+                }
+            }
+            Message::End(end) => self.engine.end_all(&end),
+            Message::Reserve(chunks, answer) => self.reserving.push((chunks, answer)),
             Message::Release => self.engine.release(),
         }
     }
@@ -313,6 +327,15 @@ impl Home {
             &mut self.buffers,
             &edits.arrivals,
         )?;
+        for (chunks, answer) in self.reserving.drain(..) {
+            // Whoever has asked may have given up.
+            if answer
+                .send(self.engine.reserve(&mut world, chunks))
+                .is_err()
+            {
+                self.engine.release();
+            }
+        }
         self.engine
             .slice(&mut world, u64::try_from(left.as_nanos()).unwrap_or(0));
         Ok(())
@@ -347,12 +370,93 @@ impl Home {
     }
 
     fn take_over(&mut self) -> Vec<Over> {
-        let finished = self.engine.take_finished().into_iter();
+        let finished = self.engine.take_finished();
+        self.handles
+            .retain(|(id, _)| finished.iter().all(|edit| edit.id != *id));
         finished
+            .into_iter()
             .filter_map(|edit| {
                 let (_, listener) = self.listeners.remove(&edit.id)?;
                 Some((edit.session, listener, edit.summary))
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use souledit_core::op::Operation;
+
+    use super::*;
+
+    const WORLD: WorldHandle = WorldHandle {
+        index: 0,
+        generation: 0,
+    };
+
+    #[derive(Debug)]
+    struct Silent;
+
+    impl Listener for Silent {
+        fn progress(&mut self, _: &Progress, _: usize) {}
+
+        fn finished(&mut self, _: &Summary) {}
+    }
+
+    fn start(session: SessionId, handle: Option<&Handle>) -> Message {
+        let start = Start {
+            whose: Sender::Player(session.0),
+            world: WORLD,
+            urgency: Urgency::Bulk,
+            operation: Operation::nothing(),
+            entities: None,
+            limit: None,
+            generate: false,
+            allowed: None,
+            breaker: None,
+            recorder: None,
+        };
+        Message::Start(session, start, Box::new(Silent), handle.cloned())
+    }
+
+    /// Without a world the edits stay where they are, but each is with the engine.
+    #[test]
+    fn one_edit_ends_wherever_the_wish_to_cancel_it_meets_it() {
+        let edits = WorldEdits::new(
+            WORLD,
+            Background::new(1),
+            Arc::new(Memory::new(1 << 20)),
+            Settings::default(),
+            Arc::default(),
+        );
+        let slice = || {
+            let over = edits.slice(None, &StateSet::new(), |_| 0).over;
+            let over = over.into_iter().map(|(session, _, summary)| {
+                assert_eq!(summary.end, End::Cancelled);
+                session.0
+            });
+            over.collect::<Vec<_>>()
+        };
+        let [one, two] = [Handle::new(), Handle::new()];
+        edits.tell(start(SessionId(1), Some(&one)));
+        edits.tell(start(SessionId(2), None));
+        edits.tell(start(SessionId(3), Some(&two)));
+        assert_eq!(slice(), [0; 0]);
+        one.cancel();
+        edits.tell(Message::CancelOne(one.clone()));
+        assert_eq!(slice(), [1]);
+        // The next edit of the session is another one.
+        edits.tell(start(SessionId(1), Some(&Handle::new())));
+        edits.tell(Message::CancelOne(one));
+        assert_eq!(slice(), [0; 0]);
+
+        // The wish comes to the world before the edit does.
+        let early = Handle::new();
+        early.cancel();
+        edits.tell(Message::CancelOne(early.clone()));
+        edits.tell(start(SessionId(4), Some(&early)));
+        assert_eq!(slice(), [4]);
+        edits.tell(Message::Cancel(SessionId(3)));
+        assert_eq!(slice(), [3]);
     }
 }

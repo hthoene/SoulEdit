@@ -31,7 +31,7 @@ pub trait Mask: Debug + Send + Sync {
     /// Takes the blocks out of `set` that do not match. Only blocks in `set` need a look.
     fn retain(&self, at: SectionPos, old: &dyn OldWorld, set: &mut BlockSet);
 
-    /// What went wrong in it, for a mask that limits any operation: one that has no formulas of its
+    /// What went wrong in it, for a mask that limits any operation: one that reads no texts of its
     /// own does not look for that.
     fn failure(&self) -> Option<&Failure> {
         None
