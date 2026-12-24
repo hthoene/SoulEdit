@@ -282,6 +282,26 @@ fn several_edits_are_undone_and_redone_with_one_answer() {
 }
 
 #[test]
+fn caves_are_undone() {
+    let mut running = Running::new("undone-caves");
+    // These blocks have no bedrock.
+    running.server.configure("caves.keep = []");
+    let whole = running.world.clone();
+    select(&running.server, [-20, 0, -20], [59, 60, 59]);
+    let summary = running.run("//caves 4 100 1");
+    assert_eq!(summary.end, End::Done);
+    assert!(summary.changed > 1_000, "{summary:?}");
+    let told = running.replay("//undo");
+    let blocks = crate::edit::grouped(summary.changed);
+    assert!(told[0].contains(&format!("{blocks} blocks")), "{told:?}");
+    for (x, z) in (-20..60).flat_map(|x| (-20..60).map(move |z| (x, z))) {
+        for at in (0..=60).map(|y| BlockPos::new(x, y, z)) {
+            assert_eq!(running.world.state(at), whole.state(at));
+        }
+    }
+}
+
+#[test]
 fn an_edit_that_a_formula_ended_is_undone() {
     let mut running = Running::new("failed-formula");
     let stone = running.block();
