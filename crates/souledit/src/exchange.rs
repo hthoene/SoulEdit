@@ -27,7 +27,9 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, shared: &Arc<Shared>) -> 
         let later = |job: Box<dyn FnOnce() + Send>| {
             if let Some(running) = ours.running.get() {
                 let mut job = Some(job);
-                running.edits.work_through(move || job.take().map(|job| job()), drop);
+                running
+                    .edits
+                    .work_through(move || job.take().map(|job| job()), drop);
             }
         };
         let slot = ours.state.sessions.ready(sender);
