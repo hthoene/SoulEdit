@@ -4,6 +4,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+Only on `main`, in no release yet: [build it](README.md#build) to try it.
+
 - `/souledit report` writes a file to attach when you ask for help: versions, changed settings, running edits and the last errors, without names of players, addresses or paths. It is not sent anywhere.
 - `//nbtinfo` shows the data of the block you look at, and a click copies it; it needs `souledit.nbt`. `//getlighting` tells the light there and where you stand. `//registry block_tag log` finds ids and tags of anything the server has a list of.
 - `log.file` names a file that gets the commands of `log.commands` with their time. `butcher.max-radius` bounds `/butcher` and `/brush butcher` for everybody.
@@ -15,7 +17,6 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `/schem load` reads `.litematic` files of the client mod Litematica from Minecraft 1.13 on: all regions with chests, signs and entities, upgraded if they are of an older version. Saving stays with the other formats.
 - **Other plugins can have SoulEdit edit,** whether native, WASM or Java: fill and replace with any pattern and mask, for themselves or for a player with protection, limits and `//undo`, ask how far an edit is, cancel it, take it back and repeat it. They load and save schematics, copy areas, paste, turned by any angle if they like, put clipboards together block by block, and hand them to players or take them over. Authors take the crate `souledit-api`; the [reference](docs/api.md) lists all functions, `examples/arena` is a whole plugin. The new settings are in `[api]`.
 - **Patterns and masks of other plugins:** a plugin can add its own, and everybody types them like ours, as `#name[argument]` or `#plugin:name[argument]`, in every edit, brush and `//gmask`. `/patterns` and `/masks` list them with the name of their plugin.
-- Edits that run while SoulEdit is switched off end properly. Before, `disable` waited in vain and the log said "some edits did not end in time".
 - `/tool inspect` (`//inspect`) tells which edits have changed a block, with player, age and command: right click asks about the block, left click about the free place at its side. `tools.inspect-lines` sets how many are listed.
 - `//frb <player> <radius> <time>` takes back what a player, or with `*` anybody, has changed around you in that time, such as `//frb Alex 20 3d4h`. What somebody has changed since stays, and `//undo` takes the rollback back. It also finds the edits from before this version, as long as they are in a history.
 - `-o` of `/delchunks` also takes years, `1y`.
@@ -35,13 +36,17 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `/visualize` (`/vis`, `/scroll visual`) shows only you what the next click with your brush changes: 1 a block at the target, 2 all blocks that would change in glass, with the same random choices as the click. `brush.preview-block`, `preview-ticks` and `preview-blocks` adjust it.
 - Players with the client mod WorldEdit CUI see their selection in every shape without `//drawsel`. `outline.client-mod = false` switches it off, `/souledit cui` greets the mod again. Nothing is sent to players without it.
 
-## 0.1.0
+## 0.1.0 (2026-12-24)
 
 The first version: world editing with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).
 
-- **Needs a build of Soulshale's `dev` branch** from commit `7a8447e8f` on, until the next beta is out; 0.1.0-beta.38 is too old. The WASM build also needs the WebAssembly layer 0.1.4.
+- **Still very untested,** and actively developed. Back up your worlds, and please report what does not work as an [issue](https://github.com/hthoene/SoulEdit/issues).
+- **Needs Soulshale 0.1.0-beta.39 or newer;** 0.1.0-beta.38 is too old. The WASM build needs the WebAssembly layer 0.1.4, which beta.39 installs by itself.
 - **Take the native build, `souledit.soul`.** The WASM build does the same, but computes on one thread and with less memory.
 - **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
+- **Known problem: black patches after large edits.** On Soulshale 0.1.0-beta.39, players who watch a large edit can keep patches of black light, above all where something is built into a large pit later. Only what they see is wrong, not the world: leave the server and join again. The fault is Soulshale's and is fixed after beta.39.
+- **Known problem: `//copy` and `//count` right after an edit in new terrain.** If the edit has just generated chunks far from all players, Soulshale 0.1.0-beta.39 can take some of them for never generated for a few moments, until they are saved. They are left out then, and a message says how many. Wait a few seconds and repeat the command. The world itself is right, and edits are not affected.
+- **Known problem of the WASM build:** when a scoreboard or another plugin asks for a placeholder SoulEdit does not have, such as a misspelt one, the console shows `a callback failed: status 3` each time. It does no harm. The fault is the WebAssembly layer's and is reported.
 
 ### Commands in general
 
