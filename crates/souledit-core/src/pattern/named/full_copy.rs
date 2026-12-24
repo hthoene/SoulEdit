@@ -13,13 +13,16 @@ const CLIPBOARD: [&str; 2] = ["#copy", "#clipboard"];
 
 pub const NAMED: Named<PatternPlan> = Named {
     names: &["#fullcopy"],
-    usage: "[schematic|folder|#copy][rotate=false][flip=false]",
+    usage: "[schematic|folder|address|#copy][rotate=false][flip=false]",
     example: "#fullcopy",
     text: "pattern-mask.pattern.full-copy",
     parse: |reader| {
         let start = reader.at();
         let name = reader.optional_bracket(|reader| {
-            let name = reader.word(|c| !matches!(c, '[' | ']' | ','));
+            // A web address may have commas, and ends where the bracket does.
+            let begins = reader.rest().split(['[', ']', ',']).next();
+            let is_address = begins.is_some_and(|name| name.contains("://"));
+            let name = reader.word(|c| !matches!(c, '[' | ']') && (is_address || c != ','));
             reader.offer(name.at.start, |_, texts| texts.push(CLIPBOARD[0].to_owned()));
             if name.text.trim().is_empty() {
                 return Err(name.error(ParseErrorKind::NoName));

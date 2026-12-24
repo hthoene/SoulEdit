@@ -2204,7 +2204,7 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `^block[state=value]` | `^stone` | Another kind of block or another state value, the rest stays |
 | `$biome`, `#biomebiome` | `$plains` | Another biome, the block stays |
 | `#clipboard@[x,y,z]`, `#copy@[x,y,z]` | `#clipboard` | The clipboard over and over |
-| `#fullcopy[schematic\|folder\|#copy][rotate=false][flip=false]` | `#fullcopy` | The whole clipboard, a schematic or a random one of a folder at each block, without its air; true turns or mirrors each at random |
+| `#fullcopy[schematic\|folder\|address\|#copy][rotate=false][flip=false]` | `#fullcopy` | The whole clipboard, a schematic, one from a web address or a random one of a folder at each block, without its air; true turns or mirrors each at random |
 | `#all[pattern][pattern]` | `#all[stone][$plains]` | Several patterns together, such as a block and a biome |
 | `#mask[mask][pattern][pattern]` | `#mask[#air][stone][dirt]` | The first pattern where the mask matches, else the second |
 | `#offset[dx][dy][dz][pattern]` | `#offset[0][3][0][#existing]` | What a pattern gives some blocks further on |

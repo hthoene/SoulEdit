@@ -63,11 +63,9 @@ impl Several {
         matches!(&self.from, Some((from, _)) if from.is_away())
     }
 
-    /// Fetches the file if it is not here. Waits for others.
-    pub fn wait(&mut self, show: &mut dyn FnMut(Message)) {
-        if let Some((from, _)) = &mut self.from {
-            from.wait(show);
-        }
+    /// Fetches the file if it is not here; `false` if it does not come. Waits for others.
+    pub fn wait(&mut self, show: &mut dyn FnMut(Message)) -> bool {
+        self.from.as_mut().is_none_or(|(from, _)| from.wait(show))
     }
 
     /// Finds the files, goes on with one or begins with the next one; `true` once there are none left.

@@ -212,7 +212,8 @@ fn use_bound(
     }
     let act = |call: Call<'_>, binding: &Binding| match bound {
         Bound::Brush(brush) => brush::stroke(&call, (brush, is_left), binding, &grip),
-        Bound::Tool(tool) => tool::apply(&call, tool, binding, item, click),
+        Bound::Tool(tool) => tool::apply(&call, tool, binding, item, click)
+            .and_then(|outcome| call.once_fetched(outcome)),
     };
     above_the_hotbar(
         prepare(command, &binding.line, sender, state, host).and_then(|call| act(call, binding)),

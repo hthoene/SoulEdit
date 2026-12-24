@@ -24,7 +24,7 @@ pub(crate) struct Download {
     /// Whether what could run commands stays out.
     without_commands: bool,
     /// Goes on with the file until that is read.
-    turn: Option<Turn>,
+    turn: Option<Arc<Turn>>,
     result: Option<Result<File, WebError>>,
 }
 
@@ -50,7 +50,7 @@ impl Download {
             max_unpacked: u64::from(settings.max_unpacked_mb) << 20,
             web,
             without_commands: !call.host.may(DATA),
-            turn: Some(transfers.begin(settings.max_transfers)?),
+            turn: Some(running.turn(|| transfers.begin(settings.max_transfers))?),
             transfers: Arc::clone(transfers),
             result: None,
         })
@@ -61,9 +61,9 @@ impl Download {
         self.from.file_name()
     }
 
-    /// Fetches the file. Waits for the server.
-    pub fn wait(&mut self, show: &mut dyn FnMut(Message)) {
-        self.result = Some(self.fetch(show));
+    /// Fetches the file; `false` if it does not come. Waits for the server.
+    pub fn wait(&mut self, show: &mut dyn FnMut(Message)) -> bool {
+        self.result.insert(self.fetch(show)).is_ok()
     }
 
     fn fetch(&self, show: &mut dyn FnMut(Message)) -> Result<File, WebError> {
@@ -92,7 +92,7 @@ impl Download {
 /// A file that has come and is read. Others wait until that is over: it takes memory and time.
 struct Fetched {
     file: File,
-    _turn: Option<Turn>,
+    _turn: Option<Arc<Turn>>,
 }
 
 impl Read for Fetched {

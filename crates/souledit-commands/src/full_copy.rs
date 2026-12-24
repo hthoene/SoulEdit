@@ -13,17 +13,20 @@ use souledit_core::op::{NamedBuilds, Operation, Stamp, StampError, Stamper};
 use souledit_core::parse::MAX_DISTANCE;
 use souledit_core::transform::Transform as _;
 use soulkit::command::{Caller, Offers};
-use soulkit::message::Message;
+use soulkit::message::{Message, Tone};
 
 use crate::clipboard::picking::Picked;
 use crate::edit::{Region, grouped};
 use crate::limits::Limit;
-use crate::schematic::{Reading, SchematicName, Several, Source, Unread};
-use crate::web::Incoming;
-use crate::{Call, Failure, SoulEdit};
+use crate::schematic::{Reading, Running, SchematicName, Several, Source, Unread};
+use crate::web::{Address, Incoming, Origin};
+use crate::{Answer, Call, Failure, Next, Outcome, SoulEdit, Task};
 
 /// The most blocks a build may have along each axis.
 pub(crate) const LONGEST: u32 = 128;
+
+/// The most web addresses in the patterns of an edit: each is a file on the disk until it is read.
+const MOST_ADDRESSES: usize = 8;
 
 /// Reads schematics by their names, as `/schem load` does.
 const READS: &str = "souledit.schematic.load";
@@ -36,6 +39,8 @@ enum Wanted {
     Clipboard(HeldClipboard, String, Box<(Reading, Source)>),
     /// A file or a folder.
     Files(Arc<NamedBuilds>, Box<Several>),
+    /// A file from the web, which is there before the edit begins.
+    Fetched(Arc<NamedBuilds>),
 }
 
 impl Wanted {
@@ -61,8 +66,113 @@ impl Wanted {
                 }
                 None => return Ok(None),
             },
+            Self::Fetched(named) => {
+                let missing = || Message::new("clipboard.full-copy.not-here");
+                named.get().ok_or_else(missing)?
+            }
         };
         Ok(Some(builds))
+    }
+}
+
+/// Builds on their way from web addresses, for a task that [`wait`](Self::wait)s before its first step.
+#[derive(Default)]
+pub(crate) struct Fetching {
+    coming: VecDeque<(Arc<NamedBuilds>, Several)>,
+    /// That commands stayed out of a file.
+    pub remarks: Vec<Message>,
+}
+
+impl Fetching {
+    /// Checks that the sender may load all of them.
+    pub fn new(
+        call: &Call<'_>,
+        missing: Vec<Arc<NamedBuilds>>,
+        running: &Running,
+    ) -> Result<Self, Failure> {
+        if missing.len() > MOST_ADDRESSES {
+            let many = Message::new("clipboard.full-copy.many-addresses");
+            return Err(many.arg(MOST_ADDRESSES).into());
+        }
+        let coming = missing.into_iter().map(|named| {
+            let from = Incoming::new(call, Origin::parse(&named.name)?, call.shelf(), running)?;
+            Ok((named, Several::new(call, from)?))
+        });
+        Ok(Self {
+            coming: coming.collect::<Result<_, Failure>>()?,
+            remarks: Vec::new(),
+        })
+    }
+
+    /// Whether there is something to wait for.
+    pub fn is_away(&self) -> bool {
+        !self.coming.is_empty()
+    }
+
+    /// Fetches one after the other, until one does not come.
+    pub fn wait(&mut self, show: &mut dyn FnMut(Message)) {
+        self.coming
+            .iter_mut()
+            .all(|(_, several)| several.wait(show));
+    }
+
+    /// Goes on with the reading for a millisecond or two; `true` once all builds are there.
+    pub fn step(&mut self) -> Result<bool, Message> {
+        if let Some((named, several)) = self.coming.front_mut()
+            && several.step()?
+        {
+            let done = std::mem::take(&mut several.done);
+            named.fill(done.into_iter().map(|(_, held)| held).collect());
+            self.remarks.append(&mut several.remarks);
+            self.coming.pop_front();
+        }
+        Ok(self.coming.is_empty())
+    }
+
+    /// How far the upgrade of an old file is.
+    pub fn progress(&self) -> Option<Message> {
+        self.coming
+            .front()
+            .and_then(|(_, several)| several.progress())
+    }
+}
+
+/// Fetches builds, then does what they are for.
+struct Before {
+    running: Running,
+    fetching: Fetching,
+    then: Option<Outcome>,
+    is_there: bool,
+}
+
+impl Task for Before {
+    fn waits(&self) -> bool {
+        self.fetching.is_away()
+    }
+
+    fn wait(&mut self, show: &mut dyn FnMut(Message)) {
+        self.fetching.wait(show);
+    }
+
+    fn step(&mut self) -> Option<Vec<Message>> {
+        let result = self.running.check().and_then(|()| self.fetching.step());
+        match result {
+            Ok(false) => None,
+            Ok(true) => {
+                self.is_there = true;
+                Some(std::mem::take(&mut self.fetching.remarks))
+            }
+            Err(what) => Some(vec![what.tone(Tone::Error)]),
+        }
+    }
+
+    fn progress(&self) -> Option<Message> {
+        self.fetching.progress()
+    }
+
+    fn next(&mut self) -> Option<Next> {
+        let then = self.then.take().filter(|_| self.is_there)?;
+        Some(Box::new(move |_| then))
     }
 }
 
@@ -91,6 +201,28 @@ pub(crate) fn offer(caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
 }
 
 impl Call<'_> {
+    /// The builds from web addresses that the edit so far lacks. Whoever takes them fetches them.
+    pub(crate) fn take_missing(&self) -> Vec<Arc<NamedBuilds>> {
+        self.missing.take()
+    }
+
+    /// What a command or click does, after the builds from web addresses are there that it lacks.
+    /// Where it works is decided already.
+    pub(crate) fn once_fetched(&self, outcome: Outcome) -> Answer {
+        let missing = self.take_missing();
+        if missing.is_empty() {
+            return Ok(outcome);
+        }
+        let running = self.state.schematics.begin(self.sender)?;
+        let fetching = Fetching::new(self, missing, &running)?;
+        Ok(Outcome::now(Before {
+            running,
+            fetching,
+            then: Some(outcome),
+            is_there: false,
+        }))
+    }
+
     /// The region and the operation of an edit, with whole builds in place of the stamps of its patterns
     /// if it has some: at most `longest` blocks along each axis.
     pub(crate) fn stamped(
@@ -172,6 +304,14 @@ impl Call<'_> {
         }
         if !self.host.may(READS) {
             return Err(Message::new("clipboard.full-copy.no-files").into());
+        }
+        if Address::is_meant(&named.name) {
+            let mut missing = self.missing.borrow_mut();
+            // The same address may stand in the text twice.
+            if !missing.iter().any(|other| Arc::ptr_eq(other, named)) {
+                missing.push(Arc::clone(named));
+            }
+            return Ok(Wanted::Fetched(Arc::clone(named)));
         }
         let name = named.name.strip_suffix('/').unwrap_or(&named.name);
         let from = Incoming::Here(self.shelf(), SchematicName::parse(name)?);

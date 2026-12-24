@@ -5,7 +5,7 @@ use std::sync::Arc;
 use souledit_core::common::state::Direction;
 use soulkit::message::Message;
 
-use super::loading::{Goal, Loading, Wanted};
+use super::loading::{Goal, Loading, Needs, Wanted};
 use super::scrolling::next;
 use super::{Target, held, named};
 use crate::session::{Binding, Grip, Loaded, Scroll};
@@ -55,7 +55,11 @@ fn read(
         before,
         facing: Target::facing(call),
     };
-    let task = Loading::new(call, Wanted::Schematics(name), own, (goal, done))?;
+    let needs = Needs {
+        own: Some(Wanted::Schematics(name)),
+        ..Needs::default()
+    };
+    let task = Loading::new(call, needs, own, (goal, done))?;
     call.session.change(|session| {
         if let Some(brush) = session.brush_mut(grip) {
             brush.scroll = scroll;
