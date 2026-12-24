@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use super::compute::{Column, Content, Job, guarded};
 use super::{Failure, Piece};
-use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockIndex, SECTION_BLOCKS};
 use crate::common::section::{BlockSet, Section, SectionContent};
 use crate::common::state::StateId;
@@ -171,14 +170,7 @@ fn leave(section: &mut SectionContent, blocks: &BlockSet) -> u32 {
     section
         .block_entities
         .retain(|entity| !blocks.contains(entity.block));
-    let mut changed = section.blocks.blocks_where(|state| state != StateId::KEEP);
-    for entity in &section.block_entities {
-        changed.insert(entity.block);
-    }
-    if let Some(biomes) = &section.biomes {
-        changed.unite(&biomes.blocks_where(|biome| biome != BiomeId::KEEP));
-    }
-    changed.count()
+    section.changes().count()
 }
 
 impl Terms {

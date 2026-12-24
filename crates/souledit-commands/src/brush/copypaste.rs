@@ -114,4 +114,5 @@ pub const BRUSH: Brush = Brush::new(
     },
 )
 .with_left(copy)
+.with_view()
 .with_choice(|binding, held, facing| binding.loaded = Some(Loaded::Object(held, facing)));

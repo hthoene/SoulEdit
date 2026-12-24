@@ -2,6 +2,7 @@
 
 mod guests;
 mod paying;
+mod rehearsing;
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::ops::RangeInclusive;
@@ -25,7 +26,8 @@ use super::searching::{Columns, Search, Searching};
 use super::view::{Grid, OldColumn, OldLight, View, ViewCache};
 use super::waiting::Shelf;
 use super::{
-    Allowed, Edit, EditId, End, Executor, Failure, Progress, Recorder, SessionId, Summary, Urgency,
+    Allowed, Edit, EditId, End, Executor, Failure, Progress, Recorder, Rehearsal, SessionId,
+    Summary, Urgency,
 };
 use crate::common::biome::BiomeId;
 use crate::common::light::SectionLight;
@@ -126,6 +128,8 @@ pub(super) struct Running {
     recorder: Option<Box<dyn Recorder>>,
     /// Only if it pays for its blocks.
     till: Option<Box<Till>>,
+    /// Only if it changes nothing and somebody wants to know what it would change.
+    rehearsal: Option<Box<Rehearsal>>,
     corrections: Vec<Correction>,
     /// What the recorder has and the world will not get.
     unwritten: Vec<SectionPos>,
@@ -304,6 +308,7 @@ impl Running {
             recorded: edit.recorder.is_some(),
             recorder: edit.recorder,
             till,
+            rehearsal: None,
             corrections: Vec::new(),
             unwritten: Vec::new(),
 
@@ -827,6 +832,8 @@ impl Running {
             Err(error) => {
                 tools.give_all(sections);
                 match error {
+                    // Nothing is loaded for a rehearsal.
+                    WorldError::NotLoaded(_) if self.rehearsal.is_some() => Ok(Found::Chunk(None)),
                     WorldError::NotLoaded(_) => {
                         self.loads = true;
                         self.waits_to_read = true;
@@ -1091,6 +1098,10 @@ impl Running {
         let Some(column) = self.ready.pop_front() else {
             return Ok(());
         };
+        if self.rehearsal.is_some() {
+            self.note(tools, world, column);
+            return Ok(());
+        }
         self.write_part(tools, world, column, (MAX_SECTIONS, left_ns))
     }
 

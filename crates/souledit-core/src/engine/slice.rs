@@ -9,8 +9,8 @@ use super::loading::{AHEAD, Loading};
 use super::plan::retain_unused;
 use super::running::{Running, Step, Tools};
 use super::{
-    Edit, EditId, End, Executor, Failure, Finished, Memory, Piece, Progress, SessionId, Settings,
-    Summary, Urgency,
+    Edit, EditId, End, Executor, Failure, Finished, Memory, Piece, Progress, Rehearsal, SessionId,
+    Settings, Summary, Urgency,
 };
 use crate::common::pos::ChunkPos;
 use crate::common::section::SectionPool;
@@ -30,6 +30,11 @@ pub struct Engine<E> {
     /// The earlier one goes first where two of them need the same chunk. So an edit only ever
     /// waits for those before it, and never two for each other.
     running: Vec<Running>,
+    /// Rehearsals that start with the next slice.
+    new_rehearsals: Vec<(EditId, Edit, Rehearsal)>,
+    /// At most one of each session that is not called off. They come after all edits, and no edit
+    /// waits for them.
+    rehearsals: Vec<Running>,
     /// Chunks that somebody else works on. New edits that need one of them wait.
     reserved: Vec<ChunkPos>,
     finished: Vec<Finished>,
@@ -54,6 +59,8 @@ impl<E: Executor> Engine<E> {
             budget: Budget::new(settings),
             new: Vec::new(),
             running: Vec::new(),
+            new_rehearsals: Vec::new(),
+            rehearsals: Vec::new(),
             reserved: Vec::new(),
             finished: Vec::new(),
             next_id: 0,
@@ -66,6 +73,26 @@ impl<E: Executor> Engine<E> {
         self.next_id += 1;
         self.new.push((id, edit));
         id
+    }
+
+    /// Finds out what an edit would change if it came after all others so far. It changes nothing,
+    /// and nobody else hears of it. An earlier rehearsal of the session is called off.
+    pub fn rehearse(&mut self, edit: Edit, rehearsal: Rehearsal) {
+        self.stop_rehearsing(edit.session);
+        let id = EditId(self.next_id);
+        self.next_id += 1;
+        self.new_rehearsals.push((id, edit, rehearsal));
+    }
+
+    /// Calls the rehearsal of a session off.
+    pub fn stop_rehearsing(&mut self, session: SessionId) {
+        self.new_rehearsals
+            .retain(|(_, edit, _)| edit.session != session);
+        for edit in &mut self.rehearsals {
+            if edit.session == session {
+                edit.end_early(&mut self.tools, End::Cancelled);
+            }
+        }
     }
 
     /// Keeps the chunks that no edit needs for somebody else and answers which these are. Edits that
@@ -116,6 +143,10 @@ impl<E: Executor> Engine<E> {
     /// Ends all edits, because the server stops or the world is gone. The jobs still have to come
     /// back: call [`settle`](Self::settle) until nothing is left.
     pub fn end_all(&mut self, end: &End) {
+        self.new_rehearsals.clear();
+        for edit in &mut self.rehearsals {
+            edit.end_early(&mut self.tools, end.clone());
+        }
         self.end(end, |_, _| true);
     }
 
@@ -145,7 +176,10 @@ impl<E: Executor> Engine<E> {
 
     /// Whether there is nothing to do, so that no slice is needed.
     pub fn is_idle(&self) -> bool {
-        self.new.is_empty() && self.running.is_empty()
+        self.new.is_empty()
+            && self.running.is_empty()
+            && self.new_rehearsals.is_empty()
+            && self.rehearsals.is_empty()
     }
 
     /// The edits that ended since the last call.
@@ -168,8 +202,9 @@ impl<E: Executor> Engine<E> {
     pub fn slice(&mut self, world: &mut impl WorldAccess, left_ns: u64) {
         let budget = self.budget.for_tick(left_ns);
         self.start_new(world);
+        self.start_rehearsals(world);
         let missing = self.tools.loading.collect(world);
-        for edit in &mut self.running {
+        for edit in self.running.iter_mut().chain(&mut self.rehearsals) {
             edit.try_again(&missing);
             edit.go_on(&self.tools);
         }
@@ -249,6 +284,15 @@ impl<E: Executor> Engine<E> {
         }
     }
 
+    /// Starts the rehearsals. A chunk that somebody else works on is as good as not loaded.
+    fn start_rehearsals(&mut self, world: &impl WorldAccess) {
+        for (id, edit, rehearsal) in self.new_rehearsals.drain(..) {
+            let (memory, now) = (&self.tools.memory, self.tools.executor.now_ns());
+            let rehearsal = Running::rehearse(id, edit, rehearsal, world, memory, now);
+            self.rehearsals.push(rehearsal);
+        }
+    }
+
     fn start(&mut self, mut edit: Running) {
         let others = self
             .running
@@ -282,7 +326,13 @@ impl<E: Executor> Engine<E> {
         }
     }
 
+    /// The next step of an edit, or of a rehearsal behind all of them.
     fn next_step(&self, at: usize) -> Option<Step> {
+        let Tools { memory, cost, .. } = &self.tools;
+        if let Some(at) = at.checked_sub(self.running.len()) {
+            let edit = self.rehearsals.get(at)?;
+            return edit.next_step(&self.running, &[], self.budget.ahead_ns(), memory, cost);
+        }
         let (earlier, rest) = self.running.split_at(at);
         let (edit, later) = rest.split_first()?;
         let bulk = self
@@ -290,7 +340,6 @@ impl<E: Executor> Engine<E> {
             .iter()
             .filter(|edit| edit.urgency == Urgency::Bulk);
         let ahead_ns = self.budget.ahead_ns() / (bulk.count() as u64).max(1);
-        let Tools { memory, cost, .. } = &self.tools;
         edit.next_step(earlier, later, ahead_ns, memory, cost)
     }
 
@@ -310,17 +359,17 @@ impl<E: Executor> Engine<E> {
             let urgent_left = urgent.saturating_sub(urgent_spent);
             let bulk_left = budget.saturating_sub(urgent_spent).max(least);
             let bulk_left = bulk_left.saturating_sub(bulk_spent);
-            let steps = (0..self.running.len()).filter_map(|at| {
+            let edits = self.running.iter().chain(&self.rehearsals).enumerate();
+            let steps = edits.filter_map(|(at, edit)| {
                 let step = self.next_step(at)?;
-                let edit = &self.running[at];
-                let is_urgent = edit.urgency == Urgency::Interactive || step == Step::ReadEarly;
+                let is_rehearsal = at >= self.running.len();
+                let is_urgent =
+                    is_rehearsal || edit.urgency == Urgency::Interactive || step == Step::ReadEarly;
                 let left = if is_urgent { urgent_left } else { bulk_left };
-                (left > 0).then_some((at, step, is_urgent))
+                let order = (!is_urgent, is_rehearsal, edit.spent_ns);
+                (left > 0).then_some((order, (at, step, is_urgent)))
             });
-            let next = steps.min_by_key(|&(at, _, is_urgent)| {
-                let spent = self.running[at].spent_ns;
-                (!is_urgent, spent)
-            });
+            let next = steps.min_by_key(|&(order, _)| order).map(|(_, next)| next);
             if urgent_left > 0 && !next.is_some_and(|(_, _, is_urgent)| is_urgent) && self.help() {
                 urgent_spent += self.tools.executor.now_ns() - now;
                 continue;
@@ -336,14 +385,21 @@ impl<E: Executor> Engine<E> {
             self.step(at, step, world, left);
             let took = self.tools.executor.now_ns() - now;
             *spent += took;
-            self.running[at].spent_ns += took;
+            let mut edits = self.running.iter_mut().chain(&mut self.rehearsals);
+            if let Some(edit) = edits.nth(at) {
+                edit.spent_ns += took;
+            }
         }
     }
 
     fn step(&mut self, at: usize, step: Step, world: &mut impl WorldAccess, left_ns: u64) {
         let tools = &mut self.tools;
-        let (_, rest) = self.running.split_at_mut(at);
-        let Some((mut edit, later)) = rest.split_first_mut() else {
+        let rest = match at.checked_sub(self.running.len()) {
+            // No edit comes after a rehearsal, and another one does not matter to it.
+            Some(at) => self.rehearsals.get_mut(at..=at),
+            None => self.running.get_mut(at..),
+        };
+        let Some((mut edit, later)) = rest.and_then(<[_]>::split_first_mut) else {
             return;
         };
         let result = match step {
@@ -372,10 +428,14 @@ impl<E: Executor> Engine<E> {
     fn collect(&mut self) {
         while let Ok(Report { edit: id, content }) = self.reports.try_recv() {
             // An edit stays until all its jobs are back.
-            let Some(at) = self.running.iter().position(|edit| edit.id == id) else {
+            let mut edits = self
+                .running
+                .iter_mut()
+                .chain(&mut self.rehearsals)
+                .enumerate();
+            let Some((at, edit)) = edits.find(|(_, edit)| edit.id == id) else {
                 continue;
             };
-            let edit = &mut self.running[at];
             match content {
                 Content::Searched(search) => edit.searched(&mut self.tools, *search),
                 Content::Computed(computed) => edit.computed(&mut self.tools, *computed),
@@ -402,6 +462,9 @@ impl<E: Executor> Engine<E> {
             {
                 self.finish(at, summary);
             }
+        }
+        for edit in self.rehearsals.extract_if(.., |edit| edit.is_over()) {
+            edit.close_rehearsal(&mut self.tools);
         }
     }
 

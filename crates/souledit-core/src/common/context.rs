@@ -43,6 +43,8 @@ pub struct Context {
     pub captured: Captured,
     /// What the brush or tool has done so far, for `#buffer`.
     pub marks: Option<Arc<Marks>>,
+    /// Whether the edit is only rehearsed and leaves no marks.
+    pub is_rehearsal: bool,
     /// Whether block entity data may be given.
     pub allows_data: bool,
     /// What other plugins have added to patterns and masks.
@@ -202,6 +204,7 @@ impl Context {
             origin: None,
             captured: Captured::default(),
             marks: None,
+            is_rehearsal: false,
             allows_data: true,
             foreign: None,
             forbidden: StateSet::new(),
@@ -263,7 +266,11 @@ impl Context {
         let marks = self.marks.as_ref()?;
         let number = self.layers.get();
         self.layers.set(number.wrapping_add(1));
-        Some(Marks::layer(marks, number))
+        Some(if self.is_rehearsal {
+            Marks::look(marks, number)
+        } else {
+            Marks::layer(marks, number)
+        })
     }
 
     /// What the edit may put for a colour, blocks that look at most so uneven.

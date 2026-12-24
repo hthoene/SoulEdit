@@ -29,8 +29,8 @@ fn folder(name: &str) -> (Server, SimWorld) {
 }
 
 /// The same server with other random choices.
-fn seeded(mut server: Server, seed: u64) -> Server {
-    server.seed = seed;
+fn seeded(server: Server, seed: u64) -> Server {
+    server.seed.set(seed);
     server.again()
 }
 

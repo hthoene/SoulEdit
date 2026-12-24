@@ -79,6 +79,18 @@ impl SectionContent {
         set
     }
 
+    /// Where something is to be written: a block, its data or its biome.
+    pub fn changes(&self) -> BlockSet {
+        let mut set = self.blocks.blocks_where(|state| state != StateId::KEEP);
+        for entity in &self.block_entities {
+            set.insert(entity.block);
+        }
+        if let Some(biomes) = &self.biomes {
+            set.unite(&biomes.blocks_where(|biome| biome != BiomeId::KEEP));
+        }
+        set
+    }
+
     /// Leaves the biomes of all blocks but these as they are in the world.
     pub(crate) fn keep_other_biomes(&mut self, these: &BlockSet) {
         if these.is_empty() {
