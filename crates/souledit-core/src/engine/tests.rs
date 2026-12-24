@@ -1026,6 +1026,18 @@ fn nothing_is_written_that_could_not_be_recorded() {
 }
 
 #[test]
+fn what_the_server_refuses_is_named_as_unwritten() {
+    let mut sim = Sim::new(4, 1);
+    let (refused, bounds) = (ChunkPos::new(1, 0), area([0, 0, 0], [31, 15, 15]));
+    sim.world.refused.insert(refused);
+    let log = recorded(&mut sim, fill(bounds, None, "sand"), usize::MAX);
+    let end = sim.finish().remove(0).summary.end;
+    let why = WorldError::Refused("not here".to_owned());
+    assert_eq!(end, End::Failed(Failure::World(why)));
+    assert_eq!(log.lock().unwrap().unwritten, [refused.section(0)]);
+}
+
+#[test]
 fn a_lost_world_ends_the_edit() {
     let mut sim = Sim::new(4, 1);
     sim.submit(

@@ -31,6 +31,8 @@ pub struct SimWorld {
     unloaded: HashSet<ChunkPos>,
     never_generated: HashSet<ChunkPos>,
     broken: HashSet<ChunkPos>,
+    /// Chunks whose blocks the server does not let change.
+    pub refused: HashSet<ChunkPos>,
     entities: Vec<Entity>,
     /// What was broken and by whom, in this order.
     pub broken_by: Vec<(BlockPos, StateId, u128)>,
@@ -59,6 +61,7 @@ impl SimWorld {
             unloaded: HashSet::new(),
             never_generated: HashSet::new(),
             broken: HashSet::new(),
+            refused: HashSet::new(),
             entities: Vec::new(),
             broken_by: Vec::new(),
             requests: VecDeque::new(),
@@ -181,6 +184,9 @@ impl WorldAccess for SimWorld {
 
     fn write(&mut self, chunk: ChunkPos, sections: &[SectionContent]) -> Result<u32, WorldError> {
         self.check(chunk, sections)?;
+        if self.refused.contains(&chunk) {
+            return Err(WorldError::Refused("not here".to_owned()));
+        }
         let mut changed = 0;
         for new in sections {
             changed += self.content_mut(chunk.section(new.y)).lay_over(new);
