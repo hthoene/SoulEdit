@@ -181,6 +181,7 @@ fn a_large_file_streams() {
             states: Arc::clone(&states),
             biomes: Arc::clone(&biomes),
             time_ms: 0,
+            room: Room::of(Arc::clone(&memory)),
         };
         let start = Instant::now();
         let ((), usage) = alloc_counter::measure(|| {

@@ -13,6 +13,7 @@ use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, SectionContent};
 use crate::common::shape::{Ellipsoid, Shape};
+use crate::common::slant::Pose;
 use crate::common::state::{
     Axis, Block, DataVersion, Fact, StateId, StateSet, StateTable, StateTableBuilder, Turn,
 };
@@ -196,7 +197,7 @@ fn turning_back_gives_the_original() {
     for axis in [Axis::X, Axis::Y, Axis::Z] {
         let quarter = Turn::around(axis, 1);
         let four = (0..4).fold(held.clone(), |held, _| held.turned(quarter));
-        assert_eq!(four.turn, Turn::IDENTITY);
+        assert_eq!(four.pose, Pose::IDENTITY);
         assert_eq!(paste(&four, origin, &table, Filter::default()), original);
         let mirror = Turn::mirror(axis);
         let twice = held.turned(mirror).turned(mirror);
@@ -260,6 +261,112 @@ fn stairs_chests_and_signs_turn_with_the_building() {
         assert_eq!(mirrored[&at].0, state(flipped));
         let entity = (x == 1).then(|| data(5));
         assert_eq!((&half[&at].1, &mirrored[&at].1), (&entity, &entity));
+    }
+}
+
+#[test]
+fn at_any_angle_each_block_has_the_source_that_lies_nearest() {
+    let table = Arc::new(states());
+    let from = area([-7, 13, 30], [12, 24, 41]);
+    let origin = BlockPos::new(-20, 14, 35);
+    let world = mixed(&table, from, 1);
+    let held = copied(from, origin, &world, &table);
+    let count = held.clipboard.content().unwrap().block_entities();
+    let at = BlockPos::new(100, 50, -200);
+    let poses = [
+        Pose::around(Axis::Y, 45.0),
+        Pose::around(Axis::Y, 200.3).then(Turn::mirror(Axis::X)),
+        Pose::around(Axis::Y, 30.0).then(Pose::around(Axis::X, 77.0)),
+        Pose::around(Axis::Z, -10.0),
+    ];
+    for pose in poses {
+        let sides = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|s| pose.vector(s));
+        let pasted = paste(&held.turned(pose), at, &table, Filter::default());
+        let own = held.turned(pose).bounds_at(at);
+        let (mut found, mut data) = (0, Vec::new());
+        // One more to each side: nothing may be missing at the edge of the box either.
+        for pos in blocks(own.grown(1)) {
+            let away = [pos.x - at.x, pos.y - at.y, pos.z - at.z].map(f64::from);
+            let source = sides.map(|side| (0..3).map(|i| side[i] * away[i]).sum::<f64>());
+            #[allow(clippy::cast_possible_truncation, reason = "near the origin")]
+            let [x, y, z] = source.map(|part| part.round() as i32);
+            let source_pos = origin.offset([x, y, z]);
+            let is_clear = source.iter().all(|p| (p - p.floor() - 0.5).abs() > 1e-6);
+            if !is_clear {
+                continue;
+            }
+            let expected = from.contains(source_pos).then(|| {
+                let state = world.state(source_pos).unwrap();
+                table.posed(state, &pose)
+            });
+            assert_eq!(pasted.get(&pos).map(|(state, _)| *state), expected);
+            if let Some((_, Some(entity))) = pasted.get(&pos) {
+                assert_eq!(Some(entity.clone()), data_at(&world, source_pos));
+                data.push(entity.clone());
+            }
+            found += u64::from(expected.is_some());
+        }
+        assert!(
+            found.abs_diff(from.volume()) < from.volume() / 10,
+            "{found}"
+        );
+        // Each chest at most once, and few of them get lost.
+        let all = data.len() as u64;
+        assert!((1..data.len()).all(|n| !data[..n].contains(&data[n])));
+        assert!(all > count * 3 / 4 && all <= count, "{all} of {count}");
+    }
+}
+
+#[test]
+fn angles_that_add_up_to_quarter_turns_are_exact() {
+    let table = Arc::new(states());
+    let from = area([0, 0, 0], [9, 5, 17]);
+    let origin = BlockPos::new(3, 1, 4);
+    let held = copied(from, origin, &mixed(&table, from, 2), &table);
+    let four = (0..4).fold(held.clone(), |held, _| {
+        held.turned(Pose::around(Axis::Y, 45.0))
+    });
+    let half = held.turned(Turn::around(Axis::Y, 2));
+    let [four, half] = [four, half].map(|held| paste(&held, origin, &table, Filter::default()));
+    assert_eq!(four, half);
+}
+
+#[test]
+fn what_holds_items_is_never_there_twice() {
+    let table = Arc::new(states());
+    let state = |text: &str| table.parse(text).unwrap();
+    let mut world = SimWorld::new(0..=1, state("air"), SimClock::default());
+    let from = area([0, 5, 0], [15, 5, 15]);
+    for (number, at) in (0..).zip(blocks(from)) {
+        let kind = if at.x < 8 { "chest" } else { "player_head" };
+        world.set_state(at, state(kind));
+        let items = Compound::from_iter([(Box::from("Items"), Tag::Int(number))]);
+        let data = if at.x < 8 {
+            EncodedCompound::new(&items).unwrap()
+        } else {
+            data(number)
+        };
+        let block = at.index();
+        world.set_block_entity(at, BlockEntity { block, data });
+    }
+    let held = copied(from, from.min(), &world, &table);
+    let held = held.turned(Pose::around(Axis::Y, 45.0));
+    for skips_air in [false, true] {
+        let mut filter = Filter::default();
+        if skips_air {
+            filter.skipped.insert(state("air"));
+        }
+        let pasted = paste(&held, from.min(), &table, filter);
+        let count = |kind: &str, has_data: bool| {
+            let is_kind = |state| table.block_of(state).unwrap().name() == kind;
+            let all = pasted.values();
+            all.filter(|(state, data)| is_kind(*state) && data.is_some() == has_data)
+                .count()
+        };
+        assert!(count("minecraft:chest", true) > 90);
+        assert_eq!(count("minecraft:chest", false), 0);
+        assert!(count("minecraft:player_head", false) > 5);
+        assert_eq!(count("minecraft:air", false) > 5, !skips_air);
     }
 }
 
