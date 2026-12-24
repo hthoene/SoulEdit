@@ -245,6 +245,11 @@ impl ClipFile {
         }
     }
 
+    /// Whether it lies in this folder.
+    pub(super) fn is_in(&self, vault: &Arc<Vault>) -> bool {
+        Arc::ptr_eq(&self.vault, vault)
+    }
+
     /// Its name in the folder.
     pub fn name(&self) -> &str {
         &self.name

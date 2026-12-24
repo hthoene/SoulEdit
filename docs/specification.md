@@ -544,6 +544,8 @@ Worlds are named by their ids. Spaces, control characters and `%` in a name stan
 - **Reading:** the placeholder `souledit_selection` for the player answers with the selection in the world their commands work in, `souledit_world` with the id of the world chosen with `//world`, or with nothing. Both always answer while SoulEdit runs.
 - **Setting:** the plugin event `souledit:select`. Its data is the UUID of the player, a space and the text of the selection; without a text the selection is cleared. SoulEdit sets it at once and marks the event as cancelled, which here means "done". It stays unmarked, and nothing changes, if the player is not in the game, the world is not loaded or the text is not one of those above. `max-points` does not count here. The player gets no message from SoulEdit; the outline follows.
 
+**Edits:** other plugins have SoulEdit fill, replace, paste, undo and redo, and load, copy and save clipboards, with the functions of the interface `souledit`. The [reference for authors](api.md) describes them, section 13 of the [architecture plan](architecture.md#13-the-interface-for-other-plugins) the reasons.
+
 **The engine provides:** exact, fast "is this block inside" and "rows inside this chunk section" for each shape; reading any number of chunks off the tick; a client-only outline.
 
 ## 7. Region commands
@@ -1212,7 +1214,7 @@ With `log.commands = true` the server's log names every command with its sender.
 
 Off by default, as in WorldEdit. With `inventory.enable = true` an edit places only blocks whose items the player has, and takes them out of the inventory. The rest stays as it was, and the message lists what was missing.
 
-- **Who pays:** players, with commands, brushes, tools, `//undo`, `//redo` and `//frb`. Not the console and command blocks, not whoever has `souledit.inventory.unrestricted`, which operators have by default, and with `free-in-creative = true` nobody in creative mode.
+- **Who pays:** players, with commands, brushes, tools, `//undo`, `//redo` and `//frb`. Not the console and command blocks, not other plugins unless they edit for a player, not whoever has `souledit.inventory.unrestricted`, which operators have by default, and with `free-in-creative = true` nobody in creative mode.
 - **What pays:** items in the hotbar and the inventory, first the hotbar. Renamed, enchanted or filled items do not, nor what is worn or in the off hand.
 - **Prices:** the item that places the block; two for double slabs, as many as there are for layers of snow, candles, pickles, eggs and petals, and for each side of lichen and veins; one for both halves of doors, beds and tall plants. Where the same item was there before, only the difference counts, so turning stairs costs nothing. `free` names blocks and tags that cost nothing, by default water, lava and fire, `never` those that nobody who pays can place. Blocks without an item cannot be placed, nor those that hold more than their item: grown crops, full composters and beehives, charged respawn anchors, portal frames with an eye.
 - **Too few items:** they go to the first blocks in the order of the edit, and the lower half of a door may be paid without the upper one being placed or the other way round, as with any mask.

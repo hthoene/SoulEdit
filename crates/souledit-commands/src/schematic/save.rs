@@ -36,27 +36,27 @@ arguments! {
 }
 
 /// A clipboard on its way into a file.
-struct Save {
-    what: What,
+pub(crate) struct Save {
+    what: Saved,
     all: Arc<Schematics>,
     running: Running,
     stage: Stage,
 }
 
 /// What is saved and where.
-struct What {
-    shelf: Shelf,
-    key: String,
-    held: HeldClipboard,
+pub(crate) struct Saved {
+    pub shelf: Shelf,
+    pub key: String,
+    pub held: HeldClipboard,
     /// For the blocks of a clipboard that stands at an angle.
-    room: Room,
-    format: &'static Format,
-    states: Arc<StateTable>,
-    biomes: Arc<BiomeTable>,
+    pub room: Room,
+    pub format: &'static Format,
+    pub states: Arc<StateTable>,
+    pub biomes: Arc<BiomeTable>,
     /// Whether an old file is replaced.
-    force: bool,
+    pub force: bool,
     /// Files and megabytes of the player.
-    most: (u64, u64),
+    pub most: (u64, u64),
 }
 
 enum Stage {
@@ -133,8 +133,7 @@ pub const COMMAND: Command = Command::with(&["save"], "souledit.schematic.save",
         let shelf = call.shelf();
         let key = with_extension(&shelf.key(&name)?, format);
         let running = call.state.schematics.begin(call.sender)?;
-        let save = Save {
-            what: What {
+        let what = Saved {
                 shelf,
                 key,
                 held,
@@ -144,11 +143,8 @@ pub const COMMAND: Command = Command::with(&["save"], "souledit.schematic.save",
                 biomes: Arc::clone(&context.biomes),
                 force: input.force,
                 most: (limits.get(Limit::Schematics), limits.get(Limit::SchematicMb)),
-            },
-            all: Arc::clone(&call.state.schematics),
-            running,
-            stage: Stage::Begin,
         };
+        let save = Save::new(what, &call.state.schematics, running);
         Ok(Outcome::Work {
             task: Box::new(save),
             after_edits: is_coming,
@@ -158,7 +154,7 @@ pub const COMMAND: Command = Command::with(&["save"], "souledit.schematic.save",
 .text("schematic.save")
 .takes(Input::PARAMS);
 
-impl What {
+impl Saved {
     /// Checks that the file may be written and answers how many bytes it may have.
     fn check(&self, all: &Schematics, to: &Path) -> Result<u64, Message> {
         let wrong = |what: Message| what.tone(Tone::Error);
@@ -205,7 +201,17 @@ impl What {
 }
 
 impl Save {
-    fn go_on(&mut self) -> Result<Option<Vec<Message>>, Message> {
+    pub(crate) fn new(what: Saved, all: &Arc<Schematics>, running: Running) -> Self {
+        Self {
+            what,
+            all: Arc::clone(all),
+            running,
+            stage: Stage::Begin,
+        }
+    }
+
+    /// Goes on for a millisecond or two. At the end the first line says that it is done.
+    pub(crate) fn go_on(&mut self) -> Result<Option<Vec<Message>>, Message> {
         self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Begin => {

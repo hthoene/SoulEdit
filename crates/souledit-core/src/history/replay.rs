@@ -46,6 +46,8 @@ trait Settles: Debug + Send {
         now: Option<Payer>,
         priced: &dyn Fn(&[String]) -> Arc<Prices>,
     ) -> Result<Option<Settlement>, HistoryError>;
+
+    fn payer(&self) -> Option<u128>;
 }
 
 /// How an undo or redo goes about blocks that somebody pays for. What was mined, dropped or paid
@@ -188,6 +190,11 @@ impl Replay {
         self.is_redo
     }
 
+    /// Who has paid for the edit, if somebody has.
+    pub fn payer(&self) -> Option<u128> {
+        self.turn.payer()
+    }
+
     /// Decides how it is paid; without this call nobody pays, whatever the edit has cost. `now` is
     /// how the one who asks for it pays at present, `None` if they do not. `priced` answers the
     /// prices with these blocks for free. Touches files.
@@ -258,6 +265,10 @@ impl<S: Storage> Settles for Turn<S> {
         // Nobody asks twice.
         let _ = shared.careful.set(careful);
         Ok(settlement)
+    }
+
+    fn payer(&self) -> Option<u128> {
+        self.0.contents.paid.as_ref().map(|paid| paid.payer)
     }
 }
 

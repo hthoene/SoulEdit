@@ -13,7 +13,7 @@ use souledit_core::engine::{End, Progress, SessionId, Summary};
 use souledit_core::op::Operation;
 use soulkit::message::Message;
 
-use super::{Keeper, Plugin, Refused};
+use super::{Found, Keeper, Plugin, Refused};
 use crate::edit::why;
 
 /// Edits of a plugin without a history that run side by side.
@@ -30,10 +30,27 @@ const SESSIONS: u128 = 0x736f_756c_6564_8974_c000_0000_0000_0000;
 pub enum Kind {
     /// An edit with the step `set`.
     Set,
+    /// One with the step `paste`.
+    Paste,
+    /// One with the step `blocks`.
+    Blocks,
+    /// Copies a part of a world into a clipboard.
+    Copy,
+    /// Loads a clipboard.
+    Load,
+    /// Saves one.
+    Save,
     /// Takes an edit back.
     Undo,
     /// Repeats one.
     Redo,
+}
+
+impl Kind {
+    /// Whether it is about files and not about a world.
+    const fn is_file(self) -> bool {
+        matches!(self, Self::Load | Self::Save)
+    }
 }
 
 /// What has to be known of an order to find its turn.
@@ -48,6 +65,7 @@ pub struct Order {
     /// Whose history it goes into. For undo and redo that is always the plugin's.
     pub keeper: Keeper,
     /// The chunks it reads or changes; `None` if they are not known before its turn.
+    /// Loading and saving wait for nothing but each other.
     pub touched: Option<Touched>,
 }
 
@@ -114,10 +132,14 @@ pub struct Ended {
     pub changed: u64,
     /// Blocks it has left out because the player may not change them.
     pub left_out: u64,
+    /// Items the player lacked for blocks it has left out.
+    pub unpaid: u64,
     /// Chunks it has left out because they were not there.
     pub not_loaded: u64,
     /// The time from its beginning.
     pub took_ms: u64,
+    /// What it has found.
+    pub found: Box<Found>,
 }
 
 /// How an order ended.
@@ -288,12 +310,12 @@ impl<T, H: Clone> Orders<T, H> {
     }
 
     /// An order is over, also one that never began. Answers what to tell, and hands on with `submit`
-    /// what has waited for it. `problem` says why it could not begin.
+    /// what has waited for it. `problem` says why it could not begin or has brought about nothing.
     pub fn finished(
         &self,
         plugin: &Plugin,
         id: u128,
-        (summary, problem): (&Summary, Option<Message>),
+        (summary, result): (&Summary, Result<Found, Message>),
         now_ms: u64,
         submit: &dyn Fn(SessionId, T),
     ) -> Option<Ended> {
@@ -302,7 +324,7 @@ impl<T, H: Clone> Orders<T, H> {
             let known = all.plugins.get_mut(plugin.id())?;
             let at = known.open.iter().position(|open| open.order.id == id)?;
             let Open { order, .. } = known.open.remove(at);
-            let ended = Ended::new(&order, summary, problem);
+            let ended = Ended::new(&order, summary, result);
             known.ended.push_back((now_ms, ended.clone()));
             known.forget(now_ms);
             ended
@@ -327,6 +349,13 @@ impl<T, H: Clone> Orders<T, H> {
             Stage::Waiting(work) => Some(Cancelled::Waiting(work)),
             _ => None,
         }
+    }
+
+    /// The id of the plugin with this [number](Plugin::uuid), if it has given orders.
+    pub fn plugin(&self, uuid: u128) -> Option<Arc<str>> {
+        let all = self.all();
+        let mut ids = all.plugins.keys();
+        ids.find(|id| Plugin::new(id).uuid() == uuid).cloned()
     }
 
     /// Takes no more orders and hands none on. Answers those that have waited, which
@@ -411,7 +440,9 @@ impl<T, H> Known<T, H> {
     /// The first order that nothing before it holds up, on its way from now on.
     fn next(&mut self, sessions: &mut u64) -> Option<(u128, SessionId, T)> {
         let unkept = self.open.iter().filter(|open| {
-            open.order.keeper == Keeper::Nobody && !matches!(open.stage, Stage::Waiting(_))
+            open.order.keeper == Keeper::Nobody
+                && !open.order.kind.is_file()
+                && !matches!(open.stage, Stage::Waiting(_))
         });
         let is_full = unkept.count() >= SIDE_BY_SIDE;
         let at = (0..self.open.len()).find(|&at| {
@@ -420,7 +451,7 @@ impl<T, H> Known<T, H> {
                 return false;
             };
             matches!(open.stage, Stage::Waiting(_))
-                && !(is_full && open.order.keeper == Keeper::Nobody)
+                && !(is_full && open.order.keeper == Keeper::Nobody && !open.order.kind.is_file())
                 && !before.iter().any(|earlier| earlier.holds_up(&open.order))
         })?;
         let open = self.open.get_mut(at)?;
@@ -458,6 +489,12 @@ impl<T, H> Open<T, H> {
 
     /// Whether a later order has to wait for this one.
     fn holds_up(&self, later: &Order) -> bool {
+        // Files are read and written one after the other. A clipboard that an edit names is there
+        // already.
+        let files = [self.order.kind, later.kind].map(Kind::is_file);
+        if files.contains(&true) {
+            return files == [true, true];
+        }
         let has_arrived = matches!(self.stage, Stage::Gone(_));
         match (self.order.keeper, later.keeper) {
             // One history, one edit at a time.
@@ -478,7 +515,11 @@ impl<T, H> Open<T, H> {
 }
 
 impl Ended {
-    fn new(order: &Order, summary: &Summary, problem: Option<Message>) -> Self {
+    fn new(order: &Order, summary: &Summary, result: Result<Found, Message>) -> Self {
+        let (problem, found) = match result {
+            Ok(found) => (None, found),
+            Err(problem) => (Some(problem), Found::default()),
+        };
         let end = match (problem, &summary.end) {
             (Some(problem), _) => Ending::Failed(problem),
             (None, End::Done) => Ending::Done,
@@ -494,8 +535,10 @@ impl Ended {
             end,
             changed: summary.changed,
             left_out: summary.left_out,
+            unpaid: summary.unpaid.iter().map(|missing| missing.count).sum(),
             not_loaded: summary.not_loaded,
             took_ms: summary.took_ns / 1_000_000,
+            found: Box::new(found),
         }
     }
 }

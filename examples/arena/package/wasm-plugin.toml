@@ -1,0 +1,6 @@
+# The manifest of the WASM build. `scripts/package.sh` fills in the version.
+id = "arena"
+name = "Arena"
+version = "@version@"
+description = "Fills and resets an arena with SoulEdit. The example for authors."
+website = "https://github.com/hthoene/SoulEdit"

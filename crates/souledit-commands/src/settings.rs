@@ -5,7 +5,7 @@ use souledit_core::snapshot::Zone;
 use soulkit::command::preset::Presets;
 use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Text, Value, Whole};
 use soulkit::message::Message;
-use soulkit::settings;
+use soulkit::{api_settings, settings};
 
 use crate::SoulEdit;
 use crate::colors::Colors;
@@ -64,6 +64,7 @@ settings! {
         protection: Protection,
         inventory: Inventory,
         engine: Engine,
+        api: Api,
         clipboard: Clipboard,
         schematics: Schematics,
         snapshots: Snapshots,
@@ -81,6 +82,18 @@ settings! {
         defaults: Presets<SoulEdit>,
         ores: OreTable,
         limits: LimitGroups,
+    }
+}
+
+api_settings! {
+    /// What other plugins may do with this one.
+    pub struct Api {
+        /// The most blocks that an edit of another plugin may change; then it stops. -1 means no limit.
+        /// If the edit is for a player, the limits of that player hold instead.
+        max_changed_blocks: i64 = -1 => Whole(-1, i64::MAX),
+        /// After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that
+        /// plugin is switched off.
+        clipboard_minutes: u32 = 10 => Whole(0, 10_080),
     }
 }
 
@@ -606,8 +619,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Ninety-eight settings, 54 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 184);
+        // 104 settings, 54 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 190);
     }
 
     #[test]

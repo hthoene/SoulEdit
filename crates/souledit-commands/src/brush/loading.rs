@@ -88,10 +88,16 @@ impl Loading {
             ),
             Wanted::Heights(tile) => Stage::Relief(ReliefReading::tile(tile)),
             Wanted::Schematics(name) => {
+                let context = call.context()?;
                 let files = Files {
                     paths: Vec::new().into_iter(),
                     // Brushes set blocks only.
-                    context: order(call, call.context()?, call.state.room_for_copies(), 0),
+                    context: order(
+                        call.into(),
+                        (&context.states, &context.biomes),
+                        call.state.room_for_copies(),
+                        0,
+                    ),
                     now: None,
                     done: Vec::new(),
                     left: call.limits().get(Limit::Clipboard),
@@ -222,7 +228,7 @@ impl Files {
         let name = path.file_name().unwrap_or_default();
         let name = name.to_string_lossy().into_owned();
         let file = File::open(&path).map_err(|error| failed(&error))?;
-        let loading = format::Loading::new((self.context)(file, self.left));
+        let loading = format::Loading::new((self.context)(Box::new(file), self.left));
         let loading = loading.map_err(|error| about(&name, &error))?;
         self.now = Some((name, Box::new(loading)));
         Ok(false)

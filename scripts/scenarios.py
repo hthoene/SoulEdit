@@ -15,7 +15,7 @@ from functools import partial
 from threading import Thread
 
 import old_files
-from project import ROOT
+from project import ID, ROOT
 
 NAME = tomllib.loads((ROOT / "package/plugin.toml").read_text())["name"]
 
@@ -732,7 +732,7 @@ def placeholders(server, tester):
     def reads(names, expected):
         assert re.fullmatch(expected, found := asked(names)), f"{names}: {found!r}, not {expected!r}"
 
-    server.say("forceload add 512 512 767 767")
+    server.ask("forceload add 512 512 767 767", "force|marked")
     player.slowly("//pos1 512,-60,512", "//pos2 521,-56,519")
     reads("selection_size selection_volume edit_progress edits_waiting limit_changes colour", r"10x5x8\|400\|\|0\|-1\|%souledit_colour%")
     # What the player types and what a placeholder answers stay as they are.
@@ -1194,7 +1194,7 @@ def snapshots(server, _):
     ours = plugin / "backups" if server.wasm else backups
     chest, sign, wall = (513, -58, 513), (514, -58, 513), (520, -55, 520)
     pig = "type=pig,name=Berta"
-    server.ask("forceload add 512 512 543 543", "force loaded")
+    server.ask("forceload add 512 512 543 543", "force|marked")
     for line in ("//world overworld", "//pos1 512,-60,512", "//pos2 543,-50,543"):
         server.say(line)
     run(server, "//set stone")
@@ -1278,10 +1278,49 @@ def litematica(server, _):
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
 
 
+def switched_off(server, _):
+    """The plugin is switched off in the middle of an edit and of a save: what was changed can be
+    undone afterwards, and no half file is left."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    server.ask("forceload add 512 512 639 639", "force|marked")
+    area = ("//world overworld", "//pos1 512,70,512", "//pos2 639,197,639")
+
+    def off_and_on():
+        server.ask(f"soulshale plugins disable {ID}", "is disabled", 30)
+        server.ask(f"soulshale plugins enable {ID}", "is enabled", 30)
+        for line in area:
+            server.say(line)
+
+    def left():
+        return server.ask("//count !air", "Matching blocks", 60)
+
+    for line in area:
+        server.say(line)
+    start = len(server.lines)
+    server.say("//set 50%stone,50%dirt")
+    until = time.monotonic() + 30
+    while server.is_block((512, 70, 512), "air"):
+        assert time.monotonic() < until, "the edit does not begin"
+    off_and_on()
+    late = [line for line in server.lines[start:] if "did not end in time" in line]
+    assert not late, late
+    run(server, "//undo")
+    assert "blocks: 0 of" in (answer := left()), answer
+
+    run(server, "//set 50%stone,50%dirt")
+    server.ask("//copy", "clipboard", 60)
+    server.say("//schem save half")
+    off_and_on()
+    assert not (parts := [*folder.glob("*.part")]), parts
+    run(server, "//undo")
+    assert "blocks: 0 of" in (answer := left()), answer
+
+
 def rollback(server, tester):
     """Two players change the same blocks in turn. After a restart a click tells who it was, and what
     one of them has done is taken back, but nothing of the other one and nothing done by hand."""
-    server.ask("forceload add 560 560 575 575", "force loaded")
+    since = len(server.lines)
+    server.ask("forceload add 560 560 575 575", "force|marked")
     anna, ben = (server.join(tester, name=name) for name in ("Anna", "Ben"))
     for player, area, block, there in (
         (anna, ("560,-60,560", "575,-57,575"), "stone", (560, -57, 575)),
@@ -1294,7 +1333,7 @@ def rollback(server, tester):
     server.ask("setblock 574 -57 574 chest", "Changed the block")
     for player in (anna, ben):
         player.leave()
-    if broken := [l for l in server.lines if re.search(r"ERROR|panicked|crashed", l)]:
+    if broken := [l for l in server.lines[since:] if re.search(r"ERROR|panicked|crashed", l)]:
         raise AssertionError(broken[0])
     server.stop()
     server.start()
@@ -1460,6 +1499,8 @@ CHECKS = [
     ("paying for blocks from the inventory", inventory),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
+    # The last one, because what the console has chosen before is gone afterwards.
+    ("switching the plugin off in the middle of an edit and a save", switched_off),
 ]
 
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is

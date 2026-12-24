@@ -9,6 +9,7 @@
 - [Finer colours for colour patterns](#finer-colours-for-colour-patterns)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
 - [Building with items from the inventory](#building-with-items-from-the-inventory)
+- [Other plugins that edit](#other-plugins-that-edit)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
 - [Switching things off, keeping an eye on it](#switching-things-off-keeping-an-eye-on-it)
@@ -204,6 +205,18 @@ enable = true
 - **`free` and `never`** list blocks that cost nothing and blocks that nobody who pays can place, such as `never = ["spawner", "#beds"]`. Water, lava and fire are free.
 - **Contents of chests, texts of signs and entities are not pasted** by those who pay.
 - **Nobody loses items** when they leave or the server stops in the middle of an edit: they get the rest when they are back, within `session.keep-days`. Only a crash can cost the items of the edits that were running.
+
+## Other plugins that edit
+
+Plugins can have SoulEdit edit, for themselves or for a player. `[api]` in `config.toml` says what they may:
+
+- **Switching it off:** `api.enabled = false` for all, `api.denied-plugins = ["some-plugin"]` for some.
+- **Limits:** `api.max-changed-blocks` holds for each edit a plugin makes for itself, `api.max-open-orders` for how many it may have at a time. If the edit is for a player, that player's limits and protected areas hold, and they [pay with items](#building-with-items-from-the-inventory) where that is on, unless the plugin asks to leave protection or payment aside.
+- **Clipboards and files:** plugins load, copy and save schematics, in the folder for schematics of SoulEdit and, both being native, in their own (`plugins/<plugin>`), nowhere else. Their clipboards count within `clipboard.memory-mb` and go after `api.clipboard-minutes` without use.
+- **Who does what:** `api.log-changes = true` writes each order into the server's log. `/souledit status` lists the edits of plugins under the plugin's id.
+- **Plugins in the WASM build** need `/wasm grant <plugin> plugins.call.souledit` first.
+
+The [reference for authors](api.md) lists all functions.
 
 ## Placeholders
 
