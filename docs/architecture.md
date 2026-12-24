@@ -707,7 +707,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | **W4** Rest of the brush settings | bindings of brushes | `commands/brush` (settings), `souledit/input` | - | - |
 | **W3** Rollback, `/tool inspect` | history | `core/history`, `commands/history`, `commands/tool/inspect.rs` | - | 14.4 |
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
-| **W8** Rest of patterns and masks | lists of names | `core/pattern/named`, `core/mask/named` | finer block colours | - |
 | **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
 | **W5** Paying from the inventory | stage 5 of the engine | `core/engine/paying.rs`, `souledit/purse.rs` | - | 14.5 |
 | **W10** `//image` | Block operation | `core/op/image.rs`, `commands/generation/image.rs` | finer block colours | - |

@@ -256,13 +256,14 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
 | `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
 | `#simplex`, `#perlin`, `#voronoi`, `#rmf` | `[scale=10][p…]` | Picks from the list by a smooth noise; neighbours tend to get the same block, and each choice gets its share of the blocks. Larger scale, larger patches. `patterns.fixed-noise = false` gives each edit patches of its own. | common |
-| `#relative` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. Holds for `=`, `#linear`, `#linear2d`, `#linear3d`, `#clipboard` and noise. | rare |
+| `#relative`, `#~` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. Holds for `=`, `#linear`, `#linear2d`, `#linear3d`, `#clipboard` and noise. | rare |
 | `#!x`, `#!y`, `#!z` | `[p]` | Hides one coordinate from `p`: the same result along that axis. `#!y[…]` gives columns. | rare |
 | `#buffer`, `#buffer2d` | `[p]` | Per tool binding, changes each position (each column) at most once until the tool is bound again or gets another `#buffer` with `/material`. A position that the mask of the brush kept out counts as changed. In commands the same as `p`. | rare |
 | `#color` | `[r][g][b]` or `[#hex]` | The full, opaque block whose colour is nearest. | rare |
 | `#lighten`, `#darken` | `[randomize=true][max-complexity=100]` | Swaps the existing block for a slightly lighter (darker) one of similar colour: one of the three nearest at random, or always the nearest. | rare |
-| `#saturate`, `#averagecolor` | `[r][g][b]` or `[#hex]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. | rare |
+| `#saturate`, `#averagecolor` | `[r][g][b][a=255]` or `[#hex][a=255]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. `a`, 0 to 255, is how strongly the colour counts: with 128 the block goes half as far, with 0 it stays. | rare |
 | `#desaturate` | `[percent]` | Swaps the existing block for one with so much less colour. | rare |
+| `#anglecolor` | `[distance=1]` | Swaps the ground for darker blocks of similar colour the steeper its surface is there, as if the light came from straight above. The slope is that of the steepest of the eight directions, measured over so many blocks, 1 to 16. All blocks below a surface follow it, as with the mask `/` (4.2). Level ground stays, as does what is no ground. | rare |
 
 An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20).
 
@@ -341,6 +342,8 @@ group   = "[" , mask , "]" ;
 | `#simplex[scale=10][min=0][max=100]` | Noise value in the range: connected patches instead of single blocks. | common |
 | `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range, 0 to 15: the higher of the two, that from the sky (whatever the time of day), or that from blocks. The server computes light a moment after an edit; until then the old levels count. Blocks of a clipboard have none. | rare |
 | `#haslight`, `#nolight` | Light level above 0, or 0. | rare |
+| `#brightness[min][max]` | The light the block itself gives, 0 to 15, whatever the light around it. | rare |
+| `#surfaceangle[min][max][depth=1]` | The top `depth` blocks of the ground, 1 to 128, where its surface is this steep in degrees: with 1 the same as `/[min d][max d][-o]` (4.2). | rare |
 | `#id`, `#data`, `#iddata` | Same kind, same state values, or both, as the clicked block (tools and brushes). | common |
 | `{[min][max]` | Distance from the clicked block or the placement position. | rare |
 | `#xaxis`, `#yaxis`, `#zaxis` | The line along x, y or z through the clicked block or the placement position. | rare |
@@ -1296,6 +1299,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 **Where the public documentation contradicts itself or says nothing,** we chose:
 
 - `#lighten` and `#darken`: how far is not documented; we take the nearest colour that is lighter or darker at all, about a twentieth of the way from black to white.
+- `#anglecolor`: how dark a slope gets is not documented. We take the light that falls on it from straight above, so 45 degrees make a block about an eighth darker; very gentle slopes stay. A distance above 16 is refused, because all columns within it have to be kept as they were before the edit.
+- `#averagecolor` with a fourth value: how much it does is not documented. With 255 the block goes halfway, as without it.
 - `/[min][max]`: the distance over which degrees are measured is not documented; we take two blocks, as for the difference in height.
 - Two forms of a command: WorldEdit's current one. So `//sphere … -r` instead of the word for "raised", `-p <page>` for pages, `//regen [seed] -b` instead of a biome as first argument, `/brush splatter` with `decay`.
 - `//chunk`: WorldEdit documents sections of 256 blocks, FAWE no height at all. We follow WorldEdit, with a setting for the full height.
@@ -1375,16 +1380,6 @@ Players with the mod WorldEdit CUI see their selection drawn by it, in all shape
 | `/souledit report` · `souledit.report` | writes versions, format, settings that differ from the default, running edits and the last errors into `reports/`, without names of players, addresses or paths. It is not sent anywhere |
 | `log.file` | a file for the lines of `log.commands`, besides the server's log |
 | `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
-
-**W8 The rest of the patterns and masks**
-
-| Entry | Meaning |
-|---|---|
-| `#anglecolor[distance=1]` | the existing block darkened by the slope of the ground there, measured over so many blocks; level ground stays |
-| `#saturate`, `#averagecolor` with a fourth `[a]` | how strongly the colour counts, 0 to 255 |
-| `#~[p]` | short for `#relative[p]`; stands only in an example of the documentation |
-| mask `#brightness[min][max]` | the light the block itself gives, 0 to 15 |
-| mask `#surfaceangle[min][max][depth=1]` | as `/[min d][max d]`, for the top `depth` blocks of the ground |
 
 **W9 `//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
 

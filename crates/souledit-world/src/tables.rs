@@ -119,11 +119,12 @@ fn states() -> Result<StateTableBuilder> {
             if is_full_cube(state)? {
                 facts.push(Fact::FullCube);
             }
-            let color = raw::data::block_state_info(state)?.map_color;
+            let info = raw::data::block_state_info(state)?;
             Ok(StateInfo {
                 text: raw::blocks::state_text(state)?,
                 facts,
-                map_color: u8::try_from(color).unwrap_or(0),
+                map_color: u8::try_from(info.map_color).unwrap_or(0),
+                light: u8::try_from(info.light_emission).unwrap_or(0),
             })
         });
         let states = states.collect::<Result<Vec<_>>>()?;

@@ -142,6 +142,7 @@ pub fn states_of(version: DataVersion) -> StateTable {
         let mut states = block_states(name, facts, properties);
         for state in &mut states {
             state.map_color = map_color(name);
+            state.light = light(name);
         }
         let id = StateId::new(first).expect("few states");
         first += u32::try_from(states.len()).expect("few states");
@@ -168,6 +169,15 @@ pub fn states_of(version: DataVersion) -> StateTable {
         builder.add_tag(tag, blocks).expect("known blocks");
     }
     builder.finish().expect("some blocks")
+}
+
+/// How much light a block gives.
+fn light(name: &str) -> u8 {
+    match name.trim_start_matches("minecraft:") {
+        "fire" | "lava" => 15,
+        "soul_fire" => 10,
+        _ => 0,
+    }
 }
 
 /// The colour on maps of the full blocks among them.

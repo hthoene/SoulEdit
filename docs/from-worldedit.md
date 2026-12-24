@@ -153,7 +153,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//inspect`, `//frb`: who has changed what with SoulEdit, and taking it back | planned. Changes by hand are the job of a logging plugin |
 | Editing with blocks from the inventory | planned |
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
-| Transforms, `/visualize`, `//caves`, `//image`, `#fullcopy`, `#anglecolor`, `#brightness`, `#surfaceangle`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
+| Transforms, `/visualize`, `//caves`, `//image`, `#fullcopy`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
 | `/schem share`, `/download`, loading from web addresses | open: players could make the server fetch any address |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |
