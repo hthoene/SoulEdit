@@ -26,7 +26,7 @@ This document says **what** SoulEdit does, not how. Command names, arguments and
 18. General and session
 19. What the engine has to provide
 20. Differences from the originals
-21. Later, with reasons
+21. After the first version
 22. Decisions on the scope
 23. Permissions and limits at a glance
 
@@ -994,11 +994,11 @@ All biomes of the server, those of data packs included.
 
 > **`/chunkinfo`** · `souledit.chunk.info` · rare · player · no undo
 
-Chunk coordinates, region file, load state, block entities, entities, and time players spent in it.
+Chunk coordinates, region file without its ending (`r.0.-1`), load state, block entities, entities, and time players spent in it.
 
 > **`/listchunks [-p <page>]`** · `souledit.chunk.list` · rare · any · no undo
 
-The chunks the selection touches, each with its region file; at most 1,048,576.
+The chunks the selection touches, each with its region file as in `/chunkinfo`; at most 1,048,576.
 
 > **`/delchunks [-o <time>]`** · `souledit.chunk.delete` · rare · world · not undoable, but see `/restorechunks`
 
@@ -1222,6 +1222,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`pos1` needs a block that can be read at once** (3.2): in a loaded chunk that the player's surroundings reach. The originals load the chunk. | Tick time: loading a chunk for one word of a command would hold up the server. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
+| **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.vwr`. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: `//undo` does not bring the chunks back, only `/restorechunks`, for some days and only where nobody has been since. |
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
@@ -1266,35 +1267,175 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/brush rock`, `shatter` and the hills of `height`: only what they are for is documented, their exact form is our own.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
 
-## 21. Later, with reasons
+## 21. After the first version
 
-Not in the first version. Everything here can come later, except for switches of other programs' inner workings; section 7.3 of the [architecture plan](architecture.md) shows where each entry fits in.
+Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](https://worldedit.enginehub.org/en/latest/commands/), [permissions](https://worldedit.enginehub.org/en/latest/permissions/), [configuration](https://worldedit.enginehub.org/en/latest/config/) and the usage pages) and of FastAsyncWorldEdit ([command overview](https://intellectualsites.gitbook.io/fastasyncworldedit/features/main-commands-and-permissions), [brushes](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/brushes), [masks](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/masks), [patterns](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/patterns), [transforms](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/transforms)): commands, aliases, arguments, flags, patterns, masks, brushes, settings and permissions. **What is not named here is there**, or differs as section 20 says.
 
-| Later | Why not in the first version |
+The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
+
+### 21.1 To be built
+
+**W1 Several clipboards, and the rest of the clipboard and schematic commands**
+
+> **`/schem loadall <file|folder> [-r]`** · `souledit.schematic.load` · rare · any · no undo
+
+Makes all schematics of the folder, without its subfolders, the clipboard of the player; `-r` turns each paste by a random quarter turn. At most `max-clipboards` (a new limit, 100). Each `//paste` and each click of `/brush clipboard` then takes one of them at random and says which. `//rotate` and `//flip` turn all of them. What needs one certain clipboard (`#clipboard` as pattern, mask or image, `//deform -l`, `/schem save`, `//size -c`, `//distr -c`) takes the first in the order of their names and says so. `//copy`, `//cut` and `/schem load` replace them all.
+
+> **`/schem unload [name]`** · `souledit.clipboard.clear` · rare · any · no undo
+
+Takes one of them out. Without a name it lists them, and a click takes one out; a single clipboard is cleared. **`/schem clear`** is the same as `/clearclipboard`. **`/schem show`** is another name of `/schem list`: the documentation describes both alike.
+
+> **`//place [-a] [-o] [-s]`** · `souledit.clipboard.place` · rare · world · undo
+
+As `//paste`, but as the blocks were copied, without what `//rotate` and `//flip` have done.
+
+> **`//lazycopy [-e] [-b] [-m <mask>]`**, **`//lazycut [-e] [-b] [-m <mask>]`** · `souledit.clipboard.copy`, `souledit.clipboard.cut` · rare · world · no undo, undo
+
+As `//copy` and `//cut`, except that `-e` leaves the entities **out**. In FAWE they read the blocks only when they are pasted, which saves time there. Here the copy is taken at once, so a later change of the world does not change it.
+
+- **`/schem list`** also takes `mine` (files the player has saved) and `global` (all), and `-f <format>`.
+- **`/schem delete *`** deletes all files the player has saved, after `//confirm` with their number (`confirm.delete-schematics`, on).
+
+**W2 Any angle**
+
+- **`//rotate <y> [x] [z]`** takes any number of degrees. WorldEdit allows them but advises against it, since it leaves gaps. Here every block of the turned box takes the block that lies nearest to it, so there are none; edges get steps and thin walls uneven. Blocks face the nearest quarter turn, signs, banners and heads the nearest sixteenth. Entities turn exactly.
+- **`//revolve <count>`** takes any count up to 360. Copies at quarter turns are exact, the others as above.
+
+**W3 Who has changed what, and taking it back**
+
+> **`/tool inspect`**, **`//inspect`** · `souledit.tool.inspect` · rare · player · no undo
+
+Right click tells what SoulEdit has changed at that block, left click the same for the free place at the clicked side: newest first, up to ten a page, each with age, player, the block before and after, and the command. A click on a line fills in the `//frb` for that player and time.
+
+> **`//frb [history] <player|*> <radius> <time>`** · `souledit.history.rollback` · rare · any · undo
+
+Takes back what a player, or anybody with `*`, has changed with SoulEdit within the cube of `/removenear` around the placement position in the last `time` (`3d4h`; `s`, `m`, `h`, `d`, `w`, `y`). Only blocks that still are as those edits have left them; what somebody has changed since stays, and the message gives the number. Edits that were undone do not count. Entities stay as they are. It is an edit of whoever types it: protection and `max-radius` count, and `//undo` takes it back. It reaches as far as the histories do (`max-history-days`, `max-history-mb`); nothing of `//fast` and `/clearhistory` is there. **`//frb #import`** reads the list of all edits anew from the files.
+
+What players change by hand is the job of a logging plugin.
+
+**W4 The rest of the brush settings**
+
+- **`-h`** with `/mask`, `/smask`, `/material`, `/size`, `/range`, `/tracemask`, `/target`, `/targetoffset`, `/scroll`, `/primary`, `/secondary` and `/brush none`, later also `/transform`: means the item in the off hand. A brush bound there works with the clicks of the off hand while the main hand holds nothing that has a click of its own.
+- **`/scroll clipboard <file|folder>`**: turning the mouse wheel changes which of these schematics `/brush clipboard` and `/brush copypaste` paste, the name stands above the hotbar.
+- **`/targetoffset [blocks]`** · `souledit.brush.options.targetoffset`: moves the target up by so many blocks, with a negative number down. Without argument 0. FAWE's documentation only has the name; that it means the height is our reading.
+- **`/savebrush <name> -g`** · `souledit.brush.preset.global`: saves for everybody. `/loadbrush` takes the player's own first. `/deletebrush <name> -g`.
+- **`//listbrush [mine|global|part] [-d] [-n] [-p <page>]`**: `-d` oldest first, `-n` newest first.
+- **`/brush smooth … -n`**: takes only blocks of natural ground into account, `brush.natural-blocks`.
+- **`/brush splatter <pattern> <radius> <seeds> <recursion> [solid=true]`**: with four or more arguments the form of FAWE. `seeds` blots, each grown `recursion` steps along the surface; `solid` gives each blot one choice of the pattern. Three arguments stay WorldEdit's `decay`.
+
+**W5 Paying blocks from the inventory**
+
+`[inventory]`, off by default as in WorldEdit (`useInventory`). With `use = true` an edit places only blocks whose items the player has and takes them out of the inventory; the rest stays as it was, and the message lists what was missing. `free-in-creative` (off) spares players in creative mode, `souledit.inventory.unrestricted` those who have it.
+
+- **Prices:** the item that places the block; two for double slabs, as many as there are for layers of snow, candles, pickles, eggs and petals; one for both halves of doors, beds and tall plants. `free` names blocks that cost nothing, by default water, lava and fire, `never` those nobody may place this way. Blocks without an item cannot be placed.
+- **Nothing is doubled:** contents of chests and other data of pasted blocks are left out, and so are entities. `//undo` gives back the items of a block only if it still stands there, and puts back what was there for nothing.
+- **What an edit removes** gives nothing by default; `give-back = true` puts its items into the inventory as far as they fit. The documentation of the original does not say what it does.
+
+**W6 Outlines through the client mod**
+
+Players with the mod WorldEdit CUI see their selection drawn by it, in all shapes, without `//drawsel`. `outline.client-mod = true` (default). `/souledit cui` exists because the mod may type it, and only repeats the greeting.
+
+**W7 Small things for the game and the console**
+
+| Entry | What it does |
 |---|---|
-| `/searchitem` by translated names | The server only knows the ids; the names are in each player's client. |
-| Scripts (`/cs`, `/.s`) | Run JavaScript inside the server; a language, an interface and a security question of their own. Data pack functions and Soulshale plugins do this job. |
-| `/schem share`, `/download`, `/asset`, loading from web addresses, `//image` | Need an outside service or let players make the server fetch any address. |
-| Creating worlds from images (`/cfi`) | A separate program in itself; not finished elsewhere either. |
-| Transforms (`//gtransform`, `/transform`) | Shift, turn or scale every edit while it runs. That breaks the fixed reach of operations and thus the speed of all others. `//rotate`, `//flip`, `//deform` and `#offset` cover the common cases. |
-| `//setblocklight`, `//setskylight`, `//removelight`, `//fixlighting`, `//getlighting` | The server computes light itself after every write; wrong values would not last. `/tool info` shows light. |
-| `//reorder`, `//watchdog`, `/worldedit trace`, `threads`, `cui`, `report`, `/fawe debugpaste`, `heightmapinterface` | Switches and diagnostics for the inner workings of other programs. `/souledit status` shows ours. |
-| `//timeout` | Replaced by the fixed step limit of expressions (section 20). |
-| `//lazycopy`, `//lazycut`, `//place` | Speed variants; `//copy` and `//paste` are meant to be fast enough. A lazy copy also changes when the world does. |
-| `/schem loadall`, `unload`, `show`, `clear` | Several clipboards at once: complicated for little use. `populateschematic` picks from a folder, `/clearclipboard` clears. |
-| `//caves` | The result hardly fits the surrounding terrain; caves belong to the generator. |
-| `//inspect`, `//frb` (rollback by player, place and time) | The job of a logging plugin, which also sees changes made by hand. SoulEdit reports its edits to such plugins (19.4). |
-| `item` as the action of `paint` and `apply` (bone meal and the like) | Needs a function of Soulshale that uses an item at a position and tells which blocks would change; otherwise neither limits, protection nor undo cover them. |
-| `/visualize` | The outline of the brush can come later as an option of `//drawsel`. |
-| Paying blocks from the inventory (survival mode) | Turns every edit into a trade with the inventory and rules out bulk writes. |
-| `//registry`, `//nbtinfo`, `//tips`, `/transforms`, `/targetoffset` | Covered by suggestions, `/tool info`, `//help` and `/target`, or part of something named above. |
-| `/we tz` | Only needed for dates of snapshots (open question 1). |
-| Angles other than multiples of 90 for `//rotate`, `//revolve` with other counts than 1 and 3 | Blocks have no such directions, so the result has gaps; WorldEdit itself advises against it. |
-| Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | `#fullcopy` picks from several clipboards, which there are not (see `/schem loadall`). `#anglecolor` and `#angledata` shade by the slope: `#mask` with `/[min][max]` and `#darken` does that. `#angledata` sets data values the game no longer has. For the masks `#light` and `/[min][max]` cover the common cases. |
-| Joining whole objects with `spline`; images for brushes from web addresses | Rare; `sweep` puts a clipboard along a curve. Players could make the server fetch any address. |
-| `/scroll clipboard`, `/scroll visual`, `/savebrush -g`, `-h` of the brush settings for the off hand | Need several clipboards, the preview, or shared presets first. |
-| `/schem delete *` | Deletes every file at once, without a way back. |
-| Numbers for blocks (`1`, `35:14`) in patterns and masks | Gone from the game since 1.13. The error names the block meant, if the table for old schematics exists. |
+| `//nbtinfo` · `souledit.tool.info` with `souledit.nbt` | the data of the target block, coloured, a click copies it |
+| `//getlighting` · `souledit.tool.info` | the light at the player and at the target block, from the sky and from blocks |
+| `//registry <registry> [text] [-p <page>]` · `souledit.registry` | the ids of a registry of the server (`block`, `item`, `biome`, `entity_type`, `block_tag` …) that contain all words; a click copies |
+| `/souledit report` · `souledit.report` | writes versions, format, settings that differ from the default, running edits and the last errors into `reports/`, without names of players, addresses or paths. It is not sent anywhere |
+| `log.file` | a file for the lines of `log.commands`, besides the server's log |
+| `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
+
+**W8 The rest of the patterns and masks**
+
+| Entry | Meaning |
+|---|---|
+| `#anglecolor[distance=1]` | the existing block darkened by the slope of the ground there, measured over so many blocks; level ground stays |
+| `#saturate`, `#averagecolor` with a fourth `[a]` | how strongly the colour counts, 0 to 255 |
+| `#~[p]` | short for `#relative[p]`; stands only in an example of the documentation |
+| mask `#brightness[min][max]` | the light the block itself gives, 0 to 15 |
+| mask `#surfaceangle[min][max][depth=1]` | as `/[min d][max d]`, for the top `depth` blocks of the ground |
+
+**W9 `//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
+
+Digs caves into the selection. Per chunk up to `frequency` starts, in one of `rarity` chunks; each is a winding tunnel of `size`, or with a chance of `system rarity` percent `systems` rooms with several tunnels, or `pocket rarity` percent a group of `pocket min` to `pocket max` short ones. Tunnels end at the selection. Blocks next to water or lava stay, bedrock too. The defaults are settings. The numbers are those of the documentation, the shapes our own.
+
+**W10 `//image <image> [randomize=true] [complexity=100] [width,height]`** · `souledit.generation.image` · rare · world · undo
+
+Lays an image from the folder of the brush images flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north, in the blocks of the colour patterns. `randomize` and `complexity` as with `#lighten`; `width,height` scales it. See-through pixels leave the block. Images from the web belong to 21.3.
+
+**W11 Transforms**
+
+> **`//gtransform [transform]`** · `souledit.global-transform` · rare · any · no undo
+>
+> **`/transform [transform]`** · `souledit.brush.options.transform` · rare · player · no undo
+>
+> **`/transforms [name|search] [-p <page>]`** · `souledit.help` · rare · any · no undo
+
+A transform changes where and how the blocks of an edit are placed: for all edits of the session, or for the held brush, whose own goes first. Without argument: removes it.
+
+| Form | Meaning |
+|---|---|
+| `#offset[dx][dy][dz]` | shifted, at most 128 blocks |
+| `#spread[dx][dy][dz]` | each block shifted at random within these distances |
+| `#rotate[x][y][z]` | turned around the clicked block or the placement position, in degrees (as W2) |
+| `#scale[x][y][z]` | larger or smaller from there, 0.1 to 16; a block becomes several |
+| `#pattern[p]` | always this pattern |
+| `#linear[t1,t2,…]`, `#linear3d[…]` | in turn, as the patterns of these names |
+| `t1,t2`, `30%t1,70%t2` | one of them at random for each block |
+| `t1&t2` | first the one, then the other |
+
+Each takes a further transform as its last argument, which comes after it. The mask and the pattern of the command look at the place the block comes from; `//gmask`, `/mask`, protection, limits and history at the place where it lands. Undo, redo, copies, entities and commands that only read are not transformed.
+
+**W12 Preview of a brush: `/visualize [0-2]`** (`/vis`) · `souledit.brush.visualize` · rare · player · no undo
+
+0 off, 1 shows a block at the target, 2 shows in glass which blocks the next click would change. Only this player sees it. Without argument: the next one, as does `/scroll visual`. FAWE documents it, though as not working at present.
+
+**W13 Joining shapes with `/brush spline`**
+
+FAWE's documentation describes `spline` differently from ours: each click takes the connected blocks around it as an outline, a second click on the last one joins all outlines with a smooth hull. The outlines have to be simple lines or loops. That becomes `/brush spline` with `-o`; without it points stay points as today, because builders use that far more often **[A]**.
+
+**W14 `#fullcopy[schematic|folder|#copy][rotate=false][flip=false]`**
+
+A pattern that puts the whole clipboard, or a schematic, or a random one of a folder, at each block that changes; `rotate` and `flip` turn each at random. Air is left out. At most 128 blocks a side. Where two overlap, the later one in the order x, z, y wins.
+
+**With plans of their own:** restoring from backups (`/restore`, `/snapshot`, and `/souledit tz <zone>` for their dates), `.litematic`, finer colours for the colour patterns, the interface for other plugins.
+
+### 21.2 Waits for Soulshale
+
+Built already, and part of the version for the next beta of the server: `//wea`, `//wer`, `/delchunks`, `/restorechunks` and schematics of older versions of the game from 1.13 on. The rest:
+
+| Entry | What is missing |
+|---|---|
+| `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
+| `//update`, `//perf neighbors on`, `side-effects.neighbors` | running updates for blocks that are there already (19.5) |
+| `.schematic` files | upgrading whole chunks from before 1.13 (19.5) |
+| action `item` of `/brush paint` and `/brush apply` | which blocks an item would change at a place, without changing them. Otherwise neither limits, protection nor undo cover them |
+| mask `#opacity[min][max]` | how much light a block state takes, 0 to 15; the server tells its own light, map colour and the like, but not this |
+| `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
+| `souledit.preset.builder` (`fawe.permpack.basic`) | a permission that brings others with it |
+
+### 21.3 Open: needs a decision
+
+| Entry | Question |
+|---|---|
+| Loading schematics and images from web addresses (`/schem load <url>`, `loadall`, `populateschematic`, `#fullcopy`, `//image`, `stencil`, `heightmap`, `height`, `flatten`, `cliff`) | *Recommendation: yes, native only, off until the operator names the allowed hosts (`web.allowed-hosts = []`).* Without that list players could make the server fetch any address, also inside its own network |
+| `/schem share`, `/download`, `/asset` | They send a build to an outside service: WorldEdit's own, or a web interface of the operator. *Recommendation: only to an address the operator sets, none by default. WorldEdit's service is there for WorldEdit.* |
+| Scripts (`/cs`, `/.s`) | The scripts there are call classes of Java and WorldEdit by name, so none would run here even with JavaScript built in. *Recommendation: leave out for good; the interface for other plugins and functions of data packs do the job.* |
+
+### 21.4 Left out for good
+
+| Entry | Why it makes no sense here |
+|---|---|
+| `//setblocklight`, `//setskylight`, `//removelight` | The server computes light from the blocks, so other values vanish with the next change nearby. The block `light` gives light without being seen: `//replace air light[level=12]` |
+| `//reorder`, `//watchdog`, `/we trace`, `/we threads`, `/fawe debugpaste`, `/heightmapinterface` | Switches and diagnostics for the inner workings of these programs. `/souledit status` and `/souledit report` show ours |
+| `//timeout` | Expressions end after a number of steps (section 20) |
+| `/cfi` | FAWE's own documentation says that it does not work at present. `//image`, `/brush heightmap` and `/brush stencil` cover parts of it |
+| `#angledata`, `/brush recursive -d`, `-f` of `//replace` | Data values are gone from the game; the order in which connected blocks are found changes nothing here |
+| `//tips` | There are no tips to switch off |
+| Numbers for blocks (`1`, `35:14`) | Gone from the game since 1.13; the error says so |
+| `/searchitem` by translated names | Only the player's client knows them; the ids are the English names |
+| `traceUnflushedSessions`, `extendedYLimit`, `scriptsDir`, `scriptTimeout`, settings of FAWE's queue | They set what does not exist here |
 
 ## 22. Decisions on the scope
 

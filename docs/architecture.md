@@ -27,6 +27,7 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 11. Open assumptions
 12. Risks
 13. The interface for other plugins
+14. Designs for after the first version
 
 ---
 
@@ -689,32 +690,30 @@ So the author writes the logic and the tests of its meaning.
 
 **Decision: explicit lists, no automatic registration by the linker.** Crates for this rely on linker features that behave differently per platform and in WASM. The one line in a list of the same folder is no burden.
 
-### 7.3 Everything that comes later, and where it fits
+### 7.3 What comes after the first version, and where it fits
 
-In the long run SoulEdit is to replace other editors completely. Section 21 of the specification lists what comes later, except for switches of other programs' internals (`//reorder`, `//watchdog`, `threads`, `heightmapinterface` and the like). Each entry was checked against this plan; none needs a rebuild.
+In the long run SoulEdit is to replace other editors completely. Section 21 of the specification lists what is missing, with the behaviour of each entry. None of it needs a rebuild. The packages, in the order builders gain most from them:
 
-| Later | Seam | What it needs then | What we do for it now |
-|---|---|---|---|
-| **Transforms** for every edit | `Operation` | A wrapper that remaps positions and declares an area as reach. Edits without one are not affected. | reach is part of every operation |
-| **Several clipboards**, `/schem loadall`, `show` | `session.clipboard()` | A list behind the same function | one access function |
-| **Rollback** by player, place and time, `//inspect`, `//frb` | history | An index over the edit files, and an undo that only takes positions which still have the content of that edit | the header records player, time, world, box and command; the closing record lists the chunk columns; old **and** new content are stored |
-| **Paying blocks** from the inventory | stage 5, where the change limit is counted | The number of blocks per kind is taken from the player before stage 6, and what was not written is given back on cancel. Sensible for small edits only. | results pass one point in a fixed order before anything is written |
-| **CUI channel** of the client mod | `outline` | A second output for the same points and lines | shape and display are separate |
-| **Interface for other plugins** | lists of 7.1 | see 13 | section-wise traits, lists instead of a central `enum` |
-| Restore from backups, `/snapshot` | source of sections | Backups as a second source besides world and clipboard, then a normal paste | paste reads from a source, not from the clipboard type |
-| `//lazycopy`, `//place` | source of sections, `Operation` | The world as a source at the time of pasting; repeating the last operation | as above |
-| Scripts | `Outcome` | Its own crate on top of the commands, with a time limit | commands do not call the server |
-| Sharing and loading from the web, `//image` | formats read streams | A download in the background; native only, since WASM has no network; allowed addresses in the configuration | formats know no files |
-| Worlds from images (`/cfi`) | Block operation | An operation over a new world | none |
-| `.litematic` and more formats | format list | One file each | none |
-| `//setblocklight` and others | `WorldAccess` | A function of Soulshale that keeps light values | none |
-| `//caves` | Placement | One operation | none |
-| Preview of a brush (`/visualize`) | `outline`, stages 1 to 4 | Compute without recording and writing, show it to one player | computing knows nothing of writing |
-| `//timeout`, time zone | configuration | One setting each | none |
-| `//registry`, `//nbtinfo`, `//tips` | command list | One file or alias each, switched on in the configuration | none |
-| Numbers for blocks | table of old numbers | Already part of 12b, then one case in the pattern parser | none |
+| Package | Seam | Folders and files of its own | After | Design |
+|---|---|---|---|---|
+| **W1** Several clipboards, `//place`, `//lazycopy`, rest of `/schem` | `session.clipboard()` | `commands/clipboard`, `commands/schematic`, `commands/session` | - | 14.1 |
+| **W4** Rest of the brush settings | bindings of brushes | `commands/brush` (settings), `souledit/input` | - | - |
+| **W3** Rollback, `/tool inspect` | history | `core/history`, `commands/history`, `commands/tool/inspect.rs` | - | 14.4 |
+| **W2** Any angle for `//rotate`, `//revolve` | `Tile` | `core/clipboard/slanted.rs`, `core/common/slant.rs`, `commands/region/revolve.rs` | W1 | 14.2 |
+| **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
+| **W8** Rest of patterns and masks | lists of names | `core/pattern/named`, `core/mask/named` | finer block colours | - |
+| **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
+| **W5** Paying from the inventory | stage 5 of the engine | `core/engine/paying.rs`, `souledit/purse.rs` | - | 14.5 |
+| **W10** `//image` | Block operation | `core/op/image.rs`, `commands/generation/image.rs` | finer block colours | - |
+| **W9** `//caves` | Column operation, as `//ore` | `core/op/caves.rs`, `commands/generation/caves.rs` | - | - |
+| **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | W2, W4 | 14.3 |
+| **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | W4, W5 | 14.6 |
+| **W13** Joining shapes with `spline -o` | Search, then Block operation | `core/op/joined.rs`, `commands/brush/spline.rs` | - | - |
+| **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | W1, W11 | 14.3 |
 
-The last column is all we do for them. Nothing is built ahead of need.
+Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
+
+Beside these stand restoring from backups (a second source of sections beside world and clipboard), `.litematic` (one more format) and the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
 
 ### 7.4 An interface for other plugins
 
@@ -740,6 +739,9 @@ No workarounds on our side: a command that waits is not registered.
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
+| **S20** | Which blocks an item would change at a place, as a list, without changing them | action `item` of `/brush paint` and `/brush apply` | **new** | action missing |
+| **S21** | How much light a block state takes (0 to 15) in `block_state_info` | mask `#opacity` | **new** | mask missing |
+| **S22** | Compute the light of chunks anew | `//fixlighting` | **new** | command missing |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with the server beta after beta.38 | none; `.schematic` still needs `upgrade_chunk` |
@@ -1156,3 +1158,109 @@ flowchart LR
 | Plugins are content with one step for each edit | the first authors |
 
 **Confirmed by SE1:** eight edits of one plugin side by side fit into the engine as sessions of their own, but more than eight orders need a queue before it (13.3), or a later one could overtake an earlier one on the same chunks. A UUID made from the plugin's id never meets that of a player: it has version 8, theirs have 4, 3 without a check of accounts, or 0.
+
+---
+
+## 14. Designs for after the first version
+
+*State: 2026-12-24, nothing of it is built.* For the packages of 7.3 that raise a question of design. What they do is in section 21 of the specification. **[A]** marks assumptions.
+
+### 14.1 Several clipboards
+
+- **Data:** the session holds a list of slots instead of one clipboard. A slot is a `HeldClipboard` or the name of a schematic that has not been read yet, each with its turn; beside the list stands whether each paste turns at random (`-r`).
+- **Access:** `session.clipboard()` stays and gives the first slot, so nothing that needs one certain clipboard changes. `session.pick_clipboard(seed)` gives the one for a paste: with one slot that one, otherwise one by the seed of the edit. Only `//paste`, `/brush clipboard` and later `#fullcopy` call it.
+- **Reading late:** `loadall` reads only the outline of each file (4.5), which is enough to refuse wrong and too large ones, 32 KiB at most each. The content is read when a slot is first picked, through the way that exists for a copy that still runs: the paste waits in the queue behind it.
+- **Memory:** contents count in `clipboard.memory-mb`. One that came from a file and that no edit uses is dropped rather than written to disk, since the file is there. If it is gone or changed by then, the slot goes, with a message.
+- **`/scroll clipboard`** (W4) needs none of this: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
+- **`session.json`** gets a list; a file with a single clipboard is still read. For slots from files it stores the name, not the content.
+
+*Decision: a random one per paste, not all of them on top of each other.* The documentation only says that several are loaded; a random turn as the only flag makes no sense otherwise **[A]**.
+
+### 14.2 Any angle
+
+- **`common::slant::Slant`:** a 3 × 3 matrix with its inverse, `source_of(target)`, the box around the turned box, and `nearest_turn()`, the one of the 24 turns that is closest, for the states. Transforms use it too.
+- **`HeldClipboard`** keeps `Turn` and gets an optional `Slant`. Angles add up in the matrix; as soon as all its entries are within 10⁻⁹ of a quarter turn, the slant is dropped and the exact way of today runs. So four times `//rotate 45` is `//rotate 180`, block for block, and nobody without a slant pays for it.
+- **From the target to the source:** a second `Tile` beside `Turned` goes through the blocks of the target section, computes the first source position of a row and adds a constant step for each block, then rounds. Every block of the target has a source, so there are no holes. *Alternative: from the source to the target.* It leaves holes, which is why WorldEdit advises against such angles.
+- **Data of chests and signs** must not double: several target blocks can have the same source. Only the one nearest to its exact image gets the data, the others the bare block, blocks that hold items (`Fact` of the table) become air there.
+- **Limits:** `max-volume` counts the box around the turned box.
+- **Cost [A]:** 3 to 5 times that of an exact turn in the background, 5 to 10 ns per block, a tenth of writing.
+- **Tests:** four times 45 equals 180; turned by a and by -a the middle of a solid cube is unchanged; no hole in a turned solid box; the number of items is never higher than before; `//revolve 7` gives eight equal arms.
+
+### 14.3 Transforms and `#fullcopy`
+
+A transform is a wrapper around an operation, like `masked`: `Operation::relocated(transform)`. **An edit without one is never wrapped and pays nothing.**
+
+```mermaid
+flowchart LR
+    op["Operation of the command<br/>with its mask and pattern"] --> rel["Relocated:<br/>brush transform, then //gtransform"]
+    rel --> gm["Masked:<br/>/mask, //gmask, //gsmask"]
+    gm --> rest["protection, limit,<br/>history, writing"]
+```
+
+```rust
+pub trait Transform: Debug + Send + Sync {
+    /// Where the changes of a box land.
+    fn target(&self, of: &BlockBox) -> BlockBox;
+    /// Where the changes of a box may come from.
+    fn source(&self, of: &BlockBox) -> BlockBox;
+    /// Puts into a section what comes to lie there.
+    fn gather(&self, at: SectionPos, from: &mut dyn Changes, new: &mut SectionContent);
+}
+```
+
+- **`Changes`** gives the computed section at a source position. `Relocated` computes it with the inner operation, on first request, and keeps it until the last target section that can reach it is done, in the way placements keep the things of a chunk (2.2). Without that an uneven shift would compute each section up to eight times.
+- **Reach:** that of the operation, grown by `offset` and `spread` (at most 128 blocks); for `rotate` and `scale` the source box as `Reach::area`, with the bound of `//deform` (65,536 chunks). What does not fit into memory goes the way of 2.9.
+- **`rotate` and `scale`** ask from the target to the source (14.2), so they leave no holes. **`spread`** goes from the source to the target; where two changes meet, the higher source in the order y, z, x wins, whatever the threads do.
+- **A choice** (`t1,t2`) is a hash of seed and source position. For target-driven ones each part is gathered on its own and keeps only sources that chose it.
+- **Whole columns** (`//smooth`): the inner operation computes the column of the source, all its sections are kept. **Searches** (`//fill`) are wrapped in what they end with. **`gmegabuf`** needs a fixed order and is refused together with a transform.
+- **Data of blocks** moves along; `scale` above 1 puts it only once, as in 14.2.
+- **Not transformed:** entities, undo and redo, `//copy` and other commands that only read, orders of other plugins.
+- **`#fullcopy`** is no pattern in the sense of 2.3, since one block becomes many. In a text it parses to a choice "stamp"; if one occurs, the command wraps its operation in `Stamped`, which gathers like `Relocated`: for each section all changes in reach of the clipboard's size, then its blocks through `Tile`. Bound: 128 blocks a side and as many stamps in an edit as `max-volume` divided by the volume of the clipboard. Within `#offset`, `#spread` and other patterns that ask elsewhere it is an error.
+- **Tests:** `#offset` equals `//move` of the result; the same result for 1 and 8 workers and any order; `//gmask` counts at the target, the mask of `//replace` at the source; undo restores all; T1 (9.2) without a transform unchanged in counted instructions.
+
+### 14.4 Rollback by player, place and time
+
+```mermaid
+flowchart LR
+    ledger["Ledger:<br/>one line for each edit"] -- "player, time, box" --> files["Edit files:<br/>heads of the records"]
+    files -- "chunk, height" --> inspect["/tool inspect"]
+    files --> op["Operation RolledBack"] --> edit["an edit like any other"]
+```
+
+- **The ledger:** `plugins/souledit/edits.log`, one line of about 100 bytes for each closed edit of all sessions: id, player, number of its file, time, world, box, CRC. Only appended to, by the job that writes the index of the session. An edit writes nothing else and waits for nothing, so brushes stay as fast as they are. Lines whose file is gone are left out when it is read, and the file is written anew when they are more than half.
+- **Not in memory:** 100,000 edits are 10 MB. A question reads through it in the background, some 10 ms **[A]**, and keeps only what matches. *Alternative: an index by chunk.* Faster to ask, but each brush click would have to update it; asking is rare.
+- **`//frb #import`** builds it from the heads of all edit files, as does the first question if there is none, so the edits from before it are there too.
+- **`/tool inspect`:** the edits whose box holds the block, newest first; in each file only the heads of the records are read, then one section. It ends after ten hits and tells how to see more.
+- **`RolledBack`** is a Block operation without reach that lists its chunks. For each section it goes through the edits that match, newest first, with the world as it is: where the block with its data and biome is what the edit left, it becomes what was there before the edit, and the next older one is asked; where not, the position is settled. So it never touches what somebody has changed since, an emptied chest does not fill again, and an edit of a third player in between ends the chain.
+- **Undone edits** are left out by the index of their session. Those undone in part need nothing special, because the world is compared.
+- **Files at once:** at most 64 open, the places of their records in memory (24 bytes each). With more edits than that the least used are closed and opened again.
+- **Recorder, protection, limits:** those of whoever types it. With `*` or the name of another player the permission is that of the command only.
+- **Tests:** two players alternately on the same blocks, rollback of one; a chest filled, emptied, filled by hand; an edit undone in part; an edit that ended in a crash; a lost ledger; 100,000 edits asked in below 1 s.
+
+### 14.5 Paying from the inventory
+
+- **Where:** in stage 5 (2.1), where the change limit is counted: there everything passes in a fixed order, before it is recorded and written. `Edit` gets an optional `Purse`, a trait like `Allowed`; without one the engine does one check per edit.
+- **Asking:** the engine gives the purse the number of blocks for each state of a chunk column. The adapter answers in a task on the owner of the player: it reads the inventory, takes the items and says how many of each state are paid, all in one uninterrupted step. Until the answer is there the column and all after it wait. Up to eight columns are asked for together, so a small edit takes one tick more.
+- **What is not paid** is set to "keep", in the order of positions, and counted by kind for the message. A kind that has run out is not asked for again.
+- **Never twice:** items are taken before anything is written. When the edit ends early, was cancelled or found other blocks at the last comparison (3.2), the engine returns what was paid and not written, once, at its end. If the player has left, the return is kept in the session file and given at the next join. After a crash of the server items can be lost, never doubled.
+- **Prices:** a table by state, built with the other facts: item from the item registry the other way round (`item_type` names the block of each item), number from the property (`type=double`, `layers`, `candles`, `pickles`, `eggs`, `flower_amount`), 0 for the second half.
+- **Undo** has a purse of the same kind that pays out: for each position that still has the block the edit placed there, its price. The comparison is there already, since undo stores what it replaces (3.3). Redo pays again.
+- **Not paid:** the console, command blocks, orders of other plugins, whoever has the permission.
+- **Open [A]:** whether the original gives items for removed blocks. To be watched on a test server before `give-back` gets its default.
+- **Tests:** in the simulated world for each end of an edit (done, limit, cancelled, changed underneath, world gone, stop) items before and after are equal, counting those in placed blocks; a place, undo, redo and undo in turn; two edits at once with one inventory.
+
+### 14.6 Preview of a brush
+
+- **Rehearsal:** the engine runs stages 1 to 4 of an interactive edit, protection and limit included, and hands over the set of changed positions instead of recording. No record, no lock on chunks, no write. One per player; a newer one drops an older. Its jobs come behind clicks and before bulk edits.
+- **When:** only for players who hold a brush with a preview. Every `brush.preview-ticks` (4) the view is traced; if target, brush, selection and the blocks there are as before, nothing happens. So a player who stands still costs one trace, 5 µs **[M]**.
+- **The same result as the click:** the binding holds the seed of the next click, the rehearsal uses it, the click takes it and draws a new one. `#buffer` is asked without remembering.
+- **Showing:** `send_block_changes` to that player, `brush.preview-block` (glass). Only the difference to the last picture is sent, at most `brush.preview-blocks` (4,096); a larger edit shows the frame of its box, as the outline does. Blocks the player stands in are left out, or they would be stuck.
+- **Taking it away:** the real blocks are read and sent when the target moves, the brush is used, put away, changed or unbound, and when the player leaves the world. Nothing false may stay; that is the main thing to test.
+- **Left out:** brushes that run commands or meet entities, and the left click of `copypaste`; they show the block at the target.
+
+### 14.7 The client mod for outlines
+
+- **Protocol:** from its [public description](https://wikivg.booky.dev/User:Pokechu22/WorldEditCUI): lines of text on a plugin channel, `s|cuboid`, then points `p|…`, `e|…` for ellipsoids, `cyl|…` and `mm|…` for cylinders, `p2|…` for polygons, `poly|…` for the faces of `convex`. The client begins with `v|<version>`; below version 3 it gets the box around a shape it does not know. `fuzzy` always goes out as its box.
+- **The name of the channel** there is the one from before Minecraft 1.13. Today's mods must use one with a namespace, `worldedit:cui` **[A]**; to be confirmed by watching the mod with a test server, not by reading its source.
+- **Where:** `commands/outline` turns a selection into the lines, tested without a server; `souledit/cui.rs` sends them when the outline is told of a change. Players without the mod cost nothing.
+- **WASM:** the channel needs a grant of the operator **[A]**; without it the mod shows nothing.
