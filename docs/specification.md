@@ -1373,7 +1373,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | `//regen` | Generating a chunk apart from the world (blocks, biomes, block entities) for a given seed | `//regen` |
 | `//feature`, `/brush feature` | Placing or planning any configured or placed feature; today only tree-like ones | features other than trees |
 | `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
-| `.schematic` files | Upgrading a chunk of a version before 1.13, whose blocks are numbers and need their neighbours and block entities (single block states, block entities, entities and biomes can be upgraded with the server beta after beta.38) | `.schematic` |
+| `.schematic` files | Upgrading a chunk of a version before 1.13, whose blocks are numbers and need their neighbours and block entities (single block states, block entities, entities and biomes can be upgraded with 0.1.0-beta.39) | `.schematic` |
 | Tags after `/reload` | `registry_tags` and `tag_entries` keep answering with the tags of the start (tried with beta.38) | new tags without a restart |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
