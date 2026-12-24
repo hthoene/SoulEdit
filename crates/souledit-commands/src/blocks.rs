@@ -55,6 +55,7 @@ fn named(settings: &Settings) -> impl Iterator<Item = (&'static str, &str)> {
             concat!("brush", ".natural-blocks"),
             &settings.brush.natural_blocks,
         ),
+        ("caves.keep", &settings.caves.keep),
         ("naturalize.ground", &ground.ground),
         ("plants.left-out", &settings.plants.left_out),
         ("tools.cycler-blocks", &settings.tools.cycler_blocks),
