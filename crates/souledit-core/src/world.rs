@@ -58,14 +58,15 @@ pub trait WorldAccess {
     /// the chunk is there without its entities.
     fn entities(&mut self, chunk: ChunkPos) -> Result<Vec<Entity>, WorldError>;
 
-    /// Removes an entity, wherever it is now, with all that ride it except players, and answers
-    /// what it was at that moment. Nothing drops. `None` if it is gone;
-    /// [`WorldError::NotLoaded`] if it may be in the chunk in which it stood.
-    fn remove_entity(&mut self, entity: &Entity) -> Result<Option<Entity>, WorldError>;
+    /// Removes entities, wherever they are now, with all that ride them except players, and
+    /// answers for each what it was at that moment. Nothing drops. `None` if it is gone;
+    /// [`WorldError::NotLoaded`] if it may be in the chunk in which it stood. Those of one chunk
+    /// belong into one call: it reads the entities of the whole chunk.
+    fn remove_entities(&mut self, entities: &[Entity]) -> Vec<Result<Option<Entity>, WorldError>>;
 
-    /// Adds an entity with its id and all that ride it. `false` if there is one with this id or
-    /// the server does not take it.
-    fn add_entity(&mut self, entity: &Entity) -> Result<bool, WorldError>;
+    /// Adds entities, each with its id and all that ride it, and answers for each: `false` if there
+    /// is one with this id or the server does not take it.
+    fn add_entities(&mut self, entities: &[Entity]) -> Vec<Result<bool, WorldError>>;
 
     /// A requested chunk is no longer needed: the world saves and unloads it soon, unless
     /// something else keeps it.

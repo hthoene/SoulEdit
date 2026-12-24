@@ -9,13 +9,13 @@ pub struct Settings {
     pub budget_ns: u64,
     /// The least time per tick, so that edits end on an overloaded server too.
     pub min_budget_ns: u64,
-    /// Ticks longer than this make the budget shrink.
+    /// Ticks shall not get longer than this: with less left of them the budget shrinks.
     pub target_tick_ns: u64,
     /// The engine reads as much ahead as it can write in so many ticks.
     pub read_ahead_ticks: u32,
 }
 
-/// The budget of a world, controlled by the length of its ticks.
+/// The budget of a world, controlled by what is left of its ticks.
 #[derive(Debug)]
 pub(super) struct Budget {
     settings: Settings,
@@ -29,8 +29,8 @@ pub(super) struct Cost {
     unit_ps: u64,
 }
 
-/// How fast the budget grows again after slow ticks, per tick.
-const GROWTH_NS: u64 = 250_000;
+/// The length of a tick up to which the server counts what is left of it: 80 % of the usual one.
+const SERVER_TARGET_NS: u64 = 40_000_000;
 
 /// A changed block costs about eight times as much as one that is only looked at.
 pub(super) const fn units(changed: u32) -> u64 {
@@ -42,7 +42,7 @@ impl Default for Settings {
         Self {
             budget_ns: 8_000_000,
             min_budget_ns: 1_000_000,
-            target_tick_ns: 40_000_000,
+            target_tick_ns: SERVER_TARGET_NS,
             read_ahead_ticks: 10,
         }
     }
@@ -56,19 +56,18 @@ impl Budget {
         }
     }
 
-    /// The budget for a slice after a tick that took so long.
-    pub(super) fn after_tick(&mut self, tick_ns: u64) -> u64 {
+    /// The budget for a slice in a tick that has so much time left: at most half of it, since other
+    /// plugins want some too.
+    pub(super) fn for_tick(&mut self, left_ns: u64) -> u64 {
         let Settings {
             budget_ns,
             min_budget_ns,
             target_tick_ns,
             ..
         } = self.settings;
-        self.current_ns = if tick_ns > target_tick_ns {
-            (self.current_ns / 10 * 7).max(min_budget_ns)
-        } else {
-            (self.current_ns + GROWTH_NS).min(budget_ns)
-        };
+        let left_ns = left_ns.saturating_add(target_tick_ns);
+        let share = left_ns.saturating_sub(SERVER_TARGET_NS) / 2;
+        self.current_ns = share.min(budget_ns).max(min_budget_ns);
         self.current_ns
     }
 
@@ -106,20 +105,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn slow_ticks_shrink_the_budget_and_good_ones_let_it_grow_back() {
-        let settings = Settings::default();
-        let mut budget = Budget::new(settings);
-        assert_eq!(budget.after_tick(30_000_000), settings.budget_ns);
-        assert_eq!(budget.after_tick(41_000_000), 5_600_000);
-        for _ in 0..20 {
-            budget.after_tick(90_000_000);
-        }
-        assert_eq!(budget.after_tick(90_000_000), settings.min_budget_ns);
-        assert_eq!(budget.after_tick(30_000_000), 1_250_000);
-        for _ in 0..40 {
-            budget.after_tick(30_000_000);
-        }
-        assert_eq!(budget.after_tick(30_000_000), settings.budget_ns);
+    fn the_budget_is_half_of_what_is_left() {
+        let mut settings = Settings::default();
+        let budget = |settings, left_ms: u64| Budget::new(settings).for_tick(left_ms * 1_000_000);
+        assert_eq!(budget(settings, 30), settings.budget_ns);
+        assert_eq!(budget(settings, 10), 5_000_000);
+        assert_eq!(budget(settings, 0), settings.min_budget_ns);
+        settings.target_tick_ns = 30_000_000;
+        assert_eq!(budget(settings, 20), 5_000_000);
+        settings.target_tick_ns = 100_000_000;
+        assert_eq!(budget(settings, 0), settings.budget_ns);
     }
 
     #[test]

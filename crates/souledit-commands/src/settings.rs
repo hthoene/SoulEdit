@@ -85,7 +85,6 @@ settings! {
     pub struct Commands {
         /// Whether SoulEdit also answers to names builders know from elsewhere: /worldedit, /we, /fawe and
         /// the tools without /tool, such as /tree. A name another plugin has already taken stays with it.
-        /// Takes effect after a restart.
         familiar_names: bool = true => Switch,
     }
 }
@@ -225,7 +224,8 @@ settings! {
         /// as much again on other threads, to compute light and to send the blocks.
         /// All settings of this section take effect after a restart.
         tick_budget_ms: u32 = 8 => Whole(1, 40),
-        /// When a tick takes longer than this many milliseconds, edits get less time until it is shorter.
+        /// Ticks shall not take longer than this many milliseconds: the closer they are, the less time edits
+        /// get.
         target_tick_ms: u32 = 40 => Whole(10, 1000),
         /// Milliseconds per tick that edits always get, so that they end on an overloaded server too.
         min_budget_ms: u32 = 1 => Whole(1, 40),

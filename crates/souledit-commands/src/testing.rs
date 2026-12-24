@@ -103,6 +103,8 @@ pub struct Server {
     pub waiting: usize,
     /// What the edits of all do.
     pub activity: Activity,
+    /// Whether the server got new first words.
+    pub has_new_names: Cell<bool>,
     /// Whose edits were cancelled.
     pub cancelled: Cell<Option<Sender>>,
     /// The item in the hand.
@@ -159,6 +161,7 @@ impl Server {
             waiting: 0,
             activity: Activity::default(),
             cancelled: Cell::new(None),
+            has_new_names: Cell::new(false),
             held: None,
             items: Vec::new(),
             read: RefCell::default(),
@@ -359,6 +362,10 @@ impl Host for Server {
             return self.may(node);
         }
         self.others_have.contains(&node)
+    }
+
+    fn change_names(&self) {
+        self.has_new_names.set(true);
     }
 
     fn now_ms(&self) -> u64 {

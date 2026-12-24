@@ -14,7 +14,7 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 
 ## Install
 
-SoulEdit needs Soulshale 0.1.0-beta.38 or newer. Install **one** of the two builds and restart the server:
+SoulEdit needs the first Soulshale after 0.1.0-beta.38, or newer. Install **one** of the two builds and restart the server:
 
 | File | Copy it into | Runs on |
 |---|---|---|

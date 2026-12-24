@@ -14,7 +14,7 @@ use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::settings::Spot;
 use souledit_commands::{
-    Activity, ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry,
+    Activity, ChunkFacts, Handler, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry,
     RunningEdit, SoulEdit, State, Task, Tell, edit,
 };
 use souledit_core::common::context::{BlockContent, NoBlock};
@@ -31,12 +31,16 @@ use souledit_world::{
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
 use soulkit::message::{Message, Tone};
+use soulkit_server::register::Names;
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{WorldHandle, registry_entries, scheduler, server, warn};
+use soulkit_server::sdk::{
+    Concurrent, Owner, WorldHandle, error, registry_entries, scheduler, server, warn,
+};
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
 use crate::facts;
+use crate::input::Commands;
 use crate::items;
 use crate::mobs::Mobs;
 use crate::outline::Drawn;
@@ -46,6 +50,8 @@ use crate::outline::Drawn;
 pub struct Shared {
     /// Settings and sessions.
     pub state: Arc<State>,
+    /// The first words of our commands.
+    pub names: Arc<Names<SoulEdit, Handler>>,
     /// Saves the sessions that have changed.
     pub saving: Soon,
     /// All texts.
@@ -713,6 +719,20 @@ impl<P: Place> Host for Server<P> {
     fn has(&self, whose: Sender, node: &str) -> bool {
         let is_off = self.shared.state.settings().permissions.is_off(node);
         !is_off && Who::new(whose, None).may(node)
+    }
+
+    fn change_names(&self) {
+        let shared = Arc::clone(&self.shared);
+        let change = move |ctx: &Ctx<'_>| {
+            let commands = Arc::new(Commands(Arc::clone(&shared)));
+            let roots = shared.state.roots();
+            shared
+                .names
+                .change::<crate::plugin::SoulEdit, Concurrent>(ctx, roots, &commands)
+        };
+        if let Err(e) = scheduler::run_on(Owner::Global, 0, change) {
+            error!("The names of the commands cannot be changed: {e}");
+        }
     }
 
     fn now_ms(&self) -> u64 {

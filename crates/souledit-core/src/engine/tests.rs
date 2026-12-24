@@ -393,11 +393,11 @@ fn slow_ticks_make_an_edit_step_back() {
         fill(area([0, 0, 0], [799, 63, 799]), None, "dirt"),
     );
     for _ in 0..20 {
-        sim.engine.slice(&mut sim.world, 60_000_000);
+        sim.engine.slice(&mut sim.world, 0);
         sim.executor.run_all();
     }
     let start = sim.clock.now_ns();
-    sim.engine.slice(&mut sim.world, 60_000_000);
+    sim.engine.slice(&mut sim.world, 0);
     let took = sim.clock.now_ns() - start;
     assert!((500_000..1_300_000).contains(&took), "{took}");
 }
@@ -408,7 +408,7 @@ fn a_brush_is_not_slower_after_slow_ticks() {
     let huge = area([0, 0, 0], [799, 63, 799]);
     sim.submit(1, Urgency::Bulk, fill(huge, None, "dirt"));
     for _ in 0..20 {
-        sim.engine.slice(&mut sim.world, 60_000_000);
+        sim.engine.slice(&mut sim.world, 0);
         sim.executor.run_all();
     }
     let brush = area([700, 0, 700], [731, 31, 731]);
@@ -416,7 +416,7 @@ fn a_brush_is_not_slower_after_slow_ticks() {
     sim.engine.read_interactive(&mut sim.world);
     sim.executor.run_all();
     let start = sim.clock.now_ns();
-    sim.engine.slice(&mut sim.world, 60_000_000);
+    sim.engine.slice(&mut sim.world, 0);
     assert_eq!(count(&sim.world, brush, id("sand")), 32 * 32 * 32);
     assert!(sim.clock.now_ns() - start < 4_000_000);
 }
@@ -1023,6 +1023,18 @@ fn nothing_is_written_that_could_not_be_recorded() {
         );
     }
     assert_ne!(log.unwritten, []);
+}
+
+#[test]
+fn what_the_server_refuses_is_named_as_unwritten() {
+    let mut sim = Sim::new(4, 1);
+    let (refused, bounds) = (ChunkPos::new(1, 0), area([0, 0, 0], [31, 15, 15]));
+    sim.world.refused.insert(refused);
+    let log = recorded(&mut sim, fill(bounds, None, "sand"), usize::MAX);
+    let end = sim.finish().remove(0).summary.end;
+    let why = WorldError::Refused("not here".to_owned());
+    assert_eq!(end, End::Failed(Failure::World(why)));
+    assert_eq!(log.lock().unwrap().unwritten, [refused.section(0)]);
 }
 
 #[test]

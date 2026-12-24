@@ -14,12 +14,11 @@
 //!
 //! A plugin makes one [`Edits`] when it is enabled and keeps it until it is disabled. The budget
 //! and the memory are its own: two plugins with this crate do not know of each other, but both use
-//! less while ticks are slow. Four calls come from the plugin:
+//! less while ticks are slow. Three calls come from the plugin:
 //!
 //! | When | Call |
 //! |---|---|
 //! | a world is about to be unloaded (`WorldUnload`) | [`Edits::leave_world`] |
-//! | the entities of a chunk have come (`EntitiesLoad`) | [`Edits::entities_came`]; without it, edits of entities in chunks they load themselves do not go on |
 //! | data packs were reloaded (`ResourcesReloaded`) | [`Tagging::again`], if tags matter |
 //! | the plugin is disabled | [`Edits::stop`] |
 //!

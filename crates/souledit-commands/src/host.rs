@@ -89,6 +89,10 @@ pub trait Host: Caller<SoulEdit> {
     /// Ends the running edit of a sender and drops those that wait behind it. Answers how many
     /// it dropped, `None` if nothing was running.
     fn cancel(&self, whose: Sender) -> Option<usize>;
+
+    /// Lets the server know the first words of the commands that the settings ask for now. Takes
+    /// effect with the next tick.
+    fn change_names(&self);
 }
 
 /// What all edits do now and what that costs.

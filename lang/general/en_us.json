@@ -70,7 +70,6 @@
   "souledit.general.placement.pos1": "the first position",
   "souledit.general.placement.set": "Commands now build at %s.",
   "souledit.general.reload.help": "Reads settings and texts again.",
-  "souledit.general.reload.restart": "The change of familiar-names takes effect after a restart.",
   "souledit.general.searchitem.flag-b": "Finds only blocks.",
   "souledit.general.searchitem.flag-i": "Finds only items.",
   "souledit.general.searchitem.flag-p": "Shows another page.",

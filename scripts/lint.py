@@ -49,6 +49,8 @@ SHARED = [
     "scripts/lint.py",
     "scripts/package.sh",
     "scripts/project.py",
+    "scripts/release.py",
+    "scripts/release.sh",
 ]
 CONVENTIONS = "docs/CONVENTIONS.md"
 NATIVE_TARGETS = [

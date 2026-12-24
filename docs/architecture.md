@@ -261,7 +261,7 @@ Facts **[M]**: 52 to 56 ns per changed block (16 sections of mixed blocks per ca
 | Setting | Default | Reason |
 |---|---|---|
 | `engine.tick-budget-ms` | 8 | With 10 ms, ticks took 22 ms on average and 42 ms at p95 **[M]**; with 25 ms 38 and 65. Eight leaves room for a normal server. |
-| `engine.target-tick-ms` | 40 | Above this tick time the budget shrinks. |
+| `engine.target-tick-ms` | 40 | A tick shall not get longer than this; the closer it is, the smaller the budget. |
 | `engine.min-budget-ms` | 1 | So that edits end even on an overloaded server. |
 
 They hold from the next start on, as `engine.workers` and `engine.memory-mb` do.
@@ -269,7 +269,7 @@ They hold from the next start on, as `engine.workers` and `engine.memory-mb` do.
 - **The slice** is a task on the world's owner that runs every tick, only while that world has work.
 - **How much fits:** the engine knows the number of changes and block entities of every ready section. It keeps a running average of the cost and takes as many sections of one chunk into a call as fit into the rest of the budget, at least one and at most 16. It can overshoot by one section, about 0.3 ms.
 - **Sending:** a call that changes 6,144 blocks or more is followed by `chunks::refresh`, so players get the chunk once instead of every block. Compressed, a changed block takes 2.2 bytes and a chunk of mixed ground 8 KiB; the server's work is the same **[M]**. Chunks of normal terrain are larger, hence not 4,096.
-- **Control:** if the last tick was above the target, the budget falls by 30 %; otherwise it rises by 0.25 ms per tick up to the maximum. The follow-up work shows up in the tick time and is thus covered.
+- **Control:** the server tells how much of the tick is left up to 40 ms (`tick_time_left`). A slice takes at most half of what is left up to the target, so that other plugins get some too, and never more than the maximum or less than the minimum.
 - **Order in a slice:** interactive edits first, then history reads, then bulk edits in turn between sessions, by cost and not by count. Bulk edits always get at least a quarter, so a crowd of brushes cannot stop them. Interactive edits always get at least half of the configured maximum, also when slow ticks have shrunk the budget: they are small, and stepping back helps nobody there. What a brush has computed while bulk edits write is written in the same slice.
 - **Worlds** tick in parallel, so each has its own budget. Background workers are shared.
 
@@ -404,11 +404,11 @@ flowchart LR
 
 - **Before and after the blocks:** what is removed goes first, so no painting falls off its wall and drops itself. What is added comes when all blocks are there.
 - **Nothing is lost or doubled:** the entities are recorded before the world changes. An entity lives on until its turn, so the server's answer at the moment of removal counts: if it had changed, or was gone, the record is corrected. An edit that ends early names those it did not come to. An entity whose id is in the world already is never added a second time.
-- **Contents do not drop:** the server drops what a chest minecart holds when it is removed. The adapter reads it, then empties its slots (`inventories.set_slots`) and only then removes it.
+- **Contents do not drop:** the data read right before the removal holds what is in a chest minecart, so the server is told to discard it (`DISCARD_CONTENTS`).
 - **Entities that depend on the blocks:** an operation can wait for the edit's search (`waits_for_search`). It sees the entities before the search, and those to be removed are asked for after it, when a copy knows whether it holds everything. It is told which ones really went, as they were then (`went`); a move adds exactly these, so what somebody took out of a minecart in between is not there twice.
-- **Riders** belong to the entity they ride, with all their data. An entity stays if one of its riders is not to be removed. Players are never touched, nor are NPCs of plugins, which are neither saved nor could be brought back.
-- **Unloaded chunks** are loaded as for blocks, or passed over for commands that mean loaded chunks only (`Within::Loaded`). The server adds the entities of a chunk up to two ticks after its blocks; the engine waits for `EntitiesLoad`.
-- **Protection and time:** the allowed area (6.7) counts for the block an entity stands in, and `Allowed::may_remove` asks about the entity itself. 16 entities make a step within the tick's budget.
+- **Riders** belong to the entity they ride, with all their data. An entity stays if one of its riders is not to be removed. Players are never touched, nor is what the server does not save, such as NPCs of plugins: it could not be brought back.
+- **Unloaded chunks** are loaded as for blocks, or passed over for commands that mean loaded chunks only (`Within::Loaded`). The server adds the entities of a chunk up to two ticks after its blocks and answers `NOT_LOADED` until then; the engine tries again in the next tick.
+- **Protection and time:** the allowed area (6.7) counts for the block an entity stands in, and `Allowed::may_remove` asks about the entity itself. The server reads, removes and adds entities as lists. A step within the tick's budget removes those of one chunk or adds up to 64.
 
 ---
 
@@ -508,7 +508,7 @@ The history must be on disk before the world changes, yet the old content must b
 
 ### 4.2 Rotation and mirroring
 
-A rule per property, written by ourselves: `facing`, `axis`, `rotation`, the four sides of fences, `shape` of rails and stairs, `half`, `type` of chests, `hinge`, `orientation`. A state is turned when it is asked for, once per palette entry (60 ns), so no tables from state to state are kept. Soulshale turns states only inside structure templates; a call for a single state would help other plugins and let us check our tables **[S12]**.
+A rule per property, written by ourselves: `facing`, `axis`, `rotation`, the four sides of fences, `shape` of rails and stairs, `half`, `type` of chests, `hinge`, `orientation`. A state is turned when it is asked for, once per palette entry (60 ns), so no tables from state to state are kept. Compared with the server's own code for all 37,840 states, every turn around y and both mirrors, they agree except where the game leaves a build broken: it does not turn fire and chorus plants, and when mirroring it keeps the side of chests and shelves, the corner of most stairs and the direction of anvils. There ours do what the build needs. A call of the server to compare with does not work yet **[S12]**.
 
 ### 4.3 Biomes
 
@@ -593,7 +593,7 @@ A session is a value behind one lock per player. The lock is held only to copy s
 
 - One node per command, registered with the default "operators". Checked when the command runs, for brushes at every click.
 - `souledit.*` and similar wildcards are left to the permission plugin. Soulshale asks the provider for the exact node and does not expand wildcards itself. Expanding them ourselves would be unsafe: the server only answers yes or no, so "explicitly denied" and "not mentioned" look the same, and a wildcard would override a denial.
-- `souledit.preset.builder` has the same problem and waits for an answer with three values **[S9]**. Until then the documentation lists its nodes for copying. Nodes of other editors are not accepted; a table in the documentation helps with changing over.
+- `souledit.preset.builder` waits for a way to grant many nodes at once **[S9]**. Until then the documentation lists its nodes for copying. Nodes of other editors are not accepted; a table in the documentation helps with changing over.
 - Limits are a table: name, default, what it counts. Groups come from the configuration; the best value of a player's groups counts, that of `limits.default` only without a group. A `Call` asks for the groups once, when a limit is first needed; the engine only gets numbers. Everybody else may change 10 million blocks per edit.
 
 ### 6.4 Configuration
@@ -726,33 +726,28 @@ No workarounds on our side: a command that waits is not registered.
 
 | | What | Waits for it | State | Until then |
 |---|---|---|---|---|
-| **S1** | Safe wrapper for reading and writing chunks | the adapter `world` (6a) | reported to Soulshale | Build on the PR's commit, no release |
 | **S2** | `may_area`, event for bulk edits, `write_as`, `capture_read` | speed with protection plugins, logging, SoulGuard | reported to Soulshale | `may` per position; no reports |
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
 | **S4** | WASM layer and guest built against beta.37 | block entities in the WASM build | not reported | Native first |
-| **S5** | Entities in bulk | speed of `//copy -e`, `/butcher` | found in the measurements | single calls, 12 µs per spawn **[M]** |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
-| **S16** | `NOT_LOADED` instead of `NOT_FOUND` for a chunk that is not loaded | edits in chunks that have to be loaded | fixed on Soulshale's `dev`, not in beta.37 | on beta.37 such an edit stops with "the world was unloaded" |
 | **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | **new** | such chunks are loaded twice |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
-| **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
+| **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |
-| **S9** | Permission answer with three values | `souledit.preset.builder` | **new** | list of nodes in the documentation |
+| **S9** | Many permissions for a player at once, or a node that brings others with it | `souledit.preset.builder` | `permission_state` has the three values now, but the server checks the node of each command itself, and every single grant sends the whole command tree | list of nodes in the documentation |
 | **S10** | Delete chosen chunks | `/delchunks` | found in the specification | command missing |
 | **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**; the off hand is untested | - |
-| **S12** | Rotate or mirror a single block state | nothing, checks our tables | **new** | own tables |
+| **S12** | `transform_states` answers | nothing, checks our tables | **new**: always `UNSUPPORTED`, also on `dev` | own tables, compared with the server's code for all states |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
-| **S14** | Time left in the tick of a world | a more precise budget | found in the measurements | control by the last tick time |
 
 **Gaps with use case:**
 
-- **S9:** a plugin wants to bundle permissions in one node. It has to know whether a single node is denied on purpose or just not set. `has_permission` only answers yes or no. Useful: a call with allow, deny, undefined.
-- **S12:** clipboards, rotating builds and structure tools need "this state, turned by 90 degrees". The server has the logic for templates, but plugins have to write their own table for every property and maintain it for every game version.
+- **S9:** a plugin wants to bundle permissions in one node. The server checks the node of each command itself, so the plugin has to grant them one by one, some 170 at every join. Useful: a call that grants many nodes and sends one command tree, or a node that includes others where they are not set.
 - **S13:** `plan_feature` copies an area of 48 × 48 × height blocks and builds nine chunks anew for every single tree. A forest has hundreds of trees on the same area. Useful: a list of origins and seeds per call.
 
-**Observations worth reporting:** capturing a template of 64³ blocks takes 56 ms and placing it 62 to 162 ms, each in one call that cannot be split **[M]**. Two reported errors concern us as well: `NOT_FOUND` instead of `NOT_LOADED` for chunks, and captures with old block entities.
+**Observations worth reporting:** capturing a template of 64³ blocks takes 56 ms and placing it 62 to 162 ms, each in one call that cannot be split **[M]**. A reported error concerns us as well: captures with old block entities.
 
 ---
 

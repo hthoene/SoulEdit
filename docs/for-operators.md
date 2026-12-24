@@ -87,7 +87,7 @@ All limits and their defaults: [reference](reference.md#limitsdefault). `confirm
 
 ## Tick time
 
-Edits are computed beside the ticks and written in slices, at most `engine.tick-budget-ms` (8 ms) per tick and world. When a tick takes longer than `engine.target-tick-ms` (40 ms), they get less. The server needs about as much time again on other threads, for light and for sending the blocks.
+Edits are computed beside the ticks and written in slices, at most `engine.tick-budget-ms` (8 ms) per tick and world. They take at most half of what is left of the tick up to `engine.target-tick-ms` (40 ms). The server needs about as much time again on other threads, for light and for sending the blocks.
 
 - **The server stutters while somebody edits:** lower `tick-budget-ms`. Edits take longer then.
 - **Edits are too slow, and there is time left in the ticks:** raise it.
@@ -173,7 +173,7 @@ Install only one of the two builds. They keep their files in different folders: 
 
 - **Commands nobody shall use:** `permissions.off = ["souledit.brush.butcher", "souledit.superpickaxe.*"]` takes them from everybody, operators and the console included.
 - **Blocks nobody shall use:** `blocks.disallowed = ["bedrock", "#minecraft:beds"]`; `souledit.anyblock` is the exception.
-- **Names another plugin needs:** `commands.familiar-names = false` gives up `/we`, `/worldedit`, `/fawe` and tools without `/tool`, such as `/tree`, after a restart.
+- **Names another plugin needs:** `commands.familiar-names = false` gives up `/we`, `/worldedit`, `/fawe` and tools without `/tool`, such as `/tree`, with the next `/souledit reload`.
 - **Who types what:** `log.commands = true` writes every command into the server's log.
 - **Command blocks and functions** may use SoulEdit only with `senders.command-blocks = true`. They do so without any check of permissions.
 - **What runs now:** `/souledit status` lists the running edits, the longest first, with whose they are and how far, and says how many wait. Below stand their speed, their time per tick on the thread of the world where they take the most (`engine.tick-budget-ms` is the limit), their memory with its limit (`engine.memory-mb`), and the disk space of all sessions. The line `Server` is the server's whole tick, everything else in it included. `//cancel <player>` stops the edit of a player.

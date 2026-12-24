@@ -51,7 +51,7 @@ Each command starts with a line like this:
 
 - A command shown as `//name` is typed with two slashes: its registered name is `/name`. A command shown as `/name` also answers to `//name`. Commands shown with `//` do not answer to one slash, so they do not collide with Vanilla (`/fill`) or other plugins.
 - Short names made of symbols (`//`, `/;`, `/,`, `/!`) are ordinary aliases. The foundation has to confirm that Soulshale and the client accept them as root names; if not, that is a Soulshale report and only the alias waits.
-- `/worldedit`, `/we` and `/fawe` are aliases of `/souledit`, and the tools also answer to their bare names (section 12.1). `commands.familiar-names = false` switches both off from the next start on.
+- `/worldedit`, `/we` and `/fawe` are aliases of `/souledit`, and the tools also answer to their bare names (section 12.1). `commands.familiar-names = false` switches both off, with `/souledit reload` at once.
 - If another plugin already owns a single-slash name, it keeps it; the `//` form, for tools `/tool …`, still works.
 
 ### 2.2 Arguments
@@ -1166,7 +1166,6 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
 | `/delchunks` | Deleting chosen chunks; the trim function keeps chunks by its own rules | `/delchunks` |
 | `//schem load` of older files | Upgrading block states, block entities and entities of an older data version (possible today only for whole structure files) | schematics of older game versions |
-| `//paste -e`, undo of `/butcher` | Entities in bulk; today one call each | speed only |
 | Tags after `/reload` | `registry_tags` and `tag_entries` keep answering with the tags of the start (tried with beta.38) | new tags without a restart |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
@@ -1286,7 +1285,7 @@ The recommendations hold for the first version.
 
 - By default all permissions are for operators only.
 - `souledit.<area>.*` and `souledit.*` give everything below them. Whether the server resolves `*` itself or SoulEdit registers these nodes has to be checked with the permission work.
-- `souledit.preset.builder` (comes once the server can tell a denied permission from one that is not set) bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading and saving schematics. Not included: `//fast`, `//regen`, `/delchunks`, others' history, `souledit.nbt`, `souledit.anyblock`, `souledit.limit.*`, deleting others' files.
+- `souledit.preset.builder` (comes once a plugin can grant many permissions at once) bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading and saving schematics. Not included: `//fast`, `//regen`, `/delchunks`, others' history, `souledit.nbt`, `souledit.anyblock`, `souledit.limit.*`, deleting others' files.
 
 | Extra permission | Allows |
 |---|---|

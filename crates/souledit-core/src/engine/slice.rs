@@ -118,9 +118,9 @@ impl<E: Executor> Engine<E> {
         self.tools.changed
     }
 
-    /// The work of a tick. `last_tick_ns` is the length of the tick before.
-    pub fn slice(&mut self, world: &mut impl WorldAccess, last_tick_ns: u64) {
-        let budget = self.budget.after_tick(last_tick_ns);
+    /// The work of a tick, of which the server has `left_ns` to give away.
+    pub fn slice(&mut self, world: &mut impl WorldAccess, left_ns: u64) {
+        let budget = self.budget.for_tick(left_ns);
         self.start_new(world);
         let missing = self.tools.loading.collect(world);
         for edit in &mut self.running {

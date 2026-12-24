@@ -31,6 +31,8 @@ pub struct SimWorld {
     unloaded: HashSet<ChunkPos>,
     never_generated: HashSet<ChunkPos>,
     broken: HashSet<ChunkPos>,
+    /// Chunks whose blocks the server does not let change.
+    pub refused: HashSet<ChunkPos>,
     entities: Vec<Entity>,
     /// What was broken and by whom, in this order.
     pub broken_by: Vec<(BlockPos, StateId, u128)>,
@@ -59,6 +61,7 @@ impl SimWorld {
             unloaded: HashSet::new(),
             never_generated: HashSet::new(),
             broken: HashSet::new(),
+            refused: HashSet::new(),
             entities: Vec::new(),
             broken_by: Vec::new(),
             requests: VecDeque::new(),
@@ -181,6 +184,9 @@ impl WorldAccess for SimWorld {
 
     fn write(&mut self, chunk: ChunkPos, sections: &[SectionContent]) -> Result<u32, WorldError> {
         self.check(chunk, sections)?;
+        if self.refused.contains(&chunk) {
+            return Err(WorldError::Refused("not here".to_owned()));
+        }
         let mut changed = 0;
         for new in sections {
             changed += self.content_mut(chunk.section(new.y)).lay_over(new);
@@ -235,21 +241,27 @@ impl WorldAccess for SimWorld {
         Ok(here.cloned().collect())
     }
 
-    fn remove_entity(&mut self, entity: &Entity) -> Result<Option<Entity>, WorldError> {
-        let place = self.entities.iter().position(|e| e.uuid == entity.uuid);
-        match place.filter(|&place| self.is_loaded(self.entities[place].chunk())) {
-            Some(place) => Ok(Some(self.entities.remove(place))),
-            None => self.check(entity.chunk(), &[]).map(|()| None),
-        }
+    fn remove_entities(&mut self, entities: &[Entity]) -> Vec<Result<Option<Entity>, WorldError>> {
+        let remove = |entity: &Entity| {
+            let place = self.entities.iter().position(|e| e.uuid == entity.uuid);
+            match place.filter(|&place| self.is_loaded(self.entities[place].chunk())) {
+                Some(place) => Ok(Some(self.entities.remove(place))),
+                None => self.check(entity.chunk(), &[]).map(|()| None),
+            }
+        };
+        entities.iter().map(remove).collect()
     }
 
-    fn add_entity(&mut self, entity: &Entity) -> Result<bool, WorldError> {
-        self.check(entity.chunk(), &[])?;
-        let is_new = self.entities.iter().all(|e| e.uuid != entity.uuid);
-        if is_new {
-            self.entities.push(entity.clone());
-        }
-        Ok(is_new)
+    fn add_entities(&mut self, entities: &[Entity]) -> Vec<Result<bool, WorldError>> {
+        let add = |entity: &Entity| {
+            self.check(entity.chunk(), &[])?;
+            let is_new = self.entities.iter().all(|e| e.uuid != entity.uuid);
+            if is_new {
+                self.entities.push(entity.clone());
+            }
+            Ok(is_new)
+        };
+        entities.iter().map(add).collect()
     }
 
     fn request(&mut self, chunk: ChunkPos, generate: bool) {

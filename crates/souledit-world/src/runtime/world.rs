@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
-use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::engine::{
     Edit, EditId, End, Engine, Executor, Failure, Memory, Piece, Progress, SessionId, Settings,
@@ -12,7 +11,7 @@ use souledit_core::engine::{
 };
 use souledit_core::world::WorldError;
 use soulkit::command::Sender;
-use soulkit_server::sdk::{Ctx, Result, WorldHandle, error, raw, server};
+use soulkit_server::sdk::{Ctx, Result, WorldHandle, error};
 
 use super::board::{Board, Meter};
 use super::{Listener, Start};
@@ -169,11 +168,6 @@ impl WorldEdits {
         self.state().gone = true;
     }
 
-    /// The server has added the entities of a chunk.
-    pub fn entities_came(&self, chunk: ChunkPos) {
-        self.arrivals.entities_came(chunk);
-    }
-
     pub fn is_gone(&self) -> bool {
         self.state().gone
     }
@@ -298,7 +292,7 @@ impl Home {
     }
 
     fn work(&mut self, ctx: &Ctx<'_>, edits: &WorldEdits, with_data: &StateSet) -> Result<()> {
-        let last_tick_ns = last_tick_ns()?;
+        let left = ctx.world(edits.world).tick_time_left()?;
         let mut world = LiveWorld::new(
             ctx,
             edits.world,
@@ -306,7 +300,8 @@ impl Home {
             &mut self.buffers,
             &edits.arrivals,
         )?;
-        self.engine.slice(&mut world, last_tick_ns);
+        self.engine
+            .slice(&mut world, u64::try_from(left.as_nanos()).unwrap_or(0));
         Ok(())
     }
 
@@ -347,17 +342,4 @@ impl Home {
             })
             .collect()
     }
-}
-
-/// How long the last complete tick took.
-fn last_tick_ns() -> Result<u64> {
-    let last = (server::stats()?.tick + 99) % 100;
-    let (mut place, mut ns) = (0, 0);
-    raw::server::tick_times(&mut |&tick| {
-        if place == last {
-            ns = tick;
-        }
-        place += 1;
-    })?;
-    Ok(u64::try_from(ns).unwrap_or(0))
 }

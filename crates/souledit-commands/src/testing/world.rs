@@ -98,9 +98,8 @@ pub fn carry_out(edit: NewEdit, world: &mut SimWorld) -> Vec<String> {
     }
     let changed = write(&operation, world);
     if let Some(entities) = &mut entities {
-        for entity in entities.added().unwrap() {
-            touched += u64::from(world.add_entity(&entity).unwrap());
-        }
+        let added = world.add_entities(&entities.added().unwrap());
+        touched += added.into_iter().filter(|added| *added == Ok(true)).count() as u64;
     }
     let summary = Summary {
         entities: touched,
@@ -114,10 +113,8 @@ pub fn carry_out(edit: NewEdit, world: &mut SimWorld) -> Vec<String> {
 /// Takes away what an operation wants to be gone.
 fn remove(operation: &mut dyn EntityOperation, world: &mut SimWorld) -> u64 {
     let removed = operation.removed().unwrap();
-    let went: Vec<_> = removed
-        .iter()
-        .filter_map(|entity| world.remove_entity(entity).unwrap())
-        .collect();
+    let answers = world.remove_entities(&removed).into_iter();
+    let went: Vec<_> = answers.filter_map(Result::unwrap).collect();
     let count = went.len() as u64;
     if count > 0 {
         operation.went(went);
