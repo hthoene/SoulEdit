@@ -24,7 +24,7 @@ mod tests {
     fn names_version_format_and_server() {
         let server = Server::new("version");
         let answer = ["SoulEdit 1.2.3 (native) on Soulshale 0.1.0 for Minecraft 26.4.1"];
-        for line in ["/souledit version", "/se version", "//se version", "/we version"] {
+        for line in ["/souledit version", "/se version", "//se version"] {
             assert_eq!(server.type_line(line), answer);
         }
     }
@@ -32,9 +32,9 @@ mod tests {
     #[test]
     fn familiar_names_can_be_switched_off() {
         let server = Server::new("familiar");
-        assert!(server.state.roots().contains_key("worldedit"));
+        assert!(server.state.roots().contains_key("tree"));
         server.configure("commands.familiar-names = false");
         let roots = server.state.roots();
-        assert!(!roots.contains_key("worldedit") && roots.contains_key("souledit"));
+        assert!(!roots.contains_key("tree") && roots.contains_key("souledit"));
     }
 }
