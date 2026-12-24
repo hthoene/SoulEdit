@@ -329,7 +329,7 @@ impl<'a> Reader<'a> {
         if self.peek() == Some('#') {
             let start = self.at;
             self.skip(1);
-            self.word(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '!'));
+            self.word(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '!' | '~'));
             let word = Word {
                 text: &self.text[start..self.at],
                 at: start..self.at,

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use souledit_core::clipboard::{Clipboard, Copies, Copy, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::common::state::{Fact, StateSet, Turn};
+use souledit_core::common::slant::Pose;
+use souledit_core::common::state::{Fact, StateSet};
 use souledit_core::mask::MaskPlan;
 use souledit_core::pattern::Pattern;
 use soulkit::command::kind::Whole;
@@ -34,7 +35,7 @@ pub enum Way {
         /// The block.
         axis: BlockPos,
         /// How each copy is turned.
-        turns: Vec<Turn>,
+        poses: Vec<Pose>,
     },
 }
 
@@ -65,29 +66,29 @@ pub struct Order {
 pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
     let limits = call.limits();
     let from = region.shape.bounds();
-    let count = match &order.way {
-        Way::Steps { count, .. } => u64::from(*count),
-        Way::Around { turns, .. } => turns.len() as u64,
-    };
     let blocks = match &order.way {
         Way::Steps { .. } => Clipboard::new(from, from.min()),
         Way::Around { axis, .. } => Clipboard::new(from, *axis),
     };
     let blocks = Arc::new(blocks);
-    // The box around all copies, and how far the last one is away.
-    let (around, whole) = match &order.way {
+    // The box around all copies, the blocks of their own boxes, and how far the last one is away.
+    let (around, volume, whole) = match &order.way {
         Way::Steps { step, count } => {
             let (first, last) = (way(*step, 1)?, way(*step, *count)?);
-            (moved(&from, first)?.union(&moved(&from, last)?), last)
+            let around = moved(&from, first)?.union(&moved(&from, last)?);
+            let volume = from.volume().saturating_mul((*count).into());
+            (around, volume, last)
         }
-        Way::Around { axis, turns } => {
+        Way::Around { axis, poses } => {
             let held = HeldClipboard::new(Arc::clone(&blocks));
-            let copies = turns.iter().map(|&turn| held.turned(turn).bounds_at(*axis));
+            let copies = poses.iter().map(|&pose| held.turned(pose).bounds_at(*axis));
+            let volume = copies.clone().map(|copy| copy.volume());
+            let volume = volume.fold(0, u64::saturating_add);
             let around = copies.reduce(|all, copy| all.union(&copy));
-            (around.unwrap_or(from), [0; 3])
+            (around.unwrap_or(from), volume, [0; 3])
         }
     };
-    call.check_volume(from.volume().saturating_mul(count))?;
+    call.check_volume(volume)?;
     let target = call.inside(region.world.clone(), Arc::new(around))?;
     let bounds = target.shape.bounds();
     let context = call.context()?;
@@ -111,7 +112,7 @@ pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
             let steps = (way(*step, 1)?, *count);
             Copies::new(source, steps, bounds, what, tables)
         }
-        Way::Around { turns, .. } => Copies::turned(source, turns, bounds, what, tables),
+        Way::Around { poses, .. } => Copies::turned(source, poses, bounds, what, tables),
     };
     let copy = Copy {
         clipboard: Arc::clone(&blocks),

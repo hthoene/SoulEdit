@@ -6,7 +6,8 @@ use crate::common::bytes::{Bytes, put_block};
 use crate::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag};
 use crate::common::pos::{BlockBox, BlockPos};
 use crate::common::random::mix;
-use crate::common::state::{Direction, Turn};
+use crate::common::slant::Pose;
+use crate::common::state::Direction;
 use crate::world::{Entity, block_at};
 
 /// More than an entity full of full containers takes. The data comes from the server itself, or
@@ -36,7 +37,7 @@ const PLACES: [&str; 8] = [
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Way {
     /// How they turn.
-    pub turn: Turn,
+    pub pose: Pose,
     /// The block they turn around.
     pub from: BlockPos,
     /// Where this block comes to lie.
@@ -190,7 +191,7 @@ impl Way {
         }
         let all = entities.iter().zip(&mut data).map(|(entity, data)| {
             let pos = self.point(entity.pos);
-            self.change(data, pos, &ids);
+            self.change(data, (entity.pos, pos), &ids);
             Ok(Entity {
                 uuid: ids.get(&entity.uuid).copied().unwrap_or(entity.uuid),
                 pos,
@@ -202,38 +203,50 @@ impl Way {
 
     fn point(&self, at: [f64; 3]) -> [f64; 3] {
         let (from, to) = (corner(self.from), corner(self.to));
-        if self.turn == Turn::IDENTITY {
+        if self.pose == Pose::IDENTITY {
             // Without a detour, so that nothing is rounded.
             return std::array::from_fn(|axis| at[axis] + (to[axis] - from[axis]));
         }
         let turned = self
-            .turn
+            .pose
             .vector(std::array::from_fn(|axis| at[axis] - (from[axis] + 0.5)));
         std::array::from_fn(|axis| turned[axis] + (to[axis] + 0.5))
     }
 
-    /// Changes the data of an entity that comes to `pos`, and of those that ride it.
-    fn change(&self, data: &mut Compound, pos: [f64; 3], ids: &HashMap<u128, u128>) {
+    /// Changes the data of an entity that comes from one place to another, and of those that ride
+    /// it.
+    fn change(
+        &self,
+        data: &mut Compound,
+        (old, pos): ([f64; 3], [f64; 3]),
+        ids: &HashMap<u128, u128>,
+    ) {
         if let Some(motion) = data.get("Motion").and_then(three) {
-            data.insert("Motion", doubles(self.turn.vector(motion)));
+            data.insert("Motion", doubles(self.pose.vector(motion)));
         }
         if let Some(Tag::List(view)) = data.get("Rotation")
             && let [Tag::Float(yaw), Tag::Float(pitch)] = view[..]
         {
-            let view = self.turn.view([yaw, pitch]).map(Tag::Float);
+            let view = self.pose.view([yaw, pitch]).map(Tag::Float);
             data.insert("Rotation", Tag::List(view.to_vec()));
         }
-        self.turn_side(data, "Facing", &Direction::ALL);
-        self.turn_side(data, "AttachFace", &Direction::ALL);
         let around = [
             Direction::South,
             Direction::West,
             Direction::North,
             Direction::East,
         ];
+        let hung_at = hangs_at(data, old, around);
+        self.turn_side(data, "Facing", &Direction::ALL);
+        self.turn_side(data, "AttachFace", &Direction::ALL);
         self.turn_side(data, "facing", &around);
         if data.get("block_pos").is_some() {
-            data.insert("block_pos", block(hangs_at(data, pos, around)));
+            // At an angle it is at the edge of a block, so its block says more than its place.
+            let at = match self.pose.slant() {
+                Some(_) => self.block(hung_at),
+                None => hangs_at(data, pos, around),
+            };
+            data.insert("block_pos", block(at));
         }
         for name in PLACES {
             if let Some(at) = data.get(name).and_then(place_of)
@@ -244,7 +257,8 @@ impl Way {
         }
         self.change_leash(data, ids);
         for rider in riders_mut(data) {
-            let own = place(rider).map_or(pos, |at| self.point(at));
+            let old = place(rider);
+            let own = old.map_or(pos, |at| self.point(at));
             if rider.get("Pos").is_some() {
                 set_place(rider, own);
             }
@@ -252,7 +266,7 @@ impl Way {
             if let Some(new) = known.and_then(|old| ids.get(&old)) {
                 rider.insert("UUID", ints(*new));
             }
-            self.change(rider, own, ids);
+            self.change(rider, (old.unwrap_or(pos), own), ids);
         }
     }
 
@@ -263,7 +277,7 @@ impl Way {
             return;
         };
         let side = usize::try_from(number).ok().and_then(|at| sides.get(at));
-        let turned = side.map(|&side| self.turn.direction(side));
+        let turned = side.map(|&side| self.pose.turn().direction(side));
         let turned = turned.and_then(|side| sides.iter().position(|&s| s == side));
         if let Some(number) = turned.and_then(|at| i8::try_from(at).ok()) {
             data.insert(name, Tag::Byte(number));
@@ -300,7 +314,7 @@ impl Way {
             at.y.wrapping_sub(y),
             at.z.wrapping_sub(z),
         ];
-        self.to.offset(self.turn.offset(offset))
+        self.to.offset(self.pose.offset(offset))
     }
 }
 
@@ -355,7 +369,7 @@ fn place_of(tag: &Tag) -> Option<BlockPos> {
 mod tests {
     use super::*;
     use crate::common::nbt::parse;
-    use crate::common::state::Axis;
+    use crate::common::state::{Axis, Turn};
 
     fn entity(uuid: u128, pos: [f64; 3], data: &str) -> Entity {
         let Ok(Tag::Compound(data)) = parse(data, LIMITS) else {
@@ -367,7 +381,7 @@ mod tests {
 
     fn way(turn: Turn, ids: Option<u64>) -> Way {
         Way {
-            turn,
+            pose: turn.into(),
             from: BlockPos::new(0, 0, 0),
             to: BlockPos::new(100, 10, 0),
             area: BlockBox::new(BlockPos::new(-20, -20, -20), BlockPos::new(20, 20, 20)),
@@ -416,6 +430,23 @@ mod tests {
             BlockPos::new(100, 11, 3)
         );
         assert_eq!(block_of(Turn::around(Axis::Y, 2)), BlockPos::new(97, 11, 0));
+    }
+
+    #[test]
+    fn at_an_angle_a_frame_stays_with_its_block() {
+        let frame = entity(
+            1,
+            [4.5, 1.5, 0.031_25],
+            "{id:\"minecraft:item_frame\",Facing:3b,block_pos:[I;4,1,0]}",
+        );
+        let mut way = way(Turn::IDENTITY, None);
+        way.pose = Pose::around(Axis::Y, 60.0);
+        let turned = &way.take(&[frame]).unwrap()[0];
+        let data = turned.data.decode(LIMITS).unwrap();
+        // Four blocks east become two east and three and a half south.
+        let hangs = data.get("block_pos").and_then(place_of);
+        assert_eq!(hangs, Some(BlockPos::new(102, 11, 3)));
+        assert_eq!(data.get("Facing"), Some(&Tag::Byte(4)));
     }
 
     #[test]

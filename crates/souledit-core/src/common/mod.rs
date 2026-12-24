@@ -15,6 +15,7 @@ pub mod random;
 pub mod section;
 pub mod shape;
 pub mod shared;
+pub mod slant;
 pub mod state;
 pub mod storage;
 pub mod tables;
