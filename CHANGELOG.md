@@ -4,8 +4,9 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## 0.1.0
 
-The first version: world editing for the first Soulshale after 0.1.0-beta.38, or newer, with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).
+The first version: world editing with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).
 
+- **Needs a build of Soulshale's `dev` branch** from commit `7a8447e8f` on, until the next beta is out; 0.1.0-beta.38 is too old. The WASM build also needs the WebAssembly layer 0.1.4.
 - **Take the native build, `souledit.soul`.** The WASM build does the same, but computes on one thread and with less memory.
 - **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
 
