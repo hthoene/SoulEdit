@@ -149,30 +149,28 @@ pub enum Entered {
 
 /// What is left to do to cancel an order.
 #[derive(Debug)]
-pub enum Cancelled<T> {
+pub enum Cancelled<T, H> {
     /// It has not been handed on and never will be. [`Orders::finished`] has to follow.
     Waiting(T),
-    /// It is the only edit of this session. If the engine does not know the session, the order is
-    /// just on its way there, and the same has to be asked again.
-    Alone(SessionId),
-    /// It is among the edits of this session of a player, running or waiting. The others there must
-    /// go on.
-    Among(SessionId),
+    /// It is among the edits of this session, or on its way there. The others of the session, which
+    /// can be that of a player, must go on.
+    HandedOn(SessionId, H),
     /// It is over.
     Over(Ended),
 }
 
-/// The orders of all plugins. `T` is what it takes to carry one out.
+/// The orders of all plugins. `T` is what it takes to carry one out, `H` names it for the engine, so
+/// that it can be cancelled alone.
 ///
 /// Whoever enters or finishes an order passes a function that hands orders on to the engine. It is
 /// called without a lock held. For an edit without a history it returns only when the engine has got
 /// it. For each order [`finished`](Self::finished) follows exactly once, also from within.
 #[derive(Debug)]
-pub struct Orders<T>(Mutex<All<T>>);
+pub struct Orders<T, H>(Mutex<All<T, H>>);
 
 #[derive(Debug)]
-struct All<T> {
-    plugins: HashMap<Arc<str>, Known<T>>,
+struct All<T, H> {
+    plugins: HashMap<Arc<str>, Known<T, H>>,
     /// How many sessions there were.
     sessions: u64,
     is_stopping: bool,
@@ -180,16 +178,17 @@ struct All<T> {
 
 /// The orders of a plugin.
 #[derive(Debug)]
-struct Known<T> {
+struct Known<T, H> {
     /// Those that are not over, in the order they came.
-    open: Vec<Open<T>>,
+    open: Vec<Open<T, H>>,
     /// The others and when they ended, the oldest first.
     ended: VecDeque<(u64, Ended)>,
 }
 
 #[derive(Debug)]
-struct Open<T> {
+struct Open<T, H> {
     order: Order,
+    handle: H,
     stage: Stage<T>,
     progress: Option<Status>,
 }
@@ -204,7 +203,7 @@ enum Stage<T> {
     Gone(SessionId),
 }
 
-impl<T> Default for Orders<T> {
+impl<T, H> Default for Orders<T, H> {
     fn default() -> Self {
         Self(Mutex::new(All {
             plugins: HashMap::new(),
@@ -214,11 +213,11 @@ impl<T> Default for Orders<T> {
     }
 }
 
-impl<T> Orders<T> {
+impl<T, H: Clone> Orders<T, H> {
     /// Of an order that nobody will hand on: a session that never is.
     const NOWHERE: Stage<T> = Stage::Gone(SessionId(0));
 
-    fn all(&self) -> MutexGuard<'_, All<T>> {
+    fn all(&self) -> MutexGuard<'_, All<T, H>> {
         // Nothing in here can panic half done.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -237,7 +236,7 @@ impl<T> Orders<T> {
         &self,
         plugin: &Plugin,
         order: Order,
-        work: T,
+        (work, handle): (T, H),
         (most, now_ms): (usize, u64),
         submit: &dyn Fn(SessionId, T),
     ) -> Result<Entered, Refused> {
@@ -258,6 +257,7 @@ impl<T> Orders<T> {
             }
             known.open.push(Open {
                 order,
+                handle,
                 stage: Stage::Waiting(work),
                 progress: None,
             });
@@ -312,7 +312,7 @@ impl<T> Orders<T> {
     }
 
     /// Begins to cancel an order; `None` if there is none with this id.
-    pub fn cancel(&self, plugin: &Plugin, id: u128) -> Option<Cancelled<T>> {
+    pub fn cancel(&self, plugin: &Plugin, id: u128) -> Option<Cancelled<T, H>> {
         let mut all = self.all();
         let known = all.plugins.get_mut(plugin.id())?;
         let Some(open) = known.open.iter_mut().find(|open| open.order.id == id) else {
@@ -320,19 +320,13 @@ impl<T> Orders<T> {
             let (_, ended) = ended.find(|(_, ended)| ended.id == id)?;
             return Some(Cancelled::Over(ended.clone()));
         };
-        let session = match open.stage {
-            Stage::Leaving(session) | Stage::Gone(session) => session,
-            Stage::Waiting(_) => {
-                return match std::mem::replace(&mut open.stage, Self::NOWHERE) {
-                    Stage::Waiting(work) => Some(Cancelled::Waiting(work)),
-                    _ => None,
-                };
-            }
-        };
-        Some(match open.order.keeper {
-            Keeper::Player => Cancelled::Among(session),
-            Keeper::Plugin | Keeper::Nobody => Cancelled::Alone(session),
-        })
+        if let Stage::Leaving(session) | Stage::Gone(session) = open.stage {
+            return Some(Cancelled::HandedOn(session, open.handle.clone()));
+        }
+        match std::mem::replace(&mut open.stage, Self::NOWHERE) {
+            Stage::Waiting(work) => Some(Cancelled::Waiting(work)),
+            _ => None,
+        }
     }
 
     /// Takes no more orders and hands none on. Answers those that have waited, which
@@ -379,7 +373,7 @@ impl<T> Orders<T> {
     }
 }
 
-impl<T> Default for Known<T> {
+impl<T, H> Default for Known<T, H> {
     fn default() -> Self {
         Self {
             open: Vec::new(),
@@ -388,7 +382,7 @@ impl<T> Default for Known<T> {
     }
 }
 
-impl<T> Known<T> {
+impl<T, H> Known<T, H> {
     fn status(&self, id: u128) -> Option<Status> {
         if let Some(open) = self.open.iter().find(|open| open.order.id == id) {
             return Some(open.status());
@@ -446,7 +440,7 @@ impl<T> Known<T> {
     }
 }
 
-impl<T> Open<T> {
+impl<T, H> Open<T, H> {
     fn status(&self) -> Status {
         if let Some(progress) = &self.progress {
             return progress.clone();

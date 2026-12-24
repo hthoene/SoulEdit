@@ -8,4 +8,4 @@ mod world;
 
 pub use board::{Rates, WorldActivity};
 pub use edits::{Config, Edits};
-pub use order::{Listener, Order, Prepare, Start, Work};
+pub use order::{Handle, Listener, Order, Prepare, Start, Work};

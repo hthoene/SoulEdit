@@ -53,7 +53,8 @@ type Start = (
 struct Running {
     server: Server,
     plugin: Plugin,
-    orders: Orders<Turn>,
+    /// The engine knows them by their ids here.
+    orders: Orders<Turn, u128>,
     /// Handed on and not yet with the engine.
     inbox: RefCell<Vec<(SessionId, Turn)>>,
     queue: Queue<Turn>,
@@ -132,10 +133,11 @@ impl Running {
     }
 
     fn enter(&self, order: Order, work: Work) -> Result<Entered, Refused> {
-        let turn = Turn { id: order.id, work };
+        let (id, turn) = (order.id, Turn { id: order.id, work });
         let submit = |session, turn| self.inbox.borrow_mut().push((session, turn));
         let at = (MOST, self.now_ms.get());
-        self.orders.enter(&self.plugin, order, turn, at, &submit)
+        self.orders
+            .enter(&self.plugin, order, (turn, id), at, &submit)
     }
 
     fn start(&self, request: EditRequest) -> Result<Entered, Refused> {
@@ -221,6 +223,48 @@ impl Running {
         if let Some(next) = self.queue.next(session) {
             self.give(session, next);
         }
+    }
+
+    /// Cancels one order as the server does.
+    fn cancel(&mut self, id: u128) {
+        match self.orders.cancel(&self.plugin, id).unwrap() {
+            Cancelled::Waiting(_) => self.over(SessionId(0), id, &nothing(End::Cancelled)),
+            Cancelled::HandedOn(session, id) => {
+                let waiting = self.queue.take_waiting(session, |turn| turn.id == id);
+                if waiting.is_some() {
+                    return self.over(SessionId(0), id, &nothing(End::Cancelled));
+                }
+                let mut begun = self.begun.iter();
+                let (&edit, _) = begun.find(|(_, (_, of))| *of == id).unwrap();
+                self.engine.cancel_one(edit);
+            }
+            Cancelled::Over(_) => {}
+        }
+    }
+
+    /// Takes back the last edit of the player, as `//undo` does.
+    fn undo_of_player(&mut self) {
+        let sessions = &self.server.state.sessions;
+        let history = sessions.history(&sessions.get(Sender::Player(ANNA)));
+        let replay = history.unwrap().replay(Direction::Undo, &names());
+        let replay = replay.unwrap().unwrap();
+        self.engine.submit(Edit {
+            session: SessionId(ANNA),
+            urgency: Urgency::Bulk,
+            operation: replay.operation,
+            entities: replay.entities,
+            limit: None,
+            generate: true,
+            allowed: None,
+            breaker: None,
+            recorder: Some(replay.recorder),
+        });
+        while !self.engine.is_idle() {
+            self.engine.slice(&mut self.world, 30_000_000);
+            self.executor.run_all();
+        }
+        let finished = self.engine.take_finished();
+        assert_eq!(finished[0].summary.end, End::Done);
     }
 
     /// A slice of the engine and a few jobs.
@@ -684,27 +728,58 @@ fn eight_without_a_history_run_at_once_wherever_they_are() {
 }
 
 #[test]
+fn one_edit_of_a_player_is_cancelled_and_all_that_was_written_can_be_undone() {
+    const LARGE: [[i32; 3]; 2] = [[0, 0, 0], [99, 40, 99]];
+    let mut sim = Running::new("foreign-cancel-one");
+    for (id, area) in [
+        (1, LARGE),
+        (2, [[200, 0, 0], [209, 9, 9]]),
+        (3, [[220, 0, 0], [229, 9, 9]]),
+        (4, [[240, 0, 0], [249, 9, 9]]),
+    ] {
+        let player = Some(ANNA);
+        let request = set(id, area, "dirt");
+        sim.start(EditRequest { player, ..request }).unwrap();
+    }
+    while sim.engine.changed() == 0 {
+        sim.tick();
+    }
+    sim.cancel(3);
+    sim.cancel(1);
+    let mut ended = sim.finish();
+    ended.sort_by_key(|ended| ended.id);
+    let ends: Vec<_> = ended.iter().map(|ended| ended.end.clone()).collect();
+    let (done, cancelled) = (Ending::Done, Ending::Cancelled);
+    assert_eq!(ends, [cancelled.clone(), done.clone(), cancelled, done]);
+    assert!((1..100 * 41 * 100).contains(&ended[0].changed));
+    let changed = [1, 2, 3].map(|at| ended[at].changed);
+    assert_eq!(changed, [1_000, 0, 1_000]);
+    assert!(!sim.is_all(LARGE, "stone") && !sim.is_all(LARGE, "dirt"));
+
+    // The one that never began left nothing.
+    let kept = kept(&sim.server.state.sessions, Sender::Player(ANNA));
+    assert_eq!(kept.len(), 3);
+    for _ in kept {
+        sim.undo_of_player();
+    }
+    assert!(sim.is_all([[0, 0, 0], [249, 40, 99]], "stone"));
+}
+
+#[test]
 fn a_waiting_order_is_cancelled_and_a_stop_ends_all_others() {
     let mut sim = Running::new("foreign-cancel");
     for id in 1..=4 {
         sim.start(small(id)).unwrap();
     }
-    let Some(Cancelled::Alone(session)) = sim.orders.cancel(&sim.plugin, 1) else {
-        panic!("the first one runs");
-    };
     sim.tick();
-    sim.engine.cancel(session);
-    let waiting = sim.orders.cancel(&sim.plugin, 2);
-    assert!(matches!(waiting, Some(Cancelled::Waiting(turn)) if turn.id == 2));
-    sim.over(SessionId(0), 2, &nothing(End::Cancelled));
+    sim.cancel(1);
+    sim.cancel(2);
     let player = Some(ANNA);
     sim.start(EditRequest {
         player,
         ..set(5, [[90, 0, 90], [91, 1, 91]], "dirt")
     })
     .unwrap();
-    let among = sim.orders.cancel(&sim.plugin, 5);
-    assert!(matches!(among, Some(Cancelled::Among(SessionId(ANNA)))));
     assert!(sim.orders.cancel(&sim.plugin, 6).is_none());
 
     let stopped = sim.orders.stop();

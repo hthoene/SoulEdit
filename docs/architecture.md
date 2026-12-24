@@ -1066,6 +1066,41 @@ flowchart LR
 
 The grammar of patterns and masks gets the names of others as part of the tables it is given anyway. No list, no trait and nothing in the engine changes.
 
+**What SE3 has to connect.** `T` is what the server needs to carry an order out, `H` a `souledit_world::Handle`, a new one for each order.
+
+```mermaid
+sequenceDiagram
+    participant F as souledit::foreign
+    participant O as foreign::Orders
+    participant E as souledit_world::Edits
+    F->>O: status(id)
+    Note over F: known: answer with it, do nothing
+    F->>F: Around::edit: the edit or a refusal
+    F->>O: enter(order, (T, H), submit)
+    O->>E: submit, when its turn comes: submit_as(Order, H)
+    E-->>F: Listener::progress, Listener::finished
+    F->>O: progress / finished(summary, submit)
+    O->>E: submit: those that have waited for it
+    F-->>F: event souledit:done from the Ended
+```
+
+| Step | Rule |
+|---|---|
+| **Taking an order** | `Orders::status` first, then `Around::edit`, then `Orders::enter`. The other way round, a repeated call could be refused (`offline`) although its order is known. `enter` asks for the id again, so two calls at once do no harm. For `edit.undo` and `edit.redo` there is no `Around::edit`: the `Order` has `Keeper::Plugin` and `touched: None`, and `T` a `Replaying`. |
+| **`Order`** | `touched` is `Touched::by(world, operation)`. `keeper` is the one of the request or its default (13.3). |
+| **`submit`** | Is called without a lock, also from within `finished`. It hands the order to `Edits::submit_as` with exactly the session it is given. |
+| **Without a history** (`keeping` is `None`) | Always `Work::Ready`: when `submit` returns, the engine must have the edit, or a later one on the same chunks may overtake it. |
+| **With a history** | `Work::Ready` if `Keeping::is_open`, otherwise `Work::Prepare`, because `Keeping::recorder` opens files. Undo and redo are always `Work::Prepare` with `Replaying::prepare`. |
+| **What the edit carries** | `allowed` is the `Protection` of `protected_for`; without one everything is allowed. `Around::edit` has asked for the setting and the bypass already. The line for the player `told` comes from `edit::finished`. |
+| **The end** | `Orders::finished` exactly once for each order that was taken, whatever became of it: from `Listener::finished`, or by hand for what `cancel` and `stop` give back. If it is missing, everything behind it waits for ever. It answers the `Ended` for the event. For undo and redo it gets `Replaying::problem`, which is why nothing could be done. |
+| **`edit.get`** | `Orders::status`. An edit in the history of a player counts as waiting until the first `progress`, for only that says that its turn has come. That is within a second. |
+| **Cancelling** | `Orders::cancel`. `Waiting(T)`: it never began; call `finished` with `End::Cancelled`. `HandedOn(session, H)`: `Edits::cancel_one(session, &H)`; its listener hears the rest. It meets the order wherever it is, also on its way, and never another one. `Edits::cancel` would drop the other edits of the player as well. |
+| **Stopping** | `Orders::stop` first, and `finished` with `End::Stopped` for each `T` it gives back; then `Edits::stop`, whose listeners call `finished` for the others. The other way round, each edit that ends would hand on the next. From then on `enter` answers `Refused::Stopping`. |
+| **The calling plugin goes** | Its orders go on. `sessions.quit(plugin.sender())`, then save as when a player leaves; it opens again with the next order. |
+| **Refusals** | `Refused::wrong_field`: `InvalidArgument` with this field. All others are answers with a word of SoulKit, 13.6; `TooMany` and `Around::max_changed` come from `[api]`, which is not in `config.toml` yet. |
+
+**Not solved, and to be known:** the ids are remembered in memory only, 1,024 for each plugin and for an hour. After a restart, `edit.start` with an id used before runs again; `edit.undo` then takes back the later of the two. AP3 of SoulKit plans a list of ended orders too; the one in `Orders` can then go, the queue stays.
+
 ### 13.6 Work packages
 
 ```mermaid
