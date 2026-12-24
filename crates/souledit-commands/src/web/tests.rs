@@ -6,13 +6,19 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use souledit_core::common::nbt::{Limits, Tag, parse, write_named};
-use souledit_core::sim::png;
+use souledit_core::common::pos::BlockPos;
+use souledit_core::common::state::Direction;
+use souledit_core::sim::{SimWorld, png};
+use souledit_core::trace::Sight;
+use souledit_core::world::OldWorld as _;
 
 use super::*;
-use crate::Outcome;
 use crate::permissions::EXTRA;
+use crate::preview::{Next, Watch};
+use crate::session::Preview;
 use crate::testing::Server;
-use crate::testing::world::{at, empty, put, run, select};
+use crate::testing::world::{at, carry_out, empty, put, run, select};
+use crate::{Click, Outcome};
 
 /// Where the test puts files.
 const FROM: &str = "https://files.example.com";
@@ -434,4 +440,194 @@ fn a_build_to_share_takes_a_place_only_when_it_is_sent() {
     drop(turn);
     let answer = told(&server, "/schem share");
     assert!(answer.contains("https://example.com/s/1"), "{answer}");
+}
+
+/// Dirt in a square around 0, 0.
+fn floor() -> SimWorld {
+    let mut world = empty();
+    for x in -3..=3 {
+        for z in -3..=3 {
+            put(&mut world, [x, 63, z], "dirt");
+        }
+    }
+    world
+}
+
+/// Clicks at the middle of the floor and carries the edit out.
+fn click(server: &mut Server, world: &mut SimWorld) -> String {
+    let at = BlockPos::new(0, 63, 0);
+    server.sight = Some(Sight {
+        at,
+        before: at.offset([0, 1, 0]),
+        state: world.state(at).ok(),
+        is_hit: true,
+    });
+    let told = server.click("minecraft:stick").join("\n");
+    let edit = server.edits.borrow_mut().pop();
+    edit.map_or(told, |edit| carry_out(edit, world).join("\n"))
+}
+
+#[test]
+fn whole_builds_in_a_pattern_come_before_the_edit() {
+    let (mut server, _) = server("web-full-copy");
+    // With a comma in the name, beside others in a list.
+    let house = {
+        let shelf = server.state.shelf(server.sender, |_| true);
+        fs::read(shelf.folder.join("house.schem")).unwrap()
+    };
+    let [one, two] = ["a,b(1).schem?x=1,2", "two.schem"].map(|file| format!("{FROM}/{file}"));
+    let fake = Arc::new(Fake {
+        files: BTreeMap::from([(one.clone(), house.clone()), (two.clone(), house)]),
+        ..Fake::default()
+    });
+    server.web = Some(Arc::clone(&fake) as Arc<dyn Web>);
+    // One place is enough for all files of an edit.
+    server.configure(&format!("{WEB}web.max-transfers = 1"));
+    server = server.again();
+    let pattern = format!("50%#fullcopy[{one}][true],30%#fullcopy[{two}],20%#fullcopy[{one}]");
+
+    let mut world = floor();
+    select(&server, [0, 63, 0], [1, 63, 1]);
+    let mut task = work(&server, &format!("/set {pattern}"));
+    assert!(task.waits());
+    assert_eq!(server.state.transfers.running.load(Relaxed), 1);
+    // The edit stays where it was ordered.
+    select(&server, [3, 63, 3], [3, 63, 3]);
+    task.wait(&mut |_| {});
+    while task.step().is_none() {}
+    assert_eq!(server.state.transfers.running.load(Relaxed), 0);
+    assert_eq!(fake.take_seen(), [one.clone(), two]);
+    let Outcome::Edit(edit) = task.next().unwrap()(&server) else {
+        panic!("it is an edit")
+    };
+    carry_out(edit, &mut world);
+    // Each build is one block, two blocks beside its origin: four places, some of which may be one.
+    assert!(count(&world, "stone") >= 2);
+
+    server = server.again();
+    let bound = told(&server, &format!("/brush sphere #fullcopy[{one}] 0"));
+    assert!(bound.contains("is now the brush"), "{bound}");
+    assert_eq!(fake.take_seen(), [one.clone()]);
+    for restarts in [false, true] {
+        server = server.again();
+        if restarts {
+            let session = server.state.sessions.get(server.sender);
+            session.change(|session| {
+                let mut saved = session.bindings["minecraft:stick"].to_save();
+                saved.preview = Preview::Blocks;
+                session.bindings.insert("minecraft:stick".to_owned(), saved);
+            });
+            // Nobody is asked before the click.
+            let seen = Watch::default().look(server.sender, &server.state, 0, &server);
+            assert!(matches!(seen, Next::Target(_)), "{seen:?}");
+            assert_eq!(fake.take_seen(), [""; 0]);
+            let answer = click(&mut server, &mut world);
+            assert!(answer.contains("once more"), "{answer}");
+            assert_eq!(fake.take_seen(), [one.clone()]);
+            server = server.again();
+        }
+        let mut world = floor();
+        let answer = click(&mut server, &mut world);
+        assert_ne!(count(&world, "stone"), 0, "{answer}");
+        assert_eq!(fake.take_seen(), [""; 0]);
+    }
+    // Another pattern of the brush.
+    server = server.again();
+    let answer = told(&server, &format!("/material #fullcopy[{one}][true]"));
+    assert_eq!(fake.take_seen(), [one.clone()], "{answer}");
+    server = server.again();
+    let mut world = floor();
+    click(&mut server, &mut world);
+    assert_ne!(count(&world, "stone"), 0);
+
+    // The click of a tool waits for the file, the next one has it.
+    server.world = floor();
+    let bound = told(&server, &format!("/tool repl #fullcopy[{one}]"));
+    assert_eq!(fake.take_seen(), [""; 0], "{bound}");
+    for asked in [1, 0] {
+        server = server.again();
+        let here = Click {
+            is_left: false,
+            on: Some((BlockPos::new(0, 63, 0), Direction::Up)),
+        };
+        let answer = server.click_as("minecraft:stick", here);
+        let edit = server.edits.borrow_mut().pop().unwrap();
+        let mut world = floor();
+        carry_out(edit, &mut world);
+        assert_eq!(at(&world, [2, 63, 0]), "stone", "{answer:?}");
+        assert_eq!(fake.take_seen().len(), asked);
+    }
+    assert!(folder_is_empty(&server));
+}
+
+/// How many blocks near the floor are these.
+fn count(world: &SimWorld, state: &str) -> usize {
+    let all = (-6..=6).flat_map(|x| (-6..=6).map(move |z| [x, 63, z]));
+    all.filter(|&place| at(world, place) == state).count()
+}
+
+#[test]
+fn builds_in_a_pattern_follow_the_rules_of_the_web() {
+    let (mut server, fake) = server("web-full-copy-rules");
+    select(&server, [0, 63, 0], [1, 63, 1]);
+    told(&server, "/brush sphere sand 1");
+    let bound = |server: &Server| {
+        let session = server.state.sessions.get(server.sender);
+        session.with(|session| session.bindings["minecraft:stick"].line.clone())
+    };
+    let house = format!("{FROM}/house.schem");
+    let all = |server: &Server, pattern: &str, wanted: &str| {
+        for line in ["//set", "/brush sphere", "/material"] {
+            let answer = told(server, &format!("{line} {pattern}"));
+            assert!(answer.contains(wanted), "{line} {pattern}: {answer}");
+            assert!(server.edits.borrow().is_empty(), "{line} {pattern}");
+            assert_eq!(bound(server), "sand 1", "{line} {pattern}");
+        }
+    };
+    let there = format!("#fullcopy[{house}]");
+    server.configure("");
+    all(&server, &there, "loads no files from web addresses");
+    server.configure(WEB);
+    let elsewhere = format!("50%{there},50%#fullcopy[https://other.example.com/a]");
+    all(&server, &elsewhere, "from other.example.com");
+    all(&server, "#fullcopy[http://files.example.com/a]", "https://");
+    server.denied = vec![PERMISSION];
+    all(&server, &there, "You may not load files from web addresses");
+    server.denied = vec!["souledit.schematic.load"];
+    all(&server, &there, "may not load schematics");
+    server.denied.clear();
+    let web = server.web.take();
+    all(&server, &there, "WASM");
+    server.web = web;
+    let many: Vec<_> = (0..9).map(|n| format!("#fullcopy[{FROM}/{n}]")).collect();
+    all(&server, &many.join(","), "at most 8");
+    assert_eq!(fake.take_seen(), [""; 0]);
+
+    all(&server, &format!("#fullcopy[{FROM}/none]"), "404");
+    all(&server, &format!("#fullcopy[{FROM}/page]"), "no schematic");
+    fake.take_seen();
+    fake.cancels.store(true, Relaxed);
+    let both = format!("50%{there},50%#fullcopy[{FROM}/two]");
+    all(&server, &both, "Cancelled");
+    assert_eq!(fake.take_seen(), [house.as_str(); 3], "none after that");
+    assert_eq!(server.state.transfers.running.load(Relaxed), 0);
+
+    // Commands stay out of what the edit places too.
+    server.web = Some(Arc::new(Fake {
+        files: BTreeMap::from([(format!("{FROM}/evil"), attack())]),
+        ..Fake::default()
+    }));
+    for may in [false, true] {
+        server.denied = if may { vec![] } else { vec!["souledit.nbt"] };
+        server = server.again();
+        let mut world = empty();
+        select(&server, [0, 63, 0], [0, 63, 0]);
+        let answer = told(&server, &format!("//set #fullcopy[{FROM}/evil]"));
+        assert_eq!(answer.contains("2 blocks came without"), !may, "{answer}");
+        let edit = server.edits.borrow_mut().pop().unwrap();
+        carry_out(edit, &mut world);
+        assert_eq!(at(&world, [1, 63, 0]), "chest");
+        let all = format!("{world:?}");
+        assert_eq!(all.contains("op evil"), may);
+    }
 }

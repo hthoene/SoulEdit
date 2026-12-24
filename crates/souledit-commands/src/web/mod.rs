@@ -2,7 +2,8 @@
 //! native build: the crate `souledit-web` implements [`Web`], the WASM build has none.
 //!
 //! Whatever takes a file by its name takes an address too once its argument is `OrWeb` and its
-//! task begins with an `Incoming`. All rules are here and in `souledit-web`, none in the commands:
+//! task begins with an `Incoming`. A pattern does with `full_copy::Fetching`. All rules are here and
+//! in `souledit-web`, none in the commands:
 //!
 //! 1. The player has [`PERMISSION`], the address is one of `web.allowed-hosts`, and not too many
 //!    are at it already (`Download::new`).
@@ -138,7 +139,7 @@ pub struct Transfers {
 
 /// One transfer runs as long as this exists.
 #[derive(Debug)]
-struct Turn(Arc<Transfers>);
+pub(crate) struct Turn(Arc<Transfers>);
 
 impl Drop for Turn {
     fn drop(&mut self) {

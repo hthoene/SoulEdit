@@ -30,7 +30,7 @@ pub use shape::whole;
 use std::sync::Arc;
 
 use image::ImageFrom;
-use loading::{Goal, Wanted};
+use loading::{Goal, Needs, Wanted};
 
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
@@ -304,6 +304,10 @@ fn bind_to(call: &Call<'_>, hand: Hand, side: Option<bool>) -> Answer {
     let mark = Arc::new(());
     new.loaded = wanted.as_ref().map(|_| Loaded::Pending(Arc::clone(&mark)));
     try_out(call, &new)?;
+    let builds = call.take_missing();
+    if !builds.is_empty() {
+        new.loaded = Some(Loaded::Pending(Arc::clone(&mark)));
+    }
     let before = call
         .session
         .with(|session| session.bindings.get(&item).cloned());
@@ -335,10 +339,15 @@ fn bind_to(call: &Call<'_>, hand: Hand, side: Option<bool>) -> Answer {
         }
     };
     let done = Message::new(text).arg(name).arg(item.clone());
-    let Some(wanted) = wanted else {
+    if wanted.is_none() && builds.is_empty() {
         call.session
             .change(|session| session.bindings.insert(item, binding));
         return Ok(Outcome::reply(done));
+    }
+    let needs = Needs {
+        own: wanted,
+        builds,
+        kept: None,
     };
     let grip = Grip {
         item: item.clone(),
@@ -346,7 +355,7 @@ fn bind_to(call: &Call<'_>, hand: Hand, side: Option<bool>) -> Answer {
     };
     let task = loading::Loading::new(
         call,
-        wanted,
+        needs,
         (grip, mark),
         (Goal::Brush(before.map(Box::new)), done),
     )?;
@@ -458,7 +467,11 @@ pub fn stroke(
         // After a restart.
         None => {
             if let Some(wanted) = wanted(call, brush, binding)? {
-                return loading::again(call, wanted, grip);
+                let needs = Needs {
+                    own: Some(wanted),
+                    ..Needs::default()
+                };
+                return loading::again(call, needs, grip);
             }
         }
     }
@@ -473,6 +486,16 @@ pub fn stroke(
     call.clicks(sight.at);
     let own = (binding, Purpose::Click(grip));
     let stroked = paint(call, (brush, stroke), own, place, context)?;
+    let builds = call.take_missing();
+    if !builds.is_empty() {
+        // After a restart.
+        let needs = Needs {
+            builds,
+            kept: binding.loaded.clone(),
+            own: None,
+        };
+        return loading::again(call, needs, grip);
+    }
     // What a click only looks for is remembered once it is found.
     if brush.uses_points && stroked.reads.is_none() {
         let points = Points {

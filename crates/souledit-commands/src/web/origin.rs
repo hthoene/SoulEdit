@@ -95,10 +95,11 @@ impl Incoming {
         matches!(self, Self::Web(_))
     }
 
-    /// Fetches it if it is not here. Waits for others.
-    pub fn wait(&mut self, show: &mut dyn FnMut(Message)) {
-        if let Self::Web(download) = self {
-            download.wait(show);
+    /// Fetches it if it is not here; `false` if it does not come. Waits for others.
+    pub fn wait(&mut self, show: &mut dyn FnMut(Message)) -> bool {
+        match self {
+            Self::Here(..) => true,
+            Self::Web(download) => download.wait(show),
         }
     }
 }

@@ -8,9 +8,10 @@ use soulkit::command::args::Role;
 use soulkit::message::Message;
 
 use crate::full_copy::names_builds;
-use crate::session::{Binding, Session};
+use crate::session::{Binding, Grip, Loaded, Session};
 use crate::{Answer, Call, Failure, Hand, Outcome, Registry, tool};
 
+use super::loading::{Goal, Loading, Needs};
 use super::{capture, names_buffer, names_clipboard, try_out};
 
 /// The item in a hand.
@@ -66,6 +67,7 @@ pub fn change_with(
     // A tool has none of these settings.
     let bound = bound.filter(|bound| tool::named(&bound.brush).is_none());
     let mut whole = bound.ok_or_else(|| Message::new("brush.none-held"))?;
+    let before = whole.clone();
     let side = whole.is_secondary_set;
     let binding = whole.side_mut(side);
     if binding.brush.is_empty() {
@@ -77,9 +79,27 @@ pub fn change_with(
         Failure::Wrong(command::Failure::Typed(fault)) => fault.what.into(),
         failure => failure,
     })?;
+    let builds = call.take_missing();
+    if builds.is_empty() {
+        call.session
+            .change(|session| session.bindings.insert(item, whole));
+        return Ok(Outcome::reply(done));
+    }
+    let mark = Arc::new(());
+    let needs = Needs {
+        builds,
+        kept: binding.loaded.replace(Loaded::Pending(Arc::clone(&mark))),
+        own: None,
+    };
+    let grip = Grip {
+        item: item.clone(),
+        is_secondary: side && whole.secondary.is_some(),
+    };
+    let goal = Goal::Brush(Some(Box::new(before)));
+    let task = Loading::new(call, needs, (grip, mark), (goal, done))?;
     call.session
         .change(|session| session.bindings.insert(item, whole));
-    Ok(Outcome::reply(done))
+    Ok(Outcome::now(task))
 }
 
 /// Changes an argument of the brush in a hand. `missing` is told if it has none like that.

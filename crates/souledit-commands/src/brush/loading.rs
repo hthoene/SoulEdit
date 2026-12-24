@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use souledit_core::common::context::Tile;
 use souledit_core::common::state::Direction;
+use souledit_core::op::NamedBuilds;
 use souledit_core::relief::{ReliefError, ReliefReading};
 use soulkit::message::{Message, Tone};
 
 use super::choosing;
 use super::image::{open, wrong};
+use crate::full_copy::Fetching;
 use crate::schematic::{Running, Several};
 use crate::session::{Binding, Grip, Loaded, Scroll, Slot};
 use crate::web::{Incoming, Origin};
@@ -22,6 +24,17 @@ pub enum Wanted {
     Heights(Box<dyn Tile>),
     /// A schematic, or all in a folder.
     Schematics(Origin),
+}
+
+/// All that a brush lacks.
+#[derive(Default)]
+pub struct Needs {
+    /// What its kind reads.
+    pub own: Option<Wanted>,
+    /// What its patterns place, from web addresses.
+    pub builds: Vec<Arc<NamedBuilds>>,
+    /// What it has read before, if `own` is not read again.
+    pub kept: Option<Loaded>,
 }
 
 /// What it is for.
@@ -50,6 +63,9 @@ pub struct Loading {
     remarks: Vec<Message>,
     running: Running,
     stage: Stage,
+    /// What there is of the brush's own.
+    loaded: Option<Loaded>,
+    builds: Fetching,
 }
 
 enum Stage {
@@ -63,22 +79,24 @@ impl Loading {
     /// Begins to read what the brush of `grip` needs. `done` is told in the end.
     pub fn new(
         call: &Call<'_>,
-        wanted: Wanted,
+        needs: Needs,
         (grip, mark): (Grip, Arc<()>),
         (goal, done): (Goal, Message),
     ) -> Result<Self, Failure> {
         let running = call.state.schematics.begin(call.sender)?;
-        let stage = match wanted {
-            Wanted::Image(from) => Stage::Image(
+        let stage = match needs.own {
+            None => Stage::Over,
+            Some(Wanted::Image(from)) => Stage::Image(
                 Incoming::new(call, from, call.state.images(), &running)?,
                 call.settings.brush.max_image_size,
             ),
-            Wanted::Heights(tile) => Stage::Relief(ReliefReading::tile(tile)),
-            Wanted::Schematics(from) => {
+            Some(Wanted::Heights(tile)) => Stage::Relief(ReliefReading::tile(tile)),
+            Some(Wanted::Schematics(from)) => {
                 let from = Incoming::new(call, from, call.shelf(), &running)?;
                 Stage::Schematics(Box::new(Several::new(call, from)?))
             }
         };
+        let builds = Fetching::new(call, needs.builds, &running)?;
         Ok(Self {
             slot: Arc::clone(&call.session),
             grip,
@@ -88,10 +106,13 @@ impl Loading {
             remarks: Vec::new(),
             running,
             stage,
+            loaded: needs.kept,
+            builds,
         })
     }
 
-    fn go_on(&mut self) -> Result<Option<Loaded>, Message> {
+    /// Goes on for a millisecond or two; `true` once all is there.
+    fn go_on(&mut self) -> Result<bool, Message> {
         self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Image(from, most) => {
@@ -99,29 +120,37 @@ impl Loading {
             }
             Stage::Relief(mut reading) => {
                 if let Some(relief) = reading.step().map_err(|error| no_relief(&error))? {
-                    return Ok(Some(Loaded::Relief(Arc::new(relief))));
+                    self.loaded = Some(Loaded::Relief(Arc::new(relief)));
+                } else {
+                    self.stage = Stage::Relief(reading);
                 }
-                self.stage = Stage::Relief(reading);
             }
             Stage::Schematics(mut several) => {
                 if several.step()? {
                     self.remarks = std::mem::take(&mut several.remarks);
                     let done = std::mem::take(&mut several.done);
-                    return Ok(Some(Loaded::Schematics(done.into())));
+                    self.loaded = Some(Loaded::Schematics(done.into()));
+                } else {
+                    self.stage = Stage::Schematics(several);
                 }
-                self.stage = Stage::Schematics(several);
             }
-            Stage::Over => {}
+            Stage::Over => {
+                let is_done = self.builds.step()?;
+                self.remarks.append(&mut self.builds.remarks);
+                return Ok(is_done);
+            }
         }
-        Ok(None)
+        Ok(false)
     }
 
     /// Gives the brush what was read, or takes it back.
-    fn finish(&mut self, result: Result<Loaded, Message>) -> Vec<Message> {
+    fn finish(&mut self, result: Result<(), Message>) -> Vec<Message> {
         let (grip, mark) = (&self.grip, &self.mark);
-        let (loaded, mut told) = match result {
-            Ok(loaded) => (Some(loaded), self.done.take()),
-            Err(what) => (None, Some(what.tone(Tone::Error))),
+        let is_there = result.is_ok();
+        let loaded = self.loaded.take().filter(|_| is_there);
+        let mut told = match result {
+            Ok(()) => self.done.take(),
+            Err(what) => Some(what.tone(Tone::Error)),
         };
         let is_own = |waits: &Option<Loaded>| matches!(waits, Some(Loaded::Pending(own)) if Arc::ptr_eq(own, mark));
         let goal = &mut self.goal;
@@ -141,7 +170,7 @@ impl Loading {
                     }
                 }
                 Goal::Brush(before) if is_own(&brush.loaded) => {
-                    if loaded.is_some() {
+                    if is_there {
                         brush.loaded = loaded;
                     } else if let Some(before) = before.take() {
                         session.bindings.insert(grip.item.clone(), *before);
@@ -158,43 +187,51 @@ impl Loading {
 
 impl Task for Loading {
     fn waits(&self) -> bool {
-        match &self.stage {
+        let is_away = match &self.stage {
             Stage::Image(from, _) => from.is_away(),
             Stage::Schematics(several) => several.is_away(),
             _ => false,
-        }
+        };
+        is_away || self.builds.is_away()
     }
 
     fn wait(&mut self, show: &mut dyn FnMut(Message)) {
-        match &mut self.stage {
+        let has_come = match &mut self.stage {
             Stage::Image(from, _) => from.wait(show),
             Stage::Schematics(several) => several.wait(show),
-            _ => {}
+            _ => true,
+        };
+        if has_come {
+            self.builds.wait(show);
         }
     }
 
     fn step(&mut self) -> Option<Vec<Message>> {
-        let result = self.go_on().transpose()?;
-        Some(self.finish(result))
+        match self.go_on() {
+            Ok(false) => None,
+            Ok(true) => Some(self.finish(Ok(()))),
+            Err(what) => Some(self.finish(Err(what))),
+        }
     }
 
     fn progress(&self) -> Option<Message> {
         match &self.stage {
             Stage::Schematics(several) => several.progress(),
+            Stage::Over => self.builds.progress(),
             _ => None,
         }
     }
 }
 
 /// Reads again what a brush has lost, such as after a restart of the server.
-pub fn again(call: &Call<'_>, wanted: Wanted, grip: &Grip) -> Answer {
+pub fn again(call: &Call<'_>, needs: Needs, grip: &Grip) -> Answer {
     let before = call
         .session
         .with(|session| session.bindings.get(&grip.item).cloned());
     let mark = Arc::new(());
     let own = (grip.clone(), Arc::clone(&mark));
     let done = Message::new("brush.loaded");
-    let task = Loading::new(call, wanted, own, (Goal::Brush(before.map(Box::new)), done))?;
+    let task = Loading::new(call, needs, own, (Goal::Brush(before.map(Box::new)), done))?;
     call.session.change(|session| {
         if let Some(brush) = session.brush_mut(grip) {
             brush.loaded = Some(Loaded::Pending(mark));

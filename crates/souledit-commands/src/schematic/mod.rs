@@ -11,7 +11,7 @@ mod tests;
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use souledit_core::format::{Format, FormatError, Loading};
 use souledit_core::upgrade::{UpgradeRoom, Upgraders};
@@ -24,7 +24,7 @@ use soulkit::message::{Message, Tone};
 
 use crate::edit::grouped;
 use crate::session::Sender;
-use crate::web::Stop;
+use crate::web::{Stop, Turn};
 use crate::{Command, Failure, Group, Host, SoulEdit, settings};
 
 pub use list::quoted;
@@ -75,6 +75,8 @@ pub(crate) struct Running {
     all: Arc<Schematics>,
     who: Sender,
     stop: Arc<Stop>,
+    /// The place among the transfers of all players, once it needs one.
+    turn: OnceLock<Weak<Turn>>,
 }
 
 impl Schematics {
@@ -96,6 +98,7 @@ impl Schematics {
             all: Arc::clone(self),
             who,
             stop,
+            turn: OnceLock::new(),
         })
     }
 
@@ -150,6 +153,20 @@ impl Running {
     /// Says that the work is to end.
     pub(crate) fn stop(&self) -> Arc<Stop> {
         Arc::clone(&self.stop)
+    }
+
+    /// The place among the transfers of all players: one for all files of the work, which come one
+    /// after the other. It is free again when nobody has it any more.
+    pub(crate) fn turn(
+        &self,
+        begin: impl FnOnce() -> Result<Turn, Message>,
+    ) -> Result<Arc<Turn>, Message> {
+        if let Some(turn) = self.turn.get().and_then(Weak::upgrade) {
+            return Ok(turn);
+        }
+        let turn = Arc::new(begin()?);
+        let _ = self.turn.set(Arc::downgrade(&turn));
+        Ok(turn)
     }
 
     /// Keeps others from writing the same file. `false` if somebody does.

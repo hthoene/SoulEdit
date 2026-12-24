@@ -94,6 +94,10 @@ fn plan(
     call.clicks(sight.at);
     let own = (binding, Purpose::Rehearsal);
     let stroked = paint(call, (brush, brush.stroke), own, (sight, world), context)?;
+    if !call.take_missing().is_empty() {
+        // The click fetches them.
+        return Ok(None);
+    }
     if stroked.reads.is_some() || stroked.entities.is_some() || !stroked.commands.is_empty() {
         return Ok(None);
     }

@@ -184,7 +184,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 
 ## Files from the web
 
-`/schem load`, `/schem loadall`, `//image` and the brushes for schematics and images can take a web address instead of a file. That is off until you name the servers:
+`/schem load`, `/schem loadall`, `//image`, the pattern `#fullcopy` and the brushes for schematics and images can take a web address instead of a file. That is off until you name the servers:
 
 ```toml
 [web]

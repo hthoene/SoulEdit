@@ -253,7 +253,7 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#spread` | `[dx][dy][dz][p]` | Asks `p` at a random position within these distances, at most 128 each. | common |
 | `#surfacespread` | `[distance][p]` | As `#spread`, but only among exposed blocks: from one with air on a side to another. Blocks that are not exposed stay. | rare |
 | `#solidspread` | `[dx][dy][dz][p]` | As `#spread`, but only results that are solid; otherwise the block stays. | rare |
-| `#fullcopy` | `[schematic\|folder\|#copy=#copy][rotate=false][flip=false]` | Puts a whole build at each block: the clipboard, a schematic, or for each block a random one of a folder. `rotate` and `flip` turn and mirror each one at random. See below. | rare |
+| `#fullcopy` | `[schematic\|folder\|address\|#copy=#copy][rotate=false][flip=false]` | Puts a whole build at each block: the clipboard, a schematic, one from a web address, or for each block a random one of a folder. `rotate` and `flip` turn and mirror each one at random. See below. | rare |
 | `#linear` | `[p1,p2,…]` | Takes the choices in turn, counted by the position in the edit's box (x, then z, then y). Weights count as repetitions and are whole numbers, together at most 10,000. | common |
 | `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
 | `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
@@ -273,11 +273,16 @@ An argument that has only one meaning may stand without inner brackets: `#simple
 
 - **Where they stand:** at each block that changes, one build, its origin on that block as with `//paste`. Air is left out, and so are biomes and entities **[A]**. `rotate` turns around the vertical axis, `flip` mirrors along x and along z.
 - **Overlaps:** of several on one block the later one in the order x, z, y wins. Single blocks of the same pattern (`90%#fullcopy,10%stone`) count in the same order **[A]**.
-- **Which one:** several clipboards at once (section 8) give one of them for each edit or click, a folder another one for each block. A brush keeps the clipboard and the files of its first click until it is bound again. A file that is missing or damaged is reported when the edit runs, with a brush at the click.
+- **Which one:** several clipboards at once (section 8) give one of them for each edit or click, a folder another one for each block. A brush keeps the clipboard and the files of its first click until it is bound again. A file that is missing or damaged is reported when the edit runs, with a brush at the click; one from the web before that.
 - **Data:** each build comes with its chests and signs complete and once, as if the player had typed `//paste` there. So `#fullcopy` gives a player nothing that repeated pasting would not. A transform that makes several blocks of one keeps the data once, as always (section 25).
 - **Size:** at most 128 blocks a side, and none of it further than 128 blocks from its block. With brushes it is as large as `/brush clipboard` may paste. All builds of an edit together have at most `max-volume` blocks, air included; an edit that comes to more stops with a message.
 - **What the edit does with them:** the pattern and the mask of the command decide where builds stand. `/transform` and `//gtransform` move what was built. `/mask`, `/smask`, the global masks, protection, the change limit and the history see each single block, so `//undo` takes back all of it.
 - **Files** need `souledit.schematic.load`; a folder has at most `brush.max-schematics`.
+- **Web addresses**, `#fullcopy[https://example.com/tree.schem][true]`, follow the rules of 9.1 and need `souledit.web` too.
+    - **How they are read:** a name with `://` is an address. It goes up to the next `]`; `/`, `:`, `?`, `=`, `%` and commas belong to it, so it needs no quotes in lists either: `70%#fullcopy[https://example.com/a,b.schem],30%stone`. Only `[`, `]` and `'` have to be written as `%5B`, `%5D` and `%27`, and a parenthesis without its counterpart as `%28` or `%29`.
+    - **When they are fetched:** before the edit, which begins once all files are there. It works where it was ordered, whatever the player selects meanwhile. If a file does not come or `//cancel` ends it, nothing changes.
+    - **With a brush** they are fetched when it is bound or `/material` changes its pattern; if that fails, the item keeps the brush it had. After a restart the first click fetches them and the next one works, as with other brushes with files. A tool fetches them with its first click, which then works. `/visualize` shows only the target until they are there.
+    - **How many:** at most eight addresses in the patterns of an edit, one after the other; the same one is fetched once. Together they are one file for `web.max-transfers`.
 - **Not possible** inside patterns that ask another position (`#offset`, `#spread`, `#surfacespread`, `#solidspread`), in the transform `#pattern`, with a formula with `gmegabuf`, which works in a fixed order, and in orders of other plugins. Each is an error with its reason.
 
 **Block colours** come from two places:
@@ -790,7 +795,7 @@ The same as `/schem share` without a name, for whoever knows it from FAWE.
 
 Decided on 2026-12-24: yes, but only from servers the operator names, off by default, and only in the native build. The WASM build says that it cannot, and has none of the code.
 
-**Where an address stands for a file:** `/schem load`, `/schem loadall`, `/brush populateschematic`, `//image` and the image of `/brush heightmap`, `height`, `flatten`, `cliff` and `stencil`. It needs `souledit.web` besides the permission of the command. What comes is read like a file a player has put on the server, with the same limits, and is not kept. Without `souledit.nbt` everything that could run commands stays out: blocks lose their data, entities do not come along, and the player is told how many. The whole data is searched for commands, clicks that are not known to be harmless, and signs with `allow_op_features`, however deep they are, instead of a list of kinds; only the blocks that work without a command in their data (structure, jigsaw and test blocks) are listed. WorldEdit loads such files as they are; the difference is there because strangers write them. `#fullcopy` does not take one yet: it reads its files while the edit runs, which must not wait for a server.
+**Where an address stands for a file:** `/schem load`, `/schem loadall`, `/brush populateschematic`, the pattern `#fullcopy` (3.3), `//image` and the image of `/brush heightmap`, `height`, `flatten`, `cliff` and `stencil`. It needs `souledit.web` besides the permission of the command. What comes is read like a file a player has put on the server, with the same limits, and is not kept. Without `souledit.nbt` everything that could run commands stays out: blocks lose their data, entities do not come along, and the player is told how many. The whole data is searched for commands, clicks that are not known to be harmless, and signs with `allow_op_features`, however deep they are, instead of a list of kinds; only the blocks that work without a command in their data (structure, jigsaw and test blocks) are listed. WorldEdit loads such files as they are; the difference is there because strangers write them.
 
 **Which addresses:**
 - Only `https`, with a certificate that is valid for the name. `web.certificates` names more authorities than the system knows.
@@ -802,7 +807,7 @@ Decided on 2026-12-24: yes, but only from servers the operator names, off by def
 **How far:**
 - `web.max-file-mb` (50) on the way and `web.max-unpacked-mb` (1,024) once unpacked, whatever the server says of the size. Images have `brush.max-image-size` instead of the second one.
 - `web.timeout-seconds` (60) for everything together.
-- One file per player at a time, as with files on the disk, and `web.max-transfers` (4) for all players. More are refused, not queued. A file that is loaded counts until it is read, one that is shared from when it is sent. All images together take at most 128 MB while they are read; a larger one is read alone.
+- One command or brush per player at a time, as with files on the disk, and `web.max-transfers` (4) for all players. More are refused, not queued. A file that is loaded counts until it is read, one that is shared from when it is sent. All images together take at most 128 MB while they are read; a larger one is read alone.
 - `//cancel` ends it. While a name is being resolved that can take up to 10 seconds.
 - The file loses its name on the disk before the first byte arrives, so that nothing stays, whatever happens. `temp/web` is emptied with each start all the same.
 

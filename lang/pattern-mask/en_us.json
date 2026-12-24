@@ -88,7 +88,7 @@
   "souledit.pattern-mask.pattern.apply": "Another kind of block or another state value, the rest stays",
   "souledit.pattern-mask.pattern.biome": "Another biome, the block stays",
   "souledit.pattern-mask.pattern.clipboard": "The clipboard over and over",
-  "souledit.pattern-mask.pattern.full-copy": "The whole clipboard, a schematic or a random one of a folder at each block, without its air; true turns or mirrors each at random",
+  "souledit.pattern-mask.pattern.full-copy": "The whole clipboard, a schematic, one from a web address or a random one of a folder at each block, without its air; true turns or mirrors each at random",
   "souledit.pattern-mask.pattern.mask": "The first pattern where the mask matches, else the second",
   "souledit.pattern-mask.pattern.offset": "What a pattern gives some blocks further on",
   "souledit.pattern-mask.pattern.spread": "What a pattern gives at a random place nearby",

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use souledit_core::common::context::{BlockContent, Captured, Context, Held, NoBlock};
 use souledit_core::common::pos::BlockPos;
+use souledit_core::op::NamedBuilds;
 use soulkit::command::caller::OnlinePlayer;
 use soulkit::command::spec::SenderKind;
 use soulkit::command::{self, Caller, Sender};
@@ -45,6 +46,8 @@ pub struct Call<'a> {
     clicked: Cell<Option<BlockPos>>,
     /// The clipboards of the brush or tool that is used.
     bound: RefCell<Option<Clipboards>>,
+    /// The builds from web addresses that are still to be fetched for its edit.
+    pub(crate) missing: RefCell<Vec<Arc<NamedBuilds>>>,
 }
 
 impl std::fmt::Debug for Call<'_> {
@@ -82,6 +85,7 @@ impl<'a> Call<'a> {
             takes_first: Cell::new(false),
             clicked: Cell::new(None),
             bound: RefCell::default(),
+            missing: RefCell::default(),
         })
     }
 
@@ -209,7 +213,8 @@ impl<'a> Call<'a> {
                 let call = Call::new(command, &line, sender, &state, host);
                 let answer = call.and_then(|mut call| {
                     call.confirmed = confirmed;
-                    call.may_ask(go_on(&call, found))
+                    let answer = go_on(&call, found);
+                    call.may_ask(answer.and_then(|outcome| call.once_fetched(outcome)))
                 });
                 answer.unwrap_or_else(|failure| explain(command, &line, failure, host))
             })
@@ -361,7 +366,8 @@ fn attempt(
     call.confirmed = confirmed;
     call.look_up(line)?;
     let mut reader = Reader::new(command.params, line, host)?;
-    let answer = call.may_ask((command.run)(&mut reader, &call));
+    let answer = (command.run)(&mut reader, &call);
+    let answer = call.may_ask(answer.and_then(|outcome| call.once_fetched(outcome)));
     let takes_first = call.takes_first.get() || first::names_clipboard(line);
     answer.map(|outcome| {
         if takes_first {

@@ -138,7 +138,7 @@ Everything else is meant to work as you know it. If something does not, please [
 | `/undo` and `/redo` leave out areas the player may not edit now | an old edit would overwrite what somebody has protected since |
 | `/butcher` without a radius reaches as far as `max-radius` for players with that limit; it and `/remove` spare what the player may not damage and NPCs of plugins | the limit would mean nothing; animals and shopkeepers of others |
 | Replacing, moving and deleting schematics of others needs `souledit.schematic.overwrite` | a file that is gone has no undo |
-| `/schem load <address>`, `//image` and brushes take web addresses only from servers the operator names, with `https` and the permission `souledit.web`, and not in the WASM build | players could make the server fetch any address, also inside its own network |
+| `/schem load <address>`, `#fullcopy[<address>]`, `//image` and brushes take web addresses only from servers the operator names, with `https` and the permission `souledit.web`, and not in the WASM build | players could make the server fetch any address, also inside its own network |
 | `/schem share` and `/download` send only to a [place of your own](for-operators.md#sharing-builds). None is set | WorldEdit's service is there for WorldEdit |
 | `perlin`, `voronoi`, `ridgedmulti` and the noise patterns give similar shapes, not the same ones | our own work |
 | Shares in noise patterns and in the mask `#simplex` are shares of the blocks | otherwise some blocks of a list would hardly show |
