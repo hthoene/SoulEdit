@@ -723,15 +723,14 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 
 | Package | Seam | Folders and files of its own | After | Design |
 |---|---|---|---|---|
-| **W4** Rest of the brush settings | bindings of brushes | `commands/brush` (settings), `souledit/input` | - | - |
 | **W2** Any angle for `//rotate`, `//revolve` | `Tile` | `core/clipboard/slanted.rs`, `core/common/slant.rs`, `commands/region/revolve.rs` | - | 14.2 |
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
 | **W8** Rest of patterns and masks | lists of names | `core/pattern/named`, `core/mask/named` | finer block colours | - |
 | **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
 | **W5** Paying from the inventory | stage 5 of the engine | `core/engine/paying.rs`, `souledit/purse.rs` | - | 14.5 |
 | **W9** `//caves` | Column operation, as `//ore` | `core/op/caves.rs`, `commands/generation/caves.rs` | - | - |
-| **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | W2, W4 | 14.3 |
-| **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | W4, W5 | 14.6 |
+| **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | W2 | 14.3 |
+| **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | W5 | 14.6 |
 | **W13** Joining shapes with `spline -o` | Search, then Block operation | `core/op/joined.rs`, `commands/brush/spline.rs` | - | - |
 | **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | W11 | 14.3 |
 
@@ -771,7 +770,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with the server beta after beta.38 | none; `.schematic` still needs `upgrade_chunk` |
 | **S9** | Many permissions for a player at once, or a node that brings others with it | `souledit.preset.builder` | `permission_state` has the three values now, but the server checks the node of each command itself, and every single grant sends the whole command tree | list of nodes in the documentation |
 | **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, after 0.1.0-beta.38 | the command says that the server cannot |
-| **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**; the off hand is untested | - |
+| **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**, the off hand too | - |
 | **S12** | `transform_states` answers | nothing, checks our tables | **new**: always `UNSUPPORTED`, also on `dev` | own tables, compared with the server's code for all states |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
 
@@ -1191,7 +1190,7 @@ flowchart LR
 
 ### 14.1 Several clipboards
 
-Built; section 4.4 describes them. `#fullcopy` (14.3) is to take its choice from `Clipboards::pick` too. **`/scroll clipboard`** (W4) needs none of it: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
+Built; section 4.4 describes them. `#fullcopy` (14.3) is to take its choice from `Clipboards::pick` too. **`/scroll clipboard`** needs none of it: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
 
 *Decision: a random one per paste, not all of them on top of each other.* The documentation only says that several are loaded; a random turn as the only flag makes no sense otherwise **[A]**.
 

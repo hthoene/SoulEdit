@@ -13,7 +13,7 @@ use crate::brush::{self, Brush, scrolling};
 use crate::run::{explain, prepare};
 use crate::session::{Binding, Grip, Sender, Which};
 use crate::tool::{self, Tool};
-use crate::{Answer, Call, Failure, Host, Outcome, State, navigation, pickaxe, selection};
+use crate::{Answer, Call, Failure, Hand, Host, Outcome, State, navigation, pickaxe, selection};
 
 /// A click of a player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +80,46 @@ pub fn taker(
     let (at, _) = click.on.filter(|_| click.is_left && pickaxe.is_on)?;
     let is_ours = item.ends_with("_pickaxe") && host.may(pickaxe::command(pickaxe.mode).permission);
     is_ours.then_some(Taker::Pickaxe(at))
+}
+
+/// Whether an item in the main hand has a click of its own: a brush, a tool, a wand, or a block to
+/// place. Then a brush in the other hand rests.
+fn has_own_click(item: &str, sender: Sender, state: &State, host: &dyn Host) -> bool {
+    let wands = &state.settings().wand;
+    let session = state.sessions.get(sender);
+    let (is_bound, has_wand, has_navigation) = session.with(|session| {
+        (
+            session.bindings.contains_key(item),
+            !session.selections.wand_off,
+            !session.navigation_off,
+        )
+    });
+    is_bound
+        || has_wand && item == wands.item && host.may(selection::WAND.permission)
+        || has_navigation
+            && item == wands.navigation_item
+            && (host.may(navigation::wand_permission(false))
+                || host.may(navigation::wand_permission(true)))
+        || host.item_block(Hand::Main.slot()).is_ok()
+}
+
+/// Whether a click with the off hand belongs to the brush on the item there, whatever the main hand
+/// holds. If not, the game handles it.
+pub fn is_off_hand_brush(
+    main: Option<&str>,
+    item: &str,
+    sender: Sender,
+    state: &State,
+    host: &dyn Host,
+) -> bool {
+    let session = state.sessions.get(sender);
+    session.is_ready()
+        && session.with(|session| {
+            let binding = session.bindings.get(item);
+            // The off hand only has right clicks.
+            binding.is_some_and(|binding| brush::named(&binding.brush).is_some())
+        })
+        && !main.is_some_and(|main| has_own_click(main, sender, state, host))
 }
 
 /// Does what a click with an item shall do.
@@ -172,20 +212,26 @@ fn use_bound(
     )
 }
 
-/// Turns the mouse wheel by one step for the brush in the hand, if it changes that and not the slot.
+/// Turns the mouse wheel by one step for the brush in a hand, if it changes that and not the slot.
+/// As with clicks, that in the off hand rests while the main hand has something of its own.
 pub fn scroll(
-    item: &str,
+    (main, off): (Option<&str>, Option<&str>),
     forward: bool,
     sender: Sender,
     state: &Arc<State>,
     host: &dyn Host,
 ) -> Option<Outcome> {
     let session = state.sessions.get(sender);
-    if !session.with(|session| scrolling::is_on(session, item)) {
-        return None;
-    }
+    let is_on = |item: &&str| session.with(|session| scrolling::is_on(session, item));
+    let hand = if main.is_some_and(|main| is_on(&main)) {
+        Hand::Main
+    } else {
+        off.filter(is_on)
+            .filter(|off| is_off_hand_brush(main, off, sender, state, host))?;
+        Hand::Off
+    };
     let turned = prepare(scrolling::COMMAND, "", sender, state, host);
-    let turned = turned.and_then(|call| scrolling::turn(&call, forward));
+    let turned = turned.and_then(|call| scrolling::turn(&call, hand, forward));
     Some(match above_the_hotbar(turned) {
         Outcome::Reply(mut lines) if lines.len() == 1 => Outcome::Hint(lines.remove(0)),
         outcome => outcome,

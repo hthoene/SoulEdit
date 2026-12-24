@@ -6,14 +6,16 @@ use std::sync::Arc;
 
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::Tile;
+use souledit_core::common::state::Direction;
 use souledit_core::format;
 use souledit_core::relief::{ReliefError, ReliefReading};
 use soulkit::message::{Message, Tone};
 
+use super::choosing;
 use super::image::{open, wrong};
 use crate::limits::Limit;
 use crate::schematic::{Order, Running, SchematicName, Shelf, failed, order, told, upgraded};
-use crate::session::{Binding, Grip, Loaded, Slot};
+use crate::session::{Binding, Grip, Loaded, Scroll, Slot};
 use crate::{Answer, Call, Failure, Outcome, Task};
 
 /// What a brush needs.
@@ -26,14 +28,26 @@ pub enum Wanted {
     Schematics(SchematicName),
 }
 
+/// What it is for.
+pub enum Goal {
+    /// The work of the brush. If it fails, the item is bound to this again.
+    Brush(Option<Box<Binding>>),
+    /// The schematics the mouse wheel goes through.
+    Choices {
+        /// What the wheel does if it fails.
+        before: Scroll,
+        /// Where the player looks.
+        facing: Direction,
+    },
+}
+
 /// A brush whose files are read.
 pub struct Loading {
     slot: Arc<Slot>,
     grip: Grip,
     /// Tells this reading from one that began later.
     mark: Arc<()>,
-    /// What the item is bound to if it fails.
-    before: Option<Binding>,
+    goal: Goal,
     /// What the player is told in the end.
     done: Option<Message>,
     running: Running,
@@ -53,19 +67,18 @@ struct Files {
     paths: std::vec::IntoIter<PathBuf>,
     context: Order,
     now: Option<(String, Box<format::Loading>)>,
-    done: Vec<HeldClipboard>,
+    done: Vec<(String, HeldClipboard)>,
     /// The blocks that all of them together may still have.
     left: u64,
 }
 
 impl Loading {
-    /// Begins to read what the brush of `grip` needs. If it fails, the item is bound to `before`
-    /// again.
+    /// Begins to read what the brush of `grip` needs. `done` is told in the end.
     pub fn new(
         call: &Call<'_>,
         wanted: Wanted,
         (grip, mark): (Grip, Arc<()>),
-        (before, done): (Option<Binding>, Option<Message>),
+        (goal, done): (Goal, Message),
     ) -> Result<Self, Failure> {
         let running = call.state.schematics.begin(call.sender)?;
         let stage = match wanted {
@@ -92,8 +105,8 @@ impl Loading {
             slot: Arc::clone(&call.session),
             grip,
             mark,
-            before,
-            done,
+            goal,
+            done: Some(done),
             running,
             stage,
         })
@@ -131,25 +144,37 @@ impl Loading {
     /// Gives the brush what was read, or takes it back.
     fn finish(&mut self, result: Result<Loaded, Message>) -> Vec<Message> {
         let (grip, mark) = (&self.grip, &self.mark);
-        let before = self.before.take();
-        let (loaded, told) = match result {
+        let (loaded, mut told) = match result {
             Ok(loaded) => (Some(loaded), self.done.take()),
             Err(what) => (None, Some(what.tone(Tone::Error))),
         };
+        let is_own = |waits: &Option<Loaded>| matches!(waits, Some(Loaded::Pending(own)) if Arc::ptr_eq(own, mark));
+        let goal = &mut self.goal;
         self.slot.change(|session| {
             // The player may have bound something else meanwhile.
-            let waits = session.brush_mut(grip).filter(|brush| {
-                matches!(&brush.loaded, Some(Loaded::Pending(own)) if Arc::ptr_eq(own, mark))
-            });
-            let Some(brush) = waits else {
+            let Some(brush) = session.brush_mut(grip) else {
                 return;
             };
-            if loaded.is_some() {
-                brush.loaded = loaded;
-            } else if let Some(before) = before {
-                session.bindings.insert(grip.item.clone(), before);
-            } else {
-                session.bindings.remove(&grip.item);
+            match goal {
+                Goal::Choices { before, facing } if is_own(&brush.choices) => {
+                    if loaded.is_none() {
+                        brush.scroll = before.clone();
+                    }
+                    brush.choices = loaded;
+                    if let Some(other) = choosing::take_up(brush, *facing) {
+                        told = Some(other);
+                    }
+                }
+                Goal::Brush(before) if is_own(&brush.loaded) => {
+                    if loaded.is_some() {
+                        brush.loaded = loaded;
+                    } else if let Some(before) = before.take() {
+                        session.bindings.insert(grip.item.clone(), *before);
+                    } else {
+                        session.bindings.remove(&grip.item);
+                    }
+                }
+                _ => {}
             }
         });
         told.into_iter().collect()
@@ -184,8 +209,8 @@ impl Files {
             if let Some(loaded) = loading.step().map_err(|error| about(name, &error))? {
                 let volume = loaded.clipboard.bounds().volume();
                 self.left = self.left.saturating_sub(volume);
-                self.done
-                    .push(HeldClipboard::new(Arc::new(loaded.clipboard)));
+                let held = HeldClipboard::new(Arc::new(loaded.clipboard));
+                self.done.push((std::mem::take(name), held));
                 self.now = None;
             }
             return Ok(false);
@@ -210,8 +235,8 @@ pub fn again(call: &Call<'_>, wanted: Wanted, grip: &Grip) -> Answer {
         .with(|session| session.bindings.get(&grip.item).cloned());
     let mark = Arc::new(());
     let own = (grip.clone(), Arc::clone(&mark));
-    let done = Some(Message::new("brush.loaded"));
-    let task = Loading::new(call, wanted, own, (before, done))?;
+    let done = Message::new("brush.loaded");
+    let task = Loading::new(call, wanted, own, (Goal::Brush(before.map(Box::new)), done))?;
     call.session.change(|session| {
         if let Some(brush) = session.brush_mut(grip) {
             brush.loaded = Some(Loaded::Pending(mark));

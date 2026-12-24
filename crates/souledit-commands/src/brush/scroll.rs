@@ -1,16 +1,18 @@
-//! `/scroll`: what the mouse wheel changes while the brush is in the hand.
+//! `/scroll`: what the mouse wheel changes while the brush is in a hand.
 
 use soulkit::arguments;
 use soulkit::command::caller::Caller;
 use soulkit::command::kind::Choice;
 use soulkit::command::suggest::Offers;
-use soulkit::command::{Fault, Kind, Many, Required};
+use soulkit::command::{Fault, Kind, Many, Required, Switch};
 use soulkit::message::Message;
 
+use super::choosing;
 use super::held::change;
 use crate::blocks::{BlockMask, BlockPattern, Later};
+use crate::schematic::FileOrFolder;
 use crate::session::Scroll;
-use crate::{Command, SoulEdit};
+use crate::{Command, Hand, SoulEdit};
 
 /// What it can change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +23,7 @@ enum What {
     Target,
     Pattern,
     Mask,
+    Clipboard,
 }
 
 const WHAT: Choice<What> = Choice(&[
@@ -30,9 +33,10 @@ const WHAT: Choice<What> = Choice(&[
     (&["target"], What::Target),
     (&["pattern"], What::Pattern),
     (&["mask"], What::Mask),
+    (&["clipboard"], What::Clipboard),
 ]);
 
-/// One of the patterns or masks the wheel goes through.
+/// One of the patterns or masks the wheel goes through, or where the schematics are.
 #[derive(Debug)]
 struct Step;
 
@@ -48,6 +52,7 @@ impl Kind<SoulEdit> for Step {
         match offers.earlier("what") {
             Some("pattern") => BlockPattern.suggest(caller, offers),
             Some("mask") => BlockMask.suggest(caller, offers),
+            Some("clipboard") => FileOrFolder.suggest(caller, offers),
             _ => {}
         }
     }
@@ -61,6 +66,7 @@ arguments! {
     struct Input for SoulEdit {
         what: What = Required(WHAT),
         values: Vec<String> = Many(Step),
+        off_hand: bool = Switch('h'),
     }
 }
 
@@ -68,7 +74,19 @@ pub const COMMAND: Command = Command::with(
     &["scroll"],
     "souledit.brush.options.scroll",
     |given, call| {
-        let Input { what, values } = Input::read(given)?;
+        let Input {
+            what,
+            values,
+            off_hand,
+        } = Input::read(given)?;
+        let hand = Hand::of(off_hand);
+        if what == What::Clipboard {
+            let [name] = values.as_slice() else {
+                return Err(Message::new("brush.scroll.no-file").into());
+            };
+            let name = FileOrFolder.parse(name, call.host);
+            return choosing::begin(call, hand, name.map_err(|fault| fault.what)?);
+        }
         let takes_values = matches!(what, What::Pattern | What::Mask);
         if takes_values == values.is_empty() {
             return Err(Message::new(if takes_values {
@@ -87,14 +105,14 @@ pub const COMMAND: Command = Command::with(
             read.map_err(|fault| fault.what)?;
         }
         let (scroll, text) = match what {
-            What::None => (Scroll::None, "brush.scroll.none"),
+            What::None | What::Clipboard => (Scroll::None, "brush.scroll.none"),
             What::Size => (Scroll::Size, "brush.scroll.size"),
             What::Range => (Scroll::Range, "brush.scroll.range"),
             What::Target => (Scroll::Target, "brush.scroll.target"),
             What::Pattern => (Scroll::Pattern(values), "brush.scroll.pattern"),
             What::Mask => (Scroll::Mask(values), "brush.scroll.mask"),
         };
-        change(call, Message::new(text), |binding| {
+        change(call, hand, Message::new(text), |binding| {
             let missing = match scroll {
                 Scroll::Size => ("radius", "brush.size.none"),
                 Scroll::Pattern(_) => ("pattern", "brush.material.none"),
@@ -106,6 +124,7 @@ pub const COMMAND: Command = Command::with(
                 return Err(Message::new(missing.1).arg(binding.brush.clone()));
             }
             binding.scroll = scroll;
+            binding.choices = None;
             Ok(())
         })
     },

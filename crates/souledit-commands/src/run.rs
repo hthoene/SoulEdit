@@ -13,7 +13,7 @@ use crate::clipboard::first;
 use crate::limits::{Limit, Limits};
 use crate::session::{Slot, Waiting};
 use crate::settings::Settings;
-use crate::{Answer, Command, Failure, Host, Next, Outcome, Reader, Shelf, SoulEdit, State};
+use crate::{Answer, Command, Failure, Hand, Host, Next, Outcome, Reader, Shelf, SoulEdit, State};
 
 /// Takes what a task has found, see [`Call::later`].
 pub type Then<T> = Box<dyn FnOnce(T) -> Next + Send>;
@@ -136,8 +136,8 @@ impl<'a> Call<'a> {
 
     fn held_block(&self, held: Held) -> Result<BlockContent, NoBlock> {
         match held {
-            Held::Hand => self.host.item_block("weapon.mainhand"),
-            Held::OffHand => self.host.item_block("weapon.offhand"),
+            Held::Hand => self.host.item_block(Hand::Main.slot()),
+            Held::OffHand => self.host.item_block(Hand::Off.slot()),
             Held::Slot(slot) => self.host.item_block(&format!("hotbar.{}", slot - 1)),
             Held::FirstPosition => {
                 let world = self.world().map_err(|_| NoBlock::Empty)?;

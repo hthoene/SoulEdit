@@ -352,6 +352,48 @@ settings! {
     }
 }
 
+/// The blocks that make up the ground of the three worlds.
+const NATURAL: [&str; 38] = [
+    "#minecraft:dirt",
+    "#minecraft:grass_blocks",
+    "#minecraft:base_stone_overworld",
+    "#minecraft:base_stone_nether",
+    "#minecraft:sand",
+    "#minecraft:terracotta",
+    "#minecraft:ice",
+    "#minecraft:coal_ores",
+    "#minecraft:copper_ores",
+    "#minecraft:iron_ores",
+    "#minecraft:gold_ores",
+    "#minecraft:redstone_ores",
+    "#minecraft:lapis_ores",
+    "#minecraft:diamond_ores",
+    "#minecraft:emerald_ores",
+    "minecraft:grass_block",
+    "minecraft:podzol",
+    "minecraft:mycelium",
+    "minecraft:mud",
+    "minecraft:moss_block",
+    "minecraft:pale_moss_block",
+    "minecraft:gravel",
+    "minecraft:clay",
+    "minecraft:sandstone",
+    "minecraft:red_sandstone",
+    "minecraft:snow_block",
+    "minecraft:powder_snow",
+    "minecraft:calcite",
+    "minecraft:dripstone_block",
+    "minecraft:sulfur",
+    "minecraft:cinnabar",
+    "minecraft:magma_block",
+    "minecraft:obsidian",
+    "minecraft:soul_sand",
+    "minecraft:soul_soil",
+    "minecraft:crimson_nylium",
+    "minecraft:warped_nylium",
+    "minecraft:end_stone",
+];
+
 settings! {
     pub struct Brushes {
         /// Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush.
@@ -373,6 +415,11 @@ settings! {
         max_commands: u32 = 100 => Whole(1, 1_000),
         /// The most brushes that a player can save with /savebrush.
         max_saved: u32 = 50 => Whole(0, 1_000),
+        /// The most brushes that can be saved for everybody with /savebrush -g.
+        max_shared: u32 = 200 => Whole(0, 1_000),
+        /// What /brush smooth -n takes for natural ground: blocks, and with # in front the tags of the
+        /// game. It leaves out everything else, such as buildings.
+        natural_blocks: Vec<String> = NATURAL.map(str::to_owned).into() => List(BlockOrTag, 1_000),
     }
 }
 
@@ -537,8 +584,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Ninety-one settings, 54 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 177);
+        // Ninety-three settings, 54 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 179);
     }
 
     #[test]

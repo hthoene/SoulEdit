@@ -150,7 +150,6 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
-| `/scroll clipboard`, `/savebrush -g`, `/targetoffset`, `-h` of the brush settings for the off hand | planned |
 | Angles between multiples of 90 for `//rotate`, other counts than 1 and 3 for `//revolve` | planned |
 | Editing with blocks from the inventory | planned |
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
