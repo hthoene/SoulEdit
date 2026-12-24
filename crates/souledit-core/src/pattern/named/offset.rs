@@ -6,7 +6,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::parse::{MAX_DISTANCE, Named};
 use crate::pattern::gather::{Source, coordinates, copy_pattern, for_sources, place};
-use crate::pattern::{Pattern, PatternPlan, pattern};
+use crate::pattern::{Pattern, PatternPlan, elsewhere};
 use crate::world::OldWorld;
 
 /// How many sections the shifted blocks of a section can lie in.
@@ -23,7 +23,7 @@ pub const NAMED: Named<PatternPlan> = Named {
             *distance = reader.bracket(|r| r.integer(-MAX_DISTANCE..=MAX_DISTANCE))?;
         }
         let start = reader.at();
-        let plan = reader.bracket(pattern)?;
+        let plan = reader.bracket(elsewhere)?;
         if plan.is_same_everywhere() {
             return Ok(plan);
         }

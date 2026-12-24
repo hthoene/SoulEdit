@@ -1,20 +1,15 @@
 //! What brushes read from files, such as images and schematics, in the background.
 
-use std::fs::File;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::Tile;
 use souledit_core::common::state::Direction;
-use souledit_core::format;
 use souledit_core::relief::{ReliefError, ReliefReading};
 use soulkit::message::{Message, Tone};
 
 use super::choosing;
 use super::image::{open, wrong};
-use crate::limits::Limit;
-use crate::schematic::{Order, Running, SchematicName, Shelf, failed, order, told, upgraded};
+use crate::schematic::{Running, SchematicName, Several, Shelf};
 use crate::session::{Binding, Grip, Loaded, Scroll, Slot};
 use crate::{Answer, Call, Failure, Outcome, Task};
 
@@ -57,19 +52,8 @@ pub struct Loading {
 enum Stage {
     Image(Shelf, SchematicName, u32),
     Relief(ReliefReading),
-    Folder(Shelf, SchematicName, usize, Files),
-    Files(Files),
+    Schematics(Box<Several>),
     Over,
-}
-
-/// Schematics that are read one after the other.
-struct Files {
-    paths: std::vec::IntoIter<PathBuf>,
-    context: Order,
-    now: Option<(String, Box<format::Loading>)>,
-    done: Vec<(String, HeldClipboard)>,
-    /// The blocks that all of them together may still have.
-    left: u64,
 }
 
 impl Loading {
@@ -88,24 +72,7 @@ impl Loading {
                 call.settings.brush.max_image_size,
             ),
             Wanted::Heights(tile) => Stage::Relief(ReliefReading::tile(tile)),
-            Wanted::Schematics(name) => {
-                let context = call.context()?;
-                let files = Files {
-                    paths: Vec::new().into_iter(),
-                    // Brushes set blocks only.
-                    context: order(
-                        call.into(),
-                        (&context.states, &context.biomes),
-                        call.state.room_for_copies(),
-                        0,
-                    ),
-                    now: None,
-                    done: Vec::new(),
-                    left: call.limits().get(Limit::Clipboard),
-                };
-                let most = call.settings.brush.max_schematics as usize;
-                Stage::Folder(call.shelf(), name, most, files)
-            }
+            Wanted::Schematics(name) => Stage::Schematics(Box::new(Several::new(call, name)?)),
         };
         Ok(Self {
             slot: Arc::clone(&call.session),
@@ -130,17 +97,12 @@ impl Loading {
                 }
                 self.stage = Stage::Relief(reading);
             }
-            Stage::Folder(shelf, name, most, mut files) => {
-                let found = shelf.files(&name, (most, "brush.populateschematic.too-many"))?;
-                let paths = found.into_iter().map(|(_, path)| path);
-                files.paths = paths.collect::<Vec<_>>().into_iter();
-                self.stage = Stage::Files(files);
-            }
-            Stage::Files(mut files) => {
-                if files.step()? {
-                    return Ok(Some(Loaded::Schematics(files.done.into())));
+            Stage::Schematics(mut several) => {
+                if several.step()? {
+                    let done = std::mem::take(&mut several.done);
+                    return Ok(Some(Loaded::Schematics(done.into())));
                 }
-                self.stage = Stage::Files(files);
+                self.stage = Stage::Schematics(several);
             }
             Stage::Over => {}
         }
@@ -195,42 +157,9 @@ impl Task for Loading {
 
     fn progress(&self) -> Option<Message> {
         match &self.stage {
-            Stage::Files(files) => files
-                .now
-                .as_ref()
-                .and_then(|(_, loading)| upgraded(loading)),
+            Stage::Schematics(several) => several.progress(),
             _ => None,
         }
-    }
-}
-
-impl Files {
-    /// Goes on with a file or begins with the next one; `true` once there are none left.
-    fn step(&mut self) -> Result<bool, Message> {
-        let about = |name: &str, error: &format::FormatError| {
-            let what = Message::new("brush.populateschematic.unread");
-            what.arg(name.to_owned()).arg(told(error))
-        };
-        if let Some((name, loading)) = &mut self.now {
-            if let Some(loaded) = loading.step().map_err(|error| about(name, &error))? {
-                let volume = loaded.clipboard.bounds().volume();
-                self.left = self.left.saturating_sub(volume);
-                let held = HeldClipboard::new(Arc::new(loaded.clipboard));
-                self.done.push((std::mem::take(name), held));
-                self.now = None;
-            }
-            return Ok(false);
-        }
-        let Some(path) = self.paths.next() else {
-            return Ok(true);
-        };
-        let name = path.file_name().unwrap_or_default();
-        let name = name.to_string_lossy().into_owned();
-        let file = File::open(&path).map_err(|error| failed(&error))?;
-        let loading = format::Loading::new((self.context)(Box::new(file), self.left));
-        let loading = loading.map_err(|error| about(&name, &error))?;
-        self.now = Some((name, Box::new(loading)));
-        Ok(false)
     }
 }
 

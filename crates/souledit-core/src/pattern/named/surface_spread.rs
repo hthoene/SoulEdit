@@ -10,7 +10,7 @@ use crate::mask::named::near_air;
 use crate::op::Reach;
 use crate::parse::{MAX_DISTANCE, Named};
 use crate::pattern::scattered::{Grid, Scattered, sections, source};
-use crate::pattern::{Pattern, PatternPlan, pattern};
+use crate::pattern::{Pattern, PatternPlan, elsewhere};
 use crate::world::OldWorld;
 
 pub const NAMED: Named<PatternPlan> = Named {
@@ -21,7 +21,7 @@ pub const NAMED: Named<PatternPlan> = Named {
     parse: |reader| {
         let distance = reader.bracket(|r| r.integer(0..=MAX_DISTANCE))?;
         let start = reader.at();
-        let plan = reader.bracket(pattern)?;
+        let plan = reader.bracket(elsewhere)?;
         let context = reader.context();
         let grid = [Grid::new(distance); 3];
         let sections = (grid[0].sections as u64).pow(3);

@@ -16,6 +16,7 @@ crate::parse::named! {
     apply,
     biome,
     clipboard,
+    full_copy,
     all,
     mask,
     offset,

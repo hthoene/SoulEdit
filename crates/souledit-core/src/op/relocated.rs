@@ -56,7 +56,7 @@ impl Operation {
         Ok(new)
     }
 
-    fn moved(self, plan: &TransformPlan, heights: &RangeInclusive<i32>) -> Self {
+    pub(super) fn moved(self, plan: &TransformPlan, heights: &RangeInclusive<i32>) -> Self {
         // What lies outside of the world is never computed.
         let Some(bounds) = inside(&self.bounds(), heights) else {
             return self;
@@ -445,7 +445,10 @@ impl ColumnOperation for Relocated {
         let sources = self.sources(at);
         let done = lock(&self.begun).get(&at).map_or(0, Vec::len);
         let Some(&next) = sources.get(done) else {
-            return false;
+            let columns = lock(&self.begun).get(&at).cloned().unwrap_or_default();
+            let first = *self.from.bounds.section_heights().start();
+            let heights = self.bounds.section_heights();
+            return self.by.prepare(at, &Changes::new(columns, first), heights);
         };
         if !self.from.prepare(next, old) {
             let mut column = self.from.columns(&[next], old);

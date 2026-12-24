@@ -1,5 +1,7 @@
 //! Patterns and masks as arguments.
 
+use std::sync::Arc;
+
 use souledit_core::common::biome::BiomeId;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::{StateSet, StateTable};
@@ -15,6 +17,7 @@ use soulkit::message::Message;
 
 use crate::SoulEdit;
 use crate::State;
+use crate::full_copy;
 use crate::run::context_of;
 use crate::settings::{FILE, Settings};
 
@@ -134,6 +137,7 @@ impl Kind<SoulEdit> for BlockPattern {
 
     fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
         offer(caller, offers, pattern::suggest);
+        full_copy::offer(caller, offers);
     }
 
     fn explain(&self) -> Message {
@@ -256,7 +260,11 @@ impl<K: Kind<SoulEdit>> Kind<SoulEdit> for Later<K> {
     type Value = String;
 
     fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<String, Fault> {
-        let context = caller.own().context.as_ref().map(before_click);
+        let mut context = caller.own().context.as_ref().map(before_click);
+        if let Some(context) = &mut context {
+            // The builds in it are not those of the edit.
+            context.stamps = Some(Arc::default());
+        }
         match context {
             Some(own) => self.0.parse(
                 text,

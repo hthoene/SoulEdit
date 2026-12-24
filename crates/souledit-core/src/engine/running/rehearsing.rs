@@ -34,7 +34,9 @@ impl Running {
         world: &mut impl WorldAccess,
         column: Column,
     ) {
-        let fits = self.rehearsal.as_mut().is_none_or(|r| r.note(&column));
+        let operation = self.operation.as_deref();
+        let rehearsal = self.rehearsal.as_mut();
+        let fits = rehearsal.is_none_or(|r| r.note(&column, operation));
         self.queued_units -= column.units_left();
         self.written(tools, world, column);
         if !fits {

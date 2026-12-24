@@ -35,6 +35,7 @@
   "souledit.common.edit.too-many-waiting": "%s of your edits are waiting already. Wait for them or drop them with //cancel.",
   "souledit.common.edit.unpaid": "Missing in your inventory: %s",
   "souledit.common.edit.why.bug": "there is a bug in this command.",
+  "souledit.common.edit.why.builds": "#fullcopy cannot place its builds. %s",
   "souledit.common.edit.why.clipboard": "the clipboard cannot be read from disk (%s).",
   "souledit.common.edit.why.disk-full": "the disk is full.",
   "souledit.common.edit.why.foreign": "a pattern or mask cannot go on. %s",
