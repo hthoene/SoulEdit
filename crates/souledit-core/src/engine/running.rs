@@ -499,7 +499,8 @@ impl Running {
         }
         if let Some(search) = &self.search {
             search.operation.as_ref()?;
-            if self.waits_to_read {
+            let meets = |edit: &Self| edit.plan.meets(&self.plan);
+            if self.waits_to_read || search.waits_for_all && earlier.iter().any(meets) {
                 return None;
             }
             let Some(&chunk) = search.to_read.last() else {

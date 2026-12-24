@@ -394,6 +394,10 @@ settings! {
         deltree_range: u32 = 64 => Whole(1, 128),
         /// How many characters of a block's data /tool info shows.
         info_max_length: u32 = 1_000 => Whole(0, 10_000),
+        /// How many edits /tool inspect lists on a page.
+        inspect_lines: u32 = 10 => Whole(1, 50),
+        /// The radius of the //frb that a click on such a line fills in.
+        inspect_radius: u32 = 10 => Whole(1, 100_000),
     }
 }
 
@@ -533,8 +537,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Eighty-nine settings, 54 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 175);
+        // Ninety-one settings, 54 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 177);
     }
 
     #[test]

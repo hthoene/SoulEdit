@@ -24,6 +24,7 @@ pub(super) struct Searching {
     /// Away while a job works with it.
     pub operation: Option<Box<dyn SearchOperation>>,
     pub holds_others: bool,
+    pub waits_for_all: bool,
     /// How many chunks around each one it reads.
     near: i32,
     area: Option<ChunkArea>,
@@ -56,6 +57,7 @@ impl Searching {
         let reach = operation.reach();
         Self {
             holds_others: operation.holds_others(),
+            waits_for_all: operation.waits_for_all(),
             near: i32::try_from(reach.blocks.div_ceil(16)).unwrap_or(i32::MAX),
             area: reach.area.as_ref().map(ChunkArea::of),
             operation: Some(operation),
