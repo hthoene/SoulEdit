@@ -581,7 +581,7 @@ Both come from the same crates. The seam is one file of `soulkit-server`, `targe
 - **Differences the user sees:** speed, smaller defaults, the shared 1 GiB for history and schematics, and that block entities with commands need the operator's grant `commands.run`. If it is missing, Soulshale refuses the whole write; the engine then drops these block entities and says so.
 - **Packages:** one `.soul` with a library per platform; the `.wasm` separately. Only one of the two may be installed; the documentation says so.
 
-**Versions:** SDK and WASM guest must name the same Soulshale commit; `scripts/lint.py` compares them. Work package 4 starts with `a609e2e`, against which the guest 0.1.2 is built, so that both formats build from the first day. The engine needs whole replacement of block entities (`soulshale.chunks` 1.5), which came with beta.37, and the wrapper **[S1]**. 6a therefore moves to a newer commit; the WASM build follows as soon as there is a guest for it **[S4]**.
+**Versions:** SDK and WASM guest must name the same Soulshale commit; `scripts/lint.py` compares them. Work package 4 starts with `a609e2e`, against which the guest 0.1.2 is built, so that both formats build from the first day. The engine needs whole replacement of block entities (`soulshale.chunks` 1.5), which came with beta.37, and the wrapper **[S1]**. 6a therefore moves to a newer commit; the WASM build follows as soon as there is a guest for it **[S4]**. Since 2026-12-24 both build on Soulshale's `dev` at `7a8447e8f`, with the guest of layer 0.1.4: older servers do not load the plugin. `scripts/server.py` names that commit in `NEEDS` and takes the newest `dev` build that has it.
 
 **Decision against** a common executor behind a trait object, against `async` (a runtime in both builds, and every engine function would change its form) and against two engines (twice the bugs).
 
@@ -736,7 +736,7 @@ No workarounds on our side: a command that waits is not registered.
 |---|---|---|---|---|
 | **S2** | event for bulk edits, `write_as`, `capture_read` | logging, SoulGuard | reported to Soulshale | no reports |
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
-| **S4** | WASM layer and guest built against beta.37 | block entities in the WASM build | not reported | Native first |
+| **S4** | WASM layer 0.1.4 released | the WASM build | the guest is there, the layer is not released | native build; tests with a layer of our own |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |

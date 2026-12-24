@@ -1405,7 +1405,7 @@ A pattern that puts the whole clipboard, or a schematic, or a random one of a fo
 
 ### 21.2 Waits for Soulshale
 
-Built already, and part of the version for the next beta of the server: `//wea`, `//wer`, `/delchunks`, `/restorechunks` and schematics of older versions of the game from 1.13 on. The rest:
+Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks` and schematics of older versions of the game from 1.13 on. The rest:
 
 | Entry | What is missing |
 |---|---|

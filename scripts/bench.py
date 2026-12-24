@@ -22,7 +22,7 @@ import time
 import scenarios
 from project import ID, ROOT, TARGET, run
 from scenarios import share
-from server import RELEASE, SLOW_CALL_MS, STOP_SECONDS, Server, build_tester
+from server import SLOW_CALL_MS, STOP_SECONDS, Server, build_tester, server_program
 
 # So often a second the threads are looked at to see whether work is left.
 LOOKS = 10
@@ -191,7 +191,7 @@ def keep(bench, options, around):
     kept = {
         "commit": run("git", "describe", "--always", "--dirty").strip(),
         "plugin": ID,
-        "server": RELEASE,
+        "server": server_program().name,
         "system": f"{platform.machine()}, {os.cpu_count()} processors",
         "runs": around,
         "slow calls": f"above {SLOW_CALL_MS} ms are reported by the WASM layer",
@@ -216,6 +216,7 @@ def main():
     options = parser.parse_args()
     if unknown := set(options.runs) - scenarios.RUNS.keys():
         parser.error(f"no run {', '.join(unknown)}; there are {', '.join(scenarios.RUNS)}")
+    server_program()
     if not options.package and not os.environ.get("SKIP_BUILD"):
         build = "--wasm" if options.wasm else "--native"
         subprocess.run([ROOT / "scripts/package.sh", build], check=True)

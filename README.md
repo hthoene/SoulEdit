@@ -17,7 +17,7 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 
 ## Install
 
-SoulEdit needs the first Soulshale after 0.1.0-beta.38, or newer. Install **one** of the two builds and restart the server:
+SoulEdit needs a build of Soulshale's `dev` branch from commit `7a8447e8f` on; 0.1.0-beta.38 is too old, and the next beta will do. Soulshale publishes [such builds](https://github.com/hthoene/soulshale/releases) twice a day as `dev-<date>`: they are unstable, so back up your worlds. The WASM build also needs version 0.1.4 of the WebAssembly layer, which is not released yet. Install **one** of the two builds and restart the server:
 
 | File | Copy it into | Runs on |
 |---|---|---|
@@ -65,6 +65,8 @@ scripts/package.sh            # dist/souledit.soul for this system and dist/soul
 scripts/release.sh            # dist/release/: both for all systems, licences, checksums, notes (Linux)
 scripts/server.py run         # a test server with the plugin; add --wasm for the other build
 ```
+
+The test server is the newest `dev` build of Soulshale. `SERVER=<program>` takes another one, `LAYER=<folder>` another WebAssembly layer.
 
 ## Develop
 
