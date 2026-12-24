@@ -44,6 +44,7 @@ impl<E: Executor> Engine<E> {
                 memory,
                 cost: Cost::new(),
                 loading: Loading::new::<E>(),
+                changed: 0,
             },
             reports,
             budget: Budget::new(settings),
@@ -110,6 +111,11 @@ impl<E: Executor> Engine<E> {
     pub fn progress(&self) -> impl Iterator<Item = Progress> + '_ {
         let now = self.tools.executor.now_ns();
         self.running.iter().map(move |edit| edit.progress(now))
+    }
+
+    /// The blocks that all edits have changed so far, also those that are over.
+    pub const fn changed(&self) -> u64 {
+        self.tools.changed
     }
 
     /// The work of a tick. `last_tick_ns` is the length of the tick before.

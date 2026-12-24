@@ -11,7 +11,7 @@ The first version: world editing for Soulshale 0.1.0-beta.38 or newer, with the 
 
 ### Commands in general
 
-- `/souledit version` shows version, build and server, `/souledit status` what the plugin is doing, `/souledit reload` reads settings and texts again.
+- `/souledit version` shows version, build and server, `/souledit status` which edits run and wait, how fast they are and what they cost in time per tick, memory and disk, `/souledit reload` reads settings and texts again.
 - `//help` lists the commands and explains each one; `/searchitem` finds blocks and items.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.

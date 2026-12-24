@@ -74,6 +74,30 @@ def edit_from_console(server, _):
     assert not server.is_block(corner, "stone"), "stone is left"
 
 
+def status(server, _):
+    """What /souledit status tells while an edit runs and afterwards."""
+    server.ask("forceload add 512 512 767 767", "force loaded")
+    for line in ("//world overworld", "//pos1 512,-60,512", "//pos2 767,250,767", "//set 50%stone,50%dirt"):
+        server.say(line)
+
+    def tells(*told):
+        """Asks until all of it is in one answer."""
+        until = time.monotonic() + 60
+        while True:
+            start = len(server.lines)
+            server.ask("souledit status", "Server: ")
+            answer = "\n".join(server.lines[start:])
+            if all(re.search(part, answer) for part in told):
+                return
+            assert time.monotonic() < until, f"{told} is not told but {answer}"
+
+    line = r"Console in minecraft:overworld: [1-9]\d* %, [1-9][\d,]+ blocks in \d+ s"
+    tells("Edits: 1 running, 0 waiting", line, r"Speed: [1-9][\d,]+ blocks per second")
+    server.say("//cancel")
+    tells("No edit is running")
+    run(server, "//undo")
+
+
 def brushes(server, tester):
     player = builder(server, tester)
     player.slowly("/brush sphere gold_block 2", "use main")
@@ -813,6 +837,7 @@ def utility(server, tester):
 
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
+    ("the status while an edit runs", status),
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
     ("copy, turn, paste, cut and undo of a full chest", chests),
     ("cut, paste, move and undo of full chest and hopper minecarts and chest boats", container_vehicles),

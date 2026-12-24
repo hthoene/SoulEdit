@@ -151,4 +151,4 @@ Install only one of the two builds. They keep their files in different folders: 
 - **Names another plugin needs:** `commands.familiar-names = false` gives up `/we`, `/worldedit`, `/fawe` and tools without `/tool`, such as `/tree`, after a restart.
 - **Who types what:** `log.commands = true` writes every command into the server's log.
 - **Command blocks and functions** may use SoulEdit only with `senders.command-blocks = true`. They do so without any check of permissions.
-- **What runs now:** `/souledit status`. `//cancel <player>` stops the edit of a player.
+- **What runs now:** `/souledit status` lists the running edits, the longest first, with whose they are and how far, and says how many wait. Below stand their speed, their time per tick on the thread of the world where they take the most (`engine.tick-budget-ms` is the limit), their memory with its limit (`engine.memory-mb`), and the disk space of all sessions. The line `Server` is the server's whole tick, everything else in it included. `//cancel <player>` stops the edit of a player.

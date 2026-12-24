@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -13,8 +13,9 @@ use souledit_core::engine::{End, Failure, Memory, SessionId, Sessions, Settings,
 use souledit_core::world::WorldError;
 use soulkit_server::sdk::{Ctx, Owner, WorldHandle, error, scheduler};
 
+use super::board::Board;
 use super::world::{Message, Over, WorldEdits};
-use super::{Listener, Order, Start, Work};
+use super::{Listener, Order, Start, Work, WorldActivity};
 use souledit_commands::Task;
 use soulkit_server::Background;
 use soulkit_server::target::by_target;
@@ -53,6 +54,10 @@ struct Shared {
     preparing: Mutex<HashSet<SessionId>>,
     /// Only worlds that had an edit since they were loaded.
     worlds: Mutex<HashMap<(u32, u32), Arc<WorldEdits>>>,
+    /// What the worlds do.
+    board: Arc<Board>,
+    /// How many orders are not over.
+    orders: AtomicUsize,
     stopping: AtomicBool,
 }
 
@@ -74,6 +79,8 @@ impl Edits {
             sessions: Mutex::default(),
             preparing: Mutex::default(),
             worlds: Mutex::default(),
+            board: Arc::default(),
+            orders: AtomicUsize::new(0),
             stopping: AtomicBool::new(false),
         }))
     }
@@ -84,6 +91,7 @@ impl Edits {
             let mut listener = order.listener;
             return listener.finished(&nothing(End::Stopped));
         }
+        self.0.orders.fetch_add(1, Relaxed);
         let start = lock(&self.0.sessions).enter(order.session, order);
         if let Some(order) = start {
             self.begin(order);
@@ -128,6 +136,21 @@ impl Edits {
     /// How many edits of a session wait behind the running one.
     pub fn waiting(&self, session: SessionId) -> usize {
         lock(&self.0.sessions).waiting(session)
+    }
+
+    /// What the edits of each world do that has some.
+    pub fn activity(&self) -> Vec<WorldActivity> {
+        self.0.board.read()
+    }
+
+    /// How many edits run or wait, in all sessions.
+    pub fn count(&self) -> usize {
+        self.0.orders.load(Relaxed)
+    }
+
+    /// What all edits hold together.
+    pub fn memory(&self) -> &Memory {
+        &self.0.memory
     }
 
     /// Ends the running edit of a session and drops its waiting ones. Answers how many it
@@ -193,6 +216,7 @@ impl Edits {
     fn drop_waiting(&self, session: SessionId, end: &End) -> usize {
         let dropped: Vec<_> = lock(&self.0.sessions).drop_waiting(session).collect();
         let count = dropped.len();
+        self.0.orders.fetch_sub(count, Relaxed);
         for mut order in dropped {
             order.listener.finished(&nothing(end.clone()));
         }
@@ -240,6 +264,7 @@ impl Edits {
                 self.0.background.clone(),
                 Arc::clone(&self.0.memory),
                 self.0.settings,
+                Arc::clone(&self.0.board),
             )
         }));
         self.tell(&world, Message::Start(session, start, listener));
@@ -287,7 +312,9 @@ impl Edits {
         self.start_next(session);
     }
 
+    /// The running order of a session is over.
     fn start_next(&self, session: SessionId) {
+        self.0.orders.fetch_sub(1, Relaxed);
         let next = lock(&self.0.sessions).next(session);
         if let Some(order) = next {
             self.begin(order);

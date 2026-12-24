@@ -8,6 +8,8 @@ use souledit_core::engine::{
 use souledit_core::op::{EntityOperation, Operation};
 use soulkit_server::sdk::WorldHandle;
 
+use souledit_commands::session::Sender;
+
 /// An edit of a session, started when the earlier ones are over.
 #[derive(Debug)]
 pub struct Order {
@@ -34,6 +36,8 @@ pub type Prepare = Box<dyn FnOnce() -> Result<Option<Start>, RecordError> + Send
 /// An edit of a world.
 #[derive(Debug)]
 pub struct Start {
+    /// Whose edit it is.
+    pub whose: Sender,
     /// The world.
     pub world: WorldHandle,
     /// Whether somebody waits for it.

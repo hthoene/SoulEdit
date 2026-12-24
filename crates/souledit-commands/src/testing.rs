@@ -30,7 +30,7 @@ use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
-    COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, Host, Look, NewEdit,
+    Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, Host, Look, NewEdit,
     NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables, click, run,
     taker,
 };
@@ -104,6 +104,8 @@ pub struct Server {
     pub others_have: Vec<&'static str>,
     /// Edits of the sender that wait.
     pub waiting: usize,
+    /// What the edits of all do.
+    pub activity: Activity,
     /// Whose edits were cancelled.
     pub cancelled: Cell<Option<Sender>>,
     /// The item in the hand.
@@ -156,6 +158,7 @@ impl Server {
             denied: Vec::new(),
             others_have: Vec::new(),
             waiting: 0,
+            activity: Activity::default(),
             cancelled: Cell::new(None),
             held: None,
             items: Vec::new(),
@@ -355,6 +358,10 @@ impl Host for Server {
 
     fn tick_ms(&self) -> Option<f64> {
         Some(3.25)
+    }
+
+    fn activity(&self) -> Activity {
+        self.activity.clone()
     }
 
     fn ids(&self, registry: Registry) -> Vec<String> {

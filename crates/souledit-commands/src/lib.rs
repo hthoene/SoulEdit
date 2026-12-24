@@ -47,8 +47,8 @@ mod utility;
 
 pub use click::{Click, Taker, click, taker};
 pub use host::{
-    Answer, ChunkFacts, ChunkState, Failure, Host, Job, Look, Move, NewEdit, NewReplay, Outcome,
-    Recording, Registry, Tables, Task, Tell,
+    Activity, Answer, ChunkFacts, ChunkState, Failure, Host, Job, Look, Move, NewEdit, NewReplay,
+    Outcome, Recording, Registry, RunningEdit, Tables, Task, Tell,
 };
 pub use run::{Call, run};
 pub use schematic::Shelf;

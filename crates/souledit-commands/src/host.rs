@@ -29,6 +29,9 @@ pub trait Host: Caller<SoulEdit> {
     /// How long a tick takes on average, in milliseconds.
     fn tick_ms(&self) -> Option<f64>;
 
+    /// What the edits of all senders do now and what that costs. Not for a tick.
+    fn activity(&self) -> Activity;
+
     /// The ids in a registry of the game.
     fn ids(&self, registry: Registry) -> Vec<String>;
 
@@ -83,6 +86,42 @@ pub trait Host: Caller<SoulEdit> {
     /// Ends the running edit of a sender and drops those that wait behind it. Answers how many
     /// it dropped, `None` if nothing was running.
     fn cancel(&self, whose: Sender) -> Option<usize>;
+}
+
+/// What all edits do now and what that costs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Activity {
+    /// Those that have begun.
+    pub running: Vec<RunningEdit>,
+    /// How many have not.
+    pub waiting: usize,
+    /// The blocks that all of them change per second.
+    pub blocks_per_second: u64,
+    /// Their time per tick on the thread of the world where they take the most, in milliseconds.
+    pub tick_ms: f64,
+    /// The bytes they hold together.
+    pub memory: usize,
+    /// How many they may hold.
+    pub memory_limit: usize,
+}
+
+/// An edit that has begun.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunningEdit {
+    /// Whose it is.
+    pub whose: Sender,
+    /// The name of the player, if the server knows it.
+    pub name: Option<String>,
+    /// The id of the world.
+    pub world: String,
+    /// Whether it only looks at the world so far.
+    pub is_reading: bool,
+    /// How much of that is done, or of the edit.
+    pub percent: u64,
+    /// Blocks changed so far.
+    pub changed: u64,
+    /// The time since it has begun.
+    pub seconds: u64,
 }
 
 /// What there is to know about a block besides its state.
