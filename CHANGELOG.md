@@ -4,10 +4,14 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- `/brush spline <pattern> -o` joins whole shapes: click several lines or loops of blocks, then the last one again, and a smooth hull connects them, such as a tube, a trunk or a tail. `brush.outline-reach` sets how far an outline may reach from your click.
 - `//caves` digs a network of winding tunnels and rooms into the selection. Water, lava and the blocks next to them stay, and so does what the new setting `caves.keep` lists, by default bedrock. The defaults of its ten numbers are in `[defaults]`.
+- Containers that a schematic holds without their contents are empty after `//paste`. Before, they kept what the container in their place had.
 - `/restore` brings the selection back from a backup of the world, with `-b` its biomes and with `-e` its entities; `/undo` takes it back. `/snapshot list` shows the backups, `/snapshot use`, `sel`, `before` and `after` choose one, also with dates such as `"last friday"`, and `/souledit tz` sets your time zone for them.
 - It reads Soulshale's own backups, also the incremental ones, copies of folders, `.zip`, `.tar`, `.tar.gz` and `.tar.zst`, from Minecraft 1.13 on. The new settings are in `[snapshots]`; the folder is `backups` by default. The WASM build sees only backups in its own folder.
 - `/schem load` reads `.litematic` files of the client mod Litematica from Minecraft 1.13 on: all regions with chests, signs and entities, upgraded if they are of an older version. Saving stays with the other formats.
+- **Other plugins can have SoulEdit edit,** whether native, WASM or Java: fill and replace with any pattern and mask, for themselves or for a player with protection, limits and `//undo`, ask how far an edit is, cancel it, take it back and repeat it. They load and save schematics, copy areas, paste, turned by any angle if they like, put clipboards together block by block, and hand them to players or take them over. Authors take the crate `souledit-api`; the [reference](docs/api.md) lists all functions, `examples/arena` is a whole plugin. The new settings are in `[api]`.
+- Edits that run while SoulEdit is switched off end properly. Before, `disable` waited in vain and the log said "some edits did not end in time".
 - `/tool inspect` (`//inspect`) tells which edits have changed a block, with player, age and command: right click asks about the block, left click about the free place at its side. `tools.inspect-lines` sets how many are listed.
 - `//frb <player> <radius> <time>` takes back what a player, or with `*` anybody, has changed around you in that time, such as `//frb Alex 20 3d4h`. What somebody has changed since stays, and `//undo` takes the rollback back. It also finds the edits from before this version, as long as they are in a history.
 - `-o` of `/delchunks` also takes years, `1y`.
@@ -20,7 +24,9 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `/schem share` and `/download` send the clipboard to a place of your own and show players the link. [What has to answer there](docs/for-operators.md#sharing-builds); none is set by default. Native build only.
 - `//rotate` takes any angle, also `22.5`, without gaps in the result; several turns add up, so four times 45 is exactly 180. `//revolve` takes any count from 1 to 360. Quarter turns are as exact and fast as before.
 - `#anglecolor` darkens the ground the steeper it is. The mask `#brightness[1][15]` finds blocks that give light, `#surfaceangle[30][90][3]` the top three blocks of steep ground. `#saturate` and `#averagecolor` take a fourth value for how strongly the colour counts, and `#~` is short for `#relative`.
+- `//gtransform` moves, turns, scales or scatters what all your edits place, `/transform` what the brush in your hand places: `#offset`, `#spread`, `#rotate`, `#scale`, `#pattern`, `#linear` and `#linear3d`, also several at once as `#rotate[0][45][0]&#offset[0][5][0]` or one at random for each block. `/transforms` lists them with examples.
 - `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
+- Players can pay for blocks with items: with `inventory.enable = true` an edit places only what the player has in the inventory, lists what was missing, and `//undo` gives the items back. `give-back`, `free`, `never` and `free-in-creative` adjust it, and `souledit.inventory.unrestricted`, which operators have, edits for nothing. It is off by default. [How it works](docs/for-operators.md#building-with-items-from-the-inventory).
 
 ## 0.1.0
 

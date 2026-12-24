@@ -18,9 +18,11 @@ mod flood;
 mod flora;
 mod forest;
 mod generate;
+mod given;
 mod gravity;
 mod hollow;
 mod image;
+mod joined;
 mod layers;
 mod lift;
 mod masked;
@@ -33,6 +35,7 @@ mod placement;
 mod pull;
 mod pumpkins;
 mod reach;
+mod relocated;
 mod removal;
 mod scatter;
 mod search;
@@ -59,13 +62,15 @@ pub use flood::{Flood, Reached, Steps, Through};
 pub use flora::{Bed, Flora};
 pub use forest::{Forest, TREE_AREA, TreePlanner, TreeSite};
 pub use generate::{ByNumber, Generate};
+pub use given::Given;
 pub use gravity::Gravity;
 pub use hollow::Hollow;
 pub use image::Image;
+pub use joined::{FoundOutline, NoOutline, Trace};
 pub use layers::Layers;
 pub use lift::Lift;
 pub use morph::{Morph, Pass};
-pub(crate) use moving::empty_replaced;
+pub(crate) use moving::{empty_replaced, keep_data_once};
 pub use naturalize::Naturalize;
 pub use ore::{Lode, MAX_ATTEMPTS, MAX_ORE_SIZE, Ores};
 pub use overlay::{Cover, Overlay};
@@ -73,6 +78,7 @@ pub use placement::{Placed, PlacementOperation};
 pub use pull::Pull;
 pub use pumpkins::Pumpkins;
 pub use reach::Reach;
+pub use relocated::TooScattered;
 pub use removal::{EntityFilter, Removal};
 pub use scatter::Scatter;
 pub(crate) use scatter::choose;
@@ -183,6 +189,12 @@ pub trait ColumnOperation: Debug + Send + Sync {
         false
     }
 
+    /// Where the blocks it replaces in a section are not those of the edit it takes back, asked once
+    /// after [`compute`](Self::compute) if the edit pays. `None` for nowhere.
+    fn others(&self, _: SectionPos) -> Option<BlockSet> {
+        None
+    }
+
     /// Computes the sections of a chunk that touch the bounds, the lowest one first. They start
     /// as [`SectionContent::keep`], as with [`BlockOperation::compute`].
     fn compute(&self, at: ChunkPos, old: &dyn OldWorld, new: &mut [SectionContent]);
@@ -240,6 +252,14 @@ impl Operation {
             Self::Search(_) => false,
         };
         reach.foreign && !reach.in_order && can_repeat
+    }
+
+    /// Where the blocks it replaces are not those of the edit it takes back.
+    pub(crate) fn others(&self, at: SectionPos) -> Option<BlockSet> {
+        match self {
+            Self::Column(op) => op.others(at),
+            Self::Block(_) | Self::Search(_) => None,
+        }
     }
 
     /// What went wrong while it was computed.

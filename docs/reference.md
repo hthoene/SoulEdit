@@ -47,6 +47,13 @@ Lets all of your edits place only matching blocks, without a mask all.
 - `mask` – a mask: stone, ##wool or #existing
 - Permission: `souledit.global-mask`
 
+### `//gtransform [transform]`
+
+Moves, turns, scales or scatters the blocks of all your edits, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- Permission: `souledit.global-transform`
+
 ### `//help [-s] [-p <page>] [command]`
 
 Lists the commands or explains one.
@@ -142,6 +149,14 @@ Switches between building where you stand and at the first position.
 
 - Permission: `souledit.placement`
 - Only for players in the game
+
+### `/transforms [-p <page>] [name]`
+
+Lists the transforms, or explains the one with this name.
+
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `name` – a text; put it in quotes if it contains spaces
+- Permission: `souledit.help`
 
 ### `/souledit tz <timezone>`
 
@@ -1361,13 +1376,14 @@ Binds a brush that puts a sphere around the block you look at.
 - Permission: `souledit.brush.sphere`
 - Only for players in the game
 
-### `/brush spline <pattern> [radius=0] [-h]`
+### `/brush spline <pattern> [radius=0] [-h] [-o]`
 
 Binds a brush that draws a smooth curve through the points you click.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - `radius` – a number from 0 to 4294967295
 - `-h` – Only the outer layer.
+- `-o` – Joins whole outlines, the lines and loops of blocks you click, with a smooth hull.
 - Permission: `souledit.brush.spline`
 - Only for players in the game
 
@@ -1631,6 +1647,24 @@ Sets the blocks your view stops at with the brush in your hand, without a mask a
 - `mask` – a mask: stone, ##wool or #existing
 - `-h` – The brush in your off hand.
 - Permission: `souledit.brush.options.tracemask`
+- Only for players in the game
+
+### `/transform [transform] [-h]`
+
+Moves, turns, scales or scatters what the brush in your hand places, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- `-h` – The brush in your off hand.
+- Permission: `souledit.brush.options.transform`
+- Only for players in the game
+
+### `/brush transform [transform] [-h]`
+
+Moves, turns, scales or scatters what the brush in your hand places, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- `-h` – The brush in your off hand.
+- Permission: `souledit.brush.options.transform`
 - Only for players in the game
 
 ### `/deletebrush <name> [-g]`
@@ -2226,6 +2260,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.brush.options.target` | operators | `/target`, `/brush target` |
 | `souledit.brush.options.targetoffset` | operators | `/targetoffset`, `/brush targetoffset` |
 | `souledit.brush.options.tracemask` | operators | `/tracemask`, `/brush tracemask` |
+| `souledit.brush.options.transform` | operators | `/transform`, `/brush transform` |
 | `souledit.brush.paint` | operators | `/brush paint` |
 | `souledit.brush.populateschematic` | operators | `/brush populateschematic` |
 | `souledit.brush.preset` | operators | `/deletebrush`, `//listbrush`, `/loadbrush`, `/savebrush` |
@@ -2278,7 +2313,8 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.generation.shape` | operators | `//generate` |
 | `souledit.generation.sphere` | operators | `//hsphere`, `//sphere` |
 | `souledit.global-mask` | operators | `/gmask`, `/gsmask` |
-| `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help` |
+| `souledit.global-transform` | operators | `//gtransform` |
+| `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help`, `/transforms` |
 | `souledit.history.clear` | operators | `/clearhistory` |
 | `souledit.history.clear.others` | operators | Deleting the history of others. |
 | `souledit.history.list` | operators | `//history` |
@@ -2288,6 +2324,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.history.rollback` | operators | `//frb` |
 | `souledit.history.undo` | operators | `/undo` |
 | `souledit.history.undo.others` | operators | Taking back the edits of others. |
+| `souledit.inventory.unrestricted` | operators | Edits that cost no items although `inventory.enable` is on. |
 | `souledit.limit` | operators | `//limit` |
 | `souledit.limit.unrestricted` | operators | No limits but those of the history. |
 | `souledit.limits` | operators | `//limits` |
@@ -2539,6 +2576,16 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 |---|---|---|
 | `region-restrictions` | `true` | Whether every edit, also //undo and //redo, leaves out blocks in protected areas that the player may not edit. The permission souledit.bypass.regions has the same effect as false for a single player. |
 
+### `[inventory]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enable` | `false` | Whether players pay for the blocks their edits place with items of their inventory. What they do not have is left out and listed. //undo gives back the items of blocks that still stand there. Operators do not pay unless the permission souledit.inventory.unrestricted is taken from them; the console and command blocks never do. Contents of chests and entities are not pasted by those who pay. |
+| `free-in-creative` | `false` | Whether players in creative mode do not pay. |
+| `give-back` | `false` | Whether players who pay get the items of the blocks their edits remove, as far as they fit into the inventory. //undo then takes them again, and leaves out what is missing. |
+| `free` | `["minecraft:water", "minecraft:lava", "minecraft:fire"]` | Blocks that cost nothing. With # in front they are tags of the game. |
+| `never` | `[]` | Blocks that nobody who pays can place, in the same way. |
+
 ### `[engine]`
 
 | Setting | Default | What it does |
@@ -2548,6 +2595,19 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `min-budget-ms` | `1` | Milliseconds per tick that edits always get, so that they end on an overloaded server too. |
 | `memory-mb` | `0` | Megabytes of blocks that all running edits hold together at most, however large they are. 0 means 256, in the WASM build 32. There it has to fit, together with the clipboards, into the memory of the plugin, 128 MiB unless plugins/wasm/permissions.toml allows more. |
 | `workers` | `0` | Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build always has one. |
+
+### `[api]`
+
+What other plugins may do with this one.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Whether other plugins may use the functions of this one, and add things to it. Without them it still answers whether something is allowed, fills in placeholders and tells its events. |
+| `denied-plugins` | `[]` | The ids of plugins that may not, each in quotes. |
+| `max-open-orders` | `64` | How many orders of one plugin may wait or run at a time. An order is what takes longer than a moment. |
+| `log-changes` | `false` | Whether each change another plugin makes is a line in the log. |
+| `max-changed-blocks` | `-1` | The most blocks that an edit of another plugin may change; then it stops. -1 means no limit. If the edit is for a player, the limits of that player hold instead. |
+| `clipboard-minutes` | `10` | After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that plugin is switched off. |
 
 ### `[clipboard]`
 
@@ -2628,6 +2688,7 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `max-image-size` | `4096` | The most pixels such an image may have along each side. |
 | `max-schematics` | `100` | The most schematics that a brush reads from a folder. |
 | `copy-reach` | `32` | How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory it needs meanwhile grows with the cube of this. |
+| `outline-reach` | `128` | How many blocks from the clicked one an outline may reach that /brush spline -o joins. |
 | `max-commands` | `100` | The most commands that one click with the command brushes runs. |
 | `max-saved` | `50` | The most brushes that a player can save with /savebrush. |
 | `max-shared` | `200` | The most brushes that can be saved for everybody with /savebrush -g. |

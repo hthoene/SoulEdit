@@ -4,6 +4,7 @@ use std::cell::{Cell, OnceCell};
 use std::sync::Arc;
 
 use souledit_core::common::context::{BlockContent, Captured, Context, Held, NoBlock};
+use souledit_core::common::pos::BlockPos;
 use soulkit::command::caller::OnlinePlayer;
 use soulkit::command::spec::SenderKind;
 use soulkit::command::{self, Caller, Sender};
@@ -40,6 +41,8 @@ pub struct Call<'a> {
     confirmed: bool,
     /// Whether it needs one certain clipboard, the first one.
     takes_first: Cell<bool>,
+    /// The block that was clicked, for a click.
+    clicked: Cell<Option<BlockPos>>,
 }
 
 impl std::fmt::Debug for Call<'_> {
@@ -75,6 +78,7 @@ impl<'a> Call<'a> {
             limits: OnceCell::new(),
             confirmed: false,
             takes_first: Cell::new(false),
+            clicked: Cell::new(None),
         })
     }
 
@@ -223,6 +227,16 @@ impl<'a> Call<'a> {
     /// is told so.
     pub fn takes_first(&self) {
         self.takes_first.set(true);
+    }
+
+    /// Notes the block a click means. The transform of the session turns and scales around it.
+    pub(crate) fn clicks(&self, at: BlockPos) {
+        self.clicked.set(Some(at));
+    }
+
+    /// That block.
+    pub(crate) fn clicked(&self) -> Option<BlockPos> {
+        self.clicked.get()
     }
 }
 

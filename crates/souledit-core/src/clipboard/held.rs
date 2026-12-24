@@ -6,13 +6,13 @@ use std::sync::{Arc, OnceLock};
 
 use super::Clipboard;
 use super::content::{Content, Grid};
-use super::slanted::{Slanted, Sources};
+use super::slanted::Slanted;
 use crate::common::biome::BiomeId;
 use crate::common::buffers::Buffers;
 use crate::common::context::Tile;
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos, SectionPos};
 use crate::common::section::{BlockSet, Section, SectionContent};
-use crate::common::slant::Pose;
+use crate::common::slant::{Pose, Sources};
 use crate::common::state::{Axis, Direction, StateId, StateSet, StateTable};
 use crate::mask::Mask;
 use crate::pattern::gather::{Source, copy_blocks, for_sources, place};

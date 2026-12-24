@@ -10,6 +10,7 @@ use super::allowed::leave_out;
 use super::budget::units;
 use super::entities::EntityJob;
 use super::memory::{Memory, Permit};
+use super::paying::{Bill, Items, Share, Terms};
 use super::searching::Search;
 use super::view::{OldColumn, View, ViewCache};
 use super::waiting::{Packed, Shelf};
@@ -46,6 +47,10 @@ pub(super) enum Content {
     PutOff(Box<Compute>),
     Packed(Box<Packing>),
     Recorded(Box<Record>),
+    /// These items were taken for the chunks that wait for them.
+    Paid(Items),
+    /// What could not be paid is left out.
+    Shared(Box<Share>),
     Entities(Box<EntityJob>, Result<(), Failure>),
     Closed(Summary),
 }
@@ -82,6 +87,7 @@ pub(super) struct Compute {
     pub chunk: ChunkPos,
     pub operation: Arc<Operation>,
     pub allowed: Option<Arc<dyn Allowed>>,
+    pub terms: Option<Arc<Terms>>,
     pub cancelled: Arc<AtomicBool>,
     pub view: View,
     /// One "keep" section for each height the edit may change.
@@ -164,6 +170,8 @@ pub(super) struct Column {
     pub corrected: Vec<SectionContent>,
     /// How often that happened.
     pub corrections: u8,
+    /// Only if the edit pays.
+    pub dues: Option<Box<Dues>>,
     pub permit: Option<Permit>,
 }
 
@@ -311,10 +319,27 @@ impl Compute {
         column.changed.reserve_exact(self.new.len());
         for mut section in std::mem::take(&mut self.new) {
             let allowed = self.allowed.as_deref();
-            let (changed, left_out) = drop_unchanged(&self.view, self.chunk, allowed, &mut section);
+            let terms = self.terms.as_deref();
+            if terms.is_some_and(|terms| !terms.keeps_data) {
+                section.block_entities.clear();
+            }
+            let (mut changed, left_out) =
+                drop_unchanged(&self.view, self.chunk, allowed, &mut section);
             column.left_out += left_out;
+            if changed > 0
+                && let Some((refused, rest)) = terms.and_then(|terms| terms.refuse(&mut section))
+            {
+                column.dues().refused.extend(refused);
+                changed = rest;
+            }
             if changed > 0 {
                 let at = self.chunk.section(section.y);
+                if let Some(terms) = terms
+                    && let Some(old) = self.view.section(at)
+                {
+                    let others = self.operation.others(at).map(Box::new);
+                    column.dues().bills.push(terms.bill(old, &section, others));
+                }
                 if is_packed && let Some(old) = self.view.section(at) {
                     column.corrected.push(old.clone());
                 }
@@ -448,7 +473,27 @@ fn drop_unchanged(
     (changed.count(), left_out)
 }
 
+/// What a chunk costs.
+#[derive(Debug, Default)]
+pub(super) struct Dues {
+    /// For each section.
+    pub bills: Vec<Bill>,
+    /// What it was to place where something else is now that costs more. This is left as it is.
+    pub given_up: Vec<SectionContent>,
+    /// The blocks that no item places, and how many were left out.
+    pub refused: Vec<(StateId, u32)>,
+}
+
 impl Column {
+    /// What its sections cost; nothing if the edit does not pay.
+    pub fn bills(&self) -> &[Bill] {
+        self.dues.as_ref().map_or(&[], |dues| &dues.bills)
+    }
+
+    pub fn dues(&mut self) -> &mut Dues {
+        self.dues.get_or_insert_default()
+    }
+
     pub const fn empty(number: u64, chunk: ChunkPos) -> Self {
         Self {
             number,
@@ -460,6 +505,7 @@ impl Column {
             old: None,
             corrected: Vec::new(),
             corrections: 0,
+            dues: None,
             permit: None,
         }
     }
@@ -492,6 +538,10 @@ impl Column {
             if heights.contains(&self.sections[at].y) {
                 self.sections[place..=at].rotate_right(1);
                 self.changed[place..=at].rotate_right(1);
+                let dues = self.dues.as_mut();
+                if let Some(bills) = dues.and_then(|dues| dues.bills.get_mut(place..=at)) {
+                    bills.rotate_right(1);
+                }
                 place += 1;
             }
         }
@@ -511,6 +561,38 @@ impl Column {
     pub fn old_section(&self, y: i32) -> Option<&SectionContent> {
         let corrected = self.corrected.iter().find(|section| section.y == y);
         corrected.or_else(|| self.old.as_ref()?.section(y))
+    }
+
+    /// What the recorder shall take for the old content: where the chunk has given up a block, the
+    /// new one, so an undo does not see a change there. `None` if there is nothing of this kind.
+    pub fn as_recorded(&self, old: &[SectionContent]) -> Option<Vec<SectionContent>> {
+        let given_up = self.dues.as_ref().map(|dues| &dues.given_up);
+        let all_given_up = given_up.filter(|given_up| !given_up.is_empty())?;
+        let mut old = old.to_vec();
+        for section in &mut old {
+            for given_up in all_given_up.iter().filter(|given| given.y == section.y) {
+                let (entities, new) = (&given_up.block_entities, &given_up.blocks);
+                let blocks = new.blocks_where(|state| state != StateId::KEEP);
+                for block in blocks.iter() {
+                    section.blocks.set(block, new.get(block));
+                }
+                let known = &mut section.block_entities;
+                known.retain(|entity| !blocks.contains(entity.block));
+                known.extend(entities.iter().cloned());
+            }
+        }
+        Some(old)
+    }
+
+    /// Makes out all bills anew.
+    pub fn bill(&mut self, terms: &Terms) {
+        for place in 0..self.bills().len() {
+            let others = self.dues().bills[place].others.take();
+            let new = &self.sections[place];
+            let old = self.old_section(new.y);
+            let bill = old.map(|old| terms.bill(old, new, others));
+            self.dues().bills[place] = bill.unwrap_or_default();
+        }
     }
 
     /// Lets only the first `limit` positions change.
@@ -548,8 +630,10 @@ impl Record {
     fn record(&mut self) -> Result<bool, super::RecordError> {
         let number = self.recorded;
         self.recorded += 1;
-        if let Some(Correction { chunk, old, .. }) = self.corrections.get(number) {
-            self.recorder.correct(*chunk, old)?;
+        if let Some(Correction { chunk, old, column }) = self.corrections.get(number) {
+            let other = column.as_ref().and_then(|column| column.as_recorded(old));
+            self.recorder
+                .correct(*chunk, other.as_ref().unwrap_or(old))?;
             return Ok(true);
         }
         if let Some(column) = self.columns.get(number - self.corrections.len()) {

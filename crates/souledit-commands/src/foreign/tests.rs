@@ -1,5 +1,7 @@
 //! Orders of plugins through the engine, in a small world.
 
+mod clipboards;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -55,6 +57,7 @@ struct Running {
     plugin: Plugin,
     /// The engine knows them by their ids here.
     orders: Orders<Turn, u128>,
+    clipboards: Clipboards,
     /// Handed on and not yet with the engine.
     inbox: RefCell<Vec<(SessionId, Turn)>>,
     queue: Queue<Turn>,
@@ -63,6 +66,7 @@ struct Running {
     world: SimWorld,
     begun: HashMap<EditId, (SessionId, u128)>,
     problems: HashMap<u128, Arc<Replaying>>,
+    copying: HashMap<u128, Copying>,
     ended: Vec<Ended>,
     now_ms: Cell<u64>,
     /// The most edits that the engine had at the same time.
@@ -77,12 +81,30 @@ fn set(id: u128, area: [[i32; 3]; 2], pattern: &str) -> EditRequest {
             area: Area::Cuboid(area.map(block)),
             pattern: pattern.to_owned(),
             mask: None,
+            clipboard: None,
         },
         player: None,
         protect: None,
+        pay: None,
         limit: None,
         keeper: None,
         tell: None,
+    }
+}
+
+/// Replaces only what a mask matches.
+fn mask_with(request: &mut EditRequest, only: Option<&str>) {
+    if let Step::Set { mask, .. } = &mut request.step {
+        *mask = only.map(str::to_owned);
+    }
+}
+
+/// The field with a mistake of the calling plugin.
+fn wrong_field(refused: &Refused) -> Option<&'static str> {
+    match refused {
+        Refused::NeedsPlayer(field) | Refused::Wrong(field, _) => Some(field),
+        Refused::BadArea(_) => Some("area"),
+        _ => None,
     }
 }
 
@@ -107,6 +129,7 @@ impl Running {
             server: Server::new(name),
             plugin: Plugin::new("my-arena"),
             orders: Orders::default(),
+            clipboards: Clipboards::default(),
             inbox: RefCell::default(),
             queue: Queue::default(),
             engine: Engine::new(workers, memory, Settings::default()),
@@ -114,6 +137,7 @@ impl Running {
             world: SimWorld::new(-4..=19, stone, clock),
             begun: HashMap::new(),
             problems: HashMap::new(),
+            copying: HashMap::new(),
             ended: Vec::new(),
             now_ms: Cell::new(0),
             most: 0,
@@ -121,15 +145,21 @@ impl Running {
     }
 
     fn make(&self, request: EditRequest) -> Result<ForeignEdit, Refused> {
+        self.around(|around| around.edit(&self.plugin, request))
+    }
+
+    fn around<T>(&self, ask: impl FnOnce(&Around<'_>) -> T) -> T {
         let around = Around {
             host: &self.server,
             state: &self.server.state,
             tables: &tables(),
             max_changed: 5_000,
+            clipboards: &self.clipboards,
+            now_ms: self.now_ms.get(),
             time_ms: 1_000,
             seed: 1,
         };
-        around.edit(&self.plugin, request)
+        ask(&around)
     }
 
     fn enter(&self, order: Order, work: Work) -> Result<Entered, Refused> {
@@ -178,7 +208,8 @@ impl Running {
         match work {
             Work::Edit(edit) => {
                 let ForeignEdit { edit, keeping, .. } = *edit;
-                let recorder = keeping.map(|keeping| keeping.recorder(sessions, names()).unwrap());
+                let recorder =
+                    keeping.map(|keeping| keeping.recorder(sessions, names(), None).unwrap());
                 Some((edit.operation, edit.entities, edit.limit, recorder))
             }
             Work::Replay(replaying) => {
@@ -211,6 +242,7 @@ impl Running {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder,
         });
         self.begun.insert(edit, (session, id));
@@ -218,9 +250,16 @@ impl Running {
     }
 
     fn over(&mut self, session: SessionId, id: u128, summary: &Summary) {
-        let problem = self.problems.remove(&id).and_then(|one| one.problem());
+        let mut problem = self.problems.remove(&id).and_then(|one| one.problem());
+        if let Some(copying) = self.copying.remove(&id) {
+            match copying.end() {
+                Ok((_, name, held)) => self.clipboards.keep(&self.plugin, name, held, 0),
+                Err(why) => problem = why,
+            }
+        }
         let submit = |session, turn| self.inbox.borrow_mut().push((session, turn));
-        let (now, what) = (self.now_ms.get(), (summary, problem));
+        let result = problem.map_or_else(|| Ok(Found::default()), Err);
+        let (now, what) = (self.now_ms.get(), (summary, result));
         let ended = self.orders.finished(&self.plugin, id, what, now, &submit);
         self.ended.push(ended.unwrap());
         if let Some(next) = self.queue.next(session) {
@@ -260,6 +299,7 @@ impl Running {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: Some(replay.recorder),
         });
         while !self.engine.is_idle() {
@@ -355,6 +395,7 @@ const fn nothing(end: End) -> Summary {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        unpaid: Vec::new(),
         took_ns: 0,
     }
 }
@@ -373,6 +414,7 @@ fn without_a_player_the_edit_is_the_plugin_s() {
     let sim = Running::new("foreign-alone");
     let made = sim.make(small(7)).unwrap();
     assert_eq!((made.protected_for, made.told), (None, None));
+    assert_eq!(made.payer, None);
     assert_eq!(made.edit.limit, Some(5_000));
     assert_eq!(made.edit.urgency, Urgency::Bulk);
     let info = made.keeping.unwrap().info().clone();
@@ -390,7 +432,7 @@ fn without_a_player_the_edit_is_the_plugin_s() {
     assert!(made.keeping.is_none());
     assert_eq!(made.edit.limit, Some(20));
 
-    let refused = |request| sim.make(request).unwrap_err().wrong_field();
+    let refused = |request| wrong_field(&sim.make(request).unwrap_err());
     let protect = Some(true);
     assert_eq!(
         refused(EditRequest {
@@ -399,6 +441,8 @@ fn without_a_player_the_edit_is_the_plugin_s() {
         }),
         Some("protect")
     );
+    let pay = Some(true);
+    assert_eq!(refused(EditRequest { pay, ..small(7) }), Some("pay"));
     let tell = Some(true);
     assert_eq!(refused(EditRequest { tell, ..small(7) }), Some("tell"));
     let keeper = Some(Keeper::Player);
@@ -416,17 +460,20 @@ fn with_a_player_it_is_the_player_s_unless_a_field_says_otherwise() {
     };
     let made = sim.make(anna(7)).unwrap();
     assert_eq!((made.protected_for, made.told), (Some(ANNA), None));
+    assert_eq!(made.payer, Some(ANNA));
     assert_eq!(made.edit.limit, Some(700));
     assert_eq!(made.keeping.unwrap().info().player, ANNA);
 
     let other = EditRequest {
         protect: Some(false),
+        pay: Some(false),
         keeper: Some(Keeper::Plugin),
         tell: Some(true),
         ..anna(7)
     };
     let made = sim.make(other).unwrap();
     assert_eq!((made.protected_for, made.told), (None, Some(ANNA)));
+    assert_eq!(made.payer, None);
     assert_eq!(made.keeping.unwrap().info().player, sim.plugin.uuid());
     let keeper = Some(Keeper::Nobody);
     let made = sim.make(EditRequest { keeper, ..anna(7) }).unwrap();
@@ -476,6 +523,7 @@ fn what_cannot_be_carried_out_is_refused_with_a_reason() {
             area,
             pattern: pattern.to_owned(),
             mask: mask.map(str::to_owned),
+            clipboard: None,
         };
         let refused = sim.make(EditRequest { step, ..small(7) }).err();
         refused.unwrap()
@@ -486,10 +534,12 @@ fn what_cannot_be_carried_out_is_refused_with_a_reason() {
     for (pattern, mask, field, place) in [
         ("dirt,nonsense", None, "pattern", 5..13),
         ("dirt", Some("stone,?"), "mask", 6..7),
+        // Characters, not bytes.
+        ("ä", None, "pattern", 0..1),
     ] {
         let refused = step(WORLD, area.clone(), pattern, mask);
-        assert_eq!(refused.unreadable_field(), Some(field));
-        assert!(matches!(refused, Refused::Unreadable { at, .. } if at == place));
+        assert!(matches!(refused, Refused::Unreadable { kind, at, .. }
+            if kind.field() == field && at == place));
     }
     // A plugin has no hands, not even with a player.
     let Refused::Unreadable { what, .. } = step(WORLD, area, "hand", None) else {
@@ -504,13 +554,16 @@ fn what_cannot_be_carried_out_is_refused_with_a_reason() {
             corners: vec![[0, 0]],
         },
     ] {
-        assert_eq!(step(WORLD, area, "dirt", None).wrong_field(), Some("area"));
+        let refused = step(WORLD, area, "dirt", None);
+        assert_eq!(wrong_field(&refused), Some("area"));
     }
     let around = Around {
         host: &sim.server,
         state: &sim.server.state,
         tables: &tables(),
         max_changed: UNLIMITED,
+        clipboards: &sim.clipboards,
+        now_ms: 0,
         time_ms: 0,
         seed: 1,
     };
@@ -524,13 +577,11 @@ fn a_mask_replaces_and_the_player_finds_the_edit_in_the_history() {
     let mut sim = Running::new("foreign-replace");
     sim.run(set(1, [[0, 0, 0], [4, 9, 9]], "dirt"));
     let mut request = small(2);
-    let Step::Set { mask, .. } = &mut request.step;
-    *mask = Some("dirt".to_owned());
+    mask_with(&mut request, Some("dirt"));
     request.player = Some(ANNA);
     assert_eq!(sim.run(request).changed, 0);
     let mut request = set(3, SMALL, "sand");
-    let Step::Set { mask, .. } = &mut request.step;
-    *mask = Some("dirt".to_owned());
+    mask_with(&mut request, Some("dirt"));
     request.player = Some(ANNA);
     assert_eq!(sim.run(request).changed, 500);
     assert!(sim.is_all([[5, 0, 0], [9, 9, 9]], "stone"));
@@ -677,8 +728,7 @@ fn overlapping(seed: u64, count: u128, keepers: &[Keeper]) -> Vec<EditRequest> {
             ("air", Some("oak_log")),
         ][usize::try_from(below(6)).unwrap()];
         let mut request = set(id, [min, max], pattern);
-        let Step::Set { mask: into, .. } = &mut request.step;
-        *into = mask.map(str::to_owned);
+        mask_with(&mut request, mask);
         request.keeper = Some(keepers[usize::try_from(below(99)).unwrap() % keepers.len()]);
         if request.keeper == Some(Keeper::Player) {
             request.player = Some(ANNA);

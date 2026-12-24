@@ -313,6 +313,7 @@ fn the_breaker_gets_what_really_changes() {
         generate: true,
         allowed: None,
         breaker: Some(7),
+        payment: None,
         recorder: None,
     });
     sim.finish();

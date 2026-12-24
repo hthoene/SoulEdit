@@ -1,8 +1,8 @@
-//! What `/patterns` and `/masks` have in common. They show the lists the texts are read with, so
-//! nothing has to be added here for a new pattern or mask.
+//! What `/patterns`, `/masks` and `/transforms` have in common. They show the lists the texts are
+//! read with, so nothing has to be added here for a new one.
 
 use souledit_core::parse::Named;
-use souledit_core::{mask, pattern};
+use souledit_core::{mask, pattern, transform};
 use soulkit::command::kind::Rest;
 use soulkit::command::page::page;
 use soulkit::command::{Caller, Fault, Kind, Offers};
@@ -17,6 +17,10 @@ pub struct PatternName;
 /// The name of a mask or a part of it.
 #[derive(Clone, Copy, Debug)]
 pub struct MaskName;
+
+/// The name of a transform or a part of it.
+#[derive(Clone, Copy, Debug)]
+pub struct TransformName;
 
 macro_rules! names {
     ($kind:ty: $all:expr) => {
@@ -47,6 +51,7 @@ macro_rules! names {
 
 names!(PatternName: pattern::named::ALL);
 names!(MaskName: mask::named::ALL);
+names!(TransformName: transform::named::ALL);
 
 /// Lists those with a part of a name, or tells all about the only one or the one with exactly this
 /// name. `texts` are the title and what is told if there is none.
@@ -105,12 +110,12 @@ fn form<P>(name: &str, named: &Named<P>) -> Message {
 
 #[cfg(test)]
 mod tests {
-    use souledit_core::{mask, pattern};
+    use souledit_core::{mask, pattern, transform};
 
     use crate::testing::Server;
 
     #[test]
-    fn every_pattern_and_mask_is_listed_with_an_example() {
+    fn every_pattern_mask_and_transform_is_listed_with_an_example() {
         let server = Server::new("patterns");
         let pages = |command: &str, count: usize| -> Vec<String> {
             (1..=count.div_ceil(8))
@@ -138,6 +143,16 @@ mod tests {
                 named.usage,
                 named.example,
                 "/patterns",
+            );
+        }
+        let transforms = pages("/transforms", transform::named::ALL.len());
+        for named in transform::named::ALL {
+            is_there(
+                &transforms,
+                named.names[0],
+                named.usage,
+                named.example,
+                "/transforms",
             );
         }
         for named in mask::named::ALL {

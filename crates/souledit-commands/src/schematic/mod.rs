@@ -24,11 +24,13 @@ use soulkit::message::{Message, Tone};
 use crate::edit::grouped;
 use crate::session::Sender;
 use crate::web::Stop;
-use crate::{Call, Command, Failure, Group, SoulEdit};
+use crate::{Call, Command, Failure, Group, Host, SoulEdit, settings};
 
 pub use list::quoted;
+pub(crate) use name::with_extension;
 pub use name::{FileOrFolder, SchematicName};
-pub(crate) use reading::{Opened, Order, Reading, Source, Unread, order};
+pub(crate) use reading::{Asker, Opened, Order, Reading, Source, Unread, order, remarks};
+pub(crate) use save::{Save, Saved};
 pub use shelf::Shelf;
 
 use name::{FolderName, is_format, writable};
@@ -112,9 +114,13 @@ impl Schematics {
     }
 
     /// Who upgrades files of older versions; `None` if they are not wanted.
-    pub(crate) fn upgraders(&self, call: &Call<'_>, is_wanted: bool) -> Option<Upgraders> {
-        let settings = &call.settings.schematics;
-        let by = call.host.upgrade().filter(|_| is_wanted)?;
+    pub(crate) fn upgraders(
+        &self,
+        host: &dyn Host,
+        settings: &settings::Schematics,
+        is_wanted: bool,
+    ) -> Option<Upgraders> {
+        let by = host.upgrade().filter(|_| is_wanted)?;
         self.upgrades
             .limit((settings.upgrade_memory_mb as usize) << 20);
         Some(Upgraders {

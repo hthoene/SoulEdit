@@ -122,6 +122,7 @@ fn chunks_that_never_were_are_generated_only_if_wanted() {
             generate,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: None,
         });
         let summary = sim.finish().remove(0).summary;
@@ -223,6 +224,7 @@ fn a_survey_loads_chunks_and_takes_those_that_never_were_for_air() {
         generate: false,
         allowed: None,
         breaker: None,
+        payment: None,
         recorder: None,
     });
     let summary = sim.finish().remove(0).summary;

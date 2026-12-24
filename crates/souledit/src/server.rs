@@ -23,7 +23,7 @@ use souledit_commands::{
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::{Fact, StateId, StateSet};
-use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
+use souledit_core::engine::{Allowed, Payment, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
@@ -48,10 +48,12 @@ use soulkit_server::{Soon, Texts, Who, who, worlds};
 
 use crate::chunks;
 use crate::facts;
+use crate::foreign::Interface;
 use crate::input::{Commands, carry_out};
 use crate::items;
 use crate::mobs::Mobs;
 use crate::outline::Drawn;
+use crate::purse::{self, Paying, PriceLists, Returns};
 
 /// What all callbacks and background jobs share.
 #[derive(Debug)]
@@ -68,10 +70,14 @@ pub struct Shared {
     pub running: OnceLock<Running>,
     /// Who is shown an outline.
     pub drawn: Drawn,
+    /// Items on their way back to players.
+    pub returns: Returns,
     /// Deletes chunks.
     pub chunks: chunks::Work,
     /// Talks to servers in the web, if this build can.
     pub web: Option<Arc<dyn Web>>,
+    /// What other plugins order.
+    pub foreign: Interface,
     /// The beginning of our clock.
     pub started: Instant,
 }
@@ -83,16 +89,71 @@ pub struct Running {
     tables: RwLock<Tables>,
     /// How often that has happened.
     reloads: AtomicU64,
+    /// What blocks cost.
+    pub prices: PriceLists,
     /// All edits.
     pub edits: Edits,
 }
 
 impl Shared {
+    /// The payment of an edit. The first one takes a few milliseconds.
+    pub fn pay(self: &Arc<Self>, pays: Option<(Paying, bool)>) -> Option<(Payment, core::Paid)> {
+        let running = self.running.get()?;
+        pays.map(|(pays, drops)| pays.edit(self, running, drops))
+    }
+
+    /// Milliseconds of a clock that never goes back.
+    pub fn now_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
     /// Notes for the placeholders what an edit has changed.
-    fn has_changed(&self, whose: Sender, summary: &Summary) {
+    pub fn has_changed(&self, whose: Sender, summary: &Summary) {
         if let Some(slot) = self.state.sessions.ready(whose) {
             slot.has_changed(summary.changed);
         }
+    }
+
+    /// An undo or redo of an edit of this session, which `find` looks up, and its world. It may
+    /// change everything. `pays` answers how it is paid. Touches files.
+    pub fn replayed(
+        self: &Arc<Self>,
+        slot: &Slot,
+        find: impl FnOnce(
+            Result<History, core::HistoryError>,
+            &core::Tables,
+            &dyn Fn(&str) -> bool,
+        ) -> Option<core::Replay>,
+        pays: impl FnOnce(&core::Replay) -> Option<Paying>,
+    ) -> Result<Option<(Start, World)>, core::HistoryError> {
+        let Some(running) = self.running.get() else {
+            return Ok(None);
+        };
+        let history = self.state.sessions.history(slot);
+        let found = Cell::new(None);
+        let is_loaded = |world: &str| {
+            found.set(worlds::find(world));
+            found.get().is_some()
+        };
+        let replay = find(history, &running.names(), &is_loaded);
+        let Some((replay, world)) = replay.zip(found.get()) else {
+            return Ok(None);
+        };
+        let payment = purse::replay(self, running, pays(&replay), &replay)?;
+        let start = Start {
+            whose: slot.sender(),
+            world: world.0,
+            urgency: Urgency::Bulk,
+            operation: replay.operation,
+            entities: replay.entities,
+            limit: None,
+            generate: self.state.settings().chunks.generate_missing,
+            allowed: None,
+            breaker: None,
+            payment,
+            recorder: Some(replay.recorder),
+        };
+        Ok(Some((start, world)))
     }
 
     /// Reads the texts an admin has changed and takes the colours of the settings. Touches files.
@@ -240,31 +301,20 @@ impl Replaying {
 
     /// The edit of the next step. Touches files.
     fn prepare(&self) -> Option<Start> {
-        let running = self.shared.running.get()?;
-        let history = self.shared.state.sessions.history(&self.slot);
-        let found = Cell::new(None);
-        let is_loaded = |world: &str| {
-            found.set(worlds::find(world));
-            found.get().is_some()
-        };
-        let replay = {
-            let deleted = &self.shared.state.deleted;
-            self.steps
-                .prepare(history, &running.names(), deleted, is_loaded)?
-        };
-        let world = found.get()?;
+        let deleted = &self.shared.state.deleted;
+        let replayed = self.shared.replayed(
+            &self.slot,
+            |history, names, is_loaded| self.steps.prepare(history, names, deleted, is_loaded),
+            |_| self.server().pays(),
+        );
+        let (start, world) = replayed.unwrap_or_else(|error| {
+            self.steps.failed(&error);
+            None
+        })?;
         Some(Start {
-            whose: self.whose,
-            world: world.0,
-            urgency: Urgency::Bulk,
-            operation: replay.operation,
-            entities: replay.entities,
-            limit: None,
-            generate: self.shared.state.settings().chunks.generate_missing,
             // Of the one who has typed it, not of the one whose edits they are.
             allowed: self.server().allowed(world),
-            breaker: None,
-            recorder: Some(replay.recorder),
+            ..start
         })
     }
 }
@@ -275,6 +325,7 @@ impl Running {
         Self {
             tables: RwLock::new(tables),
             reloads: AtomicU64::new(0),
+            prices: PriceLists::default(),
             edits,
         }
     }
@@ -459,11 +510,14 @@ impl<P: Place> Server<P> {
                 .player()
                 .filter(|_| edit.drops)
                 .map(|player| player.uuid().to_u128()),
+            payment: None,
             recorder: None,
         };
+        let pays = self.pays().map(|pays| (pays, edit.drops));
         let work = match edit.recording {
-            None => Work::Ready(start),
-            Some(recording) => self.recorded(start, edit.world, recording, running.names()),
+            None if pays.is_none() => Work::Ready(start),
+            None => self.unrecorded(start, pays),
+            Some(recording) => self.recorded(start, edit.world, recording, running.names(), pays),
         };
         let order = Order {
             session: session(self.sender),
@@ -488,6 +542,15 @@ impl<P: Place> Server<P> {
         }
     }
 
+    /// The edit without a recorder. Its prices may have to be made out first, in the background.
+    fn unrecorded(&self, start: Start, pays: Option<(Paying, bool)>) -> Work {
+        let shared = Arc::clone(&self.shared);
+        Work::Prepare(Box::new(move || {
+            let payment = shared.pay(pays).map(|(payment, _)| payment);
+            Ok(Some(Start { payment, ..start }))
+        }))
+    }
+
     /// The edit with a recorder. The first one of a session opens the history in the background.
     fn recorded(
         &self,
@@ -495,23 +558,30 @@ impl<P: Place> Server<P> {
         world: String,
         recording: Recording,
         names: core::Tables,
+        pays: Option<(Paying, bool)>,
     ) -> Work {
-        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let info = core::EditInfo {
             id: u128::from(random()) << 64 | u128::from(random()),
             player: session(self.sender).0,
-            time_ms: now.map_or(0, |now| u64::try_from(now.as_millis()).unwrap_or(u64::MAX)),
+            time_ms: unix_ms(),
             seed: self.seed,
             bounds: recording.bounds,
             world,
             command: recording.command,
         };
-        let with = move |history: &History| Start {
-            recorder: Some(Box::new(history.recorder(info, names, recording.keep))),
-            ..start
+        let is_paid = pays.is_some();
+        let shared = Arc::clone(&self.shared);
+        let with = move |history: &History| {
+            let (payment, paid) = shared.pay(pays).unzip();
+            let recorder = history.recorder(info, names, recording.keep).paid(paid);
+            Start {
+                payment,
+                recorder: Some(Box::new(recorder)),
+                ..start
+            }
         };
         let slot = self.shared.state.sessions.get(self.sender);
-        if let Some(history) = slot.history() {
+        if let Some(history) = slot.history().filter(|_| !is_paid) {
             return Work::Ready(with(history));
         }
         let shared = Arc::clone(&self.shared);
@@ -778,8 +848,14 @@ fn running_edit(whose: Sender, progress: &Progress, world: String) -> RunningEdi
     }
 }
 
+/// The time in milliseconds since 1970.
+pub fn unix_ms() -> u64 {
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    now.map_or(0, |now| u64::try_from(now.as_millis()).unwrap_or(u64::MAX))
+}
+
 /// A random number. The standard library draws the keys of its hashers at random.
-fn random() -> u64 {
+pub fn random() -> u64 {
     RandomState::new().hash_one(())
 }
 
@@ -886,7 +962,7 @@ impl<P: Place> Host for Server<P> {
     }
 
     fn now_ms(&self) -> u64 {
-        u64::try_from(self.shared.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+        self.shared.now_ms()
     }
 
     fn tick_ms(&self) -> Option<f64> {
@@ -903,7 +979,9 @@ impl<P: Place> Host for Server<P> {
             let world = world_id(at.world);
             all.extend(at.edits.iter().map(|(whose, progress)| RunningEdit {
                 name: match whose {
-                    Sender::Player(id) | Sender::Entity(id) => who::name(*id),
+                    Sender::Player(id) | Sender::Entity(id) => {
+                        who::name(*id).or_else(|| self.shared.foreign.plugin(*id))
+                    }
                     Sender::Console | Sender::Block(..) => None,
                 },
                 ..running_edit(*whose, progress, world.clone())

@@ -98,10 +98,16 @@ impl Loading {
             Wanted::Heights(tile) => Stage::Relief(ReliefReading::tile(tile)),
             Wanted::Schematics(from) => {
                 let from = Incoming::new(call, from, call.shelf(), &running)?;
+                let context = call.context()?;
                 let files = Files {
                     coming: Vec::new().into_iter(),
                     // Brushes set blocks only.
-                    context: order(call, call.context()?, call.state.room_for_copies(), 0),
+                    context: order(
+                        call.into(),
+                        (&context.states, &context.biomes),
+                        call.state.room_for_copies(),
+                        0,
+                    ),
                     now: None,
                     done: Vec::new(),
                     left: call.limits().get(Limit::Clipboard),

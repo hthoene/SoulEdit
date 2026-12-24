@@ -15,7 +15,7 @@ from functools import partial
 from threading import Thread
 
 import old_files
-from project import ROOT
+from project import ID, ROOT
 
 NAME = tomllib.loads((ROOT / "package/plugin.toml").read_text())["name"]
 
@@ -380,6 +380,45 @@ def global_masks(server, tester):
     player.leave()
 
 
+def transforms(server, tester):
+    """`//gtransform` for commands and brushes, `/transform` for one brush, and what `/undo` makes of it."""
+    server.ask("forceload add 240 208 271 223", "force loaded")
+    for line in ("//world overworld", "//pos1 250,-50,210", "//pos2 253,-47,213", "/placement pos1"):
+        server.say(line)
+    source, moved = (250, -50, 210), (257, -47, 210)
+    server.say("//gtransform #offset[7][3][0]")
+    assert " 64 " in f" {run(server, '//set gold_block')}"
+    # Over the edge of a chunk and of a section.
+    expect(server, moved, "gold_block")
+    assert server.is_block(source, "air")
+    run(server, "/undo")
+    assert server.is_block(moved, "air")
+    server.say("//gtransform #scale[2][1][1]&#rotate[0][90][0]&#pattern[glass]")
+    assert " 128 " in f" {run(server, '//set gold_block')}"
+    run(server, "/undo")
+    server.say("//gtransform #spread[3][3][3]")
+    run(server, "//fill gold_block 2")
+    run(server, "/undo")
+    server.say("//gtransform")
+    server.say("/placement")
+    server.ask("//count gold_block,glass", "0 of 64")
+
+    player = builder(server, tester, name="Shifter")
+    above, higher = (0, -57, 3), (0, -53, 3)
+    player.slowly("/brush sphere gold_block 1", "/transform #offset[0][4][0]", "use main")
+    expect(server, above, "gold_block")
+    stays(server, AIM, "grass_block")
+    player.slowly("/undo", "//gtransform #offset[0][4][0]", "use main")
+    expect(server, higher, "gold_block")
+    stays(server, above, "air")
+    player.slowly("/undo", "/transform", "//gtransform", "use main")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    stays(server, higher, "air")
+    player.leave()
+
+
 def blocks_of_the_player(server, tester):
     player = builder(server, tester, name="Holder")
 
@@ -732,7 +771,7 @@ def placeholders(server, tester):
     def reads(names, expected):
         assert re.fullmatch(expected, found := asked(names)), f"{names}: {found!r}, not {expected!r}"
 
-    server.say("forceload add 512 512 767 767")
+    server.ask("forceload add 512 512 767 767", "force|marked")
     player.slowly("//pos1 512,-60,512", "//pos2 521,-56,519")
     reads("selection_size selection_volume edit_progress edits_waiting limit_changes colour", r"10x5x8\|400\|\|0\|-1\|%souledit_colour%")
     # What the player types and what a placeholder answers stay as they are.
@@ -1197,7 +1236,7 @@ def snapshots(server, _):
     ours = plugin / "backups" if server.wasm else backups
     chest, sign, wall = (513, -58, 513), (514, -58, 513), (520, -55, 520)
     pig = "type=pig,name=Berta"
-    server.ask("forceload add 512 512 543 543", "force loaded")
+    server.ask("forceload add 512 512 543 543", "force|marked")
     for line in ("//world overworld", "//pos1 512,-60,512", "//pos2 543,-50,543"):
         server.say(line)
     run(server, "//set stone")
@@ -1281,10 +1320,49 @@ def litematica(server, _):
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
 
 
+def switched_off(server, _):
+    """The plugin is switched off in the middle of an edit and of a save: what was changed can be
+    undone afterwards, and no half file is left."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    server.ask("forceload add 512 512 639 639", "force|marked")
+    area = ("//world overworld", "//pos1 512,70,512", "//pos2 639,197,639")
+
+    def off_and_on():
+        server.ask(f"soulshale plugins disable {ID}", "is disabled", 30)
+        server.ask(f"soulshale plugins enable {ID}", "is enabled", 30)
+        for line in area:
+            server.say(line)
+
+    def left():
+        return server.ask("//count !air", "Matching blocks", 60)
+
+    for line in area:
+        server.say(line)
+    start = len(server.lines)
+    server.say("//set 50%stone,50%dirt")
+    until = time.monotonic() + 30
+    while server.is_block((512, 70, 512), "air"):
+        assert time.monotonic() < until, "the edit does not begin"
+    off_and_on()
+    late = [line for line in server.lines[start:] if "did not end in time" in line]
+    assert not late, late
+    run(server, "//undo")
+    assert "blocks: 0 of" in (answer := left()), answer
+
+    run(server, "//set 50%stone,50%dirt")
+    server.ask("//copy", "clipboard", 60)
+    server.say("//schem save half")
+    off_and_on()
+    assert not (parts := [*folder.glob("*.part")]), parts
+    run(server, "//undo")
+    assert "blocks: 0 of" in (answer := left()), answer
+
+
 def rollback(server, tester):
     """Two players change the same blocks in turn. After a restart a click tells who it was, and what
     one of them has done is taken back, but nothing of the other one and nothing done by hand."""
-    server.ask("forceload add 560 560 575 575", "force loaded")
+    since = len(server.lines)
+    server.ask("forceload add 560 560 575 575", "force|marked")
     anna, ben = (server.join(tester, name=name) for name in ("Anna", "Ben"))
     for player, area, block, there in (
         (anna, ("560,-60,560", "575,-57,575"), "stone", (560, -57, 575)),
@@ -1297,7 +1375,7 @@ def rollback(server, tester):
     server.ask("setblock 574 -57 574 chest", "Changed the block")
     for player in (anna, ben):
         player.leave()
-    if broken := [l for l in server.lines if re.search(r"ERROR|panicked|crashed", l)]:
+    if broken := [l for l in server.lines[since:] if re.search(r"ERROR|panicked|crashed", l)]:
         raise AssertionError(broken[0])
     server.stop()
     server.start()
@@ -1340,6 +1418,96 @@ def rollback(server, tester):
     ben.leave()
 
 
+def inventory(server, tester):
+    """A survival player pays for blocks and gets back what was not placed or is undone, also after
+    they have left and the server was started anew."""
+    config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+    before = config.read_text()
+    paying = re.sub(r"(\[inventory\](?:\n.*)*?\nenable = )false", r"\1true", before)
+    paying = re.sub(r"(\[inventory\](?:\n.*)*?\nfree = \[)", r'\1"glass", ', paying)
+    assert '"glass", ' in paying and paying.count("enable = true") > before.count("enable = true"), paying
+    config.write_text(paying)
+    server.ask("souledit reload", "up to date")
+    server.ask("forceload add 848 848 863 863", "force loaded")
+    server.ask("setblock 848 -40 848 chest", "Changed")
+    server.ask("item replace block 848 -40 848 container.0 with diamond 5", "Replaced")
+    player = server.join(tester, name="Miner", op=False)
+    server.say("gamemode survival Miner")
+    for node in ("selection.pos", "region.set", "history.undo", "history.redo", "clipboard.copy", "clipboard.paste"):
+        server.ask(f"probe grant Miner souledit.{node}", "granted")
+    # What has a name of its own does not pay.
+    for slot, item in (("hotbar.0", "stone 64"), ("inventory.5", "stone 64"), ("inventory.6", "stone[custom_name='Mine'] 64")):
+        player.give(slot, item)
+    player.go(850, -39, 850)
+
+    def has(item, amount):
+        """Fails unless the player has so many soon."""
+        until = time.monotonic() + 5
+        while True:
+            answer = server.ask(f"clear Miner {item} 0", "Found|No items")
+            number = re.search(r"Found (\d+)", answer)
+            found = int(number[1]) if number else 0
+            if found == amount:
+                return
+            assert time.monotonic() < until, f"{found} {item} in place of {amount}"
+
+    def tells(line, part):
+        """Fails unless the player soon reads this after a line."""
+        start = len(player.heard)
+        player.slowly(line)
+        until = time.monotonic() + 10
+        while part not in (answer := " ".join(" ".join(words) for _, words in player.heard[start:])):
+            assert time.monotonic() < until, answer
+            time.sleep(0.05)
+        # Whoever is no operator is kicked for more than ten lines in a row.
+        time.sleep(0.8)
+
+    player.slowly("//world overworld", "//pos1 848,-50,848", "//pos2 863,-50,857")
+    tells("//set stone", "32 stone")
+    has("stone", 64)
+    expect(server, (848, -50, 848), "stone")
+    for line, left in (("//undo", 192), ("//redo", 64), ("//undo", 192), ("//redo", 64)):
+        tells(line, "128 ")
+        has("stone", left)
+
+    time.sleep(1)
+    player.give("hotbar.1", "chest 1")
+    player.slowly("//pos1 848,-40,848", "//pos2 848,-40,848", "//copy", "//paste -o")
+    has("chest", 1)
+    server.ask("setblock 848 -40 848 air", "Changed")
+    player.slowly("//paste -o")
+    has("chest", 0)
+    assert "diamond" not in (answer := content(server, (848, -40, 848))), answer
+    player.slowly("//undo")
+    has("chest", 1)
+
+    player.slowly("//undo")
+    has("stone", 192)
+
+    time.sleep(2)
+    # They leave while a long undo runs, so the items wait for them in their session.
+    server.ask("forceload add 848 848 975 975", "force loaded")
+    player.slowly("//pos1 848,0,848", "//pos2 975,90,975")
+    tells("//set 9%stone,91%glass", "stone")
+    has("stone", 64)
+    player.do("//undo")
+    time.sleep(0.15)
+    player.leave()
+    until = time.monotonic() + 20
+    while not any('"owed"' in file.read_text() for file in config.parent.rglob("session.json")):
+        assert time.monotonic() < until, "nothing is owed to the player who has left"
+        time.sleep(0.2)
+    server.stop()
+    server.start()
+    for _ in range(2):
+        player = server.join(tester, name="Miner", op=False)
+        has("stone", 192)
+        player.leave()
+        time.sleep(1)
+    config.write_text(before)
+    server.ask("souledit reload", "up to date")
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -1349,6 +1517,7 @@ CHECKS = [
     ("the clipboard brush", clipboard_brush),
     ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
     ("//gmask with a command, a brush and //paste, //gsmask, //history and /patterns", global_masks),
+    ("//gtransform for commands and brushes, /transform", transforms),
     ("noise, colours, light, slope and other rare patterns and masks", rare_patterns),
     ("biomes and chunks from the console", biomes),
     ("removing mobs and things, and bringing them back", entities),
@@ -1370,8 +1539,11 @@ CHECKS = [
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
+    ("paying for blocks from the inventory", inventory),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
+    # The last one, because what the console has chosen before is gone afterwards.
+    ("switching the plugin off in the middle of an edit and a save", switched_off),
 ]
 
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is

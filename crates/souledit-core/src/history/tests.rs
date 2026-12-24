@@ -28,6 +28,7 @@ mod entities;
 mod ledger;
 mod old;
 mod overlap;
+mod paying;
 mod rollback;
 
 use Direction::{Redo, Undo};
@@ -45,6 +46,7 @@ const ONE_ENTITY: Summary = Summary {
     entities: 1,
     left_out: 0,
     not_loaded: 0,
+    unpaid: Vec::new(),
     took_ns: 0,
 };
 
@@ -269,6 +271,7 @@ impl Sim {
             generate: true,
             allowed,
             breaker: None,
+            payment: None,
             recorder: Some(recorder),
         });
     }

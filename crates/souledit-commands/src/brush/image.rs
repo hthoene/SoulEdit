@@ -56,7 +56,8 @@ impl ImageFrom {
 pub fn open(from: Incoming, most: u32) -> Result<PixelRows, Message> {
     let file = match from {
         Incoming::Here(shelf, name) => {
-            File::open(shelf.image(&name)?).map_err(|error| failed(&error))?
+            let file = File::open(shelf.image(&name)?).map_err(|error| failed(&error))?;
+            Box::new(file)
         }
         // The size and the memory of an image are bounded whatever is in it.
         Incoming::Web(mut download) => download.take()?.file,

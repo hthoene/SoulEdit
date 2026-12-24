@@ -72,7 +72,8 @@ pub(super) fn load(
     let running = call.state.schematics.begin(call.sender)?;
     let from = Incoming::new(call, from, call.shelf(), &running)?;
     let room = call.state.room_for_clipboard(&call.session);
-    let order = order(call, context, room, limits.get(Limit::Entities));
+    let tables = (&context.states, &context.biomes);
+    let order = order(call.into(), tables, room, limits.get(Limit::Entities));
     let max_volume = limits.get(Limit::Clipboard);
     let open = move |file| LoadOrder {
         format,

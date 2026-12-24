@@ -2,7 +2,7 @@
 
 use super::file::{Ending, Journal, section_key};
 use super::frame::{Head, Kind};
-use super::{EditInfo, History, KeepLimits, Tables};
+use super::{EditInfo, History, KeepLimits, Paid, Tables};
 use crate::common::nbt::EncodedCompound;
 use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
@@ -24,6 +24,7 @@ pub struct EditRecorder<S: Storage> {
     info: EditInfo,
     tables: Tables,
     limits: KeepLimits,
+    paid: Option<Paid>,
     file: Option<Open<S>>,
 }
 
@@ -52,8 +53,15 @@ impl<S: Storage> EditRecorder<S> {
             info,
             tables,
             limits,
+            paid: None,
             file: None,
         }
+    }
+
+    /// Keeps how the edit is paid.
+    #[must_use]
+    pub fn paid(self, paid: Option<Paid>) -> Self {
+        Self { paid, ..self }
     }
 
     fn open(&mut self) -> Result<&mut Open<S>, RecordError> {
@@ -64,6 +72,9 @@ impl<S: Storage> EditRecorder<S> {
             let version = self.tables.states.data_version();
             self.info.write(version, &mut journal.raw);
             journal.add(Head::new(Kind::Info), &self.tables)?;
+            if let Some(paid) = &self.paid {
+                journal.add_paid(paid, &self.tables)?;
+            }
             self.file = Some(Open {
                 number,
                 since,

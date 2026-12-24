@@ -108,12 +108,7 @@ fn limit(
     if left_out == BlockSet::EMPTY {
         return;
     }
-    new.blocks.fill_set(&left_out, StateId::KEEP);
-    new.block_entities
-        .retain(|entity| !left_out.contains(entity.block));
-    if let Some(biomes) = &mut new.biomes {
-        biomes.fill_set(&left_out, BiomeId::KEEP);
-    }
+    new.leave_out(&left_out);
 }
 
 impl BlockOperation for Masked<dyn BlockOperation> {

@@ -1,0 +1,8 @@
+name: ArenaVisitor
+version: 1.0.0
+main: souledit.example.ArenaVisitor
+api-version: '1.21'
+description: Uses SoulEdit from Java, for scripts/interface.py.
+commands:
+  visit:
+    description: Uses the interface of SoulEdit.

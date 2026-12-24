@@ -49,6 +49,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "arena"
+version = "0.1.0"
+dependencies = [
+ "souledit-api",
+ "soulkit",
+ "soulkit-server",
+]
+
+[[package]]
 name = "asn1-rs"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -929,13 +938,23 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 name = "souledit"
 version = "0.1.0"
 dependencies = [
+ "souledit-api",
  "souledit-commands",
  "souledit-core",
  "souledit-no-web",
  "souledit-web",
  "souledit-world",
  "soulkit",
+ "soulkit-api",
  "soulkit-server",
+]
+
+[[package]]
+name = "souledit-api"
+version = "1.0.0"
+dependencies = [
+ "soulkit",
+ "soulkit-api",
 ]
 
 [[package]]
@@ -996,20 +1015,30 @@ dependencies = [
 
 [[package]]
 name = "soulkit"
-version = "0.5.0"
-source = "git+https://github.com/hthoene/SoulKit?tag=v0.5.0#2d83744e37d5bf81f7de4fd6ef36aca7c938550e"
+version = "0.5.1"
+source = "git+https://github.com/hthoene/SoulKit?rev=632d1d9072be2fb2c039f9318741649c571ef749#632d1d9072be2fb2c039f9318741649c571ef749"
 dependencies = [
  "serde_json",
  "toml",
 ]
 
 [[package]]
+name = "soulkit-api"
+version = "0.5.1"
+source = "git+https://github.com/hthoene/SoulKit?rev=632d1d9072be2fb2c039f9318741649c571ef749#632d1d9072be2fb2c039f9318741649c571ef749"
+dependencies = [
+ "soulkit",
+ "soulshale-plugin",
+]
+
+[[package]]
 name = "soulkit-server"
-version = "0.5.0"
-source = "git+https://github.com/hthoene/SoulKit?tag=v0.5.0#2d83744e37d5bf81f7de4fd6ef36aca7c938550e"
+version = "0.5.1"
+source = "git+https://github.com/hthoene/SoulKit?rev=632d1d9072be2fb2c039f9318741649c571ef749#632d1d9072be2fb2c039f9318741649c571ef749"
 dependencies = [
  "serde_json",
  "soulkit",
+ "soulkit-api",
  "soulshale-plugin",
  "soulshale-wasm-guest",
 ]
