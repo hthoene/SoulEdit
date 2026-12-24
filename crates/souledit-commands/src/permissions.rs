@@ -11,6 +11,10 @@ pub const EXTRA: &[(&str, &str)] = &[
         "souledit.bypass.regions",
         "Edits, undo and redo outside the area a protection plugin allows.",
     ),
+    (
+        crate::brush::GLOBAL_PRESETS,
+        "Saving and deleting brushes for everybody with `-g`.",
+    ),
     ("souledit.cancel.others", "Cancelling the edits of others."),
     (
         "souledit.history.clear.others",

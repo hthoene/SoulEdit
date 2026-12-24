@@ -132,6 +132,42 @@ fn only_the_surface_is_painted() {
 }
 
 #[test]
+fn blots_grow_from_random_places() {
+    let mut server = server("brush-blots");
+    let mut splat = |line: &str| {
+        let mut world = plain();
+        brush(&mut server, &mut world, line, [0, 63, 0]);
+        ["stone", "sand"].map(|state| count(&world, state))
+    };
+    assert_eq!(splat("/brush splatter stone 8 6 0"), [6, 0]);
+    assert!(splat("/brush splatter stone 8 6 2")[0] > 12);
+    // One blot is of one block, unless it shall not be.
+    let solid = splat("/brush splatter stone,sand 8 1 5");
+    assert!(solid.contains(&0) && solid != [0, 0], "{solid:?}");
+    assert!(!splat("/brush splatter stone,sand 8 1 5 false").contains(&0));
+    let half = server.type_line("/brush splatter stone 8 1.5 2");
+    assert!(half[0].contains("whole number"), "{half:?}");
+    let decay = server.type_line("/brush splatter stone 8 11");
+    assert!(decay[0].contains("10"), "{decay:?}");
+}
+
+#[test]
+fn natural_ground_is_smoothed_without_buildings() {
+    let mut server = server("brush-smooth-natural");
+    server.configure("brush.natural-blocks = ['dirt']");
+    let mut stays = |line: &str| {
+        let mut world = plain();
+        for y in 64..67 {
+            put(&mut world, [0, y, 0], "stone");
+        }
+        brush(&mut server, &mut world, line, [0, 63, 0]);
+        at(&world, [0, 66, 0]) == "stone"
+    };
+    assert!(!stays("/brush smooth 4 2"));
+    assert!(stays("/brush smooth 4 2 -n"));
+}
+
+#[test]
 fn single_blocks_are_scattered() {
     let mut server = server("brush-scatter");
     let mut world = plain();

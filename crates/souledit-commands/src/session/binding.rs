@@ -40,6 +40,8 @@ pub struct Binding {
     pub range: Option<u32>,
     /// Which place a view means.
     pub target: Aim,
+    /// So many blocks above that it works.
+    pub target_offset: i32,
     /// What the mouse wheel changes.
     pub scroll: Scroll,
     /// What was there when the arguments were given. It does not outlive the server; what is there at the
@@ -55,6 +57,9 @@ pub struct Binding {
     /// What it has read from files or from the world. As `captured`.
     #[serde(skip)]
     pub loaded: Option<Loaded>,
+    /// The schematics that the mouse wheel goes through. As `captured`.
+    #[serde(skip)]
+    pub choices: Option<Loaded>,
     /// Where was clicked, for brushes that need several clicks.
     #[serde(skip)]
     pub points: Points,
@@ -65,6 +70,17 @@ pub struct Binding {
     pub secondary: Option<Box<Binding>>,
     /// Whether the settings of the held brush are about that one.
     pub is_secondary_set: bool,
+}
+
+/// A saved brush.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Preset {
+    /// The brushes of both buttons.
+    #[serde(flatten)]
+    pub binding: Binding,
+    /// When it was saved, in milliseconds since 1970; 0 if nobody knows.
+    pub saved_ms: u64,
 }
 
 /// Which place a view means.
@@ -99,6 +115,13 @@ pub enum Scroll {
     Pattern(Vec<String>),
     /// The mask, likewise.
     Mask(Vec<String>),
+    /// Which schematic it pastes.
+    Clipboard {
+        /// The file or the folder.
+        from: String,
+        /// The one that was chosen last, by the name of its file.
+        now: Option<String>,
+    },
 }
 
 /// What a brush has read from elsewhere.
@@ -108,8 +131,8 @@ pub enum Loaded {
     Pending(Arc<()>),
     /// An image.
     Relief(Arc<Relief>),
-    /// Schematics.
-    Schematics(Arc<[HeldClipboard]>),
+    /// Schematics with the names of their files.
+    Schematics(Arc<[(String, HeldClipboard)]>),
     /// An object, and where the player looked who copied it.
     Object(HeldClipboard, Direction),
 }
@@ -121,6 +144,13 @@ impl Binding {
             return self.secondary.get_or_insert_default();
         }
         self
+    }
+
+    /// What it pastes was not chosen with the mouse wheel.
+    pub fn forget_choice(&mut self) {
+        if let Scroll::Clipboard { now, .. } = &mut self.scroll {
+            *now = None;
+        }
     }
 
     /// The same without what does not outlive the server anyway, some of which is large.
@@ -135,6 +165,7 @@ impl Binding {
             trace_mask: self.trace_mask.clone(),
             range: self.range,
             target: self.target,
+            target_offset: self.target_offset,
             scroll: self.scroll.clone(),
             secondary: secondary.map(|side| Box::new(side.to_save())),
             is_secondary_set: self.is_secondary_set,

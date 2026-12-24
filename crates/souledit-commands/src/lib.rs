@@ -53,9 +53,9 @@ mod snapshot;
 mod tool;
 mod utility;
 
-pub use click::{Click, Taker, click, scroll, taker};
+pub use click::{Click, Taker, click, is_off_hand_brush, scroll, taker};
 pub use host::{
-    Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Host, Job, Look, Move,
+    Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Hand, Host, Job, Look, Move,
     NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, PlayerNames, Recording, Registry,
     RunningEdit, Task, Tell,
 };

@@ -2,6 +2,7 @@
 
 mod biomes;
 mod blend;
+mod blots;
 mod collapse;
 mod connected;
 mod cracks;
@@ -41,6 +42,7 @@ mod whole;
 
 pub use biomes::{BiomeCount, BiomeShares};
 pub use blend::Blend;
+pub use blots::Blots;
 pub use collapse::Collapse;
 pub use connected::Connected;
 pub use cracks::Cracks;

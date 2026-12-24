@@ -20,7 +20,7 @@ use crate::edit::Region;
 use crate::limits::Limit;
 use crate::run::context_of;
 use crate::session::Binding;
-use crate::{Answer, Call, Command, Failure, Group, Outcome, Param, Reader};
+use crate::{Answer, Call, Command, Failure, Group, Hand, Outcome, Param, Reader};
 
 /// `/tool …`
 static GROUP: Group = Group::new(&["tool"]);
@@ -143,7 +143,7 @@ fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
     let mut given = Reader::new(call.command.params, call.line, &caller)?;
     (tool.check)(&mut given, call)?;
     let binding = brush::binding(call, name)?;
-    let item = held::item(call)?;
+    let item = held::item(call, Hand::Main)?;
     let done = Message::new("tool.bound").arg(name).arg(item.clone());
     let wands = &call.settings.wand;
     let is_own = match name {
@@ -162,7 +162,7 @@ fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
         });
         return Ok(Outcome::reply(done));
     }
-    let item = held::free(call)?;
+    let item = held::free(call, Hand::Main)?;
     call.session
         .change(|session| session.bindings.insert(item, binding));
     Ok(Outcome::reply(done))
