@@ -182,6 +182,11 @@ impl Parts {
         })
     }
 
+    /// The box and what lies where it is pasted.
+    pub const fn place(&self) -> (BlockBox, BlockPos) {
+        self.place
+    }
+
     /// Fails if so many blocks are too many, for files that can name a place several times.
     pub fn allow(&self, volume: u64) -> Result<(), FormatError> {
         self.bounds.allow(volume)

@@ -144,6 +144,8 @@ settings! {
         blocks: u64 = 0 => Whole(0, 1_000_000_000_000),
         /// Whether /delchunks asks for it.
         delete_chunks: bool = true => Switch,
+        /// Whether /schem delete * asks for it.
+        delete_schematics: bool = true => Switch,
     }
 }
 
@@ -531,8 +533,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Eighty-eight settings, 54 defaults of commands, sixteen ores and fifteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 173);
+        // Eighty-nine settings, 54 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 175);
     }
 
     #[test]

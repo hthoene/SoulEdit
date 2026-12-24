@@ -694,9 +694,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 let context =
                     |session: &Session| session.context(&tables, &world, position, self.seed);
                 let mut context = session.with(context);
-                narrow(&mut context, &self.shared.state.settings(), |node| {
-                    self.may(node)
-                });
+                narrow(&mut context, &self.shared.state, |node| self.may(node));
                 context
             };
             Own {
@@ -704,6 +702,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 context: self.shared.running.get().map(context),
                 shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.shared.state.images()),
+                clipboards: session.with(|session| session.clipboards().cloned()),
                 snapshots: world_folder.map(|folder| self.shared.state.snapshots(&folder)),
                 presets: session.with(Session::preset_names),
             }

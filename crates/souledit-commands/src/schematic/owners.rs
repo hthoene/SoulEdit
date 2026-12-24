@@ -46,6 +46,12 @@ fn read(path: &Path) -> io::Result<Known> {
     })
 }
 
+/// The keys of the files that somebody has saved.
+pub fn of<'a>(known: &'a Known, owner: &'a str) -> impl Iterator<Item = &'a String> {
+    let theirs = known.iter().filter(move |(_, whose)| *whose == owner);
+    theirs.map(|(key, _)| key)
+}
+
 /// How many files somebody has and how many bytes they take, without the one that is about to be
 /// replaced. Forgets files that are gone.
 pub fn used(known: &mut Known, folder: &Path, owner: &str, replaced: &str) -> (u64, u64) {

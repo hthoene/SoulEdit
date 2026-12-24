@@ -11,6 +11,7 @@ use soulkit::message::Message;
 use super::{Brush, Stroked, binds, checked_size};
 use crate::blocks::BlockMask;
 use crate::clipboard::pasting::{Parts, paste, too_many};
+use crate::clipboard::picking::Picked;
 use crate::limits::{DEFAULT_BRUSH_RADIUS, Limit};
 use crate::SoulEdit;
 
@@ -36,16 +37,16 @@ pub const BRUSH: Brush = Brush::new(
     ),
     |given, call, target| {
         let input = Input::read(given)?;
-        let held = target.clipboard.as_ref();
-        let mut held = held
-            .ok_or_else(|| Message::new("clipboard.empty"))?
-            .clone();
+        let all = target.clipboards.as_ref();
+        let all = all.ok_or_else(|| Message::new("clipboard.empty"))?;
+        // Each click has a seed of its own.
+        let random = target.context.random();
+        let mut picked = Picked::new(call, all, (random, target.at))?;
         if input.turned {
-            // Each click has a seed of its own.
-            let quarters = target.context.random().at(target.at) >> 62;
-            let quarters = i32::try_from(quarters).unwrap_or(0);
-            held = held.turned(Turn::around(Axis::Y, quarters));
+            let quarters = i32::try_from(random.at(target.at) >> 62).unwrap_or(0);
+            picked.held = picked.held.turned(Turn::around(Axis::Y, quarters));
         }
+        let held = &picked.held;
         let around = held.bounds_at(BlockPos::new(0, 0, 0));
         let largest = around.size().into_iter().max().unwrap_or(1);
         checked_size(call, f64::from(largest - 1) / 2.0, DEFAULT_BRUSH_RADIUS)?;
@@ -73,9 +74,11 @@ pub const BRUSH: Brush = Brush::new(
             return Err(too_many(count, most).into());
         }
         let at = (at, target.world.clone());
-        let (region, operation, entities) = paste(call, &held, at, parts, target.context)?;
+        let (region, operation, entities) = paste(call, held, at, parts, target.context)?;
+        let operation = picked.once_read(operation);
         Ok(Stroked {
             entities,
+            tell: picked.tell(),
             ..(region, operation).into()
         })
     },

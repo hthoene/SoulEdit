@@ -27,7 +27,6 @@ use std::sync::Arc;
 use image::ImageFrom;
 use loading::Wanted;
 
-use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::state::{Axis, Direction, Fact, StateSet, Turn};
@@ -41,10 +40,11 @@ use soulkit::command::caller::{View, WithOwn};
 use soulkit::message::Message;
 
 use crate::blocks::{BlockMask, before_click};
+use crate::clipboard::first::names_clipboard;
 use crate::edit::{Region, hurry};
 use crate::limits::{Limit, UNLIMITED};
 use crate::run::context_of;
-use crate::session::{Aim, Binding, Grip, Loaded, Points};
+use crate::session::{Aim, Binding, Clipboards, Grip, Loaded, Points};
 use crate::{
     Answer, Call, Command, CommandsAt, Failure, Group, NewEdit, Outcome, Param, Reader, SoulEdit,
     Tell,
@@ -91,6 +91,8 @@ struct Stroked {
     told: Option<Message>,
     /// Takes what the edit has found, if it only reads.
     reads: Option<Tell>,
+    /// What the player is told when the edit is over and nothing went wrong.
+    tell: Option<Tell>,
     /// Commands to run in place of an edit.
     commands: Vec<CommandsAt>,
 }
@@ -156,7 +158,7 @@ struct Target<'a> {
     /// What patterns and masks refer to at this click.
     context: &'a Context,
     /// What a brush that pastes has to paste.
-    clipboard: Option<HeldClipboard>,
+    clipboards: Option<Clipboards>,
     /// Where was clicked before, for a brush that remembers it.
     points: &'a [BlockPos],
     /// What it has read.
@@ -257,9 +259,9 @@ fn bind_to(call: &Call<'_>, side: Option<bool>) -> Answer {
     let name = call.command.names.first().copied().unwrap_or_default();
     let brush = named(name).ok_or_else(|| Message::new("brush.gone").arg(name))?;
     let item = held::free(call)?;
-    let clipboard = || call.session.with(|session| session.clipboard().cloned());
+    let clipboards = || call.session.with(|session| session.clipboards().cloned());
     let mut new = Binding {
-        clipboard: brush.uses_clipboard.then(clipboard).flatten(),
+        clipboards: brush.uses_clipboard.then(clipboards).flatten(),
         ..binding(call, name)?
     };
     let wanted = wanted(call, brush, &new)?;
@@ -349,12 +351,6 @@ pub fn capture(call: &Call<'_>, text: &str) -> Result<Captured, Message> {
 pub fn is_busy(call: &Call<'_>) -> bool {
     let limit = usize::try_from(call.limits().get(Limit::Waiting)).unwrap_or(usize::MAX);
     call.host.waiting(call.sender) >= limit.min(call.settings.brush.max_waiting as usize)
-}
-
-/// Whether a pattern or mask in a text can refer to the clipboard.
-fn names_clipboard(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
-    text.contains("#clipboard") || text.contains("#copy")
 }
 
 /// Whether a pattern in a text remembers what it has done.
@@ -462,6 +458,7 @@ pub fn stroke(
             };
             Ok(Outcome::Edit(NewEdit {
                 entities: stroked.entities,
+                tell: stroked.tell,
                 urgency,
                 ..edit
             }))
@@ -551,16 +548,16 @@ fn paint(
     }
     let context = context_of(&caller)?;
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
-    let clipboard = brush.uses_clipboard.then(|| {
-        let bound = binding.clipboard.clone();
-        bound.or_else(|| call.session.with(|session| session.clipboard().cloned()))
+    let clipboards = brush.uses_clipboard.then(|| {
+        let bound = binding.clipboards.clone();
+        bound.or_else(|| call.session.with(|session| session.clipboards().cloned()))
     });
     let points = binding.points.of(&world);
     let target = Target {
         at,
         world,
         context,
-        clipboard: clipboard.flatten(),
+        clipboards: clipboards.flatten(),
         points,
         loaded: binding.loaded.as_ref(),
         side: side_of(sight),

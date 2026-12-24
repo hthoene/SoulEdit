@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod block_colors;
 pub mod blocks;
 mod click;
 mod colors;
@@ -63,6 +64,7 @@ pub use state::{ClipboardRoom, State};
 
 use std::sync::Arc;
 
+use session::Clipboards;
 use settings::Settings;
 use souledit_core::common::context::Context;
 use souledit_core::snapshot::Search;
@@ -92,6 +94,8 @@ pub struct Own {
     pub shelf: Option<Shelf>,
     /// The images for brushes.
     pub images: Option<Shelf>,
+    /// The clipboards of the sender.
+    pub clipboards: Option<Clipboards>,
     /// Where the snapshots of the world are. `None` without a world.
     pub snapshots: Option<Search>,
     /// The names of the brushes that the sender has saved.
@@ -107,6 +111,7 @@ impl Own {
             context: Some(context),
             shelf: None,
             images: None,
+            clipboards: None,
             snapshots: None,
             presets: Vec::new(),
             settings: Arc::clone(&self.settings),

@@ -10,10 +10,11 @@ use soulkit::command::{Optional, Required};
 use soulkit::message::{Click, Message, Tone};
 
 use super::name::{FileName, SchematicName};
+use super::reading::{order, remarks};
 use super::{FormatName, GROUP, Running, Shelf, failed, sorted, told, upgraded};
 use crate::edit::grouped;
 use crate::limits::Limit;
-use crate::session::Slot;
+use crate::session::{Clipboards, Slot};
 use crate::{Command, Outcome, SoulEdit, Task};
 
 arguments! {
@@ -54,19 +55,12 @@ pub const COMMAND: Command = Command::with(&["load"], "souledit.schematic.load",
         let context = call.context()?;
         let limits = call.limits();
         let running = call.state.schematics.begin(call.sender)?;
-        let (states, biomes) = (Arc::clone(&context.states), Arc::clone(&context.biomes));
         let room = call.state.room_for_clipboard(&call.session);
-        let upgraders = call.state.schematics.upgraders(call, call.settings.schematics.load_older);
+        let order = order(call, context, room, limits.get(Limit::Entities));
+        let max_volume = limits.get(Limit::Clipboard);
         let open = move |file| LoadOrder {
-            file: Box::new(file),
             format,
-            states,
-            biomes,
-            room,
-            max_volume: limits.get(Limit::Clipboard),
-            max_block_entities: limits.get(Limit::BlockEntities),
-            max_entities: limits.get(Limit::Entities),
-            upgraders,
+            ..order(file, max_volume)
         };
         Ok(Outcome::now(Load {
             slot: Arc::clone(&call.session),
@@ -113,11 +107,13 @@ impl Load {
 
     /// Makes the file the clipboard and tells about it.
     fn keep(&self, loaded: Loaded, name: Named) -> Vec<Message> {
+        let remarks = remarks(&loaded);
         let content = loaded.clipboard.content();
         let (blocks, entities) = content.map_or((0, 0), |c| (c.blocks(), c.entity_count()));
         let held = HeldClipboard::new(Arc::new(loaded.clipboard));
+        let one = Clipboards::one(held, Some(name.key));
         self.slot
-            .change(|session| session.load_clipboard(held, name.key));
+            .change(|session| session.set_clipboards(Some(one)));
         let paste = |command: &str| {
             Message::text(command)
                 .tone(Tone::Command)
@@ -134,33 +130,7 @@ impl Load {
             let line = Message::new("schematic.load.with-entities").arg(grouped(entities));
             lines.push(line.arg(paste("//paste -e")));
         }
-        let mut tell = |what: Message| lines.push(what.tone(Tone::Error));
-        if loaded.unknown_count > 0 {
-            let more = u32::try_from(loaded.unknown.len()).unwrap_or(u32::MAX);
-            let names = loaded.unknown.join(", ");
-            let more = loaded.unknown_count.saturating_sub(more);
-            tell(if more == 0 {
-                Message::new("schematic.load.unknown").arg(names)
-            } else {
-                Message::new("schematic.load.unknown-more").arg(names).arg(more)
-            });
-        }
-        let left_out = loaded.left_out;
-        if let Some([count, most]) = left_out.too_many {
-            let what = Message::new("schematic.load.many-entities");
-            tell(what.arg(grouped(count)).arg(grouped(most)));
-        }
-        if left_out.block_entities > 0 {
-            let what = Message::new("schematic.load.lost-data");
-            tell(what.arg(grouped(left_out.block_entities)));
-        }
-        if left_out.entities > 0 {
-            let what = Message::new("schematic.load.lost-entities");
-            tell(what.arg(grouped(left_out.entities)));
-        }
-        if loaded.is_newer {
-            tell(Message::new("schematic.load.newer"));
-        }
+        lines.extend(remarks);
         lines
     }
 }

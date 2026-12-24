@@ -6,6 +6,7 @@
 - [Memory](#memory)
 - [What is on the disk](#what-is-on-the-disk)
 - [Deleting chunks](#deleting-chunks)
+- [Finer colours for colour patterns](#finer-colours-for-colour-patterns)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
@@ -113,6 +114,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | Folder, file | Holds | Goes away |
 |---|---|---|
 | `config.toml`, `lang/` | settings and your own texts | never by itself |
+| `block-colors.txt` | [finer colours](#finer-colours-for-colour-patterns), if you have made them | never by itself |
 | `schematics/` | saved builds | never by itself; `max-schematics` and `max-schematic-mb` limit what a player saves |
 | `sessions/<uuid>/` | selection, brushes, clipboard and history of a player | `session.keep-days` (14) after the last visit |
 | `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
@@ -136,6 +138,26 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 - **`//undo` and `//redo`** leave out chunks that were deleted after the edit, and say so.
 - **After a crash or a stop in the middle** Soulshale puts the files in order when the world opens, so no chunk is lost and none is both in the world and in the store. Which of the last region are gone shows only there; `/restorechunks` brings them back like the others.
 - **How many at once:** `max-delete-chunks` (1,000) in `[limits.default]`, no limit for operators. `confirm.delete-chunks = false` stops asking for `//confirm`.
+
+## Finer colours for colour patterns
+
+`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate` and `#averagecolor` choose blocks by the colours of maps. Those are 61 tones, so many blocks count as equal. With a table of measured colours the patterns tell nearly all full blocks apart, and `max-complexity` in `#lighten[true][40]` leaves out blocks that look uneven. SoulEdit does not come with that table, since it is made from the textures of the game. You make it from your own copy, once for each version of the game:
+
+1. Download [`block-colors.py`](../scripts/block-colors.py), a single file. It needs Python 3.9 or newer and nothing else.
+2. Find a client of the version your server runs: `versions/<version>/<version>.jar` in the folder `.minecraft` of a computer where that version has been started. The file of a server has no textures.
+3. Run it. This takes some seconds and writes `block-colors.txt` into the current folder:
+
+   ```
+   python3 block-colors.py 26.4.1.jar
+   ```
+
+4. Put `block-colors.txt` beside `config.toml` and type `/souledit reload`.
+
+- **Mistakes in the table** are named by that command and in the log at the start, with their line. The rest of the table counts.
+- **After an update of the server** SoulEdit says that the table is from another version. It goes on using it; new blocks have the colours of maps until you make a new one.
+- **Blocks with a colour of their biome,** such as grass, keep the colours of maps, as do mushroom blocks and others that are no plain cube.
+- **Back to the colours of maps:** delete the file and type `/souledit reload`.
+- **It costs nothing** in edits without these patterns, and little memory: the table has about 10 KB.
 
 ## Bringing a selection back from a backup
 

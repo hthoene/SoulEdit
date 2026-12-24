@@ -7,7 +7,7 @@ use soulkit::command::direction::Direction;
 use soulkit::command::kind::{Diagonals, OneDirection};
 use soulkit::message::Message;
 
-use super::held;
+use super::turn;
 use crate::{Command, Outcome, SoulEdit};
 
 arguments! {
@@ -22,9 +22,7 @@ pub const COMMAND: Command = Command::with(&["/flip", "/mirror"], "souledit.clip
             [0, ..] => Axis::Y,
             _ => Axis::X,
         };
-        let turned = held(call)?.turned(Turn::mirror(axis));
-        call.session
-            .change(|session| session.set_clipboard(Some(turned)));
+        turn(call, Turn::mirror(axis))?;
         Ok(Outcome::reply(Message::new("clipboard.flip.done")))
     })
 .text("clipboard.flip")

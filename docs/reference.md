@@ -106,7 +106,7 @@ Chooses where commands build that build where you are.
 
 ### `/souledit reload`
 
-Reads settings and texts again.
+Reads settings, texts and the table of block colours again.
 
 - Permission: `souledit.reload`
 
@@ -544,6 +544,24 @@ Mirrors the clipboard in a direction, without one where you look.
 - `direction` – a direction: north, up, forward, left …
 - Permission: `souledit.clipboard.flip`
 
+### `//lazycopy [-e] [-b] [-m <mask>]`
+
+Copies the selection with its entities, seen from where you stand.
+
+- `-e` – Leaves out entities.
+- `-b` – Also copies the biomes.
+- `-m` – Blocks that do not match this mask become air in the clipboard. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.clipboard.copy`
+
+### `//lazycut [-e] [-b] [-m <mask>]`
+
+Copies the selection with its entities and puts air in its place.
+
+- `-e` – Leaves out entities; they stay in the world.
+- `-b` – Also copies the biomes; they stay in the world.
+- `-m` – Only cuts blocks that match this mask. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.clipboard.cut`
+
 ### `//paste [-a] [-e] [-b] [-n] [-o] [-s] [-v] [-m <mask>]`
 
 Pastes the clipboard, as far away from you as it was when you copied it.
@@ -558,6 +576,15 @@ Pastes the clipboard, as far away from you as it was when you copied it.
 - `-m` – Only pastes blocks of the clipboard that match this mask. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.clipboard.paste`
 
+### `//place [-a] [-o] [-s]`
+
+Pastes the clipboard as it was copied, whatever //rotate and //flip have done.
+
+- `-a` – Leaves out air.
+- `-o` – Pastes where the blocks were copied.
+- `-s` – Also selects the pasted box.
+- Permission: `souledit.clipboard.place`
+
 ### `//rotate <y> [x=0] [z=0]`
 
 Turns the clipboard around the place you copied it from: clockwise seen from above, then from the east, then from the south.
@@ -571,12 +598,18 @@ Turns the clipboard around the place you copied it from: clockwise seen from abo
 
 `/schem` can also be typed as `/schematic`.
 
+### `/schem clear`
+
+Empties your clipboard and frees its memory.
+
+- Permission: `souledit.clipboard.clear`
+
 ### `/schem delete <name>`
 
-Deletes a schematic. There is no way back.
+Deletes a schematic, or with \* all that you have saved. There is no way back.
 
 - Also: `/schem d`
-- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- `name` – the name of a schematic, or \* for all that you have saved
 - Permission: `souledit.schematic.delete`
 
 ### `/schem formats`
@@ -586,15 +619,16 @@ Lists the formats of schematics and what each has room for.
 - Also: `/schem listformats`, `/schem f`
 - Permission: `souledit.schematic.formats`
 
-### `/schem list [folder] [-d] [-n] [-p <page>]`
+### `/schem list [folder] [-d] [-n] [-p <page>] [-f <format>]`
 
-Lists schematics: all of a folder, or those with a text in their name.
+Lists schematics: all of a folder, those with a text in their name, yours with mine, or with global those of all folders.
 
-- Also: `/schem all`, `/schem ls`
-- `folder` – a folder, or a part of the names
+- Also: `/schem all`, `/schem ls`, `/schem show`
+- `folder` – a folder, a part of the names, mine or global
 - `-d` – Oldest first.
 - `-n` – Newest first.
 - `-p` – Shows this page. (a whole number from 1 to 100000)
+- `-f` – Only files of this format. (a format: sponge.3, sponge.2, sponge.1, structure, litematic)
 - Permission: `souledit.schematic.list`
 
 ### `/schem load <name> [format]`
@@ -603,6 +637,14 @@ Loads a schematic as your clipboard. The format is found by itself.
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
 - `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic
+- Permission: `souledit.schematic.load`
+
+### `/schem loadall <name> [-r]`
+
+Loads all schematics of a folder as your clipboards. Each paste takes one of them at random.
+
+- `name` – the name of a schematic, or of a folder with some
+- `-r` – Turns each paste by a random quarter turn.
 - Permission: `souledit.schematic.load`
 
 ### `/schem move <folder>`
@@ -620,6 +662,14 @@ Saves your clipboard as a file, turned and mirrored as it is.
 - `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `schem-save-format`
 - `-f` – Replaces the file if there is one.
 - Permission: `souledit.schematic.save`
+
+### `/schem unload [name] [-p <page>]`
+
+Takes one of your clipboards out. Without a name it lists them.
+
+- `name` – the name of a schematic among your clipboards
+- `-p` – Shows this page. (a whole number from 1 to 100000)
+- Permission: `souledit.clipboard.clear`
 
 ## Snapshots
 
@@ -1978,8 +2028,8 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `#buffer[pattern]` | `#buffer[stone]` | Changes each block only once until the brush is bound again |
 | `#buffer2d[pattern]` | `#buffer2d[stone]` | Changes each column only once until the brush is bound again |
 | `#color[r][g][b] or [#rrggbb]` | `#color[255][128][0]` | The block with the nearest colour |
-| `#lighten[randomize=true][max-complexity=100]` | `#lighten[false][50]` | A lighter block than the one that is there; max-complexity is read but changes nothing here |
-| `#darken[randomize=true][max-complexity=100]` | `#darken[false][50]` | A darker block than the one that is there; max-complexity is read but changes nothing here |
+| `#lighten[randomize=true][max-complexity=100]` | `#lighten[false][50]` | A lighter block than the one that is there, at most as uneven as max-complexity |
+| `#darken[randomize=true][max-complexity=100]` | `#darken[false][50]` | A darker block than the one that is there, at most as uneven as max-complexity |
 | `#saturate[r][g][b] or [#rrggbb]` | `#saturate[255][128][0]` | The block that is there in another colour |
 | `#desaturate[percent]` | `#desaturate[50]` | The block that is there with less colour |
 | `#averagecolor[r][g][b] or [#rrggbb]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one |
@@ -2094,11 +2144,12 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.chunk.info` | operators | `/chunkinfo` |
 | `souledit.chunk.list` | operators | `/listchunks` |
 | `souledit.chunk.restore` | operators | `/restorechunks` |
-| `souledit.clipboard.clear` | operators | `/clearclipboard` |
-| `souledit.clipboard.copy` | operators | `//copy` |
-| `souledit.clipboard.cut` | operators | `//cut` |
+| `souledit.clipboard.clear` | operators | `/clearclipboard`, `/schem clear`, `/schem unload` |
+| `souledit.clipboard.copy` | operators | `//copy`, `//lazycopy` |
+| `souledit.clipboard.cut` | operators | `//cut`, `//lazycut` |
 | `souledit.clipboard.flip` | operators | `//flip` |
 | `souledit.clipboard.paste` | operators | `//paste` |
+| `souledit.clipboard.place` | operators | `//place` |
 | `souledit.clipboard.rotate` | operators | `//rotate` |
 | `souledit.confirm` | operators | `//confirm` |
 | `souledit.fast` | operators | `//fast` |
@@ -2161,7 +2212,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.schematic.delete` | operators | `/schem delete` |
 | `souledit.schematic.formats` | operators | `/schem formats` |
 | `souledit.schematic.list` | operators | `/schem list` |
-| `souledit.schematic.load` | operators | `/schem load` |
+| `souledit.schematic.load` | operators | `/schem load`, `/schem loadall` |
 | `souledit.schematic.move` | operators | `/schem move` |
 | `souledit.schematic.others` | operators | Schematics in the folders of others with `schematics.per-player`. |
 | `souledit.schematic.overwrite` | operators | Overwriting, moving and deleting the schematics of others. |
@@ -2251,7 +2302,7 @@ What other plugins show of a player, in a scoreboard for example, through Soulsh
 | `%souledit_server_running%` | `3` | How many edits run on the server, of all players. |
 | `%souledit_server_waiting%` | `1` | How many edits wait on the server. |
 | `%souledit_server_speed%` | `2400000` | The blocks all edits change per second. |
-| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `entities`, `block_entities`, `points`, `delete_chunks`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
+| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `clipboards`, `entities`, `block_entities`, `points`, `delete_chunks`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
 
 ## Settings
 
@@ -2288,6 +2339,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 | `seconds` | `30` | Seconds within which //confirm has to follow a command that asks for it. |
 | `blocks` | `0` | Edits that cover more blocks than this ask for it. 0 means that none does. |
 | `delete-chunks` | `true` | Whether /delchunks asks for it. |
+| `delete-schematics` | `true` | Whether /schem delete \* asks for it. |
 
 ### `[progress]`
 
@@ -2594,6 +2646,7 @@ Limits for everybody but operators, who have souledit.limit.unrestricted. Only t
 | `max-brush-radius` | `6` | Size of brushes. |
 | `max-iterations` | `20` | Passes of smoothing. |
 | `max-clipboard` | `50000000` | Volume of a clipboard or a loaded schematic. |
+| `max-clipboards` | `100` | Clipboards that /schem loadall fills at once. |
 | `max-entities` | `1000` | Entities an edit creates. |
 | `max-block-entities` | `50000` | Block entities an edit creates. |
 | `max-points` | `20` | Points of polygon, convex and curve selections. |

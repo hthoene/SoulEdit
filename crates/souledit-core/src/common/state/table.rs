@@ -3,9 +3,8 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
-use std::sync::OnceLock;
 
-use super::{BlockColors, StateId, StateSet};
+use super::{StateId, StateSet};
 
 /// The game's number for the form of its saved data. Block names, properties and NBT that leave
 /// the process are always stored together with it, so that they can be upgraded later.
@@ -45,8 +44,6 @@ pub struct StateTable {
     facts: [StateSet; FACTS],
     map_colors: Vec<u8>,
     tags: HashMap<Box<str>, Box<[BlockId]>>,
-    /// Made when somebody asks for them first.
-    colors: OnceLock<BlockColors>,
 }
 
 impl BlockId {
@@ -133,7 +130,6 @@ impl StateTableBuilder {
                 facts: [const { StateSet::new() }; FACTS],
                 map_colors: Vec::new(),
                 tags: HashMap::new(),
-                colors: OnceLock::new(),
             },
         }
     }
@@ -237,11 +233,6 @@ impl StateTable {
     /// The id of that kind of block.
     pub fn id_of(&self, state: StateId) -> Option<BlockId> {
         self.owners.get(usize::from(state.get())).copied()
-    }
-
-    /// The colours of the blocks.
-    pub fn colors(&self) -> &BlockColors {
-        self.colors.get_or_init(|| BlockColors::new(self))
     }
 
     /// The block of a name; without a namespace it is one of `minecraft:`.

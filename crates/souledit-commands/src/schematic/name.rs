@@ -136,6 +136,25 @@ pub fn formats() -> impl Iterator<Item = &'static str> {
     FORMATS.iter().map(|format| format.name())
 }
 
+/// The extension of the files of a format, also of one we cannot read yet; `None` if there is no
+/// such format.
+pub fn extension_of(format: &str) -> Option<&'static str> {
+    let known = Format::named(format).map(|format| format.extension);
+    let mut unread = UNREAD.iter();
+    known.or_else(|| {
+        let is_it = |(extension, name): &&(&str, &str)| {
+            format.eq_ignore_ascii_case(name) || format.eq_ignore_ascii_case(extension)
+        };
+        unread.find(is_it).map(|&(extension, _)| extension)
+    })
+}
+
+/// Whether a file has an extension.
+pub fn has_extension(file: &str, extension: &str) -> bool {
+    file.rsplit_once('.')
+        .is_some_and(|(_, own)| own.eq_ignore_ascii_case(extension))
+}
+
 pub fn is_format(text: &str) -> bool {
     Format::named(text).is_some()
 }
