@@ -801,6 +801,10 @@ Veins in the selection: per chunk `frequency` attempts, each with a chance of `r
 
 `//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`): a name and the arguments of `//ore` for each kind of vein.
 
+> **`//image <image> [randomize=true] [complexity=100] [size]`** · `souledit.generation.image` · rare · world · undo
+
+Lays a PNG file from the folder of the brush images (section 11) flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north. Each pixel gets a block by the block colours of section 3.3: with `randomize` one of the three nearest at random, otherwise always the nearest, and none more uneven than `complexity`, as with `#lighten`. `size` is `width,height` in blocks: where the image has more pixels a block gets their mean, where it has fewer they repeat. Pixels that cover less than half leave the block. The file is read in the background, and the edit takes its place among the others when that is done. The volume counts for the limits as with any edit and is checked before memory is taken for the image. Without the operator's table the answer says that the image would look much better with one. Images from the web: section 21.3.
+
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
 Places a feature of the game or a data pack (e.g. a geode) at the placement position. Trees and huge fungi work at once; *all others wait for a Soulshale function (section 19.5).* No room: error, nothing changed.
@@ -1303,6 +1307,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 **Where the public documentation contradicts itself or says nothing,** we chose:
 
+- `//image`: what happens to half see-through pixels and how it is scaled is not documented; a pixel counts if it covers at least half, and a smaller image has the mean of its pixels.
 - `#lighten` and `#darken`: how far is not documented; we take the nearest colour that is lighter or darker at all, about a twentieth of the way from black to white.
 - `/[min][max]`: the distance over which degrees are measured is not documented; we take two blocks, as for the difference in height.
 - Two forms of a command: WorldEdit's current one. So `//sphere … -r` instead of the word for "raised", `-p <page>` for pages, `//regen [seed] -b` instead of a biome as first argument, `/brush splatter` with `decay`.
@@ -1391,10 +1396,6 @@ Players with the mod WorldEdit CUI see their selection drawn by it, in all shape
 **W9 `//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
 
 Digs caves into the selection. Per chunk up to `frequency` starts, in one of `rarity` chunks; each is a winding tunnel of `size`, or with a chance of `system rarity` percent `systems` rooms with several tunnels, or `pocket rarity` percent a group of `pocket min` to `pocket max` short ones. Tunnels end at the selection. Blocks next to water or lava stay, bedrock too. The defaults are settings. The numbers are those of the documentation, the shapes our own.
-
-**W10 `//image <image> [randomize=true] [complexity=100] [width,height]`** · `souledit.generation.image` · rare · world · undo
-
-Lays an image from the folder of the brush images flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north, in the blocks of the colour patterns. `randomize` and `complexity` as with `#lighten`; `width,height` scales it. See-through pixels leave the block. Images from the web belong to 21.3.
 
 **W11 Transforms**
 
@@ -1568,6 +1569,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Generation | `/pumpkins` | `souledit.generation.pumpkins` | rare | world | undo |
 | Generation | `//ore` | `souledit.generation.ore` | rare | world | undo |
 | Generation | `//ores` | `souledit.generation.ore` | rare | world | undo |
+| Generation | `//image` | `souledit.generation.image` | rare | world | undo |
 | Generation | `//feature` | `souledit.generation.feature` | rare | world | undo |
 | Generation | `//structure` | `souledit.generation.structure` | rare | world | undo |
 | Tools and super pickaxe | `//` | `souledit.superpickaxe` | rare | player | no undo |

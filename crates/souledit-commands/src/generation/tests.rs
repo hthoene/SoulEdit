@@ -3,7 +3,7 @@
 
 use souledit_core::common::biome::BiomeId;
 use souledit_core::common::state::StateSet;
-use souledit_core::sim::{SimWorld, states};
+use souledit_core::sim::{SimWorld, png, states};
 use souledit_core::world::OldWorld;
 
 use crate::limits::UNRESTRICTED;
@@ -219,4 +219,68 @@ fn ores_replace_only_what_the_mask_matches() {
     assert!(found(&world, "white_wool", [0, 60, 0], [31, 75, 31]).0 > 100);
     server.configure("[ores]");
     assert!(server.type_line("//ores")[0].contains("[ores]"));
+}
+
+const RED: [u8; 4] = [0xa0, 0x20, 0x20, 255];
+const NOTHING: [u8; 4] = [0; 4];
+
+#[test]
+fn an_image_lies_around_the_player_with_north_at_its_top() {
+    let server = Server::new("image");
+    server.write("heightmaps/dot.png", png([1, 1], &[RED]));
+    let corner = [RED, NOTHING, NOTHING, NOTHING, NOTHING, NOTHING];
+    server.write("heightmaps/corner.png", png([3, 2], &corner));
+    for (line, count, min, max) in [
+        ("//image dot false", 1, [10, 64, -5], [10, 64, -5]),
+        ("//image corner.png false", 1, [9, 64, -6], [9, 64, -6]),
+        ("//image dot false 100 4,3", 12, [8, 64, -6], [11, 64, -4]),
+        ("//image corner false 6,4", 4, [7, 64, -7], [8, 64, -6]),
+        // Most of it is see-through then.
+        ("//image corner false 1,1", 0, [i32::MAX; 3], [i32::MIN; 3]),
+    ] {
+        let mut world = empty();
+        let told = run(&server, &mut world, line);
+        let found = found(&world, "red_wool", [-15, 40, -30], [35, 90, 20]);
+        assert_eq!(found, (count, [min, max]), "{line}: {told:?}");
+        assert!(told[0].starts_with(&format!("{count} blocks changed")));
+        assert!(told[1].contains("table of block colours"), "{told:?}");
+    }
+    let edit = |line: &str| {
+        server.type_line(line);
+        server.edits.borrow_mut().pop().unwrap()
+    };
+    let recording = edit("//image dot").recording.unwrap();
+    assert_eq!(recording.command, "//image dot");
+}
+
+#[test]
+fn an_image_that_is_too_large_or_damaged_is_refused() {
+    let mut server = Server::new("image-refused");
+    server.configure(
+        "brush.max-image-size = 16\nlimits.default.max-volume = 100\nconfirm.blocks = 50",
+    );
+    server.denied.push(UNRESTRICTED);
+    server.write("heightmaps/wide.png", png([17, 1], &[RED; 17]));
+    server.write("heightmaps/square.png", png([11, 11], &[RED; 121]));
+    server.write("heightmaps/bad.png", "no image");
+    let mut cut = png([16, 16], &[RED; 256]);
+    cut.truncate(50);
+    server.write("heightmaps/cut.png", cut);
+    for (line, part) in [
+        ("//image none", "no image none"),
+        ("//image http://x/y.png", "internet"),
+        ("//image wide", "17"),
+        ("//image square", "121"),
+        ("//image bad", "cannot be read"),
+        ("//image cut 4,4", "cannot be read"),
+        ("//image square 4,x", "whole number"),
+        ("//image square 9,9", "81"),
+    ] {
+        let told = server.type_line(line).join(" ");
+        assert!(told.contains(part), "{line}: {told}");
+        assert!(server.edits.borrow().is_empty(), "{line}");
+    }
+    // The last one only asked.
+    server.type_line("//confirm");
+    assert_eq!(server.edits.borrow().len(), 1);
 }

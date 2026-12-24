@@ -4,7 +4,7 @@
 mod action;
 mod heights;
 pub mod held;
-mod image;
+pub mod image;
 mod loading;
 mod points;
 mod preset;

@@ -184,8 +184,11 @@ fn stays(name: &str) -> bool {
     let name = name.rsplit(':').next().unwrap_or(name);
     let weathers =
         name.contains("copper") && !name.starts_with("waxed_") && !name.ends_with("_ore");
-    // The roots can be seen through, unlike those in mud.
-    let is_unfit = matches!(name, "sand" | "red_sand" | "mangrove_roots");
+    // The roots can be seen through, unlike those in mud. The flower needs end stone below it.
+    let is_unfit = matches!(
+        name,
+        "sand" | "red_sand" | "mangrove_roots" | "chorus_flower"
+    );
     !weathers && !is_unfit && !UNFIT.iter().any(|word| name.contains(word))
 }
 
@@ -262,6 +265,7 @@ mod tests {
             "tnt",
             "red_sand",
             "mangrove_roots",
+            "chorus_flower",
             "waxed_copper_grate",
         ] {
             assert!(!stays(name), "{name}");

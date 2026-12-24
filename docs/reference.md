@@ -846,6 +846,16 @@ Builds a hollow sphere around you.
 - `-r` – Lifts it until its lowest block is where you are.
 - Permission: `souledit.generation.sphere`
 
+### `//image <image> [randomize=true] [complexity=100] [size]`
+
+Lays an image flat on the ground where you are, one block a pixel, its upper edge in the north. What is see-through stays as it is.
+
+- `image` – an image in the folder heightmaps
+- `randomize` – one of: true, false
+- `complexity` – a whole number from 0 to 100
+- `size` – width and height in blocks, such as 64,48; without it the size of the image
+- Permission: `souledit.generation.image`
+
 ### `//ore <mask> <pattern> <size> <frequency> <rarity> <min_y> <max_y>`
 
 Puts veins into the selection: blocks per vein, how many may start in a chunk, in how many percent of the cases, lowest and highest height.
@@ -2176,6 +2186,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.generation.cone` | operators | `//cone` |
 | `souledit.generation.cylinder` | operators | `//cyl`, `//hcyl` |
 | `souledit.generation.forest` | operators | `/forestgen` |
+| `souledit.generation.image` | operators | `//image` |
 | `souledit.generation.ore` | operators | `//ore`, `//ores` |
 | `souledit.generation.pumpkins` | operators | `/pumpkins` |
 | `souledit.generation.pyramid` | operators | `//hpyramid`, `//pyramid` |
@@ -2514,7 +2525,7 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 |---|---|---|
 | `allow-blocks` | `true` | Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush. |
 | `max-waiting` | `10` | How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do nothing. max-waiting of the limits holds too. |
-| `image-folder` | `"heightmaps"` | The folder of the images for brushes such as heightmap, from the folder of this file. The images are PNG files. |
+| `image-folder` | `"heightmaps"` | The folder of the images for //image and for brushes such as heightmap, from the folder of this file. The images are PNG files. |
 | `max-image-size` | `4096` | The most pixels such an image may have along each side. |
 | `max-schematics` | `100` | The most schematics that a brush reads from a folder. |
 | `copy-reach` | `32` | How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory it needs meanwhile grows with the cube of this. |

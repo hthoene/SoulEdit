@@ -101,12 +101,7 @@ impl Call<'_> {
 
     /// Fails if an edit may not cover so many blocks.
     pub fn check_volume(&self, volume: u64) -> Result<(), Failure> {
-        let most = self.limits().get(Limit::Volume);
-        if volume > most {
-            let what = Message::new("common.edit.too-large");
-            return Err(what.arg(grouped(volume)).arg(grouped(most)).into());
-        }
-        Ok(())
+        Ok(check_volume(volume, self.limits().get(Limit::Volume))?)
     }
 
     /// Fails if a command may not have so large a radius.
@@ -214,6 +209,15 @@ impl Call<'_> {
             world: region.world,
         }
     }
+}
+
+/// Fails if an edit that may cover so many blocks at most is larger.
+pub(crate) fn check_volume(volume: u64, most: u64) -> Result<(), Message> {
+    if volume > most {
+        let what = Message::new("common.edit.too-large");
+        return Err(what.arg(grouped(volume)).arg(grouped(most)));
+    }
+    Ok(())
 }
 
 /// The part of a shape that lies inside the world, whatever its size.

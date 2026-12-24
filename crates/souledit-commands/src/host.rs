@@ -17,6 +17,7 @@ use soulkit::command::{self, Caller, Fault, Sender};
 use soulkit::message::Message;
 use soulkit::selection::Selection;
 
+use crate::edit::finished;
 use crate::global_mask::KeptOut;
 use crate::mobs::MobKinds;
 use crate::{Command, SoulEdit};
@@ -400,6 +401,30 @@ pub trait Task: Send {
     /// What a player may be shown meanwhile, if it takes long.
     fn progress(&self) -> Option<Message> {
         None
+    }
+
+    /// What follows once [`step`](Self::step) has answered, such as the edit it was for.
+    fn next(&mut self) -> Option<Next> {
+        None
+    }
+}
+
+/// How a command goes on after a [`Task`], see [`Call::later`](crate::Call::later).
+pub type Next = Box<dyn FnOnce(&dyn Host) -> Outcome + Send>;
+
+impl NewEdit {
+    /// Tells a line more when it is over.
+    pub fn add_line(&mut self, line: Message) {
+        let (outside, is_recorded) = (self.outside, self.recording.is_some());
+        let tell = self.tell.take();
+        self.tell = Some(Tell::new(move |summary| {
+            let mut lines = match tell {
+                Some(tell) => tell.about(summary),
+                None => finished(summary, outside, is_recorded),
+            };
+            lines.push(line);
+            lines
+        }));
     }
 }
 

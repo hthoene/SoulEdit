@@ -75,6 +75,7 @@
   "souledit.brush.heightmap.help": "Binds a brush that raises the terrain as high as an image is bright.",
   "souledit.brush.image.damaged": "This image cannot be read: %s",
   "souledit.brush.image.kind": "an image in the folder heightmaps, or #clipboard for the heights of what you have copied",
+  "souledit.brush.image.name": "an image in the folder heightmaps",
   "souledit.brush.image.no-address": "Images are not loaded from the internet. Put a PNG file into the folder heightmaps of the plugin.",
   "souledit.brush.image.not-found": "There is no image %s. Images are PNG files in the folder heightmaps of the plugin.",
   "souledit.brush.image.too-large": "The image has %s × %s pixels. More than %s along a side are too many.",

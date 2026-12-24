@@ -296,11 +296,16 @@ impl Server {
                 after_edits,
             } => {
                 self.waited.set(after_edits);
-                loop {
+                let lines = loop {
                     if let Some(lines) = task.step() {
                         break lines;
                     }
+                };
+                let mut lines: Vec<_> = lines.iter().map(english).collect();
+                if let Some(next) = task.next() {
+                    lines.extend(self.lines(next(self)));
                 }
+                return lines;
             }
             Outcome::Give { item, done, full } => vec![Message::text(item), done, full],
             Outcome::Move(there) => {

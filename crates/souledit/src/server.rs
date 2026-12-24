@@ -14,7 +14,7 @@ use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::settings::Spot;
 use souledit_commands::{
-    Activity, ChunkFacts, Handler, Host, Look, Move, NewEdit, NewReplay, Own, PlayerNames,
+    Activity, ChunkFacts, Handler, Host, Look, Move, NewEdit, NewReplay, Next, Own, PlayerNames,
     Recording, Registry, RunningEdit, SoulEdit, State, Task, Tell, edit,
 };
 use souledit_core::common::context::{BlockContent, NoBlock};
@@ -45,7 +45,7 @@ use soulkit_server::{Soon, Texts, Who, who, worlds};
 
 use crate::chunks;
 use crate::facts;
-use crate::input::Commands;
+use crate::input::{Commands, carry_out};
 use crate::items;
 use crate::mobs::Mobs;
 use crate::outline::Drawn;
@@ -562,14 +562,18 @@ impl<P: Place> Server<P> {
             return;
         };
         let (edits, server) = (running.edits.clone(), self.anywhere());
-        let tell = move |lines| {
+        let tell = move |(lines, next): (Vec<Message>, Option<Next>)| {
             server.send(lines);
             server.shared.saving.ask();
+            let carried_out = next.map(|next| carry_out(&server, next(&server)));
+            if let Some(Err(e)) = carried_out {
+                error!("A command could not go on after its task: {e}");
+            }
         };
         let shown = self.anywhere();
         let (start, mut last) = (Instant::now(), 0);
         let step = move || {
-            let result = task.step();
+            let result = task.step().map(|lines| (lines, task.next()));
             let seconds = start.elapsed().as_secs();
             if result.is_none() && seconds > last {
                 last = seconds;

@@ -56,7 +56,7 @@ mod utility;
 pub use click::{Click, Taker, click, scroll, taker};
 pub use host::{
     Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Host, Job, Look, Move,
-    NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, PlayerNames, Recording, Registry,
+    NewDeletion, NewEdit, NewReplay, NewRestoring, Next, Outcome, PlayerNames, Recording, Registry,
     RunningEdit, Task, Tell,
 };
 pub use run::{Call, run};

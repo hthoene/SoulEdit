@@ -359,8 +359,8 @@ settings! {
         /// How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do
         /// nothing. max-waiting of the limits holds too.
         max_waiting: u32 = 10 => Whole(1, 1_000),
-        /// The folder of the images for brushes such as heightmap, from the folder of this file. The images
-        /// are PNG files.
+        /// The folder of the images for //image and for brushes such as heightmap, from the folder of this
+        /// file. The images are PNG files.
         image_folder: String = "heightmaps".to_owned() => Text,
         /// The most pixels such an image may have along each side.
         max_image_size: u32 = 4_096 => Whole(16, 16_384),

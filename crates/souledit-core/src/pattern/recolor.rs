@@ -5,13 +5,8 @@ use std::sync::{Arc, OnceLock};
 
 use super::named::as_kind;
 use super::{Change, PatternPlan};
-use crate::common::state::{
-    BlockColors, BlockId, Color, Fact, StateId, StateSet, StateTable, Wanted,
-};
+use crate::common::state::{BlockId, CHOICES, Color, Fact, Matching, StateId};
 use crate::parse::{ParseError, ParseErrorKind, Reader};
-
-/// From how many blocks one is picked at random.
-const CHOICES: usize = 3;
 
 /// The smallest change of lightness that counts as one.
 const LEAST: f32 = 0.005;
@@ -71,10 +66,7 @@ fn recolor(
     let mut found = Vec::new();
     found.resize_with(table.blocks().len(), OnceLock::new);
     let recolor = Arc::new(Recolor {
-        table: Arc::clone(table),
-        colors: Arc::clone(&context.colors),
-        max_unevenness: max_unevenness.unwrap_or(100),
-        forbidden: context.forbidden.clone(),
+        matching: context.matching(max_unevenness.unwrap_or(100)),
         wanted: Box::new(wanted),
         found,
     });
@@ -92,10 +84,7 @@ fn recolor(
 type Rule = dyn Fn(Color) -> (Color, (f32, f32)) + Send + Sync;
 
 struct Recolor {
-    table: Arc<StateTable>,
-    colors: Arc<BlockColors>,
-    max_unevenness: u8,
-    forbidden: StateSet,
+    matching: Matching,
     /// The colour a block should have, and the range of its lightness.
     wanted: Box<Rule>,
     /// What was found for each kind of block, the best first.
@@ -105,29 +94,24 @@ struct Recolor {
 impl Recolor {
     /// The choice with this number for an old state, `None` if the block stays.
     fn change(&self, old: StateId, number: usize) -> Option<StateId> {
-        let id = self.table.id_of(old)?;
+        let table = &self.matching.table;
+        let id = table.id_of(old)?;
         let found = self.found.get(id.get())?.get_or_init(|| self.find(old));
         let new = found[number].or(found[0]).filter(|&new| new != id)?;
-        as_kind(&self.table, old, new)
+        as_kind(table, old, new)
     }
 
     #[cold]
     fn find(&self, old: StateId) -> [Option<BlockId>; CHOICES] {
         const NOTHING: [Option<BlockId>; CHOICES] = [None; CHOICES];
-        let (table, colors) = (&self.table, &self.colors);
+        let Matching { table, colors, .. } = &self.matching;
         // What holds data is not swapped for its looks.
         let has_data = table.with_fact(Fact::BlockEntity).contains(old);
         let Some(own) = colors.of(table, old).filter(|_| !has_data) else {
             return NOTHING;
         };
         let (color, lightness) = (self.wanted)(own);
-        let wanted = Wanted {
-            color,
-            lightness,
-            max_unevenness: self.max_unevenness,
-            forbidden: &self.forbidden,
-        };
-        let found = colors.nearest(table, &wanted);
+        let found = self.matching.nearest(color, lightness);
         // Many blocks have the same colour: one that is as near as the best stays.
         let found_color = |id| colors.of(table, table.block(id).default_state());
         let best = found[0].and_then(found_color);
