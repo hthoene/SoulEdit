@@ -732,7 +732,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | **W10** `//image` | Block operation | `core/op/image.rs`, `commands/generation/image.rs` | finer block colours | - |
 | **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | - | 14.3 |
 | **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | W5 | 14.6 |
-| **W13** Joining shapes with `spline -o` | Search, then Block operation | `core/op/joined.rs`, `commands/brush/spline.rs` | - | - |
 | **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | W11 | 14.3 |
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.

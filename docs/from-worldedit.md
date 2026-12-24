@@ -138,6 +138,7 @@ Everything else is meant to work as you know it. If something does not, please [
 | Formulas stop after a number of steps, not after a time, so there is no `//timeout` | the same formula gives the same result on a busy server |
 | No blocks are forbidden by default | they are set silently, so they neither drop nor cause lag |
 | Mistakes show what you typed with the faulty place marked | it says where to look |
+| `/brush spline` draws a curve through the points you click; with `-o` it joins the lines and loops of blocks you click with a hull, which FastAsyncWorldEdit documents without a flag | most use the curve |
 | What a click with a tool or brush has done stands above the hotbar; `messages.clicks = "chat"` puts it into the chat | many clicks would push everything else away |
 
 Section 20 of the [specification](specification.md#20-differences-from-the-originals) has all of it in detail, also what we chose where the public documentation leaves something open.
