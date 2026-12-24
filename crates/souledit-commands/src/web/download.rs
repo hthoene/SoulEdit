@@ -2,12 +2,13 @@
 
 use std::fmt;
 use std::fs::File;
-use std::io::Seek as _;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use soulkit::message::Message;
 
 use super::{Address, Bounds, PERMISSION, Transfers, Turn, Web, WebError, bounds, web};
+use crate::blocks::DATA;
 use crate::edit::file_size;
 use crate::schematic::{Opened, Running};
 use crate::{Call, Failure};
@@ -20,7 +21,9 @@ pub(crate) struct Download {
     max_unpacked: u64,
     web: Arc<dyn Web>,
     transfers: Arc<Transfers>,
-    /// Until it is there.
+    /// Whether what could run commands stays out.
+    without_commands: bool,
+    /// Goes on with the file until that is read.
     turn: Option<Turn>,
     result: Option<Result<File, WebError>>,
 }
@@ -46,6 +49,7 @@ impl Download {
             bounds: bounds(settings, call.state.folder(), running.stop()),
             max_unpacked: u64::from(settings.max_unpacked_mb) << 20,
             web,
+            without_commands: !call.host.may(DATA),
             turn: Some(transfers.begin(settings.max_transfers)?),
             transfers: Arc::clone(transfers),
             result: None,
@@ -60,7 +64,6 @@ impl Download {
     /// Fetches the file. Waits for the server.
     pub fn wait(&mut self, show: &mut dyn FnMut(Message)) {
         self.result = Some(self.fetch(show));
-        self.turn = None;
     }
 
     fn fetch(&self, show: &mut dyn FnMut(Message)) -> Result<File, WebError> {
@@ -77,10 +80,30 @@ impl Download {
         // Nobody has waited: there is no thread for it.
         let result = self.result.take().unwrap_or(Err(WebError::Unreachable));
         let file = result.map_err(|error| error.told(&self.from, &self.bounds))?;
+        let turn = self.turn.take();
         Ok(Opened {
-            file: Box::new(file),
+            file: Box::new(Fetched { file, _turn: turn }),
             max_unpacked: self.max_unpacked,
+            without_commands: self.without_commands,
         })
+    }
+}
+
+/// A file that has come and is read. Others wait until that is over: it takes memory and time.
+struct Fetched {
+    file: File,
+    _turn: Option<Turn>,
+}
+
+impl Read for Fetched {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        self.file.read(into)
+    }
+}
+
+impl Seek for Fetched {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.file.seek(to)
     }
 }
 

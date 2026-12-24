@@ -32,6 +32,9 @@ pub struct ClipboardRoom {
     pub file: u64,
 }
 
+/// The bytes that all images take together while they are read: two of 4,096 x 4,096 pixels.
+const PICTURES: usize = 128 << 20;
+
 /// Settings and sessions.
 #[derive(Debug)]
 pub struct State {
@@ -57,6 +60,8 @@ pub struct State {
     server: PathBuf,
     /// What comes from the web and goes there.
     pub(crate) transfers: Arc<Transfers>,
+    /// The memory of all images that are read.
+    pub(crate) pictures: Arc<Memory>,
     /// Who is at work on which schematic.
     pub(crate) schematics: Arc<Schematics>,
 }
@@ -89,6 +94,7 @@ impl State {
             saving: Mutex::default(),
             deleted: Records::new(folder.join("deleted-chunks.json")),
             presets: SharedPresets::new(folder.join("brushes.json")),
+            pictures: Arc::new(Memory::new(PICTURES)),
             schematics: Arc::default(),
             transfers: Arc::new(Transfers::new(folder.join("temp/web"))),
             unpacking: Unpacking::new(folder.join("temp/backups")),

@@ -51,6 +51,8 @@ pub struct LoadOrder {
     pub max_entities: u64,
     /// Who upgrades files of older versions of the game. Without anybody they are not loaded.
     pub upgraders: Option<Upgraders>,
+    /// Whether everything that could run commands stays out.
+    pub without_commands: bool,
 }
 
 /// How much of a file did not come along.
@@ -62,6 +64,9 @@ pub struct LeftOut {
     pub entities: u64,
     /// The same for block entities. Their blocks are there, without data.
     pub block_entities: u64,
+    /// The blocks that have lost their data, and the entities that stayed out, because they could
+    /// run commands.
+    pub with_commands: [u64; 2],
 }
 
 /// A file that was loaded.
@@ -127,6 +132,7 @@ impl Loading {
                 max_block_entities: order.max_block_entities,
                 max_entities: order.max_entities,
                 upgraders: order.upgraders,
+                without_commands: order.without_commands,
             },
             stage: Some(Stage::Outline(Box::new((
                 open(order.file, max_unpacked)?,
@@ -181,7 +187,8 @@ impl Loading {
             } => {
                 if packing.step()? {
                     let (clipboard, strange) = packing.finish()?;
-                    let (format, left_out, is_newer) = loaded;
+                    let (format, mut left_out, is_newer) = loaded;
+                    left_out.with_commands[0] = strange.with_commands;
                     return Ok(Some(Loaded {
                         clipboard,
                         format,

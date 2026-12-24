@@ -46,6 +46,8 @@ pub struct Loading {
     goal: Goal,
     /// What the player is told in the end.
     done: Option<Message>,
+    /// What else there is to tell then.
+    remarks: Vec<Message>,
     running: Running,
     stage: Stage,
 }
@@ -83,6 +85,7 @@ impl Loading {
             mark,
             goal,
             done: Some(done),
+            remarks: Vec::new(),
             running,
             stage,
         })
@@ -102,6 +105,7 @@ impl Loading {
             }
             Stage::Schematics(mut several) => {
                 if several.step()? {
+                    self.remarks = std::mem::take(&mut several.remarks);
                     let done = std::mem::take(&mut several.done);
                     return Ok(Some(Loaded::Schematics(done.into())));
                 }
@@ -148,7 +152,7 @@ impl Loading {
                 _ => {}
             }
         });
-        told.into_iter().collect()
+        told.into_iter().chain(self.remarks.drain(..)).collect()
     }
 }
 

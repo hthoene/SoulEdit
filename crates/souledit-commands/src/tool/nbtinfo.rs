@@ -87,7 +87,7 @@ fn piece(text: &str) -> usize {
 mod tests {
     use soulkit::message::{Content, Tone};
 
-    use super::colored;
+    use super::{colored, cut};
     use crate::testing::Server;
 
     #[test]
@@ -122,5 +122,6 @@ mod tests {
         assert_eq!(read(Tone::Label), ["a", "\"b c\"", "l", "s"]);
         assert_eq!(read(Tone::Value), ["1b", r#""x\":}""#, "I", "-1", "2", "'é{'"]);
         assert_eq!(colored("{a:\"cut…").len(), 4);
+        assert_eq!(cut("ü\n§cb", 4), "ü\\u000a\\u00a7c…");
     }
 }

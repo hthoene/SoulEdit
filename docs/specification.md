@@ -790,7 +790,7 @@ The same as `/schem share` without a name, for whoever knows it from FAWE.
 
 Decided on 2026-12-24: yes, but only from servers the operator names, off by default, and only in the native build. The WASM build says that it cannot, and has none of the code.
 
-**Where an address stands for a file:** `/schem load`, `/schem loadall`, `/brush populateschematic`, `//image` and the image of `/brush heightmap`, `height`, `flatten`, `cliff` and `stencil`. It needs `souledit.web` besides the permission of the command. What comes is read like a file a player has put on the server, with the same limits, and is not kept. `#fullcopy` does not take one yet: it reads its files while the edit runs, which must not wait for a server.
+**Where an address stands for a file:** `/schem load`, `/schem loadall`, `/brush populateschematic`, `//image` and the image of `/brush heightmap`, `height`, `flatten`, `cliff` and `stencil`. It needs `souledit.web` besides the permission of the command. What comes is read like a file a player has put on the server, with the same limits, and is not kept. Without `souledit.nbt` everything that could run commands stays out: blocks lose their data, entities do not come along, and the player is told how many. The whole data is searched for commands, clicks that are not known to be harmless, and signs with `allow_op_features`, however deep they are, instead of a list of kinds; only the blocks that work without a command in their data (structure, jigsaw and test blocks) are listed. WorldEdit loads such files as they are; the difference is there because strangers write them. `#fullcopy` does not take one yet: it reads its files while the edit runs, which must not wait for a server.
 
 **Which addresses:**
 - Only `https`, with a certificate that is valid for the name. `web.certificates` names more authorities than the system knows.
@@ -802,7 +802,7 @@ Decided on 2026-12-24: yes, but only from servers the operator names, off by def
 **How far:**
 - `web.max-file-mb` (50) on the way and `web.max-unpacked-mb` (1,024) once unpacked, whatever the server says of the size. Images have `brush.max-image-size` instead of the second one.
 - `web.timeout-seconds` (60) for everything together.
-- One file per player at a time, as with files on the disk, and `web.max-transfers` (4) for all players. More are refused, not queued.
+- One file per player at a time, as with files on the disk, and `web.max-transfers` (4) for all players. More are refused, not queued. A file that is loaded counts until it is read, one that is shared from when it is sent. All images together take at most 128 MB while they are read; a larger one is read alone.
 - `//cancel` ends it. While a name is being resolved that can take up to 10 seconds.
 - The file loses its name on the disk before the first byte arrives, so that nothing stays, whatever happens. `temp/web` is emptied with each start all the same.
 

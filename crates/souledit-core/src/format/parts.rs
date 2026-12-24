@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::commands::{has_commands, is_of_operators};
 use super::filling::Filling;
 use super::palette::{Palette, Strange};
 use super::{FormatError, LeftOut, Reads};
@@ -12,7 +13,7 @@ use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos};
 use crate::common::section::{BlockEntity, Section};
-use crate::common::state::{DataVersion, Fact, StateId, StateTable};
+use crate::common::state::{Block, DataVersion, Fact, StateId, StateTable};
 use crate::engine::Permit;
 use crate::entity::{LIMITS, gather_riders, uuid};
 use crate::upgrade::{Origin, Upgraders};
@@ -60,6 +61,8 @@ pub struct Bounds {
     pub max_entities: u64,
     /// Who upgrades files of older versions.
     pub upgraders: Option<Upgraders>,
+    /// Whether everything that could run commands stays out.
+    pub without_commands: bool,
 }
 
 /// An entity as an older version has written it.
@@ -371,6 +374,10 @@ impl Parts {
 
     /// Takes the data of an entity as this server has it.
     fn add_entity(&mut self, pos: [f64; 3], mut data: Compound) -> Result<(), FormatError> {
+        if self.bounds.without_commands && has_commands(&data) {
+            self.left_out.with_commands[1] += 1;
+            return Ok(());
+        }
         let known = data.remove("UUID").as_ref().and_then(uuid);
         // Copies get ids of their own. This one is only to tell it from the others here.
         let own = known.filter(|&id| self.ids.insert(id));
@@ -440,8 +447,14 @@ impl Packing {
             if self.next >= self.count {
                 return Ok(true);
             }
+            let looks_through = self.parts.bounds.without_commands;
+            let entity = self.entity;
             self.pack_section()?;
             self.next += 1;
+            if looks_through && self.entity > entity {
+                // That takes longer than the rest.
+                break;
+            }
         }
         Ok(false)
     }
@@ -524,6 +537,11 @@ impl Packing {
             let state = blocks.get(entity.block);
             entity.data = parts.origin.for_block(state, states, &entity.data)?;
         }
+        if parts.bounds.without_commands {
+            let count = entities.len();
+            entities.retain(|entity| !could_run(&parts.bounds.states, blocks, entity));
+            strange.with_commands += (count - entities.len()) as u64;
+        }
         let biomes = has_biomes.then_some(&mut self.biomes);
         let put = self.builder.put(at, &mut self.blocks, entities, biomes);
         put.map_err(full)
@@ -537,6 +555,13 @@ impl Packing {
         clipboard.fill(Ok(content.map_err(full)?));
         Ok((clipboard, self.strange))
     }
+}
+
+/// Whether the data of a block could run commands. What nobody can read could.
+fn could_run(states: &StateTable, blocks: &Section, entity: &BlockEntity) -> bool {
+    let block = states.block_of(blocks.get(entity.block)).map(Block::name);
+    let data = entity.data.decode(LIMITS);
+    block.is_some_and(is_of_operators) || data.map_or(true, |data| has_commands(&data))
 }
 
 /// Why a clipboard does not take more.

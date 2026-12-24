@@ -81,6 +81,7 @@ fn load(name: &str, bytes: Vec<u8>, content: usize) {
         max_block_entities: 0,
         max_entities: 0,
         upgraders: None,
+        without_commands: false,
     };
     let start = Instant::now();
     let mut longest = std::time::Duration::ZERO;

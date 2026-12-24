@@ -49,10 +49,20 @@ pub fn light_of([sky, block]: [u32; 2]) -> Message {
     Message::new("tool.info.light-of").arg(sky).arg(block)
 }
 
-/// A text with so many characters at most.
+/// Data as text with so many characters at most. Line breaks and colour codes in it are written as
+/// escapes: they come from whoever made the block.
 pub fn cut(text: &str, most: usize) -> Cow<'_, str> {
-    match text.char_indices().nth(most) {
-        Some((end, _)) => Cow::Owned(format!("{}…", &text[..end])),
-        None => Cow::Borrowed(text),
+    let is_odd = |c: char| c == '§' || c.is_control();
+    let (text, end) = match text.char_indices().nth(most) {
+        Some((end, _)) => (&text[..end], "…"),
+        None => (text, ""),
+    };
+    if end.is_empty() && !text.contains(is_odd) {
+        return Cow::Borrowed(text);
     }
+    let escaped = text.chars().map(|c| match c {
+        c if is_odd(c) => format!("\\u{:04x}", u32::from(c)),
+        c => c.to_string(),
+    });
+    Cow::Owned(escaped.chain([end.to_owned()]).collect())
 }
