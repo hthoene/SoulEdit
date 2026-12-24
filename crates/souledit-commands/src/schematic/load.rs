@@ -56,7 +56,7 @@ pub const COMMAND: Command = Command::with(&["load"], "souledit.schematic.load",
         let running = call.state.schematics.begin(call.sender)?;
         let (states, biomes) = (Arc::clone(&context.states), Arc::clone(&context.biomes));
         let room = call.state.room_for_clipboard(&call.session);
-        let upgraders = call.state.schematics.upgraders(call);
+        let upgraders = call.state.schematics.upgraders(call, call.settings.schematics.load_older);
         let open = move |file| LoadOrder {
             file: Box::new(file),
             format,

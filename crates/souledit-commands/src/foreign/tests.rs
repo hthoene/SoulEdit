@@ -341,7 +341,7 @@ impl Running {
             memory: 64 << 20,
             file: 1 << 30,
         };
-        let state = State::open(folder.to_owned(), room).0;
+        let state = State::open(folder.to_owned(), folder.to_owned(), room).0;
         state.sessions.know(names());
         self.server.state = Arc::new(state);
         self.orders = Orders::default();

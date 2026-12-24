@@ -65,5 +65,6 @@
   "souledit.common.starting": "The server is still starting. Try again in a moment.",
   "souledit.common.trees-grown": "Trees: %s",
   "souledit.common.unknown-biome": "There is no biome %s.",
-  "souledit.common.unknown-tree": "There is no tree %s. Press Tab for a list."
+  "souledit.common.unknown-tree": "There is no tree %s. Press Tab for a list.",
+  "souledit.common.config.not-time-zone": "Must be the name of a time zone such as \"Europe/Berlin\", a distance such as \"+02:00\", or \"\" for that of the system."
 }

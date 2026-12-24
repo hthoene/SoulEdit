@@ -15,9 +15,12 @@ testing = ["soulkit/testing"]
 [dependencies]
 crc32fast.workspace = true
 flate2.workspace = true
+jiff.workspace = true
 lz4_flex.workspace = true
 png.workspace = true
+ruzstd.workspace = true
 soulkit.workspace = true
+twox-hash.workspace = true
 
 [dev-dependencies]
 alloc-counter.workspace = true
