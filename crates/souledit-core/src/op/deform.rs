@@ -25,6 +25,8 @@ const LAYER_BLOCKS: usize = 256;
 const SMALL: u64 = 256;
 /// The blocks may come from an area of at most so many chunks.
 const MOST_CHUNKS: u64 = 1 << 16;
+/// The places of up to so many blocks are measured at once if the formula is quick.
+const FEW: u64 = 4096;
 /// The most sections of a clipboard that one section keeps unpacked.
 const MOST_UNPACKED: usize = 64;
 
@@ -78,6 +80,15 @@ struct Measuring {
     places: Option<BlockBox>,
 }
 
+/// Nothing is known of the world.
+struct Nowhere;
+
+impl OldWorld for Nowhere {
+    fn section(&self, _: SectionPos) -> Option<&SectionContent> {
+        None
+    }
+}
+
 /// The place that variables stand for, `None` if they are no numbers.
 fn place(space: &Space, variables: &[f64]) -> Option<BlockPos> {
     let at = [variables[0], variables[1], variables[2]];
@@ -104,11 +115,13 @@ fn in_order(area: BlockBox) -> Box<dyn Iterator<Item = ChunkPos> + Send + Sync> 
 }
 
 impl Deform {
-    /// Fetches the blocks from the world.
+    /// Fetches the blocks from the world. For a small shape and a quick formula it is known at once
+    /// where from, so that no search has to come first.
     pub fn into_operation(self) -> Operation {
         let bounds = self.shape.bounds();
         let heights = bounds.section_heights().count().max(1);
-        Operation::Search(Box::new(Measuring {
+        let is_known = bounds.volume() <= FEW && self.formula.expression().is_quick();
+        let mut measuring = Measuring {
             chunks: in_order(bounds),
             chunks_at_once: (SECTIONS_AT_ONCE / heights).max(1),
             next: Vec::new(),
@@ -117,7 +130,15 @@ impl Deform {
             farthest: 0,
             places: None,
             deform: Some(self),
-        }))
+        };
+        if is_known {
+            measuring.next = measuring.chunks.by_ref().collect();
+            while measuring.measure(&Nowhere) {}
+            if let Some(operation) = measuring.finish() {
+                return operation;
+            }
+        }
+        Operation::Search(Box::new(measuring))
     }
 
     /// Fetches the blocks from a clipboard that lies around its origin. `space` are the

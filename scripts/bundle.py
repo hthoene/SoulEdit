@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Puts built libraries, manifest and language files into packages below dist/.
+"""Puts built libraries, manifest and language files into packages below dist/, those of the checks
+below target/checks/dist/.
 
 usage: bundle.py soul | wasm <packer> | verify
 """
@@ -15,8 +16,9 @@ import zipfile
 
 from project import ID, PLUGIN, ROOT, TARGET, VERSION, run
 
-DIST = ROOT / "dist"
 PROFILE = os.environ.get("PROFILE", "release")
+# What the checks build is not for use and must not take the place of a release package.
+DIST = TARGET / PROFILE / "dist" if PROFILE == "checks" else ROOT / "dist"
 SOUL = DIST / f"{ID}.soul"
 WASM = DIST / f"{ID}.wasm"
 
@@ -47,7 +49,7 @@ def soul():
     entries = {"plugin.toml": manifest("plugin.toml"), "LICENSE": (ROOT / "LICENSE").read_text()}
     entries |= {f"lang/{name}": text for name, text in languages().items()}
     entries[f"native/{host}/{file}"] = (TARGET / PROFILE / file).read_bytes()
-    DIST.mkdir(exist_ok=True)
+    DIST.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(SOUL, "w", zipfile.ZIP_DEFLATED) as package:
         for path, content in entries.items():
             # A fixed date: the same content gives the same package.
@@ -56,7 +58,7 @@ def soul():
 
 def wasm(packer):
     library = TARGET / "wasm/wasm32-wasip2" / PROFILE / f"{ID.replace('-', '_')}.wasm"
-    DIST.mkdir(exist_ok=True)
+    DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
         (folder / "wasm-plugin.toml").write_text(manifest("wasm-plugin.toml"))

@@ -14,6 +14,7 @@ pub mod mask;
 pub mod op;
 pub mod parse;
 pub mod pattern;
+pub mod relief;
 #[cfg(any(test, feature = "testing"))]
 pub mod sim;
 pub mod trace;

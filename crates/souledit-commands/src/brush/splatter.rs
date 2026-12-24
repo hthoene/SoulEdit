@@ -43,9 +43,10 @@ pub const BRUSH: Brush = Brush::new(
             center: target.at,
             radius: input.radius,
             decay: input.decay,
+            most: 1.0,
             random: target.context.random(),
         };
-        let operation = Operation::Block(Box::new(fill)).masked(Box::new(fading));
+        let operation = Operation::Block(Box::new(fill)).masked(Arc::new(fading));
         Ok((region, operation).into())
     },
 );

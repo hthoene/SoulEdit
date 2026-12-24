@@ -205,6 +205,14 @@ impl StateTableBuilder {
 }
 
 impl StateTable {
+    /// Starts a table with the same blocks and numbers but no tags, for the tags of reloaded data
+    /// packs.
+    pub fn without_tags(&self) -> StateTableBuilder {
+        let mut table = self.clone();
+        table.tags.clear();
+        StateTableBuilder { table }
+    }
+
     /// The version of the game's data these names belong to. Whatever stores a name or NBT stores
     /// this next to it.
     pub const fn data_version(&self) -> DataVersion {
@@ -598,6 +606,23 @@ mod tests {
             .map(|&b| table.block(b).name());
         assert_eq!(names.collect::<Vec<_>>(), ["minecraft:log", "mod:log"]);
         assert_eq!(table.tag("wool"), None);
+    }
+
+    #[test]
+    fn new_tags_replace_the_old_ones_and_leave_all_numbers() {
+        let old = table();
+        let mut builder = old.without_tags();
+        builder.add_tag("mod:wood", ["mod:log"]).unwrap();
+        let new = builder.finish().unwrap();
+        assert_eq!(new.tag("logs"), None);
+        assert_eq!(
+            new.tag("mod:wood"),
+            new.find("mod:log").as_ref().map(std::slice::from_ref)
+        );
+        assert!(old.tag("logs").is_some() && old.tag("mod:wood").is_none());
+        for state in old.states() {
+            assert_eq!(new.text(state).to_string(), old.text(state).to_string());
+        }
     }
 
     #[test]

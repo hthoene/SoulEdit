@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use souledit_core::common::context::Context;
+use souledit_core::common::pos::BlockBox;
 use souledit_core::mask::MaskPlan;
 use souledit_core::op::{Operation, Smooth, snowy_ground};
 use soulkit::arguments;
@@ -24,6 +26,23 @@ arguments! {
     }
 }
 
+/// Smooths the terrain in a box and shows its heights with snow: so many blocks of it below the
+/// layers, on what matches the mask.
+pub fn snow_smoothing(
+    area: BlockBox,
+    iterations: u32,
+    (blocks, mask): (Option<u32>, Option<MaskPlan>),
+    context: &Context,
+) -> Result<Operation, Message> {
+    let table = &context.states;
+    let ground = mask.unwrap_or_else(|| snowy_ground(table));
+    let shared = Arc::clone(&context.shared);
+    let smooth = Smooth::new(area, iterations, ground.into_mask(table), (table, shared));
+    let smooth = smooth.with_snow(blocks.unwrap_or(BLOCKS), table);
+    let smooth = smooth.ok_or_else(|| Message::new("common.starting"))?;
+    Ok(Operation::Column(Box::new(smooth)))
+}
+
 pub const COMMAND: Command = Command::with(
     &["/snowsmooth"],
     "souledit.region.snowsmooth",
@@ -31,18 +50,10 @@ pub const COMMAND: Command = Command::with(
         let region = call.region()?;
         let input = Input::read(given)?;
         let iterations = checked_iterations(call, input.iterations)?;
-        let context = call.context()?;
-        let table = &context.states;
-        let ground = input.mask.unwrap_or_else(|| snowy_ground(table));
-        let smooth = Smooth::new(
-            region.shape.bounds(),
-            iterations,
-            ground.into_mask(table),
-            (table, Arc::clone(&context.shared)),
-        );
-        let smooth = smooth.with_snow(input.blocks.unwrap_or(BLOCKS), table);
-        let smooth = smooth.ok_or_else(|| Message::new("common.starting"))?;
-        call.edit(region, Operation::Column(Box::new(smooth)))
+        let snow = (input.blocks, input.mask);
+        let area = region.shape.bounds();
+        let operation = snow_smoothing(area, iterations, snow, call.context()?)?;
+        call.edit(region, operation)
     },
 )
 .text("region.snowsmooth")

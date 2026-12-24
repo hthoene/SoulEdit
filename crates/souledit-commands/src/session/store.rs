@@ -43,7 +43,7 @@ pub struct Sessions {
     memory: Arc<Memory>,
     /// The names of blocks and biomes. Until they are known, clipboards are neither read nor
     /// written.
-    tables: OnceLock<Tables>,
+    tables: RwLock<Option<Tables>>,
     /// The most bytes of a clipboard on disk.
     max_clipboard: AtomicU64,
 }
@@ -216,14 +216,20 @@ impl Sessions {
             slots: RwLock::default(),
             histories: Mutex::default(),
             memory,
-            tables: OnceLock::new(),
+            tables: RwLock::default(),
             max_clipboard: AtomicU64::new(u64::MAX),
         }
     }
 
-    /// The names of blocks and biomes are known. Clipboards can be read and written from now on.
+    /// The names of blocks and biomes are known, or their tags are new. Clipboards can be read and
+    /// written from now on.
     pub fn know(&self, tables: Tables) {
-        let _ = self.tables.set(tables);
+        *self.tables.write().unwrap_or_else(PoisonError::into_inner) = Some(tables);
+    }
+
+    fn tables(&self) -> Option<Tables> {
+        let tables = self.tables.read().unwrap_or_else(PoisonError::into_inner);
+        tables.clone()
     }
 
     /// Bounds the bytes of a clipboard on disk.
@@ -351,7 +357,7 @@ impl Sessions {
     /// Reads where the parts of the clipboard lie that the file of a session names, and deletes all
     /// others.
     fn open_clipboard(&self, session: &mut Session, vault: &Arc<Vault>) -> io::Result<()> {
-        let Some(tables) = self.tables.get() else {
+        let Some(tables) = self.tables() else {
             return Ok(());
         };
         let stored = session.stored.take();
@@ -474,7 +480,7 @@ impl Sessions {
 
     /// Begins to write the clipboard of a session to disk, if it has one that is not there.
     fn storing(&self, slot: &Slot) -> Result<Option<Storing>, Missing> {
-        let Some(tables) = self.tables.get().filter(|_| slot.is_stored()) else {
+        let Some(tables) = self.tables().filter(|_| slot.is_stored()) else {
             return Ok(None);
         };
         let held = slot.with(|session| session.clipboard().cloned());
@@ -482,7 +488,7 @@ impl Sessions {
             return Ok(None);
         };
         let place = (&slot.vault, self.max_clipboard());
-        Storing::new(held.clipboard, place, tables.clone())
+        Storing::new(held.clipboard, place, tables)
     }
 
     /// Saves the session of a player who has left and forgets it, unless the player is back or the

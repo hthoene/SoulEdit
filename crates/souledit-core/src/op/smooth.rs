@@ -1,5 +1,6 @@
 //! Smoothing terrain by height, with or without layers of snow on it.
 
+use std::fmt;
 use std::sync::Arc;
 
 use super::moving::copy_block;
@@ -27,7 +28,18 @@ pub struct Smooth {
     ground: Box<dyn Mask>,
     states: Kinds,
     snow: Option<Snow>,
+    goal: Option<Goal>,
     shared: Arc<Shared>,
+}
+
+/// Tells where the ground of a column shall go: from x, z and the height that smoothing gives it,
+/// in blocks. Columns without an answer stay as they are.
+struct Goal(Box<dyn Fn(i32, i32, f32) -> Option<f32> + Send + Sync>);
+
+impl fmt::Debug for Goal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Goal")
+    }
 }
 
 /// Snow on the ground, which shows heights between two blocks.
@@ -124,6 +136,7 @@ impl Smooth {
             ground,
             shared,
             snow: None,
+            goal: None,
             states: Kinds {
                 air: air.map_or(StateId::KEEP, |air| table.block(air).default_state()),
                 open,
@@ -152,6 +165,19 @@ impl Smooth {
             snow: Some(snow),
             ..self
         })
+    }
+
+    /// Moves the ground to other heights than those that smoothing gives it. `goal` gets x, z and
+    /// that height, in blocks, and answers the new one or `None` to leave the column alone.
+    #[must_use]
+    pub fn towards(
+        self,
+        goal: impl Fn(i32, i32, f32) -> Option<f32> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            goal: Some(Goal(Box::new(goal))),
+            ..self
+        }
     }
 
     /// How far away the heights lie that decide about a column.
@@ -261,6 +287,11 @@ impl Heights {
     fn place(&self, x: i32, z: i32) -> usize {
         let [x, z] = [x.abs_diff(self.min[0]), z.abs_diff(self.min[1])].map(|n| n as usize);
         z * self.size[0] + x
+    }
+
+    /// The height in blocks.
+    fn at(&self, x: i32, z: i32) -> f32 {
+        self.values[self.place(x, z)]
     }
 
     fn set(&mut self, x: i32, z: i32, height: f32) {
@@ -478,6 +509,14 @@ impl ColumnOperation for Smooth {
         for z in part.min().z..=part.max().z {
             for x in part.min().x..=part.max().x {
                 let top = BlockPos::new(x, surface[BlockIndex::at(x, 0, z).get()], z);
+                if let Some(Goal(goal)) = &self.goal {
+                    let Some(height) = goal(x, z, heights.at(x, z)) else {
+                        continue;
+                    };
+                    #[allow(clippy::cast_precision_loss, reason = "heights are below 2^20")]
+                    let (low, high) = (self.area.min().y as f32, self.area.max().y as f32);
+                    heights.set(x, z, height.clamp(low, high));
+                }
                 if land.is_ground(top)
                     && let Some((base, target, layer)) = self.goal(top, &heights, &land)
                 {

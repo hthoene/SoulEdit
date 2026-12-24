@@ -15,12 +15,14 @@ souledit-core = { path = "crates/souledit-core" }
 souledit-commands = { path = "crates/souledit-commands" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", tag = "v0.1.10", default-features = false }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", tag = "v0.1.10" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", tag = "v0.1.12", default-features = false }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", tag = "v0.1.12" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 # Schematic files are compressed with gzip. Pure Rust too.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+# Reads the images of brushes. Pure Rust, and what it needs is mostly here already.
+png = "0.18.1"
 # Finds damaged history. Uses the processor's instructions where there are some.
 crc32fast = "1.5.6"
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
@@ -66,6 +68,16 @@ codegen-units = 1
 # The server catches a panic in a callback; aborting would take it down.
 panic = "unwind"
 strip = "debuginfo"
+
+# The packages of scripts/check.sh, never for a release: a fat LTO takes several times as long, and
+# some functions run slower without it.
+[profile.checks]
+inherits = "release"
+lto = "thin"
+
+# The packages wait for it at the end.
+[profile.checks.package.souledit]
+codegen-units = 16
 
 # For trying a package out: after an edit it is ready in a fraction of the time.
 [profile.trial]

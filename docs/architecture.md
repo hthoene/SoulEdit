@@ -483,7 +483,7 @@ The history must be on disk before the world changes, yet the old content must b
 ### 4.1 Block states
 
 - `StateId` is a `u16`, the server's number for this run. The largest value means "keep". The adapter checks at the start that all states fit.
-- `StateTable` is filled once in the background after `enable`: blocks and their first state number from `block_type`, properties from the state's text, collision and full cube from `state_shape`, map colour from `block_state_info`. Tags come from `tag_entries` and are read again on `RESOURCES_RELOADED`. The table is immutable and shared; a reload builds a new one, and running edits keep theirs. Until it is ready (target 100 ms **[A]**), commands answer "SoulEdit is starting".
+- `StateTable` is filled once in the background after `enable`: blocks and their first state number from `block_type`, properties from the state's text, collision and full cube from `state_shape`, map colour from `block_state_info`. Tags come from `tag_entries` and are read again on `RESOURCES_RELOADED`, for blocks and biomes: the server keeps its registries and with them all numbers until it stops, so numbers in clipboards, bindings and history stay right. The table is immutable and shared; a reload builds a new one from the old blocks and the new tags, and running edits keep theirs. `Running` holds the current one behind a lock that is taken once per command or click, never by an edit. Until it is ready (target 100 ms **[A]**), commands answer "SoulEdit is starting".
 - Text is used in files and messages, numbers never leave the process.
 
 ### 4.2 Rotation and mirroring
@@ -675,7 +675,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | `.litematic` and more formats | format list | One file each | none |
 | `//setblocklight` and others | `WorldAccess` | A function of Soulshale that keeps light values | none |
 | `//caves` | Placement | One operation | none |
-| `/brush command`, `scmd` | `Outcome` | One more case "run a command as this player" | none |
 | Preview of a brush (`/visualize`) | `outline`, stages 1 to 4 | Compute without recording and writing, show it to one player | computing knows nothing of writing |
 | `//timeout`, time zone | configuration | One setting each | none |
 | `//registry`, `//nbtinfo`, `//tips` | command list | One file or alias each, switched on in the configuration | none |
@@ -716,6 +715,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S16** | `NOT_LOADED` instead of `NOT_FOUND` for a chunk that is not loaded | edits in chunks that have to be loaded | fixed on Soulshale's `dev`, not in beta.37 | on beta.37 such an edit stops with "the world was unloaded" |
 | **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | **new** | such chunks are loaded twice |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
+| **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |

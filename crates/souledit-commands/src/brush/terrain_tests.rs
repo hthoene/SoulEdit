@@ -12,16 +12,16 @@ use souledit_core::world::{Entity, OldWorld};
 use crate::testing::Server;
 use crate::testing::world::{at, block, carry_out, empty, put};
 
-const STICK: &str = "minecraft:stick";
+pub const STICK: &str = "minecraft:stick";
 
-fn server(name: &str) -> Server {
+pub fn server(name: &str) -> Server {
     let mut server = Server::new(name);
     server.held = Some(STICK);
     server
 }
 
 /// Dirt below y = 64 around 0, 0.
-fn plain() -> SimWorld {
+pub fn plain() -> SimWorld {
     let mut world = empty();
     let dirt = states().parse("dirt").unwrap();
     for x in -12..=12 {
@@ -35,7 +35,7 @@ fn plain() -> SimWorld {
 }
 
 /// Clicks on a block and answers what is told then or once the edit has ended.
-fn click(server: &mut Server, world: &mut SimWorld, target: [i32; 3]) -> Vec<String> {
+pub fn click(server: &mut Server, world: &mut SimWorld, target: [i32; 3]) -> Vec<String> {
     server.sight = Some(Sight {
         at: block(target),
         before: block(target).offset([0, 1, 0]),
@@ -51,14 +51,14 @@ fn click(server: &mut Server, world: &mut SimWorld, target: [i32; 3]) -> Vec<Str
 }
 
 /// Binds a brush and clicks once.
-fn brush(server: &mut Server, world: &mut SimWorld, line: &str, target: [i32; 3]) {
+pub fn brush(server: &mut Server, world: &mut SimWorld, line: &str, target: [i32; 3]) {
     let bound = server.type_line(line);
     assert!(bound[0].contains("is now the brush"), "{line}: {bound:?}");
     click(server, world, target);
 }
 
 /// How many blocks near the origin have the state.
-fn count(world: &SimWorld, state: &str) -> usize {
+pub fn count(world: &SimWorld, state: &str) -> usize {
     let state = states().parse(state).unwrap();
     let area = BlockBox::new(BlockPos::new(-16, 32, -16), BlockPos::new(15, 95, 15));
     let sections = area
