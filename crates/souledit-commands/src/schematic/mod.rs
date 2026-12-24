@@ -16,6 +16,7 @@ use soulkit::area;
 use soulkit::command::caller::Caller;
 use soulkit::command::suggest::Offers;
 use soulkit::command::{Fault, Kind};
+use soulkit::config::{Rule, Text, Value};
 use soulkit::message::{Message, Tone};
 
 use crate::edit::grouped;
@@ -114,6 +115,22 @@ impl Kind<SoulEdit> for FormatName {
 
     fn explain(&self) -> Message {
         Message::new("schematic.kind.format").arg(name::formats().collect::<Vec<_>>().join(", "))
+    }
+}
+
+/// As the format of new files.
+impl Rule for FormatName {
+    type Value = String;
+
+    fn read(&self, value: &Value<'_>) -> Result<String, Message> {
+        let named = value.as_str().and_then(Format::named);
+        let written = named.filter(|format| format.is_written());
+        let name = written.map(|format| format.name().to_owned());
+        name.ok_or_else(|| Message::new("common.not-in-list").arg(writable()))
+    }
+
+    fn write(&self, text: &String) -> String {
+        Text.write(text)
     }
 }
 

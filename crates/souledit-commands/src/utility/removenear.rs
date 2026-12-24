@@ -2,16 +2,17 @@
 
 use souledit_core::mask::MaskPlan;
 use soulkit::arguments;
-use soulkit::command::{Or, Required};
+use soulkit::command::{Preset, Required};
 
 use super::nearby::{LENGTH, Place};
 use crate::blocks::BlockMask;
 use crate::{Command, SoulEdit};
+use crate::sizes::within_radius;
 
 arguments! {
     struct Input for SoulEdit {
         mask: MaskPlan = Required(BlockMask),
-        radius: u32 = Or(LENGTH, "50"),
+        radius: u32 = Preset(within_radius(LENGTH), "50", "removenear-radius", "The radius of /removenear."),
     }
 }
 

@@ -1109,7 +1109,11 @@ Lists the named patterns or masks with arguments and an example.
 
 `version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
 
-**`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is. With `log.commands = true` the server's log names every command with its sender.
+**`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is.
+
+**Defaults of arguments** that depend on the server's taste are settings of `[defaults]`: radii, sizes, densities, the kind of tree, the format of new schematics. The usages in this document show the values of the originals, with which SoulEdit is delivered; the help in the game shows those in force. They change with `/souledit reload`, also for tools that are already bound. A default above the player's limit (2.9) is cut to it. Flags, counts such as the 1 of `//stack`, directions and masks have no setting.
+
+With `log.commands = true` the server's log names every command with its sender.
 
 ## 19. What the engine has to provide
 
@@ -1178,6 +1182,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Undo and redo leave out areas the player may not edit now** (17), as every edit does (2.6). The originals do not document what undo does there. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
 | **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
+| **A default above the player's limit is cut to it** (18), such as the 50 of `/removenear` with `max-radius = 30`. WorldEdit refuses the command. | Defaults are settings here and limits differ by group; nobody has typed the number that would be refused. |
 | **`/butcher` without a radius reaches as far as `max-radius` for players with that limit** (13), and so does -1 there and in `/remove`. Without the limit, as for operators, it is all loaded chunks, as in the originals. | The limit would mean nothing if leaving out the radius lifted it. |
 | **`/butcher` and `/remove` leave out what the player may not damage** (13), and NPCs of plugins. | Loss of data: animals in protected areas, shopkeepers and the like. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |

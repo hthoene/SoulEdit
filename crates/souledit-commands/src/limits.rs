@@ -189,6 +189,13 @@ impl LimitGroups {
         limits
     }
 
+    /// The strictest value that a limit has in any group.
+    pub fn least(&self, limit: Limit) -> u64 {
+        let groups = self.groups.iter().map(|(_, group)| group);
+        let all = groups.chain([&self.default]);
+        all.map(|limits| limits.get(limit)).min().unwrap_or(0)
+    }
+
     /// The names of the groups [`of`](Self::of) goes by.
     pub fn names(&self, may: impl Fn(&str) -> bool) -> Vec<&str> {
         let own = self.groups.iter().filter(|(node, _)| may(node));

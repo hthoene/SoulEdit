@@ -1,7 +1,7 @@
 //! `//forest`: lets trees grow in the region.
 
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::Preset;
 use soulkit::command::kind::Decimal;
 
 use crate::trees::{OneTree, Tree};
@@ -9,8 +9,8 @@ use crate::{Command, SoulEdit};
 
 arguments! {
     struct Input for SoulEdit {
-        tree: Tree = Or(OneTree, "oak"),
-        density: f64 = Or(Decimal(0.0, 100.0), "5"),
+        tree: Tree = Preset(OneTree, "oak", "forest-tree", "The kind of tree of //forest."),
+        density: f64 = Preset(Decimal(0.0, 100.0), "5", "forest-density", "In how many percent of the columns //forest plants a tree."),
     }
 }
 

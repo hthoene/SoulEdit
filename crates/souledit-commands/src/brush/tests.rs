@@ -241,3 +241,27 @@ fn not_every_item_can_be_a_brush() {
     server.configure("brush.allow-blocks = false");
     assert!(bind(&server).contains("no block"));
 }
+
+#[test]
+fn the_size_of_a_brush_comes_from_the_settings_also_when_it_is_bound() {
+    let server = server("brush-defaults");
+    server.type_line("/brush sphere dirt");
+    server.configure("defaults.brush-sphere-radius = 1");
+    let mut server = server.again();
+    server.click(STICK);
+    assert_eq!(changed(&server, "dirt"), 19);
+
+    server.denied.push(UNRESTRICTED);
+    let usage =
+        |server: &Server, name: &str| server.type_line(&format!("//help brush {name}"))[0].clone();
+    assert!(usage(&server, "sphere").contains("[radius=1]"));
+    server.configure("defaults = { brush-sphere-radius = 9, brush-cylinder-height = -9 }");
+    let server = server.again();
+    assert!(usage(&server, "sphere").contains("[radius=6]"));
+    assert!(usage(&server, "cylinder").contains("[height=-6]"));
+    // A brush may always have the size it was delivered with.
+    server.configure("limits.default.max-brush-radius = 3");
+    let server = server.again();
+    assert!(usage(&server, "set").contains("[radius=5]"));
+    assert!(usage(&server, "smooth").contains("[radius=2] [iterations=4]"));
+}
