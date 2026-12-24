@@ -7,6 +7,7 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::Captured;
 use souledit_core::common::marks::Marks;
 use souledit_core::common::pos::BlockPos;
+use souledit_core::common::shape::Outline;
 use souledit_core::common::state::Direction;
 use souledit_core::relief::Relief;
 
@@ -204,11 +205,22 @@ pub struct Points {
     pub world: String,
     /// The blocks.
     pub at: Vec<BlockPos>,
+    /// The outlines that were clicked, for a brush that joins them.
+    pub outlines: Vec<Arc<Outline>>,
 }
 
 impl Points {
     /// Those in a world; none if they lie in another one.
     pub fn of(&self, world: &str) -> &[BlockPos] {
         if self.world == world { &self.at } else { &[] }
+    }
+
+    /// The outlines in a world, likewise.
+    pub fn outlines_of(&self, world: &str) -> &[Arc<Outline>] {
+        if self.world == world {
+            &self.outlines
+        } else {
+            &[]
+        }
     }
 }

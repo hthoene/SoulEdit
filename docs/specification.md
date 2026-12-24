@@ -906,7 +906,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `blendball` | `[radius=5] [difference=1] [-a] [-m <mask>]` | Each block becomes the most frequent among its 26 neighbours, if that leads by `difference`; `-a` only compares air with non-air. | common |
 | `recursive` | `<pattern> [radius=5]` | Replaces blocks connected to the target within the radius: those of its kind, or those the brush's mask names. | rare |
 | `line` | `<pattern> [radius=0] [-h] [-s] [-f]` | First click sets the start, second draws `//line`. `-s` goes on from there, `-f` keeps the height of the start. | common |
-| `spline` | `<pattern> [radius=0] [-h]` | Each click adds a point; clicking the last again draws the curve of `//curve`. A click while sneaking forgets the points, here and with `line`. | common |
+| `spline` | `<pattern> [radius=0] [-h] [-o]` | Each click adds a point; clicking the last again draws the curve of `//curve`. A click while sneaking forgets the points, here and with `line`. `-o` joins outlines instead of points, see below. | common |
 | `surfacespline` (`sspl`) | `<pattern> [radius=0] [tension=0] [bias=0] [continuity=0] [quality=10]` | As `spline`, each point of the curve moved to the ground below or above it. The three numbers shape the curve, `quality` says how finely it is drawn. | rare |
 | `catenary` | `<pattern> [slack=1.2] [radius=0] [-h] [-s]` | Hanging rope between two clicks, `slack` times as long as the distance. At least 1. | rare |
 | `sweep` | `[copies=-1]` | Points as `spline`; pastes the clipboard along the curve, turned to its direction in quarter turns; -1 without gaps, otherwise evenly spaced copies. | rare |
@@ -923,6 +923,12 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 **Images** are PNG files in `plugins/souledit/heightmaps/`; the settings `brush.image-folder` and `brush.max-image-size` (4096 pixels a side) change that. `#clipboard` takes the heights of what the player has copied. Images and schematics are read when the brush is bound, away from the tick; a click before that is refused with a message.
 
 **Commands of a brush** run with the player's own rights, so everything the player may not type fails here too. One click runs at most `brush.max-commands` (100). Commands of SoulEdit are edits of their own, each with its history entry; what other commands do has no undo. In the WASM build other commands need the capability `commands.run`, which only an operator grants: `/wasm grant souledit commands.run`. Without it a click says so. There a command of SoulEdit inside one of the server, such as `execute run /set stone`, does nothing.
+
+**`/brush spline -o`** takes whole outlines: each click takes the blocks of the same kind connected to the clicked one, also over edges and corners, and a click on any block of the last outline joins all of them in the order they were clicked with a smooth hull, whose middle follows the curve of `//curve`.
+
+- An outline is a simple line or a loop, one block thick, or a single block. One that branches is an error that names the place, as is one that reaches farther than `brush.outline-reach` (128) blocks from the click or has more than 16,384 blocks. It does not count then, and the others stay.
+- Loops give a tube without gaps, open where it begins and ends. Lines alone give a sheet, a line between loops a flat piece of the tube, a single block a tip. In which direction the outlines run and where they begin does not matter: each is turned so that the hull is not twisted.
+- `radius` makes the wall thicker, `-h` leaves only the outer layer of a thick one. At most as many outlines as points; the size counts before anything is computed.
 
 Sneaking and clicking resets a brush that remembers something: the points of `line`, `spline`, `surfacespline`, `catenary` and `sweep`, the object of `copypaste`.
 
@@ -1323,6 +1329,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Files of Litematica are loaded** (9). Neither original does. | Builders on a server get many builds only in this format; it adds a format and changes nothing else. |
+| **`/brush spline` joins outlines only with `-o`** (11.4). FAWE's documentation describes the brush that way without a flag. | Builders use the curve through points far more often; both are there. |
 | **Images of brushes are PNG files on the server** (11.4), no web addresses. | Players could make the server fetch any address. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 | **`snapshots.folder` is `backups` by default** (24), not empty. | Soulshale puts its own backups there, so `/restore` works without setting anything. |
@@ -1363,6 +1370,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `//deform`: results that are no numbers leave the block as it is.
 - The pattern `=`: that its result is a number is documented, but not which one. We take the old block number, as `query` and `//generate` do.
 - `/brush scattercommand`: the points lie within the first radius and at least the command radius apart; FAWE's text calls the first one the distance between them, which leaves no room for a second point.
+- `/brush spline -o`: that the shapes are simple lines or loops is documented, but not what counts as connected. We take blocks of the same kind, so that an outline may lie on the ground. The tube has no lids.
 - `/brush rock`, `shatter` and the hills of `height`: only what they are for is documented, their exact form is our own.
 - `//frb`: the edits of others on top of those taken back, and what a history can no longer tell, are not documented; ours never touches what somebody has changed since. A click with `/tool inspect` lists ten edits, the originals leave the number open.
 - Transforms: the documentation names them and their arguments, but not the center of `#rotate` and `#scale`, what wins where two blocks meet, what becomes of the data of a block that is there several times, or which masks look where. Section 25 has our choices.
@@ -1406,10 +1414,6 @@ Lays an image from the folder of the brush images flat on the ground, one block 
 **W12 Preview of a brush: `/visualize [0-2]`** (`/vis`) · `souledit.brush.visualize` · rare · player · no undo
 
 0 off, 1 shows a block at the target, 2 shows in glass which blocks the next click would change. Only this player sees it. Without argument: the next one, as does `/scroll visual`. FAWE documents it, though as not working at present.
-
-**W13 Joining shapes with `/brush spline`**
-
-FAWE's documentation describes `spline` differently from ours: each click takes the connected blocks around it as an outline, a second click on the last one joins all outlines with a smooth hull. The outlines have to be simple lines or loops. That becomes `/brush spline` with `-o`; without it points stay points as today, because builders use that far more often **[A]**.
 
 **W14 `#fullcopy[schematic|folder|#copy][rotate=false][flip=false]`**
 

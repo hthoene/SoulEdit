@@ -32,6 +32,7 @@ use loading::{Goal, Wanted};
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::shape::Outline;
 use souledit_core::common::state::{Axis, Direction, Fact, StateSet, Turn};
 use souledit_core::engine::Urgency;
 use souledit_core::mask::{Mask, MaskPlan};
@@ -177,6 +178,8 @@ struct Target<'a> {
     clipboards: Option<Clipboards>,
     /// Where was clicked before, for a brush that remembers it.
     points: &'a [BlockPos],
+    /// The outlines that were clicked before, likewise.
+    outlines: &'a [Arc<Outline>],
     /// What it has read.
     loaded: Option<&'a Loaded>,
     /// The side that was hit.
@@ -456,9 +459,14 @@ pub fn stroke(
     let place = (sight, world.clone());
     call.clicks(sight.at);
     let stroked = paint(call, (brush, stroke), (binding, Some(grip)), place, context)?;
-    if brush.uses_points {
-        let at = stroked.points;
-        points::remember(call, grip, Points { world, at });
+    // What a click only looks for is remembered once it is found.
+    if brush.uses_points && stroked.reads.is_none() {
+        let points = Points {
+            world,
+            at: stroked.points,
+            outlines: Vec::new(),
+        };
+        points::remember(call, grip, points);
     }
     if !stroked.commands.is_empty() {
         return Ok(Outcome::Commands(stroked.commands));
@@ -597,12 +605,14 @@ fn paint(
         bound.or_else(|| call.session.with(|session| session.clipboards().cloned()))
     });
     let points = binding.points.of(&world);
+    let outlines = binding.points.outlines_of(&world);
     let target = Target {
         at,
         world,
         context,
         clipboards: clipboards.flatten(),
         points,
+        outlines,
         loaded: binding.loaded.as_ref(),
         side: side_of(sight),
         grip,
