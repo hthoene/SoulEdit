@@ -1,5 +1,6 @@
 //! Edits of commands, carried out in a simulated world.
 
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
@@ -7,9 +8,9 @@ use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::section::SectionContent;
 use souledit_core::common::shape::Selection;
 use souledit_core::common::state::StateTable;
-use souledit_core::engine::{End, Summary};
+use souledit_core::engine::{End, Executor, Piece, Summary, Urgency};
 use souledit_core::op::{EntityOperation, Operation, SearchStep, Within};
-use souledit_core::sim::{SimClock, SimWorld, states};
+use souledit_core::sim::{SimClock, SimExecutor, SimWorld, states};
 use souledit_core::world::{Entity, OldWorld, WorldAccess};
 
 use super::{Server, english};
@@ -21,6 +22,25 @@ static STATES: LazyLock<StateTable> = LazyLock::new(states);
 
 /// The world the player is in.
 pub const WORLD: &str = "minecraft:overworld";
+
+/// A world that is not loaded.
+pub const GONE: &str = "test:gone";
+
+/// The workers of an engine, which a test shares with it.
+pub struct Workers(pub Rc<SimExecutor>);
+
+impl Executor for Workers {
+    const PIECE: Piece = SimExecutor::<false>::PIECE;
+    fn workers(&self) -> usize {
+        self.0.workers()
+    }
+    fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static) {
+        self.0.run(urgency, job);
+    }
+    fn now_ns(&self) -> u64 {
+        self.0.now_ns()
+    }
+}
 
 /// A block by its coordinates.
 pub fn block(at: [i32; 3]) -> BlockPos {

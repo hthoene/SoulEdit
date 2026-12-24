@@ -20,7 +20,7 @@ use soulkit_server::target::by_target;
 
 use super::board::Board;
 use super::world::{Message, Over, WorldEdits};
-use super::{Listener, Order, Start, Work, WorldActivity};
+use super::{Handle, Listener, Order, Start, Work, WorldActivity};
 
 /// The longest that a stop waits for running jobs.
 const STOP_WAIT: Duration = Duration::from_secs(2);
@@ -51,7 +51,7 @@ struct Shared {
     settings: Settings,
     /// The states that have a block entity.
     with_data: StateSet,
-    sessions: Mutex<Sessions<Order>>,
+    sessions: Mutex<Sessions<Queued>>,
     /// Sessions whose edit is being prepared. Cancelling takes them out.
     preparing: Mutex<HashSet<SessionId>>,
     /// Only worlds that had an edit since they were loaded.
@@ -62,6 +62,9 @@ struct Shared {
     orders: AtomicUsize,
     stopping: AtomicBool,
 }
+
+/// An order, and the handle if somebody may cancel it alone.
+type Queued = (Order, Option<Handle>);
 
 impl Edits {
     /// Without orders it costs nothing. `folder` is for blocks that do not fit into memory; it
@@ -89,14 +92,31 @@ impl Edits {
 
     /// Takes an order from any thread. It starts after the earlier ones of its session.
     pub fn submit(&self, order: Order) {
+        self.enter(order, None);
+    }
+
+    /// The same for an order that can be cancelled alone with this handle. If that has happened
+    /// already, its listener hears so at once.
+    pub fn submit_as(&self, order: Order, handle: &Handle) {
+        self.enter(order, Some(handle.clone()));
+    }
+
+    fn enter(&self, mut order: Order, handle: Option<Handle>) {
         if self.0.stopping.load(Relaxed) {
-            let mut listener = order.listener;
-            return listener.finished(&nothing(End::Stopped));
+            return order.listener.finished(&nothing(End::Stopped));
         }
-        self.0.orders.fetch_add(1, Relaxed);
-        let start = lock(&self.0.sessions).enter(order.session, order);
-        if let Some(order) = start {
-            self.begin(order);
+        let start = {
+            let mut sessions = lock(&self.0.sessions);
+            // Asked with the lock held: whoever cancels it later finds it among those that wait.
+            if handle.as_ref().is_some_and(Handle::is_cancelled) {
+                drop(sessions);
+                return order.listener.finished(&nothing(End::Cancelled));
+            }
+            self.0.orders.fetch_add(1, Relaxed);
+            sessions.enter(order.session, (order, handle))
+        };
+        if let Some(queued) = start {
+            self.begin(queued);
         }
     }
 
@@ -174,6 +194,23 @@ impl Edits {
         Some(dropped)
     }
 
+    /// Cancels one order of a session, whether it runs, waits or has not even been handed in; all
+    /// others go on. What it has written stays, and its history with it, as with
+    /// [`cancel`](Self::cancel). Its listener hears of the end. Nothing happens if it is over.
+    pub fn cancel_one(&self, session: SessionId, handle: &Handle) {
+        // Wherever the order is on its way to the engine, it is asked for this there.
+        handle.cancel();
+        let is_it = |(_, other): &Queued| other.as_ref().is_some_and(|other| other.is(handle));
+        let waiting = lock(&self.0.sessions).take_waiting(session, is_it);
+        if let Some((mut order, _)) = waiting {
+            self.0.orders.fetch_sub(1, Relaxed);
+            return order.listener.finished(&nothing(End::Cancelled));
+        }
+        for world in self.worlds() {
+            self.tell(&world, Message::CancelOne(handle.clone()));
+        }
+    }
+
     /// Ends the edits of a world that is about to be unloaded.
     pub fn leave_world(&self, world: WorldHandle) {
         let Some(world) = lock(&self.0.worlds).remove(&key(world)) else {
@@ -224,36 +261,39 @@ impl Edits {
         let dropped: Vec<_> = lock(&self.0.sessions).drop_waiting(session).collect();
         let count = dropped.len();
         self.0.orders.fetch_sub(count, Relaxed);
-        for mut order in dropped {
+        for (mut order, _) in dropped {
             order.listener.finished(&nothing(end.clone()));
         }
         count
     }
 
-    fn begin(&self, order: Order) {
+    fn begin(&self, (order, handle): Queued) {
         let Order {
             session,
             work,
             mut listener,
         } = order;
         let prepare = match work {
-            Work::Ready(start) => return self.start(session, start, listener),
+            Work::Ready(start) => return self.start(session, start, listener, handle),
             Work::Prepare(prepare) => prepare,
         };
         lock(&self.0.preparing).insert(session);
         let this = self.clone();
         self.0.background.run(true, move || {
             // An undo that is prepared counts as begun, so nothing is prepared in vain.
-            let is_wanted = lock(&this.0.preparing).contains(&session);
+            let is_cancelled = || handle.as_ref().is_some_and(Handle::is_cancelled);
+            let is_wanted = lock(&this.0.preparing).contains(&session) && !is_cancelled();
             let prepared = if is_wanted && !this.0.stopping.load(Relaxed) {
                 prepare()
             } else {
                 Ok(None)
             };
-            let is_wanted = lock(&this.0.preparing).remove(&session);
+            let is_wanted = lock(&this.0.preparing).remove(&session) && !is_cancelled();
             let end = match prepared {
                 _ if this.0.stopping.load(Relaxed) => End::Stopped,
-                Ok(Some(start)) if is_wanted => return this.start(session, start, listener),
+                Ok(Some(start)) if is_wanted => {
+                    return this.start(session, start, listener, handle);
+                }
                 Ok(None) if is_wanted => End::Done,
                 Ok(_) => End::Cancelled,
                 Err(error) => End::Failed(Failure::Record(error)),
@@ -263,7 +303,13 @@ impl Edits {
         });
     }
 
-    fn start(&self, session: SessionId, start: Start, listener: Box<dyn Listener>) {
+    fn start(
+        &self,
+        session: SessionId,
+        start: Start,
+        listener: Box<dyn Listener>,
+        handle: Option<Handle>,
+    ) {
         let world = start.world;
         let world = Arc::clone(lock(&self.0.worlds).entry(key(world)).or_insert_with(|| {
             WorldEdits::new(
@@ -274,7 +320,7 @@ impl Edits {
                 Arc::clone(&self.0.board),
             )
         }));
-        self.tell(&world, Message::Start(session, start, listener));
+        self.tell(&world, Message::Start(session, start, listener, handle));
     }
 
     fn tell(&self, world: &Arc<WorldEdits>, message: Message) {
@@ -323,8 +369,8 @@ impl Edits {
     fn start_next(&self, session: SessionId) {
         self.0.orders.fetch_sub(1, Relaxed);
         let next = lock(&self.0.sessions).next(session);
-        if let Some(order) = next {
-            self.begin(order);
+        if let Some(queued) = next {
+            self.begin(queued);
         }
     }
 
@@ -355,4 +401,63 @@ const fn key(world: WorldHandle) -> (u32, u32) {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes down which order has ended, and how.
+    #[derive(Debug)]
+    struct Note(u32, Arc<Mutex<Vec<(u32, End)>>>);
+
+    impl Listener for Note {
+        fn progress(&mut self, _: &Progress, _: usize) {}
+
+        fn finished(&mut self, summary: &Summary) {
+            lock(&self.1).push((self.0, summary.end.clone()));
+        }
+    }
+
+    /// Without a server no job runs, so the first order of a session never gets beyond its
+    /// preparation, and the others wait.
+    #[test]
+    fn one_waiting_order_is_cancelled_and_the_others_stay() {
+        let config = Config {
+            workers: 1,
+            memory_bytes: 1 << 20,
+            settings: Settings::default(),
+        };
+        let folder = std::env::temp_dir().join("souledit-world-cancel-one");
+        let edits = Edits::new(config, StateSet::new(), folder);
+        let ends = Arc::default();
+        let order = |number| Order {
+            session: SessionId(7),
+            work: Work::Prepare(Box::new(|| Ok(None))),
+            listener: Box::new(Note(number, Arc::clone(&ends))),
+        };
+        let handles = [(); 4].map(|()| Handle::new());
+        edits.submit(order(0));
+        for (number, handle) in (1..).zip(&handles[..3]) {
+            edits.submit_as(order(number), handle);
+        }
+        let session = SessionId(7);
+        // Another session has no such order.
+        edits.cancel_one(SessionId(8), &Handle::new());
+        edits.cancel_one(session, &handles[1]);
+        edits.cancel_one(session, &handles[1]);
+        assert_eq!(*lock(&ends), [(2, End::Cancelled)]);
+        assert_eq!((edits.waiting(session), edits.count()), (2, 3));
+
+        // Before it is handed in.
+        edits.cancel_one(session, &handles[3]);
+        edits.submit_as(order(4), &handles[3]);
+        assert_eq!(lock(&ends)[1..], [(4, End::Cancelled)]);
+        assert_eq!((edits.waiting(session), edits.count()), (2, 3));
+
+        // All of the session, as before.
+        assert_eq!(edits.cancel(session), Some(2));
+        let dropped = [(1, End::Cancelled), (3, End::Cancelled)];
+        assert_eq!(lock(&ends)[2..], dropped);
+    }
 }

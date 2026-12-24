@@ -333,6 +333,13 @@ impl Sessions {
         slot.filter(|slot| slot.is_ready())
     }
 
+    /// The session of a player who is in the game, if it can be used.
+    pub fn present(&self, player: u128) -> Option<Arc<Slot>> {
+        let slot = self.ready(Sender::Player(player))?;
+        let is_online = slot.state().online;
+        is_online.then_some(slot)
+    }
+
     /// A player comes, or the console starts: [`load`](Self::load) has to follow.
     pub fn join(&self, sender: Sender) -> Arc<Slot> {
         let slot = self.get(sender);

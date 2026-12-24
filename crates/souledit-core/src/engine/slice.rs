@@ -65,17 +65,22 @@ impl<E: Executor> Engine<E> {
 
     /// Ends the edits of a session.
     pub fn cancel(&mut self, session: SessionId) {
-        self.end(&End::Cancelled, |of| of == session);
+        self.end(&End::Cancelled, |_, of| of == session);
+    }
+
+    /// Ends one edit and no other of its session. Nothing happens if it is over.
+    pub fn cancel_one(&mut self, edit: EditId) {
+        self.end(&End::Cancelled, |id, _| id == edit);
     }
 
     /// Ends all edits, because the server stops or the world is gone. The jobs still have to come
     /// back: call [`settle`](Self::settle) until nothing is left.
     pub fn end_all(&mut self, end: &End) {
-        self.end(end, |_| true);
+        self.end(end, |_, _| true);
     }
 
-    fn end(&mut self, end: &End, of: impl Fn(SessionId) -> bool) {
-        for (id, edit) in self.new.extract_if(.., |(_, edit)| of(edit.session)) {
+    fn end(&mut self, end: &End, of: impl Fn(EditId, SessionId) -> bool) {
+        for (id, edit) in self.new.extract_if(.., |(id, edit)| of(*id, edit.session)) {
             self.finished.push(Finished {
                 id,
                 session: edit.session,
@@ -90,7 +95,7 @@ impl<E: Executor> Engine<E> {
             });
         }
         for edit in &mut self.running {
-            if of(edit.session) {
+            if of(edit.id, edit.session) {
                 edit.end_early(&mut self.tools, end.clone());
             }
         }
