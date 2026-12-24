@@ -1,17 +1,11 @@
 //! The names in a file and what they are on this server.
 
+use super::FormatError;
 use super::filling::NOTHING;
-use super::{FormatError, Outdated};
 use crate::common::biome::{BiomeId, BiomeTable};
-use crate::common::state::{Block, DataVersion, StateId, StateTable};
+use crate::common::state::{StateId, StateTable};
+use crate::upgrade::Origin;
 
-/// Names that stood for something else before a version: its number and the name.
-const CHANGED: [(DataVersion, &str); 2] = [
-    // Since then the smooth one has a name of its own.
-    (DataVersion(1952), "minecraft:stone_slab"),
-    // A wire without connections was a cross, now it is a dot.
-    (DataVersion(2566), "minecraft:redstone_wire"),
-];
 /// As many names as are kept to be told.
 const MOST_TOLD: usize = 10;
 /// Longer names are cut.
@@ -30,8 +24,6 @@ enum Entry<T> {
     Known(T),
     /// A name this server does not know. Told once a block has it.
     Unknown(Box<str>),
-    /// A name that may mean something else by now. Told as well.
-    Outdated(Box<str>),
     Told,
 }
 
@@ -42,48 +34,14 @@ pub struct Strange {
     pub unknown: Vec<String>,
     /// How many there are.
     pub unknown_count: u32,
-    /// Names of an older version, at most ten.
-    pub outdated: Vec<String>,
     /// Whether a block has a number without a name.
     pub is_damaged: bool,
 }
 
-/// Which names a version of the game knows.
-#[derive(Clone, Copy, Debug)]
-pub struct Age {
-    /// The version of the file.
-    pub file: DataVersion,
-    /// The version of the server.
-    pub server: DataVersion,
-}
-
-impl Age {
-    /// Whether the file is older than the server.
-    pub fn is_older(self) -> bool {
-        self.file < self.server
-    }
-
-    /// What a name is that the server does not know.
-    fn unknown<T>(self, name: &str) -> Entry<T> {
-        let told = name.chars().take(LONGEST_TOLD).collect();
-        let is_of_game = !name.contains(':') || name.starts_with("minecraft:");
-        if self.is_older() && is_of_game {
-            Entry::Outdated(told)
-        } else {
-            Entry::Unknown(told)
-        }
-    }
-
-    fn state(self, text: &str, states: &StateTable) -> Entry<StateId> {
-        let Ok(state) = states.parse(text) else {
-            return self.unknown(text);
-        };
-        let name = states.block_of(state).map(Block::name);
-        let is_other = |&(since, changed): &(_, _)| self.file < since && name == Some(changed);
-        if self.is_older() && CHANGED.iter().any(is_other) {
-            return self.unknown(text);
-        }
-        Entry::Known(state)
+impl<T> Entry<T> {
+    fn new(known: Option<T>, name: &str) -> Self {
+        let told = || name.chars().take(LONGEST_TOLD).collect();
+        known.map_or_else(|| Self::Unknown(told()), Self::Known)
     }
 }
 
@@ -125,7 +83,6 @@ impl<T: Copy> Palette<T> {
                 strange.unknown_count += 1;
                 tell(&mut strange.unknown, &name);
             }
-            Entry::Outdated(name) => tell(&mut strange.outdated, &name),
             Entry::Missing => strange.is_damaged = true,
             Entry::Known(_) | Entry::Told => {}
         }
@@ -139,10 +96,10 @@ impl Palette<StateId> {
         &mut self,
         number: i64,
         text: &str,
-        age: Age,
+        origin: &Origin,
         states: &StateTable,
     ) -> Result<(), FormatError> {
-        self.put(number, age.state(text, states))
+        self.put(number, Entry::new(origin.state(text, states), text))
     }
 }
 
@@ -152,23 +109,10 @@ impl Palette<BiomeId> {
         &mut self,
         number: i64,
         text: &str,
-        age: Age,
+        origin: &Origin,
         biomes: &BiomeTable,
     ) -> Result<(), FormatError> {
-        let known = biomes.find(text).map(Entry::Known);
-        self.put(number, known.unwrap_or_else(|| age.unknown(text)))
-    }
-}
-
-impl Strange {
-    /// What has to be upgraded, if there is anything.
-    pub fn outdated(&self, version: DataVersion, block_entities: u64) -> Option<Outdated> {
-        let is_outdated = !self.outdated.is_empty() || block_entities > 0;
-        is_outdated.then(|| Outdated {
-            version,
-            names: self.outdated.clone(),
-            block_entities,
-        })
+        self.put(number, Entry::new(origin.biome(text, biomes), text))
     }
 }
 

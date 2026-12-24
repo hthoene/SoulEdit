@@ -4,13 +4,13 @@ use std::fs::File;
 use std::sync::Arc;
 
 use souledit_core::clipboard::HeldClipboard;
-use souledit_core::format::{Format, LeftOut, LoadOrder, Loaded, Loading};
+use souledit_core::format::{Format, LoadOrder, Loaded, Loading};
 use soulkit::arguments;
 use soulkit::command::{Optional, Required};
 use soulkit::message::{Click, Message, Tone};
 
 use super::name::{FileName, SchematicName};
-use super::{FormatName, GROUP, Running, Shelf, failed, sorted, told};
+use super::{FormatName, GROUP, Running, Shelf, failed, sorted, told, upgraded};
 use crate::edit::grouped;
 use crate::limits::Limit;
 use crate::session::Slot;
@@ -26,7 +26,7 @@ arguments! {
 /// A file on its way into the clipboard.
 struct Load {
     slot: Arc<Slot>,
-    _running: Running,
+    running: Running,
     stage: Stage,
 }
 
@@ -56,6 +56,7 @@ pub const COMMAND: Command = Command::with(&["load"], "souledit.schematic.load",
         let running = call.state.schematics.begin(call.sender)?;
         let (states, biomes) = (Arc::clone(&context.states), Arc::clone(&context.biomes));
         let room = call.state.room_for_clipboard(&call.session);
+        let upgraders = call.state.schematics.upgraders(call);
         let open = move |file| LoadOrder {
             file: Box::new(file),
             format,
@@ -65,10 +66,11 @@ pub const COMMAND: Command = Command::with(&["load"], "souledit.schematic.load",
             max_volume: limits.get(Limit::Clipboard),
             max_block_entities: limits.get(Limit::BlockEntities),
             max_entities: limits.get(Limit::Entities),
+            upgraders,
         };
         Ok(Outcome::now(Load {
             slot: Arc::clone(&call.session),
-            _running: running,
+            running,
             stage: Stage::Find {
                 shelf: call.shelf(),
                 name,
@@ -83,6 +85,7 @@ pub const COMMAND: Command = Command::with(&["load"], "souledit.schematic.load",
 
 impl Load {
     fn go_on(&mut self) -> Result<Option<Vec<Message>>, Message> {
+        self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Find {
                 shelf,
@@ -142,15 +145,18 @@ impl Load {
                 Message::new("schematic.load.unknown-more").arg(names).arg(more)
             });
         }
-        if let Some((count, why)) = loaded.left_out {
-            tell(match why {
-                LeftOut::TooMany { most } => Message::new("schematic.load.many-entities")
-                    .arg(grouped(count))
-                    .arg(grouped(most)),
-                LeftOut::Outdated => {
-                    Message::new("schematic.load.outdated-entities").arg(grouped(count))
-                }
-            });
+        let left_out = loaded.left_out;
+        if let Some([count, most]) = left_out.too_many {
+            let what = Message::new("schematic.load.many-entities");
+            tell(what.arg(grouped(count)).arg(grouped(most)));
+        }
+        if left_out.block_entities > 0 {
+            let what = Message::new("schematic.load.lost-data");
+            tell(what.arg(grouped(left_out.block_entities)));
+        }
+        if left_out.entities > 0 {
+            let what = Message::new("schematic.load.lost-entities");
+            tell(what.arg(grouped(left_out.entities)));
         }
         if loaded.is_newer {
             tell(Message::new("schematic.load.newer"));
@@ -162,5 +168,12 @@ impl Load {
 impl Task for Load {
     fn step(&mut self) -> Option<Vec<Message>> {
         self.go_on().unwrap_or_else(|what| Some(vec![what]))
+    }
+
+    fn progress(&self) -> Option<Message> {
+        match &self.stage {
+            Stage::Read(loading, _) => upgraded(loading),
+            _ => None,
+        }
     }
 }

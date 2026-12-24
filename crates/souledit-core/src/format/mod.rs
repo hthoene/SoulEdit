@@ -16,11 +16,12 @@ mod sponge;
 mod structure;
 #[cfg(test)]
 mod tests;
+mod upgrading;
 mod view;
 
 use std::fmt::Debug;
 
-pub use error::{FormatError, Outdated};
+pub use error::FormatError;
 pub use load::{LeftOut, LoadOrder, Loaded, Loading, SchematicFile};
 pub use outline::Outline;
 pub use save::{SaveOrder, Saving};

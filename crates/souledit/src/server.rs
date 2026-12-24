@@ -25,8 +25,10 @@ use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
 use souledit_core::trace::{Ray, Sight, trace};
+use souledit_core::upgrade::Upgrade;
 use souledit_world::{
-    Buffers, Edits, Listener, LiveWorld, Order, Protection, Start, Tables, Trees, Work, block_data,
+    Buffers, Edits, Listener, LiveWorld, Order, Protection, Start, Tables, Trees, Upgrader, Work,
+    block_data,
 };
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
@@ -291,7 +293,15 @@ impl Running {
 
     /// The names in the history.
     pub fn names(&self) -> core::Tables {
-        self.tables().into()
+        core::Tables {
+            upgrade: Some(self.upgrade()),
+            ..self.tables().into()
+        }
+    }
+
+    /// Who upgrades content of older versions of the game.
+    fn upgrade(&self) -> Arc<dyn Upgrade> {
+        Arc::new(Upgrader(self.edits.clone()))
     }
 }
 
@@ -540,7 +550,19 @@ impl<P: Place> Server<P> {
             server.send(lines);
             server.shared.saving.ask();
         };
-        let begin = move || edits.work_through(move || task.step(), tell);
+        let shown = self.anywhere();
+        let (start, mut last) = (Instant::now(), 0);
+        let step = move || {
+            let result = task.step();
+            let seconds = start.elapsed().as_secs();
+            if result.is_none() && seconds > last {
+                last = seconds;
+                let line = task.progress();
+                line.inspect(|line| shown.show_work(line, seconds));
+            }
+            result
+        };
+        let begin = move || edits.work_through(step, tell);
         if !after_edits {
             return begin();
         }
@@ -552,6 +574,14 @@ impl<P: Place> Server<P> {
             })),
             listener: Box::new(Silent),
         });
+    }
+
+    /// Shows how far something is that is no edit and has begun so many seconds ago.
+    fn show_work(&self, line: &Message, seconds: u64) {
+        let settings = &self.shared.state.settings().progress;
+        if settings.show && seconds >= u64::from(settings.after_seconds) {
+            self.hint(line);
+        }
     }
 
     fn show_progress(&self, progress: &Progress, waiting: usize) {
@@ -899,6 +929,10 @@ impl<P: Place> Host for Server<P> {
 
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {
         Some(Arc::new(Mobs))
+    }
+
+    fn upgrade(&self) -> Option<Arc<dyn Upgrade>> {
+        Some(self.shared.running.get()?.upgrade())
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {

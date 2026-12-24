@@ -15,7 +15,7 @@ listed with one slash can also be typed with two.
 
 ### `//cancel [player]`
 
-Stops your running edit and drops the waiting ones.
+Stops your running edit and drops the waiting ones. Also stops loading or saving a schematic.
 
 - `player` – the name of a player in the game
 - Permission: `souledit.cancel`
@@ -2295,6 +2295,9 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `folder` | `"schematics"` | The folder of the schematics, from the folder of this file. |
 | `per-player` | `false` | Whether every player has a folder of their own in it, named by their UUID. Those with souledit.schematic.others also reach the folders of others, with the UUID before the name. |
 | `allow-symlinks` | `false` | Whether links in the folder are followed, wherever they lead. |
+| `load-older` | `true` | Whether files of older versions of the game are loaded, from Minecraft 1.13 on. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests take a while. |
+| `upgrade-workers` | `0` | How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0 means as many as there are. The WASM build always has one. |
+| `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. |
 
 ### `[wand]`
 

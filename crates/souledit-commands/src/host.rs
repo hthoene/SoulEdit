@@ -11,6 +11,7 @@ use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
 use souledit_core::op::{EntityOperation, Operation, TreePlanner};
 use souledit_core::trace::Sight;
+use souledit_core::upgrade::Upgrade;
 use soulkit::command::{self, Caller, Fault, Sender};
 use soulkit::message::Message;
 
@@ -75,6 +76,9 @@ pub trait Host: Caller<SoulEdit> {
 
     /// Who knows which entities are what kind of mob; `None` while the server starts.
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>>;
+
+    /// Who upgrades content of older versions of the game.
+    fn upgrade(&self) -> Option<Arc<dyn Upgrade>>;
 
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
@@ -348,6 +352,11 @@ pub type Job = Box<dyn FnOnce(&dyn Host) -> Vec<Message> + Send>;
 pub trait Task: Send {
     /// Goes on for some milliseconds at most. Answers what the sender is told once all is done.
     fn step(&mut self) -> Option<Vec<Message>>;
+
+    /// What a player may be shown meanwhile, if it takes long.
+    fn progress(&self) -> Option<Message> {
+        None
+    }
 }
 
 impl Outcome {

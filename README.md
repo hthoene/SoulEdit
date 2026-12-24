@@ -8,7 +8,7 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 - **Clipboard and schematics** with rotating and mirroring, in the formats other editors read.
 - **Limits** for each permission group, and other players' protected areas stay as they are.
 
-**State:** ready for a first release, 0.1.0; there is none yet. **Not there yet:** many schematics of older versions of the game, `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, `/delchunks` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
+**State:** ready for a first release, 0.1.0; there is none yet. **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, `/delchunks` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
 
 **Java plugins that need WorldEdit** do not find it with SoulEdit. More in [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md).
 

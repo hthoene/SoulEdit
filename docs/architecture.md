@@ -377,7 +377,7 @@ flowchart LR
 | History | the record being written | pool, flushed at the latest every 16 MiB |
 | Undo and redo | records on their way from file to world | pool |
 | Clipboard | packed sections, those beyond the bound on disk | 64 MiB for all players together (WASM 16), 4.4; for each clipboard on disk the places of its sections and its last 128 sections read |
-| Schematics | streams, never the whole file | 1 MiB per running load or save, one per player |
+| Schematics | streams, never the whole file | 1 MiB per running load or save, one per player; upgrading files of older versions `upgrade-memory-mb` (200) for all together |
 | Brush | its box, at most 32,768 positions plus reach | below 1 MiB, pool, always guaranteed |
 | Block tables | facts, names and properties of all states | 4 MiB **[A]**, once |
 | Player without activity | session with bindings and settings | 16 KiB **[A]**; offline players: nothing, only files |
@@ -484,7 +484,7 @@ The history must be on disk before the world changes, yet the old content must b
 - **After a crash** a file without closing record is recognised at the start. A torn record at the end is cut off. The records may name sections that were never written; undoing them writes what is there already. After a cancelled edit the closing record names them, and undo leaves them alone.
 - **Entities** go the same way (2.10): undo removes those that were added and adds those that were removed, redo the other way round. They are found by their ids. What one was when it was removed is what the opposite brings back; one that was gone by then does not come back.
 - **Limits:** after each edit the oldest ones are deleted beyond `max-history-days` and `max-history-mb`. If the running edit alone exceeds the limit, it stops as incomplete.
-- **Another game version:** states are looked up by name. If the data version is older and a name is unknown, the undo is refused with a clear message. With **[S8]** the data could be upgraded.
+- **Another game version:** states are looked up by name. Those of an older data version are upgraded, block entities and entities when they are read; what cannot be upgraded keeps its data as it was. An edit that is redone or undone under a new version gets another Info record, and the version of a record is that of the last Info record before it, so nothing is upgraded twice. Saved clipboards go the same way.
 - **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. The engine does that for all edits (6.7).
 
 ### 3.4 Old content for other purposes
@@ -539,7 +539,7 @@ A format is a reader and a writer over a stream, with the clipboard's sections a
 - **10 million mixed blocks**, a file of 3.6 MB: saved in 0.2 s (0.2 to 0.5), loaded in 0.5 s (0.3 to 0.5); WASM 0.4 s (0.3 to 0.4) and 0.5 s (0.4 to 0.6). The world's thread worked at most 4 ms in any tick meanwhile, and no tick was longer than without it. The process grew by at most 19 MiB while loading, the new clipboard included **[M]**.
 - **Files:** a new one is written beside its place, synced and then renamed. Who has saved which file stands in `owners.json` of the same folder, read only when somebody saves, moves or deletes.
 
-The version of the data decides about upgrading: same version loads directly; older ones need **[S8]**. `.schematic` uses a table of old block numbers that we derive ourselves from public documentation; the same table serves `query`, `type` and `data` in expressions.
+The version of the data decides about upgrading: the same one loads directly, older ones go through the trait `Upgrade` of the core, which the world crate implements with the server's `DataVersion`. States and biomes are upgraded once per name in the palette. Block entities and entities are read first and then upgraded side by side: a queue hands them out in batches, at most 512 are on the way, helpers run as work that is not urgent, and a budget of bytes (1 % of `upgrade-memory-mb`, since a record takes up to 100 times its size) bounds the memory. Native helpers are background tasks; the WASM build upgrades in the job that loads. `.schematic` uses a table of old block numbers that we derive ourselves from public documentation; the same table serves `query`, `type` and `data` in expressions.
 
 ---
 
@@ -735,7 +735,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
-| **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |
+| **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with the server beta after beta.38 | none; `.schematic` still needs `upgrade_chunk` |
 | **S9** | Many permissions for a player at once, or a node that brings others with it | `souledit.preset.builder` | `permission_state` has the three values now, but the server checks the node of each command itself, and every single grant sends the whole command tree | list of nodes in the documentation |
 | **S10** | Delete chosen chunks | `/delchunks` | found in the specification | command missing |
 | **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**; the off hand is untested | - |
@@ -820,7 +820,7 @@ Core, per thread **[A]**: full section with one block below 1 µs; `//replace` w
 | 9 Patterns and masks | Expressions are missing in the title and are a piece of their own. | **9a** grammar, core and common ones. **9b** expressions, `//calc`. **9c** noise, colours, rare ones. |
 | 10 Region commands | Very wide, `//regen` blocks it. | **10a** walls, faces, overlay, move, stack. **10b** the rest. **10c** `//regen`, waits for S6. |
 | 11 Clipboard | | **11a** copy, cut, paste, rotate, flip with block entities. **11b** entities, biomes, large clipboards on disk. |
-| 12 Schematics | | **12a** Sponge 2 and 3, structure, list, delete. **12b** `.schematic` and older versions, partly waits for S8. |
+| 12 Schematics | | **12a** Sponge 2 and 3, structure, list, delete. **12b** older versions. **12c** `.schematic`, waits for the rest of S8. |
 | 13 Generation | Needs expressions for `//generate`. `//feature` and `//structure` wait for S7. | blocked ones as **13b** |
 | **14 Brushes** | Splitting makes the first useful set possible early. | **14a** frame, `sphere`, `cylinder`, `smooth` (with `//smooth`), `clipboard`, settings of the held brush, `/brush none`. **14b** tools. **14c** other common brushes. **14d** rare brushes. |
 | 15 Utility and others | Four independent topics. | **15a** navigation. **15b** utility. **15c** biomes, chunks, `/butcher`, `/remove`. `/delchunks` waits for S10. |

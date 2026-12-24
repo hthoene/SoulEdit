@@ -39,23 +39,14 @@ pub enum FormatError {
     MemoryFull,
     /// The clipboard would take more of the disk than one may.
     DiskFull,
-    /// The file is of an older version of the game and has content that was different then.
-    Outdated(Outdated),
+    /// The file is of a version of the game whose blocks had numbers, or that nobody knows.
+    TooOld(DataVersion),
+    /// The file is of an older version of the game, and nobody is there to upgrade it.
+    NotUpgraded,
     /// The format has no room for so large a clipboard.
     NoRoom,
     /// The clipboard has no blocks to save.
     NoContent(Missing),
-}
-
-/// What in a file would have to be upgraded.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Outdated {
-    /// The version of the file.
-    pub version: DataVersion,
-    /// Some of the blocks and biomes, by their old names.
-    pub names: Vec<String>,
-    /// How many blocks there are with data, such as chests with items.
-    pub block_entities: u64,
 }
 
 impl From<NbtError> for FormatError {
@@ -96,13 +87,8 @@ impl fmt::Display for FormatError {
             }
             Self::MemoryFull => f.write_str("the memory for clipboards is full"),
             Self::DiskFull => f.write_str("too large for a clipboard on disk"),
-            Self::Outdated(outdated) => {
-                write!(
-                    f,
-                    "the file has the old data version {}",
-                    outdated.version.0
-                )
-            }
+            Self::TooOld(version) => write!(f, "the file has the old data version {}", version.0),
+            Self::NotUpgraded => f.write_str("files of older versions are not loaded"),
             Self::NoRoom => f.write_str("too large for this format"),
             Self::NoContent(missing) => write!(f, "the clipboard is empty: {missing:?}"),
         }

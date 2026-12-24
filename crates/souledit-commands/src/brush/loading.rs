@@ -11,7 +11,7 @@ use souledit_core::relief::{ReliefError, ReliefReading};
 use soulkit::message::{Message, Tone};
 
 use crate::limits::Limit;
-use crate::schematic::{Running, SchematicName, Shelf, failed, told};
+use crate::schematic::{Running, SchematicName, Shelf, failed, told, upgraded};
 use crate::session::{Binding, Grip, Loaded, Slot};
 use crate::{Answer, Call, Failure, Outcome, Task};
 
@@ -35,7 +35,7 @@ pub struct Loading {
     before: Option<Binding>,
     /// What the player is told in the end.
     done: Option<Message>,
-    _running: Running,
+    running: Running,
     stage: Stage,
 }
 
@@ -95,12 +95,13 @@ impl Loading {
             mark,
             before,
             done,
-            _running: running,
+            running,
             stage,
         })
     }
 
     fn go_on(&mut self) -> Result<Option<Loaded>, Message> {
+        self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Image(shelf, name, most) => {
                 let file = File::open(shelf.image(&name)?).map_err(|error| failed(&error))?;
@@ -161,6 +162,16 @@ impl Task for Loading {
         let result = self.go_on().transpose()?;
         Some(self.finish(result))
     }
+
+    fn progress(&self) -> Option<Message> {
+        match &self.stage {
+            Stage::Files(files) => files
+                .now
+                .as_ref()
+                .and_then(|(_, loading)| upgraded(loading)),
+            _ => None,
+        }
+    }
 }
 
 impl Files {
@@ -197,6 +208,7 @@ fn order(call: &Call<'_>, context: &Context) -> Order {
     let (states, biomes) = (Arc::clone(&context.states), Arc::clone(&context.biomes));
     let room = call.state.room_for_copies();
     let max_block_entities = call.limits().get(Limit::BlockEntities);
+    let upgraders = call.state.schematics.upgraders(call);
     Box::new(move |file, max_volume| LoadOrder {
         file: Box::new(file),
         format: None,
@@ -207,6 +219,7 @@ fn order(call: &Call<'_>, context: &Context) -> Order {
         max_block_entities,
         // Brushes set blocks only.
         max_entities: 0,
+        upgraders: upgraders.clone(),
     })
 }
 

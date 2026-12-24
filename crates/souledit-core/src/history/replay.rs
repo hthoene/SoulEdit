@@ -196,7 +196,7 @@ impl<S: Storage> Shared<S> {
             while !bytes.is_empty() {
                 let meaning = &self.contents.meaning;
                 meaning
-                    .read_change(&mut bytes, old, new)
+                    .read_change(place, &mut bytes, old, new)
                     .ok_or(HistoryError::Damaged)?;
                 let at = chunk.section(new.y);
                 let is_unwritten = self.contents.ending.as_ref().is_some_and(|ending| {
