@@ -38,6 +38,7 @@ use crate::common::biome::BiomeTable;
 use crate::common::pos::BlockBox;
 use crate::common::state::StateTable;
 use crate::common::tables;
+use crate::upgrade::Upgrade;
 
 /// The names of this run of the server. Files hold names, never the server's numbers.
 #[derive(Clone, Debug)]
@@ -46,6 +47,9 @@ pub struct Tables {
     pub states: Arc<StateTable>,
     /// All biomes.
     pub biomes: Arc<BiomeTable>,
+    /// Who upgrades what older versions of the game have written; without anybody it is taken as it
+    /// is.
+    pub upgrade: Option<Arc<dyn Upgrade>>,
 }
 
 impl From<tables::Tables> for Tables {
@@ -53,6 +57,7 @@ impl From<tables::Tables> for Tables {
         Self {
             states: all.states,
             biomes: all.biomes,
+            upgrade: None,
         }
     }
 }

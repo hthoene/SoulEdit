@@ -678,7 +678,9 @@ A file belongs to the player who has saved it; `owners.json` in the same folder 
 
 > **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
 
-Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; those of an older version of the game and more than `max-entities` are left out, which the message says.
+Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Unknown blocks become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; more than `max-entities` are left out, which the message says.
+
+**Files of older versions of the game**, from 1.13 on (data version 1451), are upgraded while they are read: block states, block entities, entities and biomes. A file of Sponge version 1 does not name its version and counts as 1.13.2; one of an older version of the game, or a structure without a version, is refused. A chest, sign or entity the server cannot upgrade, because it is damaged or too large (2 MiB), is left out, and the message says how many: the block stays, without its data. A block or biome nobody knows is treated as in a new file. The upgrade runs beside the tick on the threads that compute edits, behind the edits. Many full chests take a while (50,000 about 25 s on one thread): the progress is shown like that of an edit, and `//cancel` ends loading and saving. Settings: `schematics.load-older` (true), `schematics.upgrade-workers` (0: as many as there are) and `schematics.upgrade-memory-mb` (200), the memory all upgrades may take at the same time.
 
 > **`/schem save <name> [format=sponge.3] [-f]`** · `souledit.schematic.save` · core · any · no undo
 
@@ -700,9 +702,9 @@ Lists the formats of the table above with their names and what each keeps (entit
 
 Moves the file the clipboard was loaded from to another subfolder, `.` being the outermost one. Never overwrites. A clipboard that does not come from a file: error.
 
-**So far:** files of an older version of the game are loaded only if nothing in them has changed since, otherwise refused with what has changed; `.schematic` and `.litematic` files are recognised and refused.
+**So far:** `.schematic` and `.litematic` files are recognised and refused.
 
-**The engine provides:** upgrading block states, block entities and entities of older data versions; states as text, since numeric ids are only valid for one run of the server.
+**The engine provides:** upgrading block states, block entities, entities and biomes of older data versions; states as text, since numeric ids are only valid for one run of the server.
 
 ## 10. Generation
 
@@ -1160,7 +1162,7 @@ The requirements that shape the architecture, collected from the areas above.
 
 1. The old content is taken on the owner of the world directly before writing, in the same step; what a snapshot showed earlier may be out of date.
 2. The entry reaches the disk before the chunk is changed. Entries are streamed; their size never depends on free memory.
-3. States are stored as text in a palette, block entities and entities as binary data, with the data version of the game, so that a history survives an update of the server or is refused with a clear message.
+3. States are stored as text in a palette, block entities and entities as binary data, with the data version of the game, so that a history and a saved clipboard survive an update of the server: they are upgraded when they are read.
 4. Undo and redo are edits of their own through the same path, without masks and limits, but with the allowed area.
 
 ### 19.4 Around the engine
@@ -1180,7 +1182,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | `//regen` | Generating a chunk apart from the world (blocks, biomes, block entities) for a given seed | `//regen` |
 | `//feature`, `/brush feature` | Placing or planning any configured or placed feature; today only tree-like ones | features other than trees |
 | `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
-| `//schem load` of older files | Upgrading block states, block entities and entities of an older data version (possible today only for whole structure files) | schematics of older game versions |
+| `.schematic` files | Upgrading a chunk of a version before 1.13, whose blocks are numbers and need their neighbours and block entities (single block states, block entities, entities and biomes can be upgraded with the server beta after beta.38) | `.schematic` |
 | Tags after `/reload` | `registry_tags` and `tag_entries` keep answering with the tags of the start (tried with beta.38) | new tags without a restart |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.

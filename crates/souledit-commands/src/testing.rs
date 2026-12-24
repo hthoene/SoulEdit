@@ -16,8 +16,9 @@ use souledit_core::common::state::StateId;
 use souledit_core::common::tables::Tables;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
-use souledit_core::sim::{SimWorld, states};
+use souledit_core::sim::{Renaming, SimWorld, states};
 use souledit_core::trace::Sight;
+use souledit_core::upgrade::Upgrade;
 use souledit_core::world::OldWorld as _;
 use soulkit::command::caller::{About, Caller, OnlinePlayer, Sender, View, WorldName};
 use soulkit::command::help;
@@ -475,6 +476,10 @@ impl Host for Server {
 
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {
         Some(Arc::new(Farm))
+    }
+
+    fn upgrade(&self) -> Option<Arc<dyn Upgrade>> {
+        Some(Arc::new(Renaming::new(1)))
     }
 
     fn heights(&self, _: &str) -> Option<RangeInclusive<i32>> {

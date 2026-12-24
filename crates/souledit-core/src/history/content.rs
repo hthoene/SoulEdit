@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 
+use super::frame::Place;
 use crate::common::biome::BiomeId;
 use crate::common::bytes::{Bytes, put_block};
 use crate::common::nbt::{EncodedCompound, Limits};
@@ -15,6 +16,7 @@ use crate::common::state::StateId;
 use crate::engine::Change;
 use crate::engine::EntityChange;
 use crate::entity;
+use crate::upgrade::{Origin, RecordKind};
 use crate::world::Entity;
 
 /// More than the data of one block entity ever takes in memory.
@@ -94,6 +96,9 @@ impl<T: Value> Names<T> {
 pub(super) struct Meaning {
     pub states: Vec<StateId>,
     pub biomes: Vec<BiomeId>,
+    /// Which version has written the records from a place on. There are several if the game was
+    /// updated between an edit and its undo.
+    pub origins: Vec<(u64, Origin)>,
 }
 
 /// Writes contents, with buffers for reuse.
@@ -321,13 +326,22 @@ fn put_block_entities(entities: &[BlockEntity], within: &BlockSet, out: &mut Vec
 }
 
 impl Meaning {
-    /// Reads what [`Writer::put_change`] wrote. `None` if it makes no sense.
+    /// Which version has written the record at a place.
+    pub fn origin(&self, at: u64) -> Option<&Origin> {
+        let known = self.origins.partition_point(|&(from, _)| from <= at);
+        self.origins[..known].last().map(|(_, origin)| origin)
+    }
+
+    /// Reads what [`Writer::put_change`] wrote into the record at `place`. `None` if it makes no
+    /// sense.
     pub fn read_change(
         &self,
+        place: Place,
         bytes: &mut Bytes<'_>,
         old: &mut SectionContent,
         new: &mut SectionContent,
     ) -> Option<()> {
+        let origin = self.origin(place.start)?;
         let y = bytes.i32()?;
         old.reset(y);
         new.reset(y);
@@ -336,7 +350,7 @@ impl Meaning {
             read_values(bytes, &set, &self.states, &mut new.blocks)?;
         }
         for content in [&mut *old, &mut *new] {
-            read_block_entities(bytes, &mut content.block_entities)?;
+            read_block_entities(bytes, origin, &mut content.block_entities)?;
         }
         if let Some(set) = read_set(bytes)? {
             for content in [old, new] {
@@ -348,12 +362,17 @@ impl Meaning {
     }
 
     /// Reads what [`Writer::put_content`] wrote.
-    pub fn read_content(&self, bytes: &mut Bytes<'_>, into: &mut SectionContent) -> Option<()> {
+    pub fn read_content(
+        &self,
+        place: Place,
+        bytes: &mut Bytes<'_>,
+        into: &mut SectionContent,
+    ) -> Option<()> {
         into.reset(bytes.i32()?);
         if let Some(set) = read_set(bytes)? {
             read_values(bytes, &set, &self.states, &mut into.blocks)?;
         }
-        read_block_entities(bytes, &mut into.block_entities)?;
+        read_block_entities(bytes, self.origin(place.start)?, &mut into.block_entities)?;
         if let Some(set) = read_set(bytes)? {
             let biomes = into.biomes.insert(Section::uniform(BiomeId::KEEP));
             read_values(bytes, &set, &self.biomes, biomes)?;
@@ -363,8 +382,15 @@ impl Meaning {
 }
 
 /// Reads the entities added and removed.
-pub(super) fn read_entities(mut bytes: Bytes<'_>) -> Option<[Vec<Entity>; 2]> {
-    let lists = [entity::read(&mut bytes)?, entity::read(&mut bytes)?];
+pub(super) fn read_entities(mut bytes: Bytes<'_>, origin: &Origin) -> Option<[Vec<Entity>; 2]> {
+    let mut lists = [entity::read(&mut bytes)?, entity::read(&mut bytes)?];
+    for entity in lists.iter_mut().flatten() {
+        // One without data stands for one that is gone.
+        if !entity.data.is_empty() {
+            let data = std::mem::replace(&mut entity.data, EncodedCompound::empty());
+            entity.data = origin.now(RecordKind::Entity, data);
+        }
+    }
     bytes.is_empty().then_some(lists)
 }
 
@@ -447,10 +473,15 @@ fn read_values<T: Value>(
     into.load(&palette, &indices).ok()
 }
 
-fn read_block_entities(bytes: &mut Bytes<'_>, into: &mut Vec<BlockEntity>) -> Option<()> {
+fn read_block_entities(
+    bytes: &mut Bytes<'_>,
+    origin: &Origin,
+    into: &mut Vec<BlockEntity>,
+) -> Option<()> {
     for _ in 0..bytes.u16()? {
         let block = BlockIndex::new(usize::from(bytes.u16()?))?;
         let data = EncodedCompound::from_bytes(bytes.block()?, NBT_LIMITS).ok()?;
+        let data = origin.now(RecordKind::BlockEntity, data);
         into.push(BlockEntity { block, data });
     }
     Some(())

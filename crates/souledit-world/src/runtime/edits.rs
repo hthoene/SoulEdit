@@ -185,6 +185,11 @@ impl Edits {
         }
     }
 
+    /// The number of background workers.
+    pub fn workers(&self) -> usize {
+        self.0.background.workers()
+    }
+
     /// How many edits of a session wait behind the running one.
     pub fn waiting(&self, session: SessionId) -> usize {
         lock(&self.0.sessions).waiting(session)

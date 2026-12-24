@@ -12,6 +12,7 @@ use crate::common::section::SectionContent;
 use crate::common::state::DataVersion;
 use crate::common::storage::StoredFile;
 use crate::engine::{EntityChange, RecordError};
+use crate::upgrade::Origin;
 use crate::world::Entity;
 
 /// The file of an edit while something is added to it.
@@ -87,12 +88,19 @@ impl<F: StoredFile> Journal<F> {
     }
 
     /// Goes on with a file that holds `contents`; what lies behind them is written over.
-    pub fn resume(file: F, contents: &Contents) -> Self {
+    pub fn resume(file: F, contents: &Contents, tables: &Tables) -> io::Result<Self> {
         let mut journal = Self::new(file);
         journal.size = contents.size;
         journal.out.clear();
         journal.writer.know(&contents.meaning);
-        journal
+        let now = tables.states.data_version();
+        let last = contents.meaning.origins.last();
+        if last.is_some_and(|(_, origin)| origin.version() != now) {
+            // What follows is of this version.
+            contents.info.write(now, &mut journal.raw);
+            journal.add(Head::new(Kind::Info), tables)?;
+        }
+        Ok(journal)
     }
 
     pub const fn size(&self) -> u64 {
@@ -232,17 +240,17 @@ impl EditInfo {
         put_block(raw, self.command.as_bytes());
     }
 
-    fn read(raw: &[u8]) -> Option<Self> {
+    /// With the version of the game that has written what follows.
+    fn read(raw: &[u8]) -> Option<(Self, DataVersion)> {
         let mut bytes = Bytes(raw);
         let id = bytes.u128()?;
         let player = bytes.u128()?;
         let time_ms = bytes.u64()?;
         let seed = bytes.u64()?;
-        // Names decide whether an older file can be used; the version is for upgrades.
-        bytes.i32()?;
+        let version = DataVersion(bytes.i32()?);
         let mut corner = || Some(BlockPos::new(bytes.i32()?, bytes.i32()?, bytes.i32()?));
         let bounds = BlockBox::new(corner()?, corner()?);
-        Some(Self {
+        let info = Self {
             id,
             player,
             time_ms,
@@ -250,7 +258,8 @@ impl EditInfo {
             bounds,
             world: bytes.text()?.to_owned(),
             command: bytes.text()?.to_owned(),
-        })
+        };
+        Some((info, version))
     }
 }
 
@@ -293,15 +302,16 @@ impl Meaning {
         let (Some(states), Some(biomes)) = (bytes.u32(), bytes.u32()) else {
             return Err(damaged);
         };
+        let (_, origin) = self.origins.last().ok_or(HistoryError::Damaged)?;
         for _ in 0..states {
             let name = bytes.text().ok_or(HistoryError::Damaged)?;
-            let state = tables.states.parse(name);
-            let state = state.map_err(|_| HistoryError::UnknownName(name.to_owned()))?;
+            let state = origin.state(name, &tables.states);
+            let state = state.ok_or_else(|| HistoryError::UnknownName(name.to_owned()))?;
             self.states.push(state);
         }
         for _ in 0..biomes {
             let name = bytes.text().ok_or(HistoryError::Damaged)?;
-            let biome = tables.biomes.find(name);
+            let biome = origin.biome(name, &tables.biomes);
             let biome = biome.ok_or_else(|| HistoryError::UnknownName(name.to_owned()))?;
             self.biomes.push(biome);
         }
@@ -320,7 +330,7 @@ impl Contents {
                 Head {
                     kind: Kind::Info, ..
                 },
-            )) => EditInfo::read(&raw),
+            )) => EditInfo::read(&raw).map(|(info, _)| info),
             _ => None,
         }
         .ok_or(HistoryError::Damaged)
@@ -347,14 +357,24 @@ impl Contents {
             size: 0,
         };
         let mut records = Records::new(file)?;
-        let wanted = |kind| matches!(kind, Kind::Names | Kind::End);
+        let wanted = |kind| matches!(kind, Kind::Info | Kind::Names | Kind::End);
         while !records.is_at_end() {
             let Some((place, head)) = records.next(wanted, &mut raw)? else {
                 break;
             };
             let lowest = head.chunk.section(i32::from(head.heights[0]));
             match head.kind {
-                Kind::Info => {}
+                Kind::Info => {
+                    let (_, version) = EditInfo::read(&raw).ok_or(HistoryError::Damaged)?;
+                    let origin = match tables {
+                        Some(tables) => {
+                            let now = tables.states.data_version();
+                            Origin::new(version, now, tables.upgrade.as_ref())
+                        }
+                        None => Origin::new(version, version, None),
+                    };
+                    contents.meaning.origins.push((place.start, origin));
+                }
                 Kind::Names => {
                     if let Some(tables) = tables {
                         contents.meaning.read_names(&raw, tables)?;

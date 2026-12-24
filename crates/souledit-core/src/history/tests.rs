@@ -20,7 +20,7 @@ use crate::history::{
 };
 use crate::op::{BlockOperation, EntityOperation, Operation, Reach};
 use crate::pattern::Single;
-use crate::sim::{SimClock, SimDisk, SimExecutor, SimWorld, states};
+use crate::sim::{Renaming, SimClock, SimDisk, SimExecutor, SimWorld, states, states_of};
 use crate::world::{Entity, OldWorld};
 
 mod entities;
@@ -210,6 +210,7 @@ fn tables(states: StateTable) -> Tables {
     Tables {
         states: Arc::new(states),
         biomes: Arc::new(biomes),
+        upgrade: None,
     }
 }
 
@@ -887,6 +888,49 @@ fn files_hold_names_so_other_numbers_after_an_update_do_not_matter() {
     let result = after.history.replay(Undo, &removed);
     assert!(matches!(result, Err(HistoryError::UnknownName(name)) if name == "minecraft:sand"));
     assert!(after.history.next(Undo).is_some());
+}
+
+#[test]
+fn what_an_older_version_of_the_game_has_written_is_upgraded_once() {
+    let mut sim = Sim::new(13);
+    sim.tables = tables(states_of(DataVersion(3000)));
+    let bounds = area([1, 1, 1], [1, 1, 1]);
+    let (at, chest) = (bounds.min(), sim.id("chest"));
+    sim.put(at, (chest, Some(data(7))));
+    let recorder = sim
+        .history
+        .recorder(info(1, bounds), sim.tables.clone(), ALL);
+    let fill = Operation::Block(Box::new(crate::op::Fill {
+        shape: Arc::new(bounds),
+        mask: None,
+        pattern: Box::new(Single(sim.id("stone"))),
+        shared: Arc::default(),
+    }));
+    sim.submit(fill, Box::new(recorder));
+    sim.finish();
+    assert_eq!(
+        cells(&sim.world).blocks[number(at)],
+        (sim.id("stone"), None)
+    );
+
+    sim.restart(false);
+    sim.tables = Tables {
+        upgrade: Some(Arc::new(Renaming::new(0))),
+        ..tables(states())
+    };
+    let now = |sim: &Sim| {
+        let (_, data) = cells(&sim.world).blocks.swap_remove(number(at));
+        data.map(|data| data.decode(Limits::of_bytes(1 << 16)).unwrap())
+    };
+    assert!(sim.done(Undo));
+    assert_eq!(now(&sim).unwrap().get("From"), Some(&Tag::Int(3000)));
+    // What comes into the file now is of the new version already.
+    sim.put(at, (chest, Some(data(8))));
+    assert!(sim.done(Redo) && now(&sim).is_none() && sim.done(Undo));
+    assert_eq!(EncodedCompound::new(&now(&sim).unwrap()).unwrap(), data(8));
+    sim.restart(false);
+    assert!(sim.done(Redo) && sim.done(Undo));
+    assert_eq!(EncodedCompound::new(&now(&sim).unwrap()).unwrap(), data(8));
 }
 
 #[test]

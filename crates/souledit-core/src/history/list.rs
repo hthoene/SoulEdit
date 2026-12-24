@@ -295,7 +295,7 @@ impl<S: Storage> History<S> {
             entry.is_undone = false;
         })?;
         self.0.storage.open(INDEX)?.sync()?;
-        let journal = Journal::resume(file, &contents);
+        let journal = Journal::resume(file, &contents, tables)?;
         Ok(Some(Replay::new(
             self.clone(),
             entry,

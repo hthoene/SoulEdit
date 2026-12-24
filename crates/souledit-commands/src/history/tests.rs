@@ -81,6 +81,7 @@ impl Running {
         let tables = Tables {
             states: tables.states,
             biomes: tables.biomes,
+            upgrade: None,
         };
         let stone = tables.states.parse("stone").unwrap();
         Self {

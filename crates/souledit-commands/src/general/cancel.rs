@@ -19,8 +19,11 @@ arguments! {
 
 pub const COMMAND: Command = Command::with(&["/cancel"], "souledit.cancel", |given, call| {
         let whose = call.whose(Input::read(given)?.player, OTHERS)?;
-        // The running edit tells its result itself.
+        // The running edit tells its result itself, and so does work on a file.
+        let has_file = call.state.schematics.cancel(whose);
         let lines = match call.host.cancel(whose) {
+            None if has_file && whose == call.sender => Vec::new(),
+            None if has_file => vec![Message::new("general.cancel.file")],
             None => vec![Message::new("general.cancel.nothing").tone(Tone::Error)],
             Some(0) if whose == call.sender => Vec::new(),
             Some(0) => vec![Message::new("general.cancel.done")],

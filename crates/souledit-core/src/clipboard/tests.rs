@@ -24,7 +24,7 @@ use crate::mask;
 use crate::op::{BlockOperation, Operation, SearchStep};
 use crate::parse::Context;
 use crate::pattern::Single;
-use crate::sim::{SimClock, SimDisk, SimWorld, landscape, states};
+use crate::sim::{Renaming, SimClock, SimDisk, SimWorld, landscape, states, states_of};
 use crate::world::{Entity, OldWorld, WorldAccess};
 
 fn area(min: [i32; 3], max: [i32; 3]) -> BlockBox {
@@ -664,6 +664,7 @@ fn tables(states: &Arc<StateTable>) -> Tables {
     Tables {
         states: Arc::clone(states),
         biomes: landscape(1).1.biomes,
+        upgrade: None,
     }
 }
 
@@ -832,4 +833,37 @@ fn a_stored_clipboard_names_its_states() {
         assert_eq!(pasted[&BlockPos::new(x, 0, 0)].0, new.parse(name).unwrap());
     }
     assert!(open(disk, &name, tables(&without)).is_err());
+}
+
+#[test]
+fn a_stored_clipboard_of_an_older_version_is_upgraded() {
+    let old = Arc::new(states_of(DataVersion(3000)));
+    let from = area([0, 0, 0], [2, 0, 0]);
+    let at = from.min();
+    let mut world = mixed(&old, from, 1);
+    let own = |more: &[(&str, i32)]| {
+        let id = (Box::from("id"), Tag::String("minecraft:chest".to_owned()));
+        let more = more.iter().map(|&(name, n)| (Box::from(name), Tag::Int(n)));
+        EncodedCompound::new(&std::iter::once(id).chain(more).collect()).unwrap()
+    };
+    world.set_state(at, old.parse("chest").unwrap());
+    let chest = BlockEntity {
+        block: at.index(),
+        data: own(&[]),
+    };
+    world.set_block_entity(at, chest);
+    let held = copied(from, at, &world, &old);
+    let disk = SimDisk::default();
+    let name = store(&held.clipboard, &Vault::new(disk.clone()), tables(&old));
+    let new = Arc::new(states());
+    // Without anybody who knows the old version its data would come to harm.
+    assert!(open(disk.clone(), &name, tables(&new)).is_err());
+    let upgrading = Tables {
+        upgrade: Some(Arc::new(Renaming::new(0))),
+        ..tables(&new)
+    };
+    let held = open(disk, &name, upgrading).unwrap();
+    let pasted = paste(&held, at, &new, Filter::default());
+    let expected = (new.parse("chest").unwrap(), Some(own(&[("From", 3000)])));
+    assert_eq!(pasted[&at], expected);
 }

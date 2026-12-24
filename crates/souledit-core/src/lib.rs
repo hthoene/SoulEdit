@@ -18,4 +18,5 @@ pub mod relief;
 #[cfg(any(test, feature = "testing"))]
 pub mod sim;
 pub mod trace;
+pub mod upgrade;
 pub mod world;

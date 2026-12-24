@@ -107,6 +107,7 @@ fn a_large_file_streams() {
             max_volume: u64::MAX,
             max_block_entities: 0,
             max_entities: 0,
+            upgraders: None,
         };
         let start = Instant::now();
         let mut longest = std::time::Duration::ZERO;

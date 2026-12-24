@@ -15,6 +15,7 @@ serde_json.workspace = true
 soulkit = { workspace = true, features = ["commands", "config"] }
 
 [dev-dependencies]
+flate2.workspace = true
 souledit-core = { workspace = true, features = ["testing"] }
 soulkit = { workspace = true, features = ["testing"] }
 
