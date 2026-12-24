@@ -89,6 +89,7 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `engine` | plan, window, sequencer, slice, budget, area locks, memory permits |
 | `history` | record format, storage, recorder of an edit, undo and redo as operation and recorder, list of edits, pruning |
 | `clipboard`, `format` | clipboard storage and transforms; one file per schematic format |
+| `snapshot` | backups of worlds: finding them, reading folders, archives, region files and chunks, and the operation that brings a selection back |
 | `sim` | a world in memory for tests, behind the feature `testing` |
 
 | `souledit-commands` | Holds |
@@ -98,7 +99,7 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `permissions`, `reference` | permissions that belong to no command; the test that writes `docs/reference.md` from the descriptions and compares it |
 | `session` | session, bindings, persistence |
 | `deletion` | what `/delchunks` and `/restorechunks` do, on whatever deletes chunks (`Ground`); the records of what is gone |
-| `region`, `selection`, `clipboard`, `schematic`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
+| `region`, `selection`, `clipboard`, `schematic`, `snapshot`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
 | `souledit-world` | Holds |
 |---|---|
@@ -381,6 +382,7 @@ flowchart LR
 | Undo and redo | records on their way from file to world | pool |
 | Clipboard | packed sections, those beyond the bound on disk | 64 MiB for all players together (WASM 16), 4.4; for each clipboard on disk the places of its sections and its last 128 sections read |
 | Schematics | streams, never the whole file | 1 MiB per running load or save, one per player; upgrading files of older versions `upgrade-memory-mb` (200) for all together |
+| Snapshots | the chunks read, one record at a time (128 MiB at most, normally below 1); the places of the files in the archive | the pool for what is read; needed files of packed archives go to `temp/backups/`, up to `snapshots.max-unpacked-mb` |
 | Brush | its box, at most 32,768 positions plus reach | below 1 MiB, pool, always guaranteed |
 | Block tables | facts, names and properties of all states | 4 MiB **[A]**, once |
 | Player without activity | session with bindings and settings | 16 KiB **[A]**; offline players: nothing, only files |
@@ -713,7 +715,7 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
-Beside these stand restoring from backups (a second source of sections beside world and clipboard), `.litematic` (one more format) and the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
+Restoring from backups is built, as a column operation whose new content comes from a file; the engine needed no change for it. Beside these stand `.litematic` (one more format) and the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
 
 ### 7.4 An interface for other plugins
 

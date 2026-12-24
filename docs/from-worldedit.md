@@ -75,7 +75,8 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `fawe.admin` for `//wea` | `souledit.bypass.regions.switch` |
 | `fawe.worldeditregion` | `souledit.selection.allowed` |
 | `fawe.worldguard`, `fawe.plotsquared` and the like | none: protection counts for everybody who has no `souledit.bypass.regions` |
-| `worldedit.inventory.unrestricted`, `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*`, `worldedit.snapshots.*` | none: what they were for is not here |
+| `worldedit.snapshots.restore`, `worldedit.snapshots.list` | `souledit.snapshot.restore`, `souledit.snapshot.list` |
+| `worldedit.inventory.unrestricted`, `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*` | none: what they were for is not here |
 
 All permissions with what they allow: [reference](reference.md#permissions).
 
@@ -98,7 +99,8 @@ They stand in `plugins/souledit/config.toml`, each with its default and an expla
 | `logCommands` | `log.commands`; they stand in the server's log |
 | `defaultLocale` | none: every player reads the language of their client, if there is a file for it |
 | `calculationTimeout`, `maxCalculationTimeout` | none: formulas stop after a number of steps |
-| `useInventory`, `scriptsDir`, `scriptTimeout`, `snapshotRepo` | none: what they were for is not here |
+| `snapshotRepo` | `snapshots.folder`, here `backups` instead of none |
+| `useInventory`, `scriptsDir`, `scriptTimeout` | none: what they were for is not here |
 
 | FastAsyncWorldEdit | SoulEdit |
 |---|---|
@@ -147,7 +149,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `.litematic` | planned later |
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
-| Restoring from backups: `/restore`, `/snapshot` | planned |
+| `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
 | Several clipboards at once (`/schem loadall`, `unload`), `//lazycopy`, `//lazycut`, `//place`, `/schem delete *` | planned |
 | `/scroll clipboard`, `/savebrush -g`, `/targetoffset`, `-h` of the brush settings for the off hand | planned |
 | `//inspect`, `//frb`: who has changed what with SoulEdit, and taking it back | planned. Changes by hand are the job of a logging plugin |

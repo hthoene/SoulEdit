@@ -29,6 +29,7 @@ This document says **what** SoulEdit does, not how. Command names, arguments and
 21. After the first version
 22. Decisions on the scope
 23. Permissions and limits at a glance
+24. Snapshots
 
 ---
 
@@ -1141,6 +1142,10 @@ Lists the named patterns or masks with their arguments and what they do. A click
 
 **Defaults of arguments** that depend on the server's taste are settings of `[defaults]`: radii, sizes, densities, the kind of tree, the format of new schematics. The usages in this document show the values of the originals, with which SoulEdit is delivered; the help in the game shows those in force. They change with `/souledit reload`, also for tools that are already bound. A default above the player's limit (2.9) is cut to it. Flags, counts such as the 1 of `//stack`, directions and masks have no setting.
 
+> **`/souledit tz <timezone>`** · `souledit.timezone` · rare · any · no undo
+
+The time zone of the dates one types and reads with `/snapshot` (24): a name such as `Europe/Berlin` or a distance such as `+02:00`. Kept with the session.
+
 With `log.commands = true` the server's log names every command with its sender.
 
 ## 19. What the engine has to provide
@@ -1236,6 +1241,11 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Images of brushes are PNG files on the server** (11.4), no web addresses. | Players could make the server fetch any address. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
+| **`snapshots.folder` is `backups` by default** (24), not empty. | Soulshale puts its own backups there, so `/restore` works without setting anything. |
+| **More kinds of backups are read** (24): `.tar.gz`, `.tar.zst`, Soulshale's own and its `.vwr` files. | Soulshale makes them; packed archives need no program installed beside the server. |
+| **A backup without a time in its name counts** (24), with the time of its file. | Otherwise it would be missing in the list without a word. |
+| **`/snapshot sel` keeps to the list the player has seen** (24). | A backup made in between would otherwise move the numbers, and the wrong one would come back. |
+| **Damaged chunks are left out and counted** (24); a damaged backup is passed over with its name if none was asked for. | Whatever can still be saved comes back. |
 
 **Where the public documentation contradicts itself or says nothing,** we chose:
 
@@ -1399,17 +1409,17 @@ FAWE's documentation describes `spline` differently from ours: each click takes 
 
 A pattern that puts the whole clipboard, or a schematic, or a random one of a folder, at each block that changes; `rotate` and `flip` turn each at random. Air is left out. At most 128 blocks a side. Where two overlap, the later one in the order x, z, y wins.
 
-**With plans of their own:** restoring from backups (`/restore`, `/snapshot`, and `/souledit tz <zone>` for their dates), `.litematic`, finer colours for the colour patterns, the interface for other plugins.
+**With plans of their own:** `.litematic`, finer colours for the colour patterns, the interface for other plugins.
 
 ### 21.2 Waits for Soulshale
 
-Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks` and schematics of older versions of the game from 1.13 on. The rest:
+Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics of older versions of the game from 1.13 on. The rest:
 
 | Entry | What is missing |
 |---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | running updates for blocks that are there already (19.5) |
-| `.schematic` files | upgrading whole chunks from before 1.13 (19.5) |
+| `.schematic` files, and backups from before 1.13 (24) | upgrading whole chunks from before 1.13 (19.5) |
 | action `item` of `/brush paint` and `/brush apply` | which blocks an item would change at a place, without changing them. Otherwise neither limits, protection nor undo cover them |
 | mask `#opacity[min][max]` | how much light a block state takes, 0 to 15; the server tells its own light, map colour and the like, but not this |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
@@ -1441,7 +1451,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks` and schematics o
 
 The recommendations hold for the first version.
 
-1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.*
+1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.* Built since, section 24.
 2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* The same table serves `query`, `type` and `data` in expressions.
 3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.*
 4. **Existing permissions:** should servers that change over be able to keep their `worldedit.*` permissions through a setting? *Recommendation: no, only `souledit.*`; a table in the documentation helps with changing over.*
@@ -1557,6 +1567,9 @@ All commands, from the entries above; what is built already is in the [reference
 | Chunks | `/listchunks` | `souledit.chunk.list` | rare | any | no undo |
 | Chunks | `/delchunks` | `souledit.chunk.delete` | rare | world | `/restorechunks` |
 | Chunks | `/restorechunks` | `souledit.chunk.restore` | rare | world | not undoable |
+| Snapshots | `/restore` | `souledit.snapshot.restore` | common | world | undo |
+| Snapshots | `/snapshot use`, `sel`, `before`, `after` | `souledit.snapshot.restore` | common | world | no undo |
+| Snapshots | `/snapshot list` | `souledit.snapshot.list` | common | world | no undo |
 | Navigation | `/unstuck` | `souledit.navigation.unstuck` | core | player | no undo |
 | Navigation | `/ascend`, `/descend` | `souledit.navigation.ascend`, `souledit.navigation.descend` | common | player | no undo |
 | Navigation | `/ceil` | `souledit.navigation.ceil` | common | player | no undo |
@@ -1581,6 +1594,69 @@ All commands, from the entries above; what is built already is in the [reference
 | General and session | `//world` | `souledit.world` | common | any | no undo |
 | General and session | `/searchitem` | `souledit.search` | common | any | no undo |
 | General and session | `/patterns`, `/masks` | `souledit.help` | common | any | no undo |
+| General and session | `/souledit tz` | `souledit.timezone` | rare | any | no undo |
 | General and session | `/souledit` | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` | core | any | no undo |
 | Brushes | `/brush <type>` and settings | section 11 | section 11 | player | undo |
 | Tools | `/tool <name>`, bare names | section 12 | section 12 | player | undo |
+
+## 24. Snapshots
+
+Snapshots are backups of worlds that somebody else makes: the server, a program of the host, or a person copying a folder. SoulEdit only reads them.
+
+### 24.1 Which backups there are
+
+| Backup | How we read it |
+|---|---|
+| Copy of a folder: the server, the worlds, or one world | file by file |
+| `.zip`, stored, deflate or zstd, also above 4 GB | its list at the end names every file, so only the needed ones are unpacked |
+| `.tar` | the same, after one pass over the headers |
+| `.tar.gz`, `.tgz`, `.tar.zst`, `.tzst` | has no list and can only be read from the start: one pass that writes the needed files to `temp/` and drops the rest |
+| Soulshale's own backups, `.zip` | as any other `.zip` |
+| Soulshale's incremental backups: a `.manifest` and the folder `objects/` | the manifest names the objects a file consists of |
+
+Inside lie the worlds, each with one file for 32 × 32 chunks:
+
+| File | Content |
+|---|---|
+| `.mca` | the game's format: NBT for each chunk, packed with gzip, zlib, LZ4 or not at all; chunks above 1 MB beside it as `.mcc` |
+| `.vwr` | Soulshale's own: records of their own form with checksums, packed with zstd. Blocks are numbers there; the list `soulshale/ids-<version>.txt.zst` in the folder of the world names them |
+
+- **Folders of worlds** differ between Soulshale, the game before and after 26.1 (`DIM-1`, `dimensions/…`) and Spigot (`world_nether`). All are found, also some folders deep in an archive. A backup of only what is in the folder of a world counts if its name begins with that of the world, or if it lies in a folder with that name; otherwise another world could come back.
+- **Memory:** no file is held as a whole. A step reads at most 128 KiB, a chunk is at most 128 MiB unpacked, 64 region files are open at most, 10,000 backups are listed at most. What has to be unpacked goes to the disk, up to `snapshots.max-unpacked-mb` (4,096).
+- **Off the tick:** all reading is done in the background. Only writing the blocks takes time in ticks, as with every edit.
+- **Older versions of the game** from 1.13 on go through the same upgrade as schematics (9), for blocks, block entities, entities and biomes. Chunks from before 1.13 have to be upgraded as a whole, which waits for Soulshale (21.2).
+- **WASM:** the sandbox shows the plugin only its own folder. Backups have to lie in it, or be linked there by the system the server runs on.
+
+### 24.2 Finding them
+
+`snapshots.folder` is the folder, `backups` beside the worlds by default, where Soulshale puts its own. Everything in it that holds the world the player is in is a snapshot of that world. `""` switches the commands off.
+
+- **The time** comes from the name: `2026-01-31`, `2026-01-31-18-30-00`, `world-2026-01-31_18-30` and the like, in the zone `snapshots.time-zone` (that of the system by default). Names Soulshale gives are in UTC. Without a time in the name, that of the file counts.
+- **Damaged files** are passed over when no certain one was asked for, and the answer names them. Whoever names one gets an error. A `.tar.gz` shows only while it is read that it is damaged or does not hold the world, since looking into all of them for a list would take minutes.
+
+### 24.3 Commands
+
+> **`/restore [-b] [-e] [snapshot]`** (`//restore`) · `souledit.snapshot.restore` · common · world · undo
+
+Brings the blocks of the selection back as they were in a snapshot: the named one, else the chosen one, else the newest that can be read. `-b` also brings biomes back, `-e` entities. The answer says which snapshot it was and of when.
+
+- **An edit like every other:** limits, protected areas, `//gmask`, `//cancel` and `//undo` hold. Chests, signs and the like come back with their content.
+- **Chunks that cannot be had stay as they are:** those that are not in the snapshot, are damaged, or are too old. The answer counts them for each reason. A damaged chunk does not keep the others back.
+- **Blocks this server does not know** leave what is there; the answer names them.
+- **Entities** keep their identity: one that is still in the world is not made a second time, and those that came since stay.
+
+> **`/snapshot list [-p <page>]`** (`/snap`) · `souledit.snapshot.list` · common · world · no undo
+
+Lists the snapshots of the world, the newest first, with number, name, time and age. A click chooses one.
+
+> **`/snapshot use <name|latest>`** · `souledit.snapshot.restore` · common · world · no undo
+
+Chooses the snapshot for `/restore`, until the player leaves. `latest` is always the newest, which is also what holds without a choice.
+
+> **`/snapshot sel <index>`** · `souledit.snapshot.restore` · common · world · no undo
+
+The same by the number in the list the player has seen last. A backup made in between does not move the numbers.
+
+> **`/snapshot before <date>`**, **`/snapshot after <date>`** · `souledit.snapshot.restore` · common · world · no undo
+
+Chooses the last one before, or the first one after a date: `2026-01-31`, `"2026-01-31 18:30"`, `31.1.2026`, `1/31/2026`, `january 31`, `yesterday 2am`, `last friday`, `3 days ago`, `noon`. A day without a time begins at midnight. Dates are in the zone of `/souledit tz`, else in that of `snapshots.time-zone`.

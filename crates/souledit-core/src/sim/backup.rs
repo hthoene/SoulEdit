@@ -1,14 +1,5 @@
 //! Writes the files of backups, in the forms of the game and of Soulshale.
 
-#![allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "a mistake here fails every test"
-)]
-
 use std::fmt::Write as _;
 use std::io::Write;
 
@@ -54,6 +45,10 @@ pub struct BackupSection {
 
 impl BackupSection {
     /// One whose blocks take turns with some states.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a mistake here fails every test"
+    )]
     pub fn of(y: i32, palette: &[&str], biome: &str) -> Self {
         let count = palette.len() as u16;
         Self {
@@ -76,6 +71,7 @@ fn text(text: &str) -> Tag {
     Tag::String(text.to_owned())
 }
 
+#[allow(clippy::unwrap_used, reason = "a mistake here fails every test")]
 fn list(texts: &[String]) -> Tag {
     Tag::List(
         texts
@@ -101,6 +97,7 @@ fn state(state: &str) -> Tag {
 }
 
 /// Packs numbers into words, each whole in one or, before 1.16, across them.
+#[allow(clippy::unwrap_used, reason = "a mistake here fails every test")]
 fn packed(numbers: &[u16], bits: u32, is_dense: bool) -> Vec<u64> {
     let mut words = Vec::new();
     let mut used = 64;
@@ -125,6 +122,7 @@ fn bits_for(count: usize) -> u32 {
 }
 
 /// NBT as it stands in region files.
+#[allow(clippy::unwrap_used, reason = "a mistake here fails every test")]
 fn nbt(root: Vec<(&str, Tag)>) -> Vec<u8> {
     let mut out = Vec::new();
     write_named("", &compound(root), &mut out).unwrap();
@@ -138,6 +136,10 @@ impl BackupChunk {
     }
 
     /// The chunk in the form of the game.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a mistake here fails every test"
+    )]
     pub fn anvil(&self) -> Vec<u8> {
         let is_flat = self.version >= 2844;
         let longs =
@@ -191,6 +193,12 @@ impl BackupChunk {
     }
 
     /// The chunk in the form of Soulshale, with the numbers that the states have in a table.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::panic,
+        clippy::unwrap_used,
+        reason = "a mistake here fails every test"
+    )]
     pub fn own(&self, states: &StateTable) -> Vec<u8> {
         let mut out = vec![3, 9, 0];
         out.extend(self.version.to_le_bytes());
@@ -255,6 +263,10 @@ impl BackupChunk {
     }
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a mistake here fails every test"
+)]
 fn varint(out: &mut Vec<u8>, mut number: u16) {
     while number >= 128 {
         out.push(number as u8 | 128);
@@ -264,6 +276,7 @@ fn varint(out: &mut Vec<u8>, mut number: u16) {
 }
 
 /// The list that names the states of a table for chunks of Soulshale, packed.
+#[allow(clippy::unwrap_used, reason = "a mistake here fails every test")]
 pub fn state_list(states: &StateTable) -> Vec<u8> {
     let mut list = "[block_states]\n".to_owned();
     for state in states.states() {
@@ -277,11 +290,17 @@ fn zstd(bytes: &[u8]) -> Vec<u8> {
     compress_to_vec(bytes, CompressionLevel::Fastest)
 }
 
+#[allow(clippy::cast_sign_loss, reason = "a mistake here fails every test")]
 fn slot(at: ChunkPos) -> usize {
     (at.z.rem_euclid(32) * 32 + at.x.rem_euclid(32)) as usize
 }
 
 /// A region file of the game. `packing` is the number of the way its chunks are packed: 1 to 4.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::unwrap_used,
+    reason = "a mistake here fails every test"
+)]
 pub fn anvil_region(chunks: &[(ChunkPos, Vec<u8>)], packing: u8) -> Vec<u8> {
     let mut file = vec![0; 8192];
     for (at, chunk) in chunks {
@@ -309,6 +328,10 @@ pub fn anvil_region(chunks: &[(ChunkPos, Vec<u8>)], packing: u8) -> Vec<u8> {
 }
 
 /// Blocks of at most 64 KiB with an empty one behind them.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a mistake here fails every test"
+)]
 fn lz4(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for block in bytes.chunks(1 << 16).chain([&[][..]]) {
@@ -329,6 +352,10 @@ fn lz4(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// A region file of Soulshale.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a mistake here fails every test"
+)]
 pub fn own_region(chunks: &[(ChunkPos, Vec<u8>)]) -> Vec<u8> {
     const LIST: usize = 1024 * 24;
     const SPACE: usize = (16 + LIST).next_multiple_of(256);
@@ -355,6 +382,7 @@ pub fn own_region(chunks: &[(ChunkPos, Vec<u8>)]) -> Vec<u8> {
     file
 }
 
+#[allow(clippy::unwrap_used, reason = "a mistake here fails every test")]
 fn gzip(bytes: &[u8]) -> Vec<u8> {
     let mut out = GzEncoder::new(Vec::new(), Compression::fast());
     out.write_all(bytes).unwrap();
@@ -362,6 +390,11 @@ fn gzip(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// A zip file with these files, packed or not.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::unwrap_used,
+    reason = "a mistake here fails every test"
+)]
 pub fn zip(files: &[(&str, &[u8])], is_packed: bool) -> Vec<u8> {
     let (mut out, mut list) = (Vec::new(), Vec::new());
     for (name, bytes) in files {
