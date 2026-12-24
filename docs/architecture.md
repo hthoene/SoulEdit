@@ -1136,7 +1136,7 @@ An extension `my-terrain:souledit`, version 1.0, with these functions, all open:
 - The WASM build of SoulEdit may call nobody while it is being enabled (`WrongPhase`). If it is switched on while the server runs, it finds the plugins that are there at `/souledit reload`.
 - WASM plugins do not hear that another plugin is switched off. SoulEdit's WASM build learns it from the next call, which ends the edit in the same way.
 
-**Cost:** 8 KiB each way for each section, 1 to 7 µs **[A]**, so 3 to 17 ms for 10 million blocks, in the background. Writing them costs 560 ms of ticks. An edit without a foreign pattern does not know that there are any: a name is looked up when a text is parsed (7.2).
+**Cost:** 8 KiB each way for each section, 1 to 7 µs **[A]**, so 3 to 17 ms for 10 million blocks, in the background. Writing them costs 560 ms of ticks. Measured without the call, a foreign pattern takes as long as `stone,dirt` (9 and 10 µs for each section). 10 million blocks with `#checker[stone][dirt]` of the example took 2.0 s and 2.35 s with `stone,dirt` (medians of 10 under load 45 to 50), so nothing is lost to the call that would show. What the pattern itself computes comes on top: `#grain`, a random block each time, took 1.85 s and 1.60 s (medians of 14 under load 40 to 76), 50 µs of it in each section for drawing and packing the blocks. An edit without a foreign pattern does not know that there are any: a name is looked up when a text is parsed (7.2).
 
 **Decision: no C table.** The plan before this one had a table of C functions for native plugins. It would save about 1 ns of 56 per block, and would need `unsafe` code in every such plugin and a second way for WASM and Java.
 
