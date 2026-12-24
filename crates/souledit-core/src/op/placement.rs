@@ -208,6 +208,10 @@ impl<O: PlacementOperation> ColumnOperation for Placement<O> {
         self.operation.failure()
     }
 
+    fn can_repeat(&self) -> bool {
+        false
+    }
+
     fn prepare(&self, at: ChunkPos, old: &dyn OldWorld) -> bool {
         self.starts_around(at)
             .any(|chunk| lock(&self.start(chunk).plan).go_on(&self.operation, chunk, old))

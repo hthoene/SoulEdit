@@ -15,6 +15,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::Shared;
 use crate::common::state::{OldNumbers, StateId, StateSet, StateTable};
+use crate::foreign::Others;
 
 /// What the texts of one edit refer to. All patterns and masks of an edit are read with the same
 /// one, so that their random choices are independent of each other.
@@ -42,6 +43,8 @@ pub struct Context {
     pub marks: Option<Arc<Marks>>,
     /// Whether block entity data may be given.
     pub allows_data: bool,
+    /// What other plugins have added to patterns and masks.
+    pub foreign: Option<Others>,
     /// The states a pattern may not name.
     pub forbidden: StateSet,
     /// What the expressions of the edit have in common. Tells whether one of them has failed.
@@ -197,6 +200,7 @@ impl Context {
             captured: Captured::default(),
             marks: None,
             allows_data: true,
+            foreign: None,
             forbidden: StateSet::new(),
             shared: Arc::default(),
             has_fixed_noise: true,

@@ -23,6 +23,8 @@ pub struct Reach {
     /// What earlier sections left in the memory of the edit. The engine then computes the sections
     /// one after another, always in the same order.
     pub in_order: bool,
+    /// What another plugin answers. That may take long, so nobody asks for it on a tick.
+    pub foreign: bool,
 }
 
 impl Reach {
@@ -34,6 +36,7 @@ impl Reach {
         biomes: false,
         light: false,
         in_order: false,
+        foreign: false,
     };
 
     /// So many blocks in every direction.
@@ -74,6 +77,7 @@ impl Reach {
             biomes: self.biomes || other.biomes,
             light: self.light || other.light,
             in_order: self.in_order || other.in_order,
+            foreign: self.foreign || other.foreign,
         }
     }
 

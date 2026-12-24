@@ -14,10 +14,10 @@ use soulkit::command::Fault;
 use soulkit::message::{Message, Tone};
 
 use crate::global_mask::KeptOut;
-use crate::limits::{Limit, UNLIMITED};
+use crate::limits::{Limit, Limits, UNLIMITED};
 use crate::session::Sender;
 use crate::settings::{FastMode, Settings};
-use crate::{Answer, Call, Failure, NewEdit, Outcome, Recording};
+use crate::{Answer, Call, Failure, Host, NewEdit, Outcome, Recording};
 
 /// The permission to change what a protection plugin does not allow.
 const BYPASS: &str = "souledit.bypass.regions";
@@ -122,32 +122,7 @@ impl Call<'_> {
 
     /// The part of a shape that lies inside the world, whatever its size.
     pub fn inside(&self, world: String, shape: Arc<dyn Shape>) -> Result<Region, Failure> {
-        let Some(heights) = self.host.heights(&world) else {
-            return Err(Message::new("common.edit.world-gone").arg(world).into());
-        };
-        let whole = shape.bounds();
-        let (min, max) = (whole.min(), whole.max());
-        if min.x.min(min.z) < -WORLD_EDGE || max.x.max(max.z) >= WORLD_EDGE {
-            return Err(Message::new("common.edit.too-far").into());
-        }
-        let inside = BlockBox::new(
-            BlockPos::new(min.x, *heights.start(), min.z),
-            BlockPos::new(max.x, *heights.end(), max.z),
-        );
-        let Some(bounds) = whole.intersection(&inside) else {
-            return Err(Message::new("common.edit.all-outside").into());
-        };
-        let outside = bounds != whole;
-        let shape = if outside {
-            Arc::new(Cut { shape, bounds })
-        } else {
-            shape
-        };
-        Ok(Region {
-            world,
-            shape,
-            outside,
-        })
+        Ok(inside(self.host, world, shape)?)
     }
 
     /// Fails if too many edits of a sender wait already.
@@ -176,11 +151,7 @@ impl Call<'_> {
                 .trim_end()
                 .to_owned(),
             bounds,
-            keep: KeepLimits {
-                age_ms: limits.get(Limit::HistoryDays).saturating_mul(DAY_MS),
-                bytes: limits.get(Limit::HistoryMb).saturating_mul(MB),
-                edits: u64::MAX,
-            },
+            keep: keep_limits(&limits),
         })
     }
 
@@ -242,6 +213,49 @@ impl Call<'_> {
             kept_out: KeptOut::default(),
             world: region.world,
         }
+    }
+}
+
+/// The part of a shape that lies inside the world, whatever its size.
+pub(crate) fn inside(
+    host: &dyn Host,
+    world: String,
+    shape: Arc<dyn Shape>,
+) -> Result<Region, Message> {
+    let Some(heights) = host.heights(&world) else {
+        return Err(Message::new("common.edit.world-gone").arg(world));
+    };
+    let whole = shape.bounds();
+    let (min, max) = (whole.min(), whole.max());
+    if min.x.min(min.z) < -WORLD_EDGE || max.x.max(max.z) >= WORLD_EDGE {
+        return Err(Message::new("common.edit.too-far"));
+    }
+    let inside = BlockBox::new(
+        BlockPos::new(min.x, *heights.start(), min.z),
+        BlockPos::new(max.x, *heights.end(), max.z),
+    );
+    let Some(bounds) = whole.intersection(&inside) else {
+        return Err(Message::new("common.edit.all-outside"));
+    };
+    let outside = bounds != whole;
+    let shape = if outside {
+        Arc::new(Cut { shape, bounds })
+    } else {
+        shape
+    };
+    Ok(Region {
+        world,
+        shape,
+        outside,
+    })
+}
+
+/// How much history somebody with these limits keeps.
+pub(crate) fn keep_limits(limits: &Limits) -> KeepLimits {
+    KeepLimits {
+        age_ms: limits.get(Limit::HistoryDays).saturating_mul(DAY_MS),
+        bytes: limits.get(Limit::HistoryMb).saturating_mul(MB),
+        edits: u64::MAX,
     }
 }
 
@@ -350,7 +364,8 @@ pub fn missing(summary: &Summary) -> impl Iterator<Item = Message> {
     left_out.map(|(text, count)| Message::new(text).arg(grouped(count)).tone(Tone::Error))
 }
 
-fn why(failure: &Broken) -> Message {
+/// Why an edit could not go on.
+pub(crate) fn why(failure: &Broken) -> Message {
     match failure {
         Broken::World(WorldError::Unloaded) => Message::new("common.edit.why.unloaded"),
         Broken::World(error) => Message::new("common.edit.why.refused").arg(error.to_string()),
@@ -360,6 +375,7 @@ fn why(failure: &Broken) -> Message {
         Broken::Formula(failure) => {
             Message::new("common.edit.why.formula").arg(failure.what.clone())
         }
+        Broken::Foreign(fault) => Message::new("common.edit.why.foreign").arg(fault.text()),
         Broken::Panicked => Message::new("common.edit.why.bug"),
     }
 }
@@ -485,6 +501,10 @@ mod tests {
                 text: "queryRel(200*y,0,0,0,0)".to_owned(),
                 at: 0..23,
                 what: ExprErrorKind::TooFar.text(),
+            }),
+            Broken::Foreign(shared::Fault {
+                plugin: "my-terrain".to_owned(),
+                what: shared::Wrong::Busy,
             }),
             Broken::Panicked,
         ] {

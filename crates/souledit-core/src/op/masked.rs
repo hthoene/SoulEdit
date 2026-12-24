@@ -9,7 +9,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shared::Failure;
 use crate::common::state::StateId;
 use crate::mask::Mask;
-use crate::world::OldWorld;
+use crate::world::{Later, OldWorld};
 
 /// An operation of which only what matches a mask is kept.
 #[derive(Debug)]
@@ -70,6 +70,10 @@ impl OldWorld for Changed<'_> {
         } else {
             self.old.section(at)
         }
+    }
+
+    fn later(&self) -> Option<&Later> {
+        self.old.later()
     }
 }
 
@@ -134,6 +138,10 @@ impl BlockOperation for Masked<dyn BlockOperation> {
         limit((&*self.mask, self.of_new), at, old, &BlockSet::FULL, new);
     }
 
+    fn can_repeat(&self) -> bool {
+        self.operation.can_repeat()
+    }
+
     fn has_parts(&self) -> bool {
         self.operation.has_parts()
     }
@@ -165,6 +173,10 @@ impl ColumnOperation for Masked<dyn ColumnOperation> {
 
     fn failure(&self) -> Option<&Failure> {
         self.operation.failure().or_else(|| self.mask.failure())
+    }
+
+    fn can_repeat(&self) -> bool {
+        self.operation.can_repeat()
     }
 
     fn prepare(&self, at: ChunkPos, old: &dyn OldWorld) -> bool {

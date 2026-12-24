@@ -26,6 +26,7 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 10. Order of the work
 11. Open assumptions
 12. Risks
+13. The interface for other plugins
 
 ---
 
@@ -478,6 +479,7 @@ The history must be on disk before the world changes, yet the old content must b
 
 - **One history per folder:** the first edit, undo or redo of a session opens it in the background; every later edit starts without that step. While an edit of a player who has left still runs, the player gets the same open history after coming back, never a second one.
 - **Several steps:** `//undo 5` gives five orders, so that others of the session keep their place. Each finds out which edit it takes back when its turn comes. A missing world is noticed before that edit counts as begun.
+- **A chosen edit:** `History::find` looks for an edit by its id, `replay_one` takes it back or repeats it wherever it stands, without the chunks deleted since. Only orders of other plugins do that (13.3); `//undo` and `//redo` keep to the order.
 - **Undo** and **redo** are edits of the engine: an operation that reads its blocks from the file, and a recorder. They have no limits and no mask but the allowed area (6.7). They write whole contents, not differences, so repeating one is harmless.
 - **What an undo replaces is what the redo brings back, and the other way round.** Computing compares the world with what the edit had left. Where something else is there now, its content is added to the file as the true new (undo) or true old (redo) content before the world changes. A chest filled after the edit thus returns with its items on redo, and one emptied after an undo does not come back full with the next undo.
 - **Ended early:** a further `//undo` finishes an undo that was cancelled or hit by a crash. A redo that ended early counts as an edit that ended early: `//undo` takes back what it did. Both remember that some positions are in their final state already and leave the record of those alone. The same mark serves positions that were left out.
@@ -698,7 +700,7 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | **Rollback** by player, place and time, `//inspect`, `//frb` | history | An index over the edit files, and an undo that only takes positions which still have the content of that edit | the header records player, time, world, box and command; the closing record lists the chunk columns; old **and** new content are stored |
 | **Paying blocks** from the inventory | stage 5, where the change limit is counted | The number of blocks per kind is taken from the player before stage 6, and what was not written is given back on cancel. Sensible for small edits only. | results pass one point in a fixed order before anything is written |
 | **CUI channel** of the client mod | `outline` | A second output for the same points and lines | shape and display are separate |
-| **Interface for other plugins** | lists of 7.1 | see 7.4 | section-wise traits, lists instead of a central `enum` |
+| **Interface for other plugins** | lists of 7.1 | see 13 | section-wise traits, lists instead of a central `enum` |
 | Restore from backups, `/snapshot` | source of sections | Backups as a second source besides world and clipboard, then a normal paste | paste reads from a source, not from the clipboard type |
 | `//lazycopy`, `//place` | source of sections, `Operation` | The world as a source at the time of pasting; repeating the last operation | as above |
 | Scripts | `Outcome` | Its own crate on top of the commands, with a time limit | commands do not call the server |
@@ -722,12 +724,7 @@ The last column is all we do for them. Nothing is built ahead of need.
 - **Setting:** the event `souledit:select`. Its handler sets the selection, starts the outline and the saving as a command does, and marks the event as cancelled, which here means "done".
 - **Where:** `soulkit::selection` reads and writes the texts, for both sides. `souledit-commands::exchange` translates them from and to a `Selection`, the module `exchange` of the plugin crate connects that to the server. Without a question nothing runs.
 
-**Patterns, masks and brushes** of other plugins make sense, but not yet:
-
-- **When:** after SoulEdit 1.0, once our own additions have shown that the internal traits stay stable, and once a plugin author asks. An interface that is published can hardly be changed.
-- **How:** through Soulshale's `provide_service` as a versioned C table that works on **sections** (4096 states in, 4096 out), never per block. It is called in the background and gets no world access.
-- **Limits:** native only, since WASM plugins cannot use service tables. A slow or faulty addition would slow or break our jobs, so it needs a time limit per section.
-- **Until then:** other plugins can use our commands, read and set selections, ask for placeholders and hear about edits **[S2]**.
+**Edits, clipboards, patterns, masks and brushes, later.** Section 13 is the plan: functions that native, WASM and Java plugins call through the server, whole sections for patterns and masks. Until then other plugins can use our commands, read and set selections, ask for placeholders and hear about edits **[S2]**.
 
 ---
 
@@ -940,3 +937,222 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 | A new game version changes properties | wrong rotation, unknown states | tables from the registries; test that every property has a rule |
 | Scope: well over 150 commands, brushes and tools | nothing gets finished | milestones M1 and M2 first, rare ones last |
 | Similarity to existing editors | legal trouble | only public behaviour as source, own texts, provenance check in the quick check |
+
+---
+
+## 13. The interface for other plugins
+
+*State: 2026-12-24. SE1 and SE2 of 13.6 are built, and nothing of them can be reached by other plugins yet; the rest is a plan.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
+
+### 13.1 What plugins use of the original
+
+From the public documentation for programmers ([WorldEdit](https://worldedit.enginehub.org/en/latest/api/): edit sessions, local sessions, clipboard examples; [FastAsyncWorldEdit](https://intellectualsites.gitbook.io/fastasyncworldedit/api/api-usage)) and from pages of plugins that need it, such as [BetterStructures](https://modrinth.com/plugin/betterstructures). How often each is used is our estimate **[A]**.
+
+| Use | How often | With SoulEdit |
+|---|---|---|
+| Load a schematic and paste it: islands, arenas, structures, houses | very | `clipboard.load`, `edit.start` with `paste` |
+| Read a player's selection to define an area | very | there: placeholder `souledit_selection` |
+| Fill or replace an area: mines, arenas | very | `edit.start` with `set` |
+| Copy an area, save it as a schematic, put it back later | often | `clipboard.copy`, `clipboard.save` |
+| Set blocks one by one within an edit | often | `edit.start` with `blocks`; for more a clipboard filled in parts |
+| Take back an edit of the plugin's own; leave the undo to the player | sometimes | `edit.undo`; `history = "player"` |
+| Limit blocks, set a mask, switch the history off | sometimes | fields of `edit.start` |
+| Set a player's selection; read or set the clipboard | sometimes | event `souledit:select`; `clipboard.take`, `clipboard.give` |
+| Watch or stop edits: logging, protection | few plugins, but important ones | protection: `may_area`. Logging: an event of the server for bulk writes **[S2]** |
+| Patterns, masks and brushes of their own | rare | extension (13.4) |
+
+FastAsyncWorldEdit's documentation asks authors not to edit on the main thread, because closing an edit waits. Here nothing waits, so this trap does not exist.
+
+### 13.2 Functions
+
+API `souledit`, version 1.0. All but the first are restricted.
+
+| Function | Request | Answer |
+|---|---|---|
+| `text.check` (open) | `kind` (`pattern`, `mask`), `text` | nothing, or `unreadable` with its place |
+| **`edit.start`** (order) | `id`, one step (below), and what is in 13.3 | `taken`, `waits`: how many are before it |
+| `edit.get` | `id` | `state` (`waiting`, `running`, `ended`), `changed`, `chunks`, `done`, and after the end what the event says |
+| `edit.cancel` | `id` | as `edit.get` |
+| `edit.undo`, `edit.redo` (orders) | `id`, `edit`: which one | `taken` |
+| **`clipboard.load`** (order) | `id`, `name`, and `file` or `bytes` of a schematic | `taken`; the event tells `size`, `origin` |
+| `clipboard.save` (order) | `id`, `name`, `file`, `format`, `overwrite` | `taken` |
+| `clipboard.copy` (order) | `id`, `name`, `area`, `origin`, `mask`, `entities`, `biomes` | `taken` |
+| `clipboard.make`, `clipboard.put`, `clipboard.read` | `name`, `size`, `origin`; at most 100 sections and 1 MiB in a call | |
+| `clipboard.give`, `clipboard.take` | `name`, `player` | |
+| `clipboard.list`, `clipboard.drop` | `name` | |
+
+**Steps** of `edit.start`; an edit has one:
+
+| `do` | Fields |
+|---|---|
+| `set` | `area`, `pattern`; with `mask` it replaces |
+| `paste` | `clipboard`, `world`, `at`, `turn` (0, 90, 180, 270), `flip`, `air`, `entities`, `biomes`, `mask` |
+| `blocks` | `world`, at most 100 sections with their places and 1 MiB; 65535 in `blocks` leaves what is there. For more the crate fills a clipboard and pastes it |
+
+- **`pattern` and `mask` are texts as players type them,** the whole language with formulas and everything that comes later. `#clipboard` in them means the clipboard named in `clipboard`.
+- **One step, one edit, one undo.** Several steps as one undo come later, when the engine can do it.
+- **Clipboards** have names, one set for each calling plugin. They are the immutable, shared ones of 4.4: taking or giving one copies nothing. They count within `clipboard.memory-mb`, and go when nobody has used them for `api.clipboard-minutes` (10) or their plugin goes.
+- **Files:** relative to SoulEdit's folder for schematics, or with `own:` before the name to `plugins/<calling plugin>/`. No path leads out of these two. A WASM plugin only has the first, and `bytes`.
+- **Event `souledit:done`:** `id`, `plugin`, `player`, `kind`, `end`, `text`, `changed`, `left-out`, `not-loaded`, `took-ms`.
+
+**Later, each as an addition:** counting blocks by kind (`//count`, `//distr`), several steps, spheres and cylinders as an area, entities (`//butcher`), biomes apart from a paste, regenerating **[S6]**, files as a stream of parts. An author who needs a command today can have the server run it.
+
+### 13.3 For whom an edit is
+
+| Field of `edit.start` | Without `player` | With `player` |
+|---|---|---|
+| `protect`: leave out what the player may not change | `false` | `true` |
+| `limit`: most changed blocks | `api.max-changed-blocks` (no limit) | the player's own limit: that of the groups, or the lower one of `//limit` |
+| `history` | `"plugin"` | `"player"`: `//undo` takes it back |
+| `tell`: the line at the end | | `false` |
+
+- Every field can be set apart from `player`; `history = "none"` records nothing, as with `//fast`. Without a player, `protect` and `tell` cannot be `true` and `history` not `"player"`: that is `InvalidArgument` with the name of the field.
+- **A limit of the settings** can be lowered by a call, never raised. A higher one is no mistake: the lower of both counts, and the end `limit` tells if it was reached.
+- **The player has to be in the game** when the edit is ordered, otherwise the answer is `offline`: limits and permissions of others are not known. Whoever leaves afterwards finds the edit in the history.
+- **What is personal does not count:** `//gmask`, `//gsmask` and `//fast` of the player are for what they type themselves. `protect` follows `protection.region-restrictions`, `souledit.bypass.regions` and the player's `//wea` as every edit does.
+- **What texts refer to:** a plugin has no hands, no selection and no place, also when there is a player. Its area stands for the selection, distances count from the lowest corner of it, and `hand` or `pos1` cannot be read.
+- **Permissions are not asked** (SoulKit, 13.7), so all blocks and their data may be used.
+- **Order:** edits with a history run one after another for each player, as today, and for each plugin. Without a history nothing depends on the order, so up to eight of a plugin run side by side: a server that lays out twenty arenas does not wait for the slowest. Each has a session of its own in the engine.
+- **Edits on the same chunks keep their order in either case.** The engine sees to it (2.6), but only among the edits it has got. So `foreign::Orders` hands an order on when no earlier one of the same plugin that meets it in a chunk could still come after it. An undo or redo may meet anything, because its chunks are known only when its turn comes.
+- **The history of a plugin** lies where that of a player does, under a UUID made from the plugin's id, with the bounds in days and MB of `limits.default`. It has version 8, so it is never that of a player. The edit's id is the UUID that the file carries already (3.1), so `edit.undo` works after a restart.
+- **`edit.undo` and `edit.redo`** take any edit of the plugin's own history, not only the last one: arenas do not depend on each other. Where a later edit has changed the same blocks, what it left there is replaced as well. An edit that is in that state already ends with `done` and 0 blocks; one that is not in the history, such as one in that of a player, ends with `failed`. As for players, a new edit in the history ends the possibility to repeat what was taken back before it; so does a restart if a later edit still stands.
+- **Urgency:** edits of plugins are bulk edits. They share the time of a tick with those of players in turn and never get ahead of a brush.
+
+### 13.4 Patterns, masks and brushes of other plugins
+
+An extension `my-terrain:souledit`, version 1.0, with these functions, all open:
+
+| Function | Request | Answer |
+|---|---|---|
+| `describe` | | `patterns`, `masks`, `brushes`: `name`, `usage`, `help` |
+| `check` | `kind`, `name`, `arguments` | nothing, or `unreadable` with a text for the player |
+| `pattern.fill` | `name`, `arguments`, `edit`, `seed`, `world`, `section` (its place), `palette`, `blocks`, `where`: which blocks are meant | `palette`, `blocks`; 65535 leaves a block |
+| `mask.match` | the same | `where`: which ones match |
+| `brush.use` | `name`, `arguments`, `player`, `world`, `at`, `size`, `pattern` | a step as in 13.2, or nothing |
+
+- **Typed** as `#name[argument][…]` like our own, or `#my-terrain:name` if the short name is taken; brushes as `/brush name …`. They stand in `/patterns`, `/masks` and the suggestions with the name of their plugin.
+- **`check` runs once** for the same arguments, when a command or a brush is typed. Clicks with the brush do not ask again. `pattern.fill` gets the same arguments with each section and keeps, if it likes, what it has made of them under `edit`.
+- **Called in the background, by several workers at once, in any order.** So the answer may depend only on the request. A plugin with `threading = "serialized"` works, one section after the other.
+- **Only the section itself can be seen.** A field `reach` for neighbours can come later; our `Reach` has a place for it.
+- **Never on a tick.** The mask that stops a view (`/tracemask`) is asked while the server waits, so it takes none of another plugin.
+- **Not what the settings forbid.** A block that patterns may not name stays as it is, as with `=`.
+- **Blocks only.** Contents of chests and biomes stay as the edit leaves them.
+- **A brush answers with a step,** not with blocks for each click, so everything else (size limits, protection, history, mask) is as for our own.
+
+**Faults:**
+
+| The other plugin | What happens |
+|---|---|
+| answers an error, or nonsense | the edit ends like one with a broken formula (2.7) and names the plugin |
+| is `Busy` | The section goes back into the queue and is tried again with the next tick, with what was answered for it already. The edit ends when neither the chunk nor any other one of the edit has got on for 5 seconds. |
+| is `Busy` in work that cannot begin again: searches (`//fill`, `//copy` with a mask), plantings such as `//forest`, brushes that compute their box as a whole, formulas with `gmegabuf` | `Ask::wait` decides: a worker waits up to 5 seconds. Where no job may wait, as in the WASM build, the edit ends at once. |
+| is gone | the edit ends; a brush with it says so at the next click |
+| is slow | A call cannot be broken off. A section that takes longer than 5 ms on average over 64 of them is one line in the log with the plugin's name (`Pace`). `//cancel` works between two sections. |
+
+**Cost:** 8 KiB each way for each section, 1 to 7 µs **[A]**, so 3 to 17 ms for 10 million blocks, in the background. Writing them costs 560 ms of ticks. An edit without a foreign pattern does not know that there are any: a name is looked up when a text is parsed (7.2).
+
+**Decision: no C table.** The plan before this one had a table of C functions for native plugins. It would save about 1 ns of 56 per block, and would need `unsafe` code in every such plugin and a second way for WASM and Java.
+
+**Whoever needs more,** such as whole chunks with neighbours or its own passes, takes `souledit-core` and `souledit-world` as a library (section 1), as SoulPlots does.
+
+### 13.5 The way through the code
+
+```mermaid
+flowchart LR
+    call["edit.start"] --> read["souledit-api:<br/>fields to types"]
+    read --> order["souledit-commands::foreign:<br/>types to an edit"]
+    order --> run["souledit-world:<br/>as for a command"]
+    run --> done["souledit::foreign:<br/>event done"]
+```
+
+| Part | Holds |
+|---|---|
+| `crates/souledit-api` (new) | requests, answers, `Edit`, `Clipboard`, `Selection`, `SoulEdit::extend` |
+| `souledit-commands/src/foreign/` | without a server. `request`: from a request to the edit a command would give. `orders`: whose turn it is, what is known of each order. `replaying`: undo and redo. `plugin`: the UUID. Clipboards of plugins follow |
+| `souledit-core/src/foreign.rs` (new) | `ForeignPattern`, `ForeignMask`: `Pattern` and `Mask` over a trait `Ask` with one call for each section |
+| `souledit/src/foreign/` (new) | functions, orders, extensions, `Ask` through the server |
+
+The grammar of patterns and masks gets the names of others with the `Context` it is given anyway (`foreign::Others`). `Reach` says that another plugin is asked (`foreign`), and only then does the engine keep what it needs to put a section off (`foreign::Later`). For every other edit nothing changes.
+
+**What SE3 has to connect.** `T` is what the server needs to carry an order out, `H` a `souledit_world::Handle`, a new one for each order.
+
+```mermaid
+sequenceDiagram
+    participant F as souledit::foreign
+    participant O as foreign::Orders
+    participant E as souledit_world::Edits
+    F->>O: status(id)
+    Note over F: known: answer with it, do nothing
+    F->>F: Around::edit: the edit or a refusal
+    F->>O: enter(order, (T, H), submit)
+    O->>E: submit, when its turn comes: submit_as(Order, H)
+    E-->>F: Listener::progress, Listener::finished
+    F->>O: progress / finished(summary, submit)
+    O->>E: submit: those that have waited for it
+    F-->>F: event souledit:done from the Ended
+```
+
+| Step | Rule |
+|---|---|
+| **Taking an order** | `Orders::status` first, then `Around::edit`, then `Orders::enter`. The other way round, a repeated call could be refused (`offline`) although its order is known. `enter` asks for the id again, so two calls at once do no harm. For `edit.undo` and `edit.redo` there is no `Around::edit`: the `Order` has `Keeper::Plugin` and `touched: None`, and `T` a `Replaying`. |
+| **`Order`** | `touched` is `Touched::by(world, operation)`. `keeper` is the one of the request or its default (13.3). |
+| **`submit`** | Is called without a lock, also from within `finished`. It hands the order to `Edits::submit_as` with exactly the session it is given. |
+| **Without a history** (`keeping` is `None`) | Always `Work::Ready`: when `submit` returns, the engine must have the edit, or a later one on the same chunks may overtake it. |
+| **With a history** | `Work::Ready` if `Keeping::is_open`, otherwise `Work::Prepare`, because `Keeping::recorder` opens files. Undo and redo are always `Work::Prepare` with `Replaying::prepare`. |
+| **What the edit carries** | `allowed` is the `Protection` of `protected_for`; without one everything is allowed. `Around::edit` has asked for the setting and the bypass already. The line for the player `told` comes from `edit::finished`. |
+| **The end** | `Orders::finished` exactly once for each order that was taken, whatever became of it: from `Listener::finished`, or by hand for what `cancel` and `stop` give back. If it is missing, everything behind it waits for ever. It answers the `Ended` for the event. For undo and redo it gets `Replaying::problem`, which is why nothing could be done. |
+| **`edit.get`** | `Orders::status`. An edit in the history of a player counts as waiting until the first `progress`, for only that says that its turn has come. That is within a second. |
+| **Cancelling** | `Orders::cancel`. `Waiting(T)`: it never began; call `finished` with `End::Cancelled`. `HandedOn(session, H)`: `Edits::cancel_one(session, &H)`; its listener hears the rest. It meets the order wherever it is, also on its way, and never another one. `Edits::cancel` would drop the other edits of the player as well. |
+| **Stopping** | `Orders::stop` first, and `finished` with `End::Stopped` for each `T` it gives back; then `Edits::stop`, whose listeners call `finished` for the others. The other way round, each edit that ends would hand on the next. From then on `enter` answers `Refused::Stopping`. |
+| **The calling plugin goes** | Its orders go on. `sessions.quit(plugin.sender())`, then save as when a player leaves; it opens again with the next order. |
+| **Refusals** | `Refused::wrong_field`: `InvalidArgument` with this field. All others are answers with a word of SoulKit, 13.6; `TooMany` and `Around::max_changed` come from `[api]`, which is not in `config.toml` yet. |
+
+**Not solved, and to be known:** the ids are remembered in memory only, 1,024 for each plugin and for an hour. After a restart, `edit.start` with an id used before runs again; `edit.undo` then takes back the later of the two. AP3 of SoulKit plans a list of ended orders too; the one in `Orders` can then go, the queue stays.
+
+**What SE5 has to connect.**
+
+| Step | Rule |
+|---|---|
+| **`Ask`** | One for each plugin that offers `<plugin>:souledit`. `Request` gives palette, blocks and `where` (`wanted`) in the form of the call, `Filled` takes the answer; what is wrong with it is found in the core. `NoAnswer::Said` carries the text of an error, and for `check` that of `unreadable`. |
+| **Which call** | In the background the one that waits (`call_from_thread`). `Busy` is then rare. With the one that never waits, a serialized plugin turns away all workers but one, and an edit may starve beside others. `check` comes on a tick and must not wait. |
+| **`wait`** | Natively it sleeps a moment, about 5 seconds in all, then `false`. In the WASM build always `false`. |
+| **`Names`** | Clone, `add` or `remove`, and swap the `Arc`. `add` answers what it did not take, one line in the log each. Keep a plugin that is gone in there: its names then tell whose they were. A reload is `remove` and `add`; edits that run keep the old `Ask`, which answers `Gone`. |
+| **`Context`** | `foreign` gets `Others` with the names and the world where `Session::context` is called, but `None` as long as no plugin has added anything. |
+| **`Pace`** | One for each plugin; `took` with the time of each call answers once, for the log. |
+| **Lists** | `/patterns`, `/masks` go through `Names::all`. The suggestions do so already. |
+
+### 13.6 Work packages
+
+```mermaid
+flowchart LR
+    SE1["SE1 Orders without a server"] --> SE3
+    SE2["SE2 Foreign patterns in the core"] --> SE5
+    AP["AP3 of SoulKit"] --> SE3["SE3 Edits"] --> SE4["SE4 Clipboards, files"]
+    SE3 --> SE5["SE5 Patterns, masks"] --> SE6["SE6 Brushes"]
+```
+
+| Package | Holds | On beta.38 |
+|---|---|---|
+| **SE1** | `souledit-commands::foreign`: types, 13.3, sessions of plugins, several edits side by side without a history | yes |
+| **SE2** | `souledit-core::foreign` with a test plugin as `Ask`; names in the grammar; faults of 13.4 | yes |
+| **SE3** | the crate; `text.check`, `edit.*`, the event, settings `[api]`; the example `examples/arena` | next beta |
+| **SE4** | `clipboard.*`, `paste`, `blocks` | next beta |
+| **SE5** | the extension for patterns and masks | next beta |
+| **SE6** | brushes | next beta |
+
+**Test cases**
+
+- **SE1:** each field with and without `player`; a limit above the allowed one; a player who leaves while the edit runs; `edit.undo` after a restart, of an edit of somebody else, twice; the same id twice; eight edits without a history on overlapping chunks give the same world as one after the other.
+- **SE2:** a foreign pattern that repeats `stone` gives exactly the edit of `stone`; whole sections and their halves agree; `Busy` for a while and for ever; an error in the middle, with undo; an answer of the wrong length; a palette number the server does not know; brushes on a chunk of a running edit with a foreign pattern.
+- **SE3:** the call returns below 100 µs with a pattern of 200 entries; the server stops during an edit; the calling plugin goes while its edit runs.
+- **SE4:** paths with `..`, absolute ones, links; a schematic of 1 MiB as bytes and one more byte; a clipboard filled in any order, and one with missing parts; no container copied or lost with `paste` over containers and undo.
+- **SE5, SE6:** as native, WASM and Java plugin; the plugin is reloaded during the edit; two plugins with the same name; a click with a brush whose plugin is gone.
+- **Speed:** 10 million blocks with a foreign native pattern take at most 5 % longer than with `stone,dirt`; no benchmark of the engine changes.
+
+### 13.7 Open assumptions
+
+| Assumption | Confirmed by |
+|---|---|
+| Plugins are content with one step for each edit | the first authors |
+
+**Confirmed by SE1:** eight edits of one plugin side by side fit into the engine as sessions of their own, but more than eight orders need a queue before it (13.3), or a later one could overtake an earlier one on the same chunks. A UUID made from the plugin's id never meets that of a player: it has version 8, theirs have 4, 3 without a check of accounts, or 0.

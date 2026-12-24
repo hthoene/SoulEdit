@@ -1,6 +1,8 @@
 //! What is ordered: an edit, or a job that finds out which edit it is.
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Acquire, Ordering::Release};
 
 use souledit_core::engine::{
     Allowed, Progress, RecordError, Recorder, SessionId, Summary, Urgency,
@@ -19,6 +21,32 @@ pub struct Order {
     pub work: Work,
     /// Who hears of it.
     pub listener: Box<dyn Listener>,
+}
+
+/// Names one order, to cancel it and nothing else. Make one for each and hand it in with
+/// [`Edits::submit_as`](super::Edits::submit_as). Clones name the same order.
+#[derive(Clone, Debug, Default)]
+pub struct Handle(Arc<AtomicBool>);
+
+impl Handle {
+    /// For an order that nobody has handed in.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// From now on the order does not begin any more, wherever it is.
+    pub(super) fn cancel(&self) {
+        self.0.store(true, Release);
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.0.load(Acquire)
+    }
+
+    /// Whether both name the same order.
+    pub(super) fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// What to do when an order's turn has come.

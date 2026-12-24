@@ -3,6 +3,7 @@
 use super::Mask;
 use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
+use crate::common::shared::Failure;
 use crate::op::Reach;
 use crate::world::OldWorld;
 
@@ -25,6 +26,10 @@ impl Mask for Moved {
         self.mask
             .reach()
             .moved(distance.into_iter().max().unwrap_or(0))
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.mask.failure()
     }
 
     fn retain(&self, at: SectionPos, old: &dyn OldWorld, set: &mut BlockSet) {

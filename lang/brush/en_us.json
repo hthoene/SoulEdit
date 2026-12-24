@@ -193,6 +193,7 @@
   "souledit.brush.tracemask.help": "Sets the blocks your view stops at with the brush in your hand, without a mask all but air.",
   "souledit.brush.tracemask.removed": "Your view stops at every block again.",
   "souledit.brush.tracemask.set": "Your view now stops at %s.",
+  "souledit.brush.tracemask.foreign": "A mask of another plugin cannot stop a view.",
   "souledit.brush.tracemask.too-far": "This mask looks too far around to stop a view.",
   "souledit.brush.wand": "%s is a wand. Take another item."
 }

@@ -10,9 +10,10 @@ use super::{Mask, States};
 use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
 use crate::common::shape::Shape;
+use crate::common::shared::Failure;
 use crate::common::state::{Direction, StateSet, StateTable};
 use crate::op::Reach;
-use crate::world::OldWorld;
+use crate::world::{Later, OldWorld};
 
 /// A mask that can still be combined.
 #[derive(Debug)]
@@ -130,7 +131,10 @@ impl MaskPlan {
             return Self::states(merged.unwrap_or_default());
         }
         // What looks no further than the block is cheap and leaves less for the others.
-        masks.sort_by_key(|mask| mask.reach().blocks);
+        masks.sort_by_key(|mask| {
+            let reach = mask.reach();
+            (reach.foreign, reach.blocks)
+        });
         if let Some(states) = merged {
             masks.insert(0, Box::new(States::new(states, table)));
         }
@@ -184,7 +188,15 @@ impl Mask for Not {
     fn retain(&self, at: SectionPos, old: &dyn OldWorld, set: &mut BlockSet) {
         let mut matching = set.clone();
         self.0.retain(at, old, &mut matching);
+        if old.later().is_some_and(Later::is_asked) {
+            // Nobody knows yet what does not match.
+            matching = BlockSet::FULL;
+        }
         set.subtract(&matching);
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.0.failure()
     }
 }
 
@@ -203,6 +215,10 @@ impl Mask for All {
             }
             mask.retain(at, old, set);
         }
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.0.iter().find_map(|mask| mask.failure())
     }
 }
 
@@ -225,5 +241,9 @@ impl Mask for Any {
             missing.subtract(&found);
         }
         set.subtract(&missing);
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.0.iter().find_map(|mask| mask.failure())
     }
 }

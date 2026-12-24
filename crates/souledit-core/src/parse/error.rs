@@ -1,6 +1,6 @@
 //! What can be wrong in the text of a pattern or mask.
 
-use crate::common::shared::Text;
+use crate::common::shared::{Fault, Text};
 use std::fmt;
 use std::ops::Range;
 
@@ -123,6 +123,8 @@ pub enum ParseErrorKind {
     NoColor,
     /// The server has no block that a colour could be compared with.
     NoColoredBlock,
+    /// Another plugin does not take its pattern or mask.
+    Foreign(Fault),
     /// Only makes sense with a tool or brush, which clicks a block.
     NoClickedBlock,
 }
@@ -211,6 +213,7 @@ impl ParseErrorKind {
             Self::NoSwitch => ("pattern-mask.error.no-switch", vec![]),
             Self::NoColor => ("pattern-mask.error.no-color", vec![]),
             Self::NoColoredBlock => ("pattern-mask.error.no-colored-block", vec![]),
+            Self::Foreign(fault) => return fault.text(),
             Self::NoClickedBlock => ("pattern-mask.error.no-clicked-block", vec![]),
         };
         Text { key, args }

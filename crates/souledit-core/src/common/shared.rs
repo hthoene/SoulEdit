@@ -1,7 +1,7 @@
 //! What all parts of one edit share while it is computed.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub use soulkit::message::Text;
@@ -14,6 +14,7 @@ pub struct Shared {
     memory: Mutex<Memory>,
     failure: OnceLock<Failure>,
     has_formulas: AtomicBool,
+    edit: OnceLock<u64>,
 }
 
 /// Why computing an edit could not go on.
@@ -25,6 +26,47 @@ pub enum Failure {
     Clipboard(String),
     /// Old content could not be read from the history or a backup; the reason.
     Backup(String),
+    /// A pattern or mask of another plugin.
+    Foreign(Fault),
+}
+
+/// Why a pattern or mask of another plugin could not go on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fault {
+    /// The id of the plugin.
+    pub plugin: String,
+    /// What it did.
+    pub what: Wrong,
+}
+
+/// What another plugin did wrong.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wrong {
+    /// It answers an error, with this text.
+    Said(String),
+    /// Its answer makes no sense; the reason, for its author.
+    Nonsense(String),
+    /// It could not be called for too long.
+    Busy,
+    /// It is no longer there.
+    Gone,
+}
+
+impl Fault {
+    /// What a player is told.
+    pub fn text(&self) -> Text {
+        let (key, more) = match &self.what {
+            Wrong::Said(text) => ("pattern-mask.foreign.said", Some(text)),
+            Wrong::Nonsense(why) => ("pattern-mask.foreign.nonsense", Some(why)),
+            Wrong::Busy => ("pattern-mask.foreign.busy", None),
+            Wrong::Gone => ("pattern-mask.foreign.gone", None),
+        };
+        let args = [Some(&self.plugin), more];
+        Text {
+            key,
+            args: args.into_iter().flatten().cloned().collect(),
+        }
+    }
 }
 
 /// What is wrong in a formula.
@@ -57,6 +99,12 @@ impl Shared {
     /// Notes a failure. The first one is the one that is shown.
     pub(crate) fn fail(&self, failure: Failure) {
         let _ = self.failure.set(failure);
+    }
+
+    /// A number that no other edit has.
+    pub(crate) fn edit(&self) -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        *self.edit.get_or_init(|| NEXT.fetch_add(1, Relaxed))
     }
 
     /// The numbers that last as long as the edit.

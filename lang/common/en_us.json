@@ -29,6 +29,7 @@
   "souledit.common.edit.why.bug": "there is a bug in this command.",
   "souledit.common.edit.why.clipboard": "the clipboard cannot be read from disk (%s).",
   "souledit.common.edit.why.disk-full": "the disk is full.",
+  "souledit.common.edit.why.foreign": "a pattern or mask cannot go on. %s",
   "souledit.common.edit.why.formula": "a formula cannot go on. %s",
   "souledit.common.edit.why.no-history": "its history cannot be used (%s).",
   "souledit.common.edit.why.refused": "the server refused a change (%s).",

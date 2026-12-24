@@ -12,6 +12,7 @@
   "souledit.history.edits.seconds": "%s s ago",
   "souledit.history.edits.title": "Edits that can be undone: %s",
   "souledit.history.entities": "Entities brought back or removed: %s.",
+  "souledit.history.no-such-edit": "There is no edit with this id in the history.",
   "souledit.history.other-format": "Another version of SoulEdit wrote the history of this edit. //clearhistory deletes it.",
   "souledit.history.redo.cancelled": "Cancelled. //undo takes back what is redone already (%s blocks).",
   "souledit.history.redo.done": "Edits redone: %s. %s blocks changed in %s s.",
