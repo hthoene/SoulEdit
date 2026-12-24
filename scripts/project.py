@@ -23,7 +23,9 @@ LOCKED = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
 
 
 def run(*command):
-    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    # Python hands on no pipes, so the pool of jobs of env.sh does not reach the command.
+    env = os.environ | {"MAKEFLAGS": ""}
+    done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
     if done.returncode:
         sys.exit(f"{' '.join(command)} failed:\n{done.stderr}")
     return done.stdout
