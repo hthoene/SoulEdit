@@ -469,6 +469,11 @@ def player(server, tester):
     builder.go(200.5, -60, 200.5)
     builder.slowly("//paste", "//rotate 90")
     until(server, "they paste it", (200, -60, 200), "sandstone")
+    for _ in range(20):
+        # Turning it is an order of its own, which may still be on its way.
+        if "origin 15 0 0" in server.ask("arena take theirs player=Builder", "arena Take: "):
+            break
+        time.sleep(0.2)
     try_it("taken as it is turned", "arena take theirs player=Builder", r"theirs 16x10x16, origin 15 0 0, .*, one of 1")
     server.try_it("a selection", "arena select Builder", "Select: nothing before, done: true")
     try_it("it is set", "arena select Builder", "Select: cuboid minecraft:overworld 0,70,0 15,79,15 before")
