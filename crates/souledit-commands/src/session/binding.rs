@@ -51,6 +51,11 @@ pub struct Binding {
     pub target_offset: i32,
     /// What the mouse wheel changes.
     pub scroll: Scroll,
+    /// What its player sees of the next click before it.
+    pub preview: Preview,
+    /// What the random choices of the next click are made of, once somebody has asked before it.
+    #[serde(skip)]
+    pub seed: Option<u64>,
     /// What was there when the arguments were given. It does not outlive the server; what is there at the
     /// click counts then.
     #[serde(skip)]
@@ -109,6 +114,19 @@ pub enum Aim {
     Side,
 }
 
+/// What a player sees of the next click with a brush.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Preview {
+    /// Nothing.
+    #[default]
+    None,
+    /// The block it works at.
+    Target,
+    /// The blocks it changes.
+    Blocks,
+}
+
 /// What the mouse wheel changes while a brush is in the hand.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -122,6 +140,8 @@ pub enum Scroll {
     Range,
     /// Which place the view means.
     Target,
+    /// What is seen of the next click.
+    Visual,
     /// The pattern, which becomes the next one of these.
     Pattern(Vec<String>),
     /// The mask, likewise.
@@ -179,6 +199,7 @@ impl Binding {
             target: self.target,
             target_offset: self.target_offset,
             scroll: self.scroll.clone(),
+            preview: self.preview,
             secondary: secondary.map(|side| Box::new(side.to_save())),
             is_secondary_set: self.is_secondary_set,
             ..Self::default()

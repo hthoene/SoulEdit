@@ -423,6 +423,18 @@ flowchart LR
 - **Unloaded chunks** are loaded as for blocks, or passed over for commands that mean loaded chunks only (`Within::Loaded`). The server adds the entities of a chunk up to two ticks after its blocks and answers `NOT_LOADED` until then; the engine tries again in the next tick.
 - **Protection and time:** the allowed area (6.7) counts for the block an entity stands in, and `Allowed::may_remove` asks about the entity itself. The server reads, removes and adds entities as lists. A step within the tick's budget removes those of one chunk or adds up to 64.
 
+### 2.11 Rehearsals and the preview of a brush
+
+`Engine::rehearse` finds out what an edit would change. It runs stages 1 to 4 of the edit, with protection, limit and payment, and notes the changed positions where an edit records and writes (`engine/rehearsal.rs`, `engine/running/rehearsing.rs`). No record, no lock on chunks, no write, no loading of chunks; payment only looks what is there. Each session has at most one, a newer one drops an older, and no edit waits for one. Its jobs come behind clicks and before bulk edits. Beyond the wanted number of positions it ends early.
+
+`/visualize` is built on it:
+
+- **When:** a task per player runs only while one of their bindings has a preview. Every `brush.preview-ticks` (4) it traces the view; if target, item, session, settings and the edits of the world are as before, nothing else happens. So a player who stands still costs one trace, and one without a preview nothing (`souledit-commands/src/preview.rs`, `souledit/src/preview.rs`).
+- **The same result as the click:** the binding holds the seed of the next click. The rehearsal uses it, the click takes it, and the next look draws a new one. `#buffer` is asked without remembering.
+- **Showing:** fake blocks for that player, `brush.preview-block` (glass). Only the difference to the last picture is sent, and all of it after a click, as the client has blocks of the world again. A change of more than `brush.preview-blocks` (4,096) shows the frame of its box, as the outline does. Blocks the player stands in are left out, or they would be stuck.
+- **Taking it away:** the real blocks are read and sent as soon as the picture changes, and when the plugin is switched off. If a rehearsal takes longer than one look, the old picture goes first. In another world the client has forgotten them anyway.
+- **Left out:** brushes that run commands or change entities, and the click with which `copypaste` copies; they show the block at the target.
+
 ---
 
 ## 3. History
@@ -762,7 +774,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 |---|---|---|---|---|
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
 | **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
-| **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | - | 14.6 |
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
@@ -1282,12 +1293,7 @@ It is built, see 3.6.
 
 ### 14.6 Preview of a brush
 
-- **Rehearsal:** the engine runs stages 1 to 4 of an interactive edit, protection and limit included, and hands over the set of changed positions instead of recording. No record, no lock on chunks, no write. One per player; a newer one drops an older. Its jobs come behind clicks and before bulk edits.
-- **When:** only for players who hold a brush with a preview. Every `brush.preview-ticks` (4) the view is traced; if target, brush, selection and the blocks there are as before, nothing happens. So a player who stands still costs one trace, 5 µs **[M]**.
-- **The same result as the click:** the binding holds the seed of the next click, the rehearsal uses it, the click takes it and draws a new one. `#buffer` is asked without remembering.
-- **Showing:** `send_block_changes` to that player, `brush.preview-block` (glass). Only the difference to the last picture is sent, at most `brush.preview-blocks` (4,096); a larger edit shows the frame of its box, as the outline does. Blocks the player stands in are left out, or they would be stuck.
-- **Taking it away:** the real blocks are read and sent when the target moves, the brush is used, put away, changed or unbound, and when the player leaves the world. Nothing false may stay; that is the main thing to test.
-- **Left out:** brushes that run commands or meet entities, and the left click of `copypaste`; they show the block at the target.
+It is built, see 2.11.
 
 ### 14.7 The client mod for outlines
 

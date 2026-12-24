@@ -118,6 +118,8 @@ pub struct Slot {
 #[derive(Debug)]
 struct State {
     session: Session,
+    /// How often it was changed.
+    version: u64,
     file: FileState,
     /// The file of the clipboard that the file of the session names.
     named: Option<Arc<ClipFile>>,
@@ -145,6 +147,7 @@ impl Slot {
             vault: Vault::new(Folder::new(folder)),
             state: Mutex::new(State {
                 session: Session::default(),
+                version: 0,
                 file,
                 named: None,
                 online: true,
@@ -183,7 +186,13 @@ impl Slot {
         if state.file == FileState::Same {
             state.file = FileState::Changed;
         }
+        state.version += 1;
         change(&mut state.session)
+    }
+
+    /// Another number after each change.
+    pub fn version(&self) -> u64 {
+        self.state().version
     }
 
     /// Whether the session has to be saved.

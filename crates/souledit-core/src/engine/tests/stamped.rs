@@ -5,6 +5,7 @@ use crate::clipboard::{Clipboard, ContentBuilder, Filter, HeldClipboard, Room};
 use crate::common::context::Context;
 use crate::common::shared::Message;
 use crate::common::state::{Axis, Turn};
+use crate::engine::{Rehearsal, Rehearsed};
 use crate::op::{Stamp, StampError, Stamper};
 use crate::parse::ParseErrorKind;
 
@@ -339,4 +340,53 @@ fn builds_stand_only_where_the_pattern_itself_is_asked() {
         wrong("#fullcopy[a]", &context),
         ParseErrorKind::NoBuildsHere
     );
+}
+
+#[test]
+fn a_rehearsal_finds_the_blocks_of_builds_or_the_box_around_them() {
+    let late = || {
+        let build = build().1;
+        let context = context(&build);
+        let fill = replace("#fullcopy", &context);
+        let mut stamper = Some(stamper(context.take_stamps(), &build, u64::MAX, &context));
+        let farthest = area(MIN, MAX).grown(128);
+        Operation::Block(Box::new(fill)).stamped_once_read(
+            Box::new(move || Ok(stamper.take())),
+            (farthest, 0..=63),
+            Arc::clone(&context.shared),
+        )
+    };
+    let mut sim = world::<false>(4, 40);
+    let before = sim.world.clone();
+    let mut rehearsed = |most| {
+        let edit = Edit {
+            session: SessionId(1),
+            urgency: Urgency::Interactive,
+            operation: late(),
+            entities: None,
+            limit: None,
+            generate: false,
+            allowed: None,
+            breaker: None,
+            payment: None,
+            recorder: None,
+        };
+        let heard = Arc::new(Mutex::new(None));
+        let tell = Arc::clone(&heard);
+        let rehearsal = Rehearsal::new(most, move |found| *tell.lock().unwrap() = Some(found));
+        sim.engine.rehearse(edit, rehearsal);
+        sim.finish();
+        heard.lock().unwrap().take().unwrap()
+    };
+    // Not the box in which it looks for them before they are read.
+    let bounds = operation("#fullcopy", u64::MAX).bounds();
+    assert_eq!(rehearsed(100), Rehearsed::TooMany(bounds));
+    let Rehearsed::Blocks(found) = rehearsed(1_000_000) else {
+        panic!("it fits");
+    };
+    let after = edited::<false>(4, 40, "#fullcopy");
+    let changed = |&at: &BlockPos| before.state(at) != after.state(at);
+    let expected: std::collections::HashSet<_> = blocks(around()).filter(changed).collect();
+    assert_eq!(found.len(), expected.len());
+    assert!(found.iter().all(|at| expected.contains(at)));
 }

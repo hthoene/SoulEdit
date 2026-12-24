@@ -26,6 +26,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - The pattern `#fullcopy` puts a whole build at every block a command or brush touches: your clipboard, a schematic, or a random one of a folder, as in `/brush scatter #fullcopy[trees/][true]`. `[true][true]` behind the name turns and mirrors each at random. Its air is left out.
 - `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
 - Players can pay for blocks with items: with `inventory.enable = true` an edit places only what the player has in the inventory, lists what was missing, and `//undo` gives the items back. `give-back`, `free`, `never` and `free-in-creative` adjust it, and `souledit.inventory.unrestricted`, which operators have, edits for nothing. It is off by default. [How it works](docs/for-operators.md#building-with-items-from-the-inventory).
+- `/visualize` (`/vis`, `/scroll visual`) shows only you what the next click with your brush changes: 1 a block at the target, 2 all blocks that would change in glass, with the same random choices as the click. `brush.preview-block`, `preview-ticks` and `preview-blocks` adjust it.
 
 ## 0.1.0
 

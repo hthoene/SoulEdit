@@ -48,6 +48,7 @@ pub mod history;
 mod navigation;
 mod pickaxe;
 pub mod placeholder;
+pub mod preview;
 mod region;
 mod schematic;
 mod selection;

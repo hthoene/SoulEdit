@@ -1,7 +1,7 @@
 //! What shows a selection to a player: thin bars along its edges and marked points, only as far
 //! as the player can see and never more than a fixed number.
 
-use souledit_core::common::pos::BlockPos;
+use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::shape::{Line, Selection};
 
 use crate::settings::Outline;
@@ -38,6 +38,13 @@ pub struct Pose<'a> {
     pub rotation: [f32; 4],
     /// From its centre to the corner the block starts from.
     pub corner: [f32; 3],
+}
+
+/// What a player sees within `reach` blocks along each axis around `eye` of the frame around a box.
+pub fn frame(area: BlockBox, eye: [f64; 3], reach: f64) -> Vec<Mark> {
+    let mut marks = marks(&Selection::Cuboid(area.into()), eye, reach);
+    marks.retain(|mark| matches!(mark, Mark::Bar(_)));
+    marks
 }
 
 /// What a player sees of a selection within `reach` blocks along each axis around `eye`. An
@@ -186,6 +193,8 @@ mod tests {
     fn a_small_box_has_twelve_edges_and_two_points() {
         let marks = marks(&cuboid([0, 60, 0], [4, 62, 4]), [0.0, 64.0, 0.0], 100.0);
         assert_eq!((marks.len(), bars(&marks).len()), (14, 12));
+        let area = BlockBox::new(BlockPos::new(0, 60, 0), BlockPos::new(4, 62, 4));
+        assert_eq!(frame(area, [0.0, 64.0, 0.0], 100.0).len(), 12);
         let mut single = Selection::new(SelectionKind::Cuboid);
         single.first(BlockPos::new(1, 2, 3));
         assert_eq!(super::marks(&single, [0.0; 3], 9.0).len(), 1);

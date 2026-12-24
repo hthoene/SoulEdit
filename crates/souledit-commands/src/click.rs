@@ -11,7 +11,7 @@ use soulkit::message::{Message, Tone};
 
 use crate::brush::{self, Brush, scrolling};
 use crate::run::{explain, prepare};
-use crate::session::{Binding, Grip, Sender, Which};
+use crate::session::{Binding, Grip, Sender, Session, Which};
 use crate::tool::{self, Tool};
 use crate::{Answer, Call, Failure, Hand, Host, Outcome, State, navigation, pickaxe, selection};
 
@@ -203,6 +203,13 @@ fn use_bound(
             Bound::Tool(_) => "tool.not-allowed",
         }));
     }
+    if binding.seed.is_some() {
+        // What the player has seen before comes true, and the next click is another one.
+        let take = |session: &mut Session| session.brush_mut(&grip)?.seed.take();
+        if let Some(seed) = session.change(take) {
+            host.set_seed(seed);
+        }
+    }
     let act = |call: Call<'_>, binding: &Binding| match bound {
         Bound::Brush(brush) => brush::stroke(&call, (brush, is_left), binding, &grip),
         Bound::Tool(tool) => tool::apply(&call, tool, binding, item, click),
@@ -210,6 +217,25 @@ fn use_bound(
     above_the_hotbar(
         prepare(command, &binding.line, sender, state, host).and_then(|call| act(call, binding)),
     )
+}
+
+/// The hand with a brush that `is_on` answers `true` for. As with clicks, that in the off hand
+/// rests while the main hand has something of its own.
+pub(crate) fn hand_with(
+    (main, off): (Option<&str>, Option<&str>),
+    is_on: impl Fn(&Session, &str) -> bool,
+    sender: Sender,
+    state: &State,
+    host: &dyn Host,
+) -> Option<Hand> {
+    let session = state.sessions.get(sender);
+    let is_on = |item: &&str| session.with(|session| is_on(session, item));
+    if main.is_some_and(|main| is_on(&main)) {
+        return Some(Hand::Main);
+    }
+    off.filter(is_on)
+        .filter(|off| is_off_hand_brush(main, off, sender, state, host))
+        .map(|_| Hand::Off)
 }
 
 /// Turns the mouse wheel by one step for the brush in a hand, if it changes that and not the slot.
@@ -221,15 +247,7 @@ pub fn scroll(
     state: &Arc<State>,
     host: &dyn Host,
 ) -> Option<Outcome> {
-    let session = state.sessions.get(sender);
-    let is_on = |item: &&str| session.with(|session| scrolling::is_on(session, item));
-    let hand = if main.is_some_and(|main| is_on(&main)) {
-        Hand::Main
-    } else {
-        off.filter(is_on)
-            .filter(|off| is_off_hand_brush(main, off, sender, state, host))?;
-        Hand::Off
-    };
+    let hand = hand_with((main, off), scrolling::is_on, sender, state, host)?;
     let turned = prepare(scrolling::COMMAND, "", sender, state, host);
     let turned = turned.and_then(|call| scrolling::turn(&call, hand, forward));
     Some(match above_the_hotbar(turned) {

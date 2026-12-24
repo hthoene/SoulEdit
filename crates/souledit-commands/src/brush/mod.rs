@@ -10,7 +10,10 @@ mod loading;
 mod points;
 mod preset;
 #[cfg(test)]
+mod preview_tests;
+#[cfg(test)]
 mod rare_tests;
+pub mod rehearsing;
 pub mod scrolling;
 #[cfg(test)]
 mod setting_tests;
@@ -52,7 +55,7 @@ use crate::limits::{Limit, UNLIMITED};
 use crate::run::context_of;
 use crate::session::{Aim, Binding, Clipboards, Grip, Loaded, Points};
 use crate::{
-    Answer, Call, Command, CommandsAt, Failure, Group, Hand, NewEdit, Outcome, Param, Reader,
+    Answer, Call, Command, CommandsAt, Failure, Group, Hand, Host, NewEdit, Outcome, Param, Reader,
     SoulEdit, Tell,
 };
 
@@ -77,6 +80,8 @@ pub struct Brush {
     loads: Option<Loads>,
     /// Lets it paste a schematic, for `/scroll clipboard`.
     chooses: Option<Chooses>,
+    /// Whether what it does depends on more than the target: the direction the player looks in.
+    follows_view: bool,
     /// What a click with it does.
     stroke: Stroke,
     /// What a left click does, for a brush that needs both.
@@ -129,6 +134,7 @@ impl Brush {
             uses_points: false,
             loads: None,
             chooses: None,
+            follows_view: false,
             stroke,
             left: None,
         }
@@ -143,6 +149,12 @@ impl Brush {
     /// The same, but the mouse wheel can choose which schematic it pastes.
     const fn with_choice(mut self, chooses: Chooses) -> Self {
         self.chooses = Some(chooses);
+        self
+    }
+
+    /// The same, but it matters how the player looks at the target.
+    const fn with_view(mut self) -> Self {
+        self.follows_view = true;
         self
     }
 
@@ -188,7 +200,7 @@ struct Target<'a> {
     loaded: Option<&'a Loaded>,
     /// The side that was hit.
     side: Direction,
-    /// Which brush it is; `None` when it is only tried out.
+    /// Which brush it is; `None` when it is not used by a click.
     grip: Option<&'a Grip>,
     /// Which blocks it may change, if it was told. Holds for its edit in any case.
     mask: Option<Arc<dyn Mask>>,
@@ -250,7 +262,7 @@ brushes! {
     apply, biome, blendball, butcher, catenary, circle, cliff, clipboard, command, copypaste, cylinder, deform, dilate, erode, extinguish,
     flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
     smooth, snow, snowsmooth, sphere, spline, splatter, stencil, surface, surfacespline, sweep;
-    mask, material, primary, range, scroll, secondary, size, smask, target, targetoffset, tracemask, transform;
+    mask, material, primary, range, scroll, secondary, size, smask, target, targetoffset, tracemask, transform, visualize;
     deletebrush, listbrush, loadbrush, none, savebrush
 }
 
@@ -407,14 +419,9 @@ fn try_out(call: &Call<'_>, binding: &Binding) -> Result<(), Failure> {
         state: None,
         is_hit: true,
     };
-    paint(
-        call,
-        (brush, brush.stroke),
-        (binding, None),
-        (sight, world),
-        context,
-    )
-    .map(|_| ())
+    let purpose = Purpose::Trying;
+    let stroke = (brush, brush.stroke);
+    paint(call, stroke, (binding, purpose), (sight, world), context).map(|_| ())
 }
 
 /// What a click with a brush does. `is_left`: with the other button than usual.
@@ -464,7 +471,8 @@ pub fn stroke(
     let stroke = stroke.unwrap_or(brush.stroke);
     let place = (sight, world.clone());
     call.clicks(sight.at);
-    let stroked = paint(call, (brush, stroke), (binding, Some(grip)), place, context)?;
+    let own = (binding, Purpose::Click(grip));
+    let stroked = paint(call, (brush, stroke), own, place, context)?;
     // What a click only looks for is remembered once it is found.
     if brush.uses_points && stroked.reads.is_none() {
         let points = Points {
@@ -511,12 +519,52 @@ pub fn stroke(
     }
 }
 
+/// Why the work of a brush is made out.
+#[derive(Clone, Copy)]
+enum Purpose<'a> {
+    /// To find out whether it works at all.
+    Trying,
+    /// To show it before the click.
+    Rehearsal,
+    /// For a click with this brush.
+    Click(&'a Grip),
+}
+
+/// How far a brush looks and what stops its view.
+#[derive(Debug)]
+struct Viewing {
+    range: u32,
+    stops: Box<dyn Mask>,
+    /// Whether the end of the range is no target.
+    needs_hit: bool,
+    /// Whether the place in front of the block is meant.
+    is_side: bool,
+}
+
+impl Viewing {
+    fn sight(&self, host: &dyn Host) -> Option<Sight> {
+        let sight = host.sight(self.range, &*self.stops);
+        let mut sight = sight.filter(|sight| sight.is_hit || !self.needs_hit)?;
+        if self.is_side && sight.is_hit {
+            sight.at = sight.before;
+        }
+        Some(sight)
+    }
+}
+
 /// Where the player looks, as the brush is set, and what patterns and masks refer to there.
 fn aim(call: &Call<'_>, binding: &Binding) -> Result<(Sight, Context), Failure> {
+    let (viewing, context) = viewing(call, binding)?;
+    let sight = viewing.sight(call.host);
+    let missing = || Message::new("common.no-target").arg(viewing.range);
+    Ok((sight.ok_or_else(missing)?, context))
+}
+
+/// How a brush looks, as it is set, and what patterns and masks refer to.
+fn viewing(call: &Call<'_>, binding: &Binding) -> Result<(Viewing, Context), Failure> {
     let mut context = before_click(call.context()?);
     let farthest = call.settings.trace.max_range;
     let range = binding.range.map_or(farthest, |range| range.min(farthest));
-    let missing = |range: u32| Message::new("common.no-target").arg(range);
     let ahead = match binding.target {
         Aim::Block | Aim::Side => None,
         Aim::Pitch => {
@@ -528,10 +576,13 @@ fn aim(call: &Call<'_>, binding: &Binding) -> Result<(Sight, Context), Failure> 
         Aim::Height => Some(height_above_ground(call)?.clamp(1, range)),
     };
     if let Some(far) = ahead {
-        let nothing = MaskPlan::states(StateSet::new()).into_mask(&context.states);
-        let sight = call.host.sight(far, &*nothing);
-        let sight = sight.ok_or_else(|| missing(far))?;
-        return Ok((sight, context));
+        let viewing = Viewing {
+            range: far,
+            stops: MaskPlan::states(StateSet::new()).into_mask(&context.states),
+            needs_hit: false,
+            is_side: false,
+        };
+        return Ok((viewing, context));
     }
     let stops = binding.trace_mask.as_deref().unwrap_or(TRACE_MASK);
     context.captured = call.captured(binding.trace_captured.as_ref(), stops)?;
@@ -540,16 +591,16 @@ fn aim(call: &Call<'_>, binding: &Binding) -> Result<(Sight, Context), Failure> 
         own: call.host.own().within(context),
     };
     let stops = Kind::parse(&BlockMask, stops, &caller)?;
-    let sight = call
-        .host
-        .sight(range, &*stops.into_mask(&context_of(&caller)?.states))
-        .filter(|sight| sight.is_hit || binding.range.is_some());
-    let mut sight = sight.ok_or_else(|| missing(range))?;
-    if binding.target == Aim::Side && sight.is_hit {
-        sight.at = sight.before;
-    }
+    let stops = stops.into_mask(&context_of(&caller)?.states);
     let context = caller.own.context;
-    Ok((sight, context.ok_or_else(|| missing(range))?))
+    let context = context.ok_or_else(|| Message::new("common.no-target").arg(range))?;
+    let viewing = Viewing {
+        range,
+        stops,
+        needs_hit: binding.range.is_none(),
+        is_side: binding.target == Aim::Side,
+    };
+    Ok((viewing, context))
 }
 
 /// The place so many blocks above the one a view has found, or below it.
@@ -583,15 +634,22 @@ fn height_above_ground(call: &Call<'_>) -> Result<u32, Message> {
 fn paint(
     call: &Call<'_>,
     (brush, stroke): (&Brush, Stroke),
-    (binding, grip): (&Binding, Option<&Grip>),
+    (binding, purpose): (&Binding, Purpose<'_>),
     (sight, world): (Sight, String),
     mut context: Context,
 ) -> Result<Stroked, Failure> {
     let at = sight.at;
     context.area = BlockBox::new(at, at);
     context.origin = Some(at);
-    binding.marks.enter(&world);
-    context.marks = Some(Arc::clone(&binding.marks));
+    context.is_rehearsal = matches!(purpose, Purpose::Rehearsal);
+    context.marks = Some(if !context.is_rehearsal {
+        binding.marks.enter(&world);
+        Arc::clone(&binding.marks)
+    } else if binding.marks.are_in(&world) {
+        Arc::clone(&binding.marks)
+    } else {
+        Arc::default()
+    });
     context.builds = binding.builds.clone();
     call.uses(binding.clipboards.clone());
     let mut caller = WithOwn {
@@ -620,7 +678,10 @@ fn paint(
         outlines,
         loaded: binding.loaded.as_ref(),
         side: side_of(sight),
-        grip,
+        grip: match purpose {
+            Purpose::Click(grip) => Some(grip),
+            Purpose::Trying | Purpose::Rehearsal => None,
+        },
         mask,
         awaits_choice: choosing::is_missing(binding),
     };
@@ -631,7 +692,10 @@ fn paint(
         let longest = longest_build(call);
         (region, operation) = call.stamped(region, operation, longest)?;
         // Whether the brush works does not depend on what else the session has set.
-        let global = grip.map(|_| call.global_transform()).transpose()?.flatten();
+        let global = match purpose {
+            Purpose::Trying => None,
+            Purpose::Rehearsal | Purpose::Click(_) => call.global_transform()?,
+        };
         for plan in [transform, global].iter().flatten() {
             check_stretched(call, &region, plan)?;
             (region, operation) = call.moved(region, operation, plan)?;

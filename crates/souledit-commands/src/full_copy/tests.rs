@@ -175,7 +175,7 @@ fn each_edit_takes_one_of_several_clipboards() {
     let mut seen = BTreeSet::new();
     select(&server, [-3, 63, -3], [3, 63, 3]);
     for seed in 0..20 {
-        server.seed = seed;
+        server.seed.set(seed);
         server = server.again();
         let mut world = meadow();
         run(&server, &mut world, "//replace dirt #fullcopy");
