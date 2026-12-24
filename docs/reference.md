@@ -602,7 +602,7 @@ Lists schematics: all of a folder, or those with a text in their name.
 Loads a schematic as your clipboard. The format is found by itself.
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic
 - Permission: `souledit.schematic.load`
 
 ### `/schem move <folder>`
@@ -617,7 +617,7 @@ Moves the file your clipboard was loaded from to another folder.
 Saves your clipboard as a file, turned and mirrored as it is.
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, default in the setting `schem-save-format`
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `schem-save-format`
 - `-f` – Replaces the file if there is one.
 - Permission: `souledit.schematic.save`
 
