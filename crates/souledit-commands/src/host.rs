@@ -57,8 +57,8 @@ pub trait Host: Caller<SoulEdit> {
     /// [`state`](Self::state). `with_data`: also what its block entity holds.
     fn look(&self, at: BlockPos, with_data: bool) -> Option<Look>;
 
-    /// The id of the item in the player's main hand; `None` if it is empty.
-    fn held(&self) -> Option<String>;
+    /// The id of the item in a hand of the player; `None` if it is empty.
+    fn held(&self, hand: Hand) -> Option<String>;
 
     /// The block that the item in a slot of the player places, in the state the item says. The slot
     /// is named as `/item` names it, `hotbar.0`.
@@ -81,6 +81,9 @@ pub trait Host: Caller<SoulEdit> {
 
     /// Who knows which entities are what kind of mob; `None` while the server starts.
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>>;
+
+    /// Who knows the names of players, also of those who are not in the game.
+    fn names(&self) -> Arc<dyn PlayerNames>;
 
     /// Who upgrades content of older versions of the game.
     fn upgrade(&self) -> Option<Arc<dyn Upgrade>>;
@@ -105,6 +108,39 @@ pub trait Host: Caller<SoulEdit> {
     /// Lets the server know the first words of the commands that the settings ask for now. Takes
     /// effect with the next tick.
     fn change_names(&self);
+}
+
+/// A hand of a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    /// The one that clicks first.
+    Main,
+    /// The other one.
+    Off,
+}
+
+impl Hand {
+    /// The one a flag for the off hand means.
+    pub const fn of(is_off: bool) -> Self {
+        if is_off { Self::Off } else { Self::Main }
+    }
+
+    /// Its slot, as `/item` names it.
+    pub const fn slot(self) -> &'static str {
+        match self {
+            Self::Main => "weapon.mainhand",
+            Self::Off => "weapon.offhand",
+        }
+    }
+}
+
+/// Knows the players the server has seen. From any thread; does not wait for anybody.
+pub trait PlayerNames: std::fmt::Debug + Send + Sync {
+    /// The name of a player.
+    fn name(&self, id: u128) -> Option<String>;
+
+    /// The player with a name, in any case.
+    fn id(&self, name: &str) -> Option<u128>;
 }
 
 /// What all edits do now and what that costs.

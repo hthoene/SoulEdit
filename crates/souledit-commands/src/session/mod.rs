@@ -2,11 +2,12 @@
 
 mod binding;
 mod clipboards;
+mod presets;
 mod selection;
 mod store;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 use souledit_core::clipboard::{ClipFile, Clipboard, Filter, HeldClipboard};
@@ -23,11 +24,12 @@ use crate::selection::Distribution;
 
 use clipboards::{StoredMore, StoredPose};
 
-pub use binding::{Aim, Binding, Grip, Loaded, Points, Scroll};
+pub use binding::{Aim, Binding, Grip, Loaded, Points, Preset, Scroll};
 pub use clipboards::{Clipboards, FromFile, Pick, Shelved, Stamp};
+pub use presets::SharedPresets;
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
-pub use store::{History, Saving, Sessions, Slot, uuid};
+pub use store::{History, Ledger, Saving, Sessions, Slot, name_of, read_uuid, uuid};
 
 /// The state of one player or the console. A new part is a field here; what shall outlive the
 /// server is saved by itself, the rest gets `#[serde(skip)]`.
@@ -56,7 +58,7 @@ pub struct Session {
     /// The brushes and tools, by the ids of the items they are bound to.
     pub bindings: BTreeMap<String, Binding>,
     /// Brushes that were saved, by their names.
-    pub presets: BTreeMap<String, Binding>,
+    pub presets: BTreeMap<String, Preset>,
     /// Whether the item of the wand to move with works like any other.
     pub navigation_off: bool,
     /// The super pickaxe.
@@ -85,6 +87,9 @@ pub struct Session {
     /// The snapshots that were listed last.
     #[serde(skip)]
     pub listed_snapshots: Option<ListedSnapshots>,
+    /// The block that `/tool inspect` was asked about last.
+    #[serde(skip)]
+    pub inspected: Option<Inspected>,
 }
 
 impl Session {
@@ -104,9 +109,12 @@ impl Session {
         self.pickaxe.is_on || !self.bindings.is_empty()
     }
 
-    /// The names of the saved brushes.
-    pub fn preset_names(&self) -> Vec<String> {
-        self.presets.keys().cloned().collect()
+    /// The names of the saved brushes, also of those `shared` by all.
+    pub fn preset_names(&self, shared: &BTreeMap<String, Preset>) -> Vec<String> {
+        let others = shared
+            .keys()
+            .filter(|name| !self.presets.contains_key(*name));
+        self.presets.keys().chain(others).cloned().collect()
     }
 
     /// The brush that a click with this grip uses.
@@ -254,6 +262,17 @@ pub struct ListedSnapshots {
     pub world: String,
     /// The snapshots, in the order of their numbers.
     pub all: Arc<Vec<Snapshot>>,
+}
+
+/// A block that somebody wanted to know everything about.
+#[derive(Clone, Debug)]
+pub struct Inspected {
+    /// The id of the world.
+    pub world: String,
+    /// The block.
+    pub at: BlockPos,
+    /// Alive as long as the answer is on its way.
+    pub running: Weak<()>,
 }
 
 /// A clipboard on disk.

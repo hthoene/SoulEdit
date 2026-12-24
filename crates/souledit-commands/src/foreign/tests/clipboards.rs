@@ -336,7 +336,7 @@ fn sections_that_are_wrong_are_mistakes_and_change_nothing() {
         assert_eq!(wrong_field(&put(sections).unwrap_err()), Some("sections"));
     }
     let read = sim.around(|around| around.read(&sim.plugin, "house", (0, 1_000)));
-    assert!(read.unwrap().sections.is_empty());
+    assert_eq!(read.unwrap().sections, []);
     assert_eq!(
         sim.make(pasting(1, "no", [0, 0, 0])).unwrap_err(),
         Refused::NotFound("clipboard")

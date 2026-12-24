@@ -32,9 +32,9 @@ use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
-    Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Host,
-    Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, RENAMED_TEXTS, Reader,
-    Registry, RunningEdit, SoulEdit, State, click, run, taker,
+    Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Hand,
+    Host, Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, PlayerNames,
+    RENAMED_TEXTS, Reader, Registry, RunningEdit, SoulEdit, State, click, run, taker,
 };
 
 pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -86,6 +86,24 @@ impl MobKinds for Farm {
     }
 }
 
+/// The sender, the other player and one who is not in the game.
+#[derive(Debug)]
+struct Players;
+
+const PLAYERS: [(u128, &str); 3] = [(1, "builder"), (2, "other"), (3, "gone")];
+
+impl PlayerNames for Players {
+    fn name(&self, id: u128) -> Option<String> {
+        let mut all = PLAYERS.into_iter();
+        Some(all.find(|(of, _)| *of == id)?.1.to_owned())
+    }
+
+    fn id(&self, name: &str) -> Option<u128> {
+        let mut all = PLAYERS.into_iter();
+        Some(all.find(|(_, of)| of.eq_ignore_ascii_case(name))?.0)
+    }
+}
+
 /// The names of its blocks and biomes.
 pub fn names() -> souledit_core::history::Tables {
     tables().into()
@@ -110,8 +128,10 @@ pub struct Server {
     pub has_new_names: Cell<bool>,
     /// Whose edits were cancelled.
     pub cancelled: Cell<Option<Sender>>,
-    /// The item in the hand.
+    /// The item in the main hand.
     pub held: Option<&'static str>,
+    /// The one in the other hand.
+    pub off_hand: Option<&'static str>,
     /// The blocks of the items in the slots.
     pub items: Vec<(&'static str, &'static str)>,
     /// Which slots and blocks were read.
@@ -181,6 +201,7 @@ impl Server {
             cancelled: Cell::new(None),
             has_new_names: Cell::new(false),
             held: None,
+            off_hand: None,
             items: Vec::new(),
             read: RefCell::default(),
             sight: None,
@@ -380,9 +401,12 @@ impl Caller<SoulEdit> for Server {
                 context: Some(context),
                 shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.state.images()),
+                presets: self
+                    .state
+                    .presets
+                    .with(|shared| session.with(|session| session.preset_names(shared))),
                 clipboards: session.with(|session| session.clipboards().cloned()),
                 snapshots: Some(self.state.snapshots("world/dimensions/minecraft/overworld")),
-                presets: session.with(Session::preset_names),
             }
         })
     }
@@ -455,8 +479,12 @@ impl Host for Server {
         self.deletes_chunks
     }
 
-    fn held(&self) -> Option<String> {
-        self.held.map(str::to_owned)
+    fn held(&self, hand: Hand) -> Option<String> {
+        let held = match hand {
+            Hand::Main => self.held,
+            Hand::Off => self.off_hand,
+        };
+        held.map(str::to_owned)
     }
 
     fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock> {
@@ -494,6 +522,10 @@ impl Host for Server {
 
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {
         Some(Arc::new(Farm))
+    }
+
+    fn names(&self) -> Arc<dyn PlayerNames> {
+        Arc::new(Players)
     }
 
     fn upgrade(&self) -> Option<Arc<dyn Upgrade>> {

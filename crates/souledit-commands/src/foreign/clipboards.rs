@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use souledit_core::clipboard::{HeldClipboard, Making, Missing, Read};
+use souledit_core::clipboard::{Content, HeldClipboard, Making, Missing, Read};
 use souledit_core::common::pos::{BlockPos, SectionPos};
 use souledit_core::common::section::{Section, SectionContent};
 use souledit_core::foreign::Filled;

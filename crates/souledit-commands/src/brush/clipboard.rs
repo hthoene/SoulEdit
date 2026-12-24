@@ -13,6 +13,7 @@ use crate::blocks::BlockMask;
 use crate::clipboard::pasting::{Parts, paste, too_many};
 use crate::clipboard::picking::Picked;
 use crate::limits::{DEFAULT_BRUSH_RADIUS, Limit};
+use crate::session::Clipboards;
 use crate::SoulEdit;
 
 arguments! {
@@ -37,6 +38,10 @@ pub const BRUSH: Brush = Brush::new(
     ),
     |given, call, target| {
         let input = Input::read(given)?;
+        if target.awaits_choice {
+            // It is only tried out; before a click it is read.
+            return Ok(Stroked::default());
+        }
         let all = target.clipboards.as_ref();
         let all = all.ok_or_else(|| Message::new("clipboard.empty"))?;
         // Each click has a seed of its own.
@@ -82,4 +87,4 @@ pub const BRUSH: Brush = Brush::new(
             ..(region, operation).into()
         })
     },
-).with_clipboard();
+).with_clipboard().with_choice(|binding, held, _| binding.clipboards = Some(Clipboards::one(held, None)));

@@ -137,7 +137,7 @@ pub struct Ended {
     /// The time from its beginning.
     pub took_ms: u64,
     /// What it has found.
-    pub found: Found,
+    pub found: Box<Found>,
 }
 
 /// How an order ended.
@@ -535,7 +535,7 @@ impl Ended {
             left_out: summary.left_out,
             not_loaded: summary.not_loaded,
             took_ms: summary.took_ns / 1_000_000,
-            found,
+            found: Box::new(found),
         }
     }
 }

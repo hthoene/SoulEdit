@@ -9,6 +9,7 @@ mod foreign;
 mod input;
 mod items;
 mod mobs;
+mod names;
 mod outline;
 mod players;
 mod plugin;

@@ -123,6 +123,7 @@ Everything else is meant to work as you know it. If something does not, please [
 | The history has a limit for operators and the console too | nobody else would ever delete it from the disk |
 | Blocks around an edit do not react: sand floats, water stands, fences keep their connections. As in FastAsyncWorldEdit | speed |
 | `//fast` writes no history, so such edits cannot be undone. As in FastAsyncWorldEdit. It ends with a relog | speed; nobody shall forget it by mistake |
+| `//frb` takes back only blocks that still are as those edits have left them, and `//undo` takes back a `//frb`. `//inspect` and `//frb` know the edits of SoulEdit only; changes by hand are the job of a logging plugin | nothing others have built since is lost |
 | Selection, clipboard, history, brushes and settings outlive a relog and a restart, for 14 days | loss of data |
 | `/undo` also brings back entities, biomes, trees and what `/butcher` has removed | loss of data |
 | `/redo` brings back what the undo replaced, also where others have built since | items would be lost or doubled |
@@ -149,8 +150,6 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
-| `/scroll clipboard`, `/savebrush -g`, `/targetoffset`, `-h` of the brush settings for the off hand | planned |
-| `//inspect`, `//frb`: who has changed what with SoulEdit, and taking it back | planned. Changes by hand are the job of a logging plugin |
 | Editing with blocks from the inventory | planned |
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
 | Transforms, `/visualize`, `//caves`, `//image`, `#fullcopy`, `#anglecolor`, `#brightness`, `#surfaceangle`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |

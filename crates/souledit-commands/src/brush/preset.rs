@@ -1,16 +1,42 @@
 //! The names of saved brushes.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use soulkit::command::caller::Caller;
 use soulkit::command::suggest::Offers;
 use soulkit::command::{Fault, Kind};
-use soulkit::message::Message;
+use soulkit::message::{Message, Tone};
 
-use crate::SoulEdit;
+use crate::schematic::failed;
+use crate::session::Preset;
+use crate::{Answer, Call, Outcome, SoulEdit};
 
 /// The permission for all commands around saved brushes.
 pub const PERMISSION: &str = "souledit.brush.preset";
+/// The permission to change those of everybody.
+pub const GLOBAL: &str = "souledit.brush.preset.global";
 /// The most characters of a name.
 const LONGEST: usize = 64;
+
+/// Changes the brushes of everybody off the tick, if the sender may. The answer of `change` is told.
+pub fn change_global(
+    call: &Call<'_>,
+    change: impl FnOnce(&mut BTreeMap<String, Preset>) -> Result<Message, Message> + Send + 'static,
+) -> Answer {
+    if !call.host.may(GLOBAL) {
+        return Err(Message::new("brush.preset.not-global").into());
+    }
+    let state = Arc::clone(call.state);
+    Ok(Outcome::Later(Box::new(move |_| {
+        let told = match state.presets.change(change) {
+            Ok(Ok(done)) => done,
+            Ok(Err(why)) => why.tone(Tone::Error),
+            Err(error) => failed(&error),
+        };
+        vec![told]
+    })))
+}
 
 /// The name of a saved brush.
 #[derive(Clone, Copy, Debug)]

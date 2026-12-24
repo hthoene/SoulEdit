@@ -17,7 +17,7 @@ use soulkit::files::Problem;
 
 use crate::deletion::Records;
 use crate::schematic::Schematics;
-use crate::session::{Saving, Sessions, Slot};
+use crate::session::{Saving, Sessions, SharedPresets, Slot};
 use crate::settings::{FILE, Settings};
 use crate::snapshot::Unpacking;
 use crate::{COMMANDS, Handler, Shelf, SoulEdit, block_colors, blocks};
@@ -48,6 +48,8 @@ pub struct State {
     saving: Mutex<SaveAll>,
     /// The chunks that were deleted.
     pub deleted: Records,
+    /// The brushes saved for everybody.
+    pub presets: SharedPresets,
     /// Where archives of snapshots are unpacked.
     pub(crate) unpacking: Unpacking,
     /// The folder from which that of the snapshots counts.
@@ -83,6 +85,7 @@ impl State {
             copies,
             saving: Mutex::default(),
             deleted: Records::new(folder.join("deleted-chunks.json")),
+            presets: SharedPresets::new(folder.join("brushes.json")),
             schematics: Arc::default(),
             unpacking: Unpacking::new(folder.join("temp/backups")),
             server,
@@ -233,10 +236,13 @@ impl State {
         self.sessions.load(slot, now, self.keep())
     }
 
-    /// Makes the session of the console usable and deletes those nobody uses any more. Touches
-    /// files.
+    /// Reads the brushes of everybody, makes the session of the console usable, deletes those nobody
+    /// uses any more and brings the list of all edits up to date. Touches files.
     pub fn start(&self, now: SystemTime) -> io::Result<()> {
+        let presets = self.presets.load();
         self.load_session(&self.sessions.join(Sender::Console), now)?;
-        self.sessions.sweep(now, self.keep())
+        self.sessions.sweep(now, self.keep())?;
+        self.sessions.ledger().tidy()?;
+        presets
     }
 }

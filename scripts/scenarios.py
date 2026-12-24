@@ -134,13 +134,70 @@ def off_hand(server, tester):
     player.slowly("click main 2 -1 0", "click off 2 -1 0")
     expect(server, AIM, "gold_block")
     stays(server, (2, -60, 0), "air")
-    # A brush in the other hand alone is none.
     player.slowly("/undo")
     expect(server, AIM, "grass_block")
+    # The brush of the other hand works while the main hand is empty, once per click, wherever that ends.
     player.give("weapon.offhand", "stick")
     player.give("hotbar.0", "air")
     player.slowly("use main", "use off")
+    expect(server, AIM, "gold_block")
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    player.slowly("/mask -h gold_block", "use off")
     stays(server, AIM, "grass_block")
+    player.slowly("/mask -h")
+    player.do("click main 0 -1 3", "click off 0 -1 3", "use off")
+    expect(server, AIM, "gold_block")
+    # A second edit would still be there after one undo.
+    player.slowly("/undo")
+    expect(server, AIM, "grass_block")
+    stays(server, AIM, "grass_block")
+    # Things that have a click of their own: a block, the wand.
+    for item in ("stone", "wooden_axe"):
+        player.give("hotbar.0", item)
+        player.slowly("use main", "use off")
+        stays(server, AIM, "grass_block")
+    player.give("hotbar.0", "feather")
+    player.slowly("/targetoffset 2 -h", "use main", "use off")
+    expect(server, (0, -58, 3), "gold_block")
+    stays(server, AIM, "grass_block")
+    player.slowly("/undo", "/targetoffset -h")
+    expect(server, (0, -58, 3), "air")
+    # The wheel changes the brush, and the hand stays where it is.
+    player.slowly("/scroll size -h", "slot 1", "use off")
+    expect(server, (0, -61, 5), "gold_block")
+    player.slowly("/undo", "/brush none -h", "use off")
+    stays(server, AIM, "grass_block")
+    player.leave()
+
+
+def chosen_schematics(server, tester):
+    """The mouse wheel goes through a folder of schematics, and a brush saved for everybody."""
+    player = builder(server, tester, name="Chooser")
+    kinds = ("gold_block", "glass")
+    for kind in kinds:
+        server.ask(f"setblock 6 -60 0 {kind}", "Changed")
+        player.slowly("//pos1 6,-60,0", "//pos2 6,-60,0", "//copy")
+        player.slowly(f"/schem save wheel/{kind}")
+        time.sleep(1)
+        server.ask("setblock 6 -60 0 air", "Changed")
+    above = (0, -60, 3)
+    player.slowly("/brush clipboard", "/scroll clipboard wheel")
+    time.sleep(1)
+    # In the order of their names: glass, then gold.
+    for kind in reversed(kinds):
+        player.slowly("slot 1", "use main")
+        expect(server, above, kind)
+        player.slowly("/undo")
+        expect(server, above, "air")
+    player.slowly("/brush sphere glass 1", "/savebrush -g everybody", "/brush none")
+    time.sleep(0.5)
+    player.leave()
+    player = builder(server, tester, name="Another")
+    player.slowly("/loadbrush everybody", "use main")
+    expect(server, AIM, "glass")
+    player.slowly("/undo", "/deletebrush everybody -g")
+    expect(server, AIM, "grass_block")
     player.leave()
 
 
@@ -1242,6 +1299,65 @@ def switched_off(server, _):
     assert "blocks: 0 of" in (answer := left()), answer
 
 
+def rollback(server, tester):
+    """Two players change the same blocks in turn. After a restart a click tells who it was, and what
+    one of them has done is taken back, but nothing of the other one and nothing done by hand."""
+    server.ask("forceload add 560 560 575 575", "force loaded")
+    anna, ben = (server.join(tester, name=name) for name in ("Anna", "Ben"))
+    for player, area, block, there in (
+        (anna, ("560,-60,560", "575,-57,575"), "stone", (560, -57, 575)),
+        (ben, ("560,-60,560", "575,-57,567"), "glass", (560, -57, 560)),
+        (anna, ("568,-60,560", "575,-57,575"), "gold_block", (575, -57, 575)),
+    ):
+        player.slowly("//world overworld", *(f"//pos{n} {at}" for n, at in enumerate(area, 1)))
+        player.slowly(f"//set {block}")
+        expect(server, there, block)
+    server.ask("setblock 574 -57 574 chest", "Changed the block")
+    for player in (anna, ben):
+        player.leave()
+    if broken := [l for l in server.lines if re.search(r"ERROR|panicked|crashed", l)]:
+        raise AssertionError(broken[0])
+    server.stop()
+    server.start()
+
+    ben = server.join(tester, name="Ben")
+    ben.give("hotbar.0", "stick")
+    ben.go(571.5, -56, 563.5)
+
+    def told(line):
+        """What Ben reads after a line."""
+        start = len(ben.heard)
+        ben.slowly(line)
+        time.sleep(0.5)
+        return " ".join(" ".join(words) for _, words in ben.heard[start:])
+
+    ben.do("slot 0")
+    assert "stick" in (answer := told("//inspect")), answer
+    answer = told("click main 1 -1 0")
+    parts = ("572, -57, 563", "Anna", "glass → gold_block", "//set gold_block", "Ben", "stone → glass", "air → stone")
+    for part in parts:
+        assert part in answer, f"no {part} in {answer}"
+
+    for line in ("//world overworld", "//pos1 568,-57,568", "//placement pos1"):
+        server.say(line)
+    start = len(server.lines)
+    # Two quarters become air but for the chest, one becomes glass again, one is glass already.
+    assert "767 " in (answer := run(server, "//frb Anna 20 10m")), answer
+    server.wait_for("257 blocks stay", 5, start)
+    corners = {(560, -57, 560): "glass", (575, -57, 560): "glass", (560, -57, 575): "air", (575, -57, 575): "air"}
+    for at, block in corners.items():
+        expect(server, at, block)
+    expect(server, (574, -57, 574), "chest")
+    assert "767 " in (answer := run(server, "//undo")), answer
+    expect(server, (575, -57, 560), "gold_block")
+    expect(server, (560, -57, 575), "stone")
+    # What was undone is none, so everything but the chest goes.
+    assert "1,023 " in (answer := run(server, "//frb * 20 10m")), answer
+    expect(server, (560, -57, 560), "air")
+    server.ask("//frb #import", "read anew")
+    ben.leave()
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -1257,6 +1373,7 @@ CHECKS = [
     ("counting and trimming", reading),
     ("the utility commands and their undo", utility),
     ("clicks of the other hand", off_hand),
+    ("schematics on the mouse wheel and brushes for everybody", chosen_schematics),
     ("a player without rights", without_rights),
     ("limits of two groups", limit_groups),
     ("defaults of commands from the settings", defaults),
@@ -1270,6 +1387,7 @@ CHECKS = [
     ("schematics of older versions of the game", older_files),
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
+    ("who has changed a block, and a rollback after a restart", rollback),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
     # The last one, because what the console has chosen before is gone afterwards.

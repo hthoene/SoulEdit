@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::content::set_values;
-use super::file::{Contents, Journal, section_key};
+use super::file::{Contents, Journal};
 use super::frame::{Kind, Place, Record};
 use super::reading::{Correcting, put};
 use super::recorder::nobody;
@@ -80,6 +80,8 @@ struct ReplayRecorder<S: Storage> {
     shared: Arc<Shared<S>>,
     history: History<S>,
     number: u32,
+    /// When it has begun, for the ledger.
+    since: u64,
     /// Whether chunks are left out.
     has_gone: bool,
 }
@@ -123,6 +125,7 @@ impl Replay {
         });
         let recorder = ReplayRecorder {
             shared: Arc::clone(&shared),
+            since: history.now(),
             history,
             number: entry.number,
             has_gone: !left_out.is_empty(),
@@ -226,13 +229,7 @@ impl<S: Storage> Shared<S> {
                     .read_change(place, &mut bytes, old, new)
                     .ok_or(HistoryError::Damaged)?;
                 let at = chunk.section(new.y);
-                let is_unwritten = self.contents.ending.as_ref().is_some_and(|ending| {
-                    ending
-                        .unwritten
-                        .binary_search_by_key(&section_key(&at), section_key)
-                        .is_ok()
-                });
-                if is_unwritten {
+                if self.contents.is_unwritten(at) {
                     continue;
                 }
                 correcting.correct(
@@ -283,7 +280,7 @@ impl<S: Storage> Shared<S> {
 }
 
 /// The blocks that are something else in the world than in `expected`, where this is not "keep".
-fn differing_blocks(
+pub(super) fn differing_blocks(
     expected: &SectionContent,
     world: &SectionContent,
     compared: &mut Section,
@@ -422,6 +419,11 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
             let direction = self.shared.direction;
             self.history
                 .replayed(self.number, direction, size, is_mixed)?;
+            if direction == Direction::Redo {
+                // It is the latest change of its blocks now.
+                let info = &self.shared.contents.info;
+                self.history.note(info, self.number, self.since);
+            }
         } else {
             // Another undo or redo goes on.
             self.history

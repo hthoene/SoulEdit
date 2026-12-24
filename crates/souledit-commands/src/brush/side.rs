@@ -8,7 +8,7 @@ use soulkit::command::{self, Fault, Kind};
 use soulkit::message::Message;
 
 use super::{BRUSHES, bind_to, held};
-use crate::{Answer, Call, Command, Failure, Outcome, SoulEdit, tool};
+use crate::{Answer, Call, Command, Failure, Hand, Outcome, SoulEdit, tool};
 
 /// A brush with its arguments, as behind `/brush`.
 #[derive(Clone, Copy, Debug)]
@@ -69,24 +69,23 @@ impl Kind<SoulEdit> for BrushLine {
     }
 }
 
-/// Binds a brush to one button; without one, the settings of the held brush are about that button
+/// Binds a brush to one button of the item in a hand; without one, the settings of the held brush are about that button
 /// from now on.
-pub fn bind(call: &Call<'_>, typed: Option<Typed>, is_secondary: bool) -> Answer {
+pub fn bind(call: &Call<'_>, hand: Hand, typed: Option<Typed>, is_secondary: bool) -> Answer {
     if let Some(Typed { command, line }) = typed {
         // Where the line begins in what was typed, for the place of a fault.
         let start = call.line.len() - line.len();
-        return bind_to(&call.running(command, &line), Some(is_secondary)).map_err(|failure| {
-            match failure {
-                Failure::Wrong(command::Failure::Typed(mut fault)) => {
-                    fault.at.start = fault.at.start.saturating_add(start);
-                    fault.at.end = fault.at.end.saturating_add(start);
-                    fault.into()
-                }
-                failure => failure,
+        let call = call.running(command, &line);
+        return bind_to(&call, hand, Some(is_secondary)).map_err(|failure| match failure {
+            Failure::Wrong(command::Failure::Typed(mut fault)) => {
+                fault.at.start = fault.at.start.saturating_add(start);
+                fault.at.end = fault.at.end.saturating_add(start);
+                fault.into()
             }
+            failure => failure,
         });
     }
-    let item = held::item(call)?;
+    let item = held::item(call, hand)?;
     let text = call.session.change(|session| {
         let binding = session.bindings.get_mut(&item);
         let binding = binding.filter(|bound| tool::named(&bound.brush).is_none());
