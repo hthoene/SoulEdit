@@ -25,6 +25,7 @@ mod reference;
 mod run;
 pub mod session;
 pub mod settings;
+mod sizes;
 mod state;
 #[cfg(test)]
 mod testing;
@@ -55,8 +56,12 @@ pub use run::{Call, run};
 pub use schematic::Shelf;
 pub use state::{ClipboardRoom, State};
 
+use std::sync::Arc;
+
+use settings::Settings;
 use souledit_core::common::context::Context;
 use soulkit::command::line::Brackets;
+use soulkit::command::preset::{HasPresets, Params, Presets, params_of};
 use soulkit::command::{self, App, args};
 
 /// The plugin, as its argument types see it.
@@ -83,16 +88,30 @@ pub struct Own {
     pub images: Option<Shelf>,
     /// The names of the brushes that the sender has saved.
     pub presets: Vec<String>,
+    /// The settings, for the defaults and limits of arguments.
+    pub settings: Arc<Settings>,
 }
 
-impl From<Context> for Own {
-    fn from(context: Context) -> Self {
+impl Own {
+    /// The same for texts that refer to something else, such as the block a tool has hit.
+    fn within(&self, context: Context) -> Self {
         Self {
             context: Some(context),
             shelf: None,
             images: None,
             presets: Vec::new(),
+            settings: Arc::clone(&self.settings),
         }
+    }
+}
+
+impl HasPresets for SoulEdit {
+    fn params() -> Params<Self> {
+        params_of(COMMANDS)
+    }
+
+    fn presets(own: &Own) -> Presets<Self> {
+        own.settings.defaults.clone()
     }
 }
 

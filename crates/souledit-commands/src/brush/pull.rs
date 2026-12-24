@@ -5,16 +5,17 @@ use std::sync::Arc;
 use souledit_core::common::state::Fact;
 use souledit_core::op::{Operation, Pull};
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::Preset;
 use soulkit::command::kind::SIZE;
 
 use super::shape::BrushShape;
 use super::{Brush, Target, binds};
 use crate::SoulEdit;
+use crate::sizes::within_brush;
 
 arguments! {
     struct Input for SoulEdit {
-        radius: f64 = Or(SIZE, "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-pull-radius", "The radius of /brush pull."),
     }
 }
 

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use souledit_core::common::state::{Fact, StateId, StateTable};
 use souledit_core::op::{Operation, Pumpkins};
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::Preset;
 use soulkit::command::kind::Whole;
 use soulkit::message::Message;
 
@@ -29,10 +29,11 @@ const KINDS: [&str; 10] = [
     "carved_pumpkin[facing=west]",
     "carved_pumpkin[facing=east]",
 ];
+use crate::sizes::within_radius;
 
 arguments! {
     struct Input for SoulEdit {
-        size: u32 = Or(Whole(0_u32, 1_000_000), "10"),
+        size: u32 = Preset(within_radius(Whole(0_u32, 1_000_000)), "10", "pumpkins-size", "How far around you /pumpkins plants, in blocks."),
     }
 }
 

@@ -167,7 +167,7 @@ Operators have `souledit.limit.unrestricted` by default; everybody else gets `li
 
 All texts are our own, live in a language file in English. An admin can change single texts or add a language; each player then gets the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are resolved before the arguments of the message are inserted.
 
-**Colours** follow the kind of message, as builders know them from WorldEdit, watched there on a server. Each is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. The console gets none.
+**Colours** follow the kind of message, as builders know them from WorldEdit, watched there on a server. Each is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. With ` bold` behind it, as in `gold bold`, the text is bold. The console gets neither.
 
 | Setting | Default | What has it |
 |---|---|---|
@@ -183,6 +183,8 @@ All texts are our own, live in a language file in English. An admin can change s
 | `command` | aqua | commands a message offers to type or click |
 | `place` | blue | the position in `/tool info` |
 | `schematic` | dark_green | names of schematics |
+
+**Clicks explain themselves:** whoever points at something clickable reads what a click does, such as "Click to copy minecraft:oak_log" or "Click to list the folder castles", and for `//perf` what the side effect does. That holds for names in lists, the arrows of pages, the results of `//calc` and all commands a message offers. These texts are in the language files too.
 
 ## 3. Patterns
 
@@ -1109,7 +1111,11 @@ Lists the named patterns or masks with their arguments and what they do. A click
 
 `version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
 
-**`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is. With `log.commands = true` the server's log names every command with its sender.
+**`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is.
+
+**Defaults of arguments** that depend on the server's taste are settings of `[defaults]`: radii, sizes, densities, the kind of tree, the format of new schematics. The usages in this document show the values of the originals, with which SoulEdit is delivered; the help in the game shows those in force. They change with `/souledit reload`, also for tools that are already bound. A default above the player's limit (2.9) is cut to it. Flags, counts such as the 1 of `//stack`, directions and masks have no setting.
+
+With `log.commands = true` the server's log names every command with its sender.
 
 ## 19. What the engine has to provide
 
@@ -1178,6 +1184,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Undo and redo leave out areas the player may not edit now** (17), as every edit does (2.6). The originals do not document what undo does there. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
 | **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
+| **A default above the player's limit is cut to it** (18), such as the 50 of `/removenear` with `max-radius = 30`. WorldEdit refuses the command. | Defaults are settings here and limits differ by group; nobody has typed the number that would be refused. |
 | **`/butcher` without a radius reaches as far as `max-radius` for players with that limit** (13), and so does -1 there and in `/remove`. Without the limit, as for operators, it is all loaded chunks, as in the originals. | The limit would mean nothing if leaving out the radius lifted it. |
 | **`/butcher` and `/remove` leave out what the player may not damage** (13), and NPCs of plugins. | Loss of data: animals in protected areas, shopkeepers and the like. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
@@ -1262,7 +1269,6 @@ Not in the first version. Everything here can come later, except for switches of
 | Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | `#fullcopy` picks from several clipboards, which there are not (see `/schem loadall`). `#anglecolor` and `#angledata` shade by the slope: `#mask` with `/[min][max]` and `#darken` does that. `#angledata` sets data values the game no longer has. For the masks `#light` and `/[min][max]` cover the common cases. |
 | Joining whole objects with `spline`; images for brushes from web addresses | Rare; `sweep` puts a clipboard along a curve. Players could make the server fetch any address. |
 | `/scroll clipboard`, `/scroll visual`, `/savebrush -g`, `-h` of the brush settings for the off hand | Need several clipboards, the preview, or shared presets first. |
-| Explanations when pointing at something clickable ("click to copy", what a side effect does) | Only colours and clicks are there so far; every text to show needs a key of its own. |
 | `/schem delete *` | Deletes every file at once, without a way back. |
 | Numbers for blocks (`1`, `35:14`) in patterns and masks | Gone from the game since 1.13. The error names the block meant, if the table for old schematics exists. |
 

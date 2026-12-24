@@ -6,7 +6,7 @@ use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::Cylinder;
 use souledit_core::op::{Operation, Removal};
 use soulkit::arguments;
-use soulkit::command::{Ignored, Or, Switch};
+use soulkit::command::{Ignored, Preset, Switch};
 use soulkit::command::kind::SIZE;
 use soulkit::message::Message;
 
@@ -14,10 +14,11 @@ use super::shape::RADIUS;
 use super::{Brush, Stroked, binds, checked_size};
 use crate::mobs::Mobs;
 use crate::SoulEdit;
+use crate::sizes::within_brush;
 
 arguments! {
     struct Input for SoulEdit {
-        radius: f64 = Or(SIZE, "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-butcher-radius", "The radius of /brush butcher."),
         pets: bool = Switch('p'),
         traders: bool = Switch('n'),
         golems: bool = Switch('g'),

@@ -56,6 +56,7 @@
   "souledit.general.perf.flag-h": "Shows all side effects to click on.",
   "souledit.general.perf.help": "Shows or switches the side effects of your edits.",
   "souledit.general.perf.neighbors": "neighbors: %s",
+  "souledit.general.perf.neighbors-why": "Whether the blocks around your edits react: sand falls, water flows, fences connect. That makes edits much slower. Click to switch it",
   "souledit.general.perf.off": "off",
   "souledit.general.perf.on": "on",
   "souledit.general.perf.title": "Side effects of your edits",

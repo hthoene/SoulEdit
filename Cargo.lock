@@ -545,8 +545,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit"
-version = "0.1.12"
-source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.12#cf5e387dceafeb491a458b79f6c3d1db28492b79"
+version = "0.1.15"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.15#9fb272624bf346d8e568dac554020a472898e63d"
 dependencies = [
  "serde_json",
  "toml",
@@ -554,8 +554,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-server"
-version = "0.1.12"
-source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.12#cf5e387dceafeb491a458b79f6c3d1db28492b79"
+version = "0.1.15"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.1.15#9fb272624bf346d8e568dac554020a472898e63d"
 dependencies = [
  "serde_json",
  "soulkit",

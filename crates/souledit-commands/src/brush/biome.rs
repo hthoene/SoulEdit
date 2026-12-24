@@ -9,7 +9,7 @@ use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::named::SetBiome;
 
 use soulkit::arguments;
-use soulkit::command::{Or, Required, Switch};
+use soulkit::command::{Preset, Required, Switch};
 use soulkit::command::kind::SIZE;
 
 use super::shape::{BrushShape, RADIUS, SHAPE, whole};
@@ -18,11 +18,12 @@ use crate::blocks::OneBiome;
 use souledit_core::common::pos::BlockBox;
 
 use crate::SoulEdit;
+use crate::sizes::within_brush;
 
 arguments! {
     struct Input for SoulEdit {
         shape: BrushShape = Required(SHAPE),
-        radius: f64 = Or(SIZE, "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-biome-radius", "The radius of /brush biome."),
         biome: BiomeId = Required(OneBiome),
         columns: bool = Switch('c'),
     }

@@ -5,13 +5,14 @@ use std::sync::Arc;
 use souledit_core::common::state::Fact;
 use souledit_core::op::{Morph, Operation, Pass};
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::{Or, Preset};
 use soulkit::command::kind::{SIZE, Whole};
 
 use super::shape::BrushShape;
 use super::{Brush, Stroked, Target, binds};
 use crate::region::checked_iterations;
 use crate::{Call, Failure, SoulEdit};
+use crate::sizes::within_brush;
 
 /// How many of the six neighbours a pass takes.
 const NEIGHBORS: Whole<u32> = Whole(1, 6);
@@ -20,7 +21,7 @@ const PASSES: Whole<u32> = Whole(0, 1_000);
 
 arguments! {
     struct Input for SoulEdit {
-        radius: f64 = Or(SIZE, "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-morph-radius", "The radius of /brush morph."),
         min_erode: u32 = Or(NEIGHBORS, "3"),
         erode_passes: u32 = Or(PASSES, "1"),
         min_dilate: u32 = Or(NEIGHBORS, "3"),

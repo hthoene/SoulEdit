@@ -11,7 +11,7 @@ use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::state::StateTable;
 use souledit_core::format::{Format, FormatError, SaveOrder, Saving};
 use soulkit::arguments;
-use soulkit::command::{Or, Required, Switch};
+use soulkit::command::{Preset, Required, Switch};
 use soulkit::message::{Message, Tone};
 
 use super::name::{FileName, SchematicName, with_extension};
@@ -30,7 +30,7 @@ const DEFAULT: &str = "sponge.3";
 arguments! {
     struct Input for SoulEdit {
         name: SchematicName = Required(FileName),
-        format: String = Or(FormatName, DEFAULT),
+        format: String = Preset(FormatName, DEFAULT, "schem-save-format", "The format of the files that //schem save writes."),
         force: bool = Switch('f'),
     }
 }

@@ -138,7 +138,7 @@ fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
     let tool = named(name).ok_or_else(|| Message::new("brush.gone").arg(name))?;
     let caller = WithOwn {
         caller: call.host,
-        own: before_click(call.context()?).into(),
+        own: call.host.own().within(before_click(call.context()?)),
     };
     let mut given = Reader::new(call.command.params, call.line, &caller)?;
     (tool.check)(&mut given, call)?;
@@ -202,7 +202,7 @@ pub fn apply(call: &Call<'_>, tool: &Tool, binding: &Binding, item: &str, click:
     context.marks = Some(Arc::clone(&binding.marks));
     let caller = WithOwn {
         caller: call.host,
-        own: context.into(),
+        own: call.host.own().within(context),
     };
     let mut given = Reader::new(tool.command.params, &binding.line, &caller)?;
     let clicked = Clicked {

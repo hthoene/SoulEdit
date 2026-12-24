@@ -2,15 +2,16 @@
 
 use souledit_core::mask::MaskPlan;
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::Preset;
 
 use super::nearby::{LENGTH, Place};
 use crate::blocks::{FIRE, states_of};
 use crate::{Command, SoulEdit};
+use crate::sizes::within_radius;
 
 arguments! {
     struct Input for SoulEdit {
-        radius: u32 = Or(LENGTH, "40"),
+        radius: u32 = Preset(within_radius(LENGTH), "40", "extinguish-radius", "The radius of /extinguish."),
     }
 }
 

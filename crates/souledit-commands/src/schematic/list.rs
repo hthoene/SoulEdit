@@ -241,7 +241,9 @@ impl List {
         let name = found.key.strip_prefix(&self.from).unwrap_or(whole);
         if found.is_folder {
             let open = Click::Run(format!("{} {}", COMMAND.typed(), quoted(whole)));
-            return Message::text(format!("{name}/")).tone(Tone::Accent).click(open);
+            let explained = Message::new("schematic.list.open").arg(whole);
+            let name = Message::text(format!("{name}/")).tone(Tone::Accent);
+            return name.click(open).hover(explained);
         }
         let load = format!("{} {}", super::load::COMMAND.typed(), quoted(whole));
         let data = self.shelf.path(&found.key).ok().and_then(|path| fs::metadata(path).ok());
