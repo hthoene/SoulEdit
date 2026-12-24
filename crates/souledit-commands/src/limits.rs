@@ -69,6 +69,20 @@ limits! {
     SchematicMb "max-schematic-mb" "general.limits.schematic-mb" = 200,
 }
 
+impl Limit {
+    /// The names of all limits for placeholders, such as `brush_radius` for `max-brush-radius`.
+    pub fn short_names() -> impl Iterator<Item = String> {
+        KEYS.iter()
+            .map(|key| key.trim_start_matches("max-").replace('-', "_"))
+    }
+
+    /// The limit with this short name.
+    pub fn by_short_name(name: &str) -> Option<Self> {
+        let at = Self::short_names().position(|known| known == name)?;
+        Self::ALL.get(at).map(|&(limit, _)| limit)
+    }
+}
+
 /// A value for each [`Limit`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits([u64; KEYS.len()]);

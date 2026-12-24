@@ -41,6 +41,7 @@ mod generation;
 pub mod history;
 mod navigation;
 mod pickaxe;
+pub mod placeholder;
 mod region;
 mod schematic;
 mod selection;

@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::common::storage::Folder;
-use souledit_core::engine::{End, Failure, Memory, SessionId, Sessions, Settings, Summary};
+use souledit_core::engine::{
+    End, Failure, Memory, Progress, SessionId, Sessions, Settings, Summary,
+};
 use souledit_core::world::WorldError;
 use soulkit_server::sdk::{Ctx, Owner, WorldHandle, error, scheduler};
 
@@ -17,6 +19,7 @@ use super::board::Board;
 use super::world::{Message, Over, WorldEdits};
 use super::{Listener, Order, Start, Work, WorldActivity};
 use souledit_commands::Task;
+use souledit_commands::session::Sender;
 use soulkit_server::Background;
 use soulkit_server::target::by_target;
 
@@ -141,6 +144,11 @@ impl Edits {
     /// What the edits of each world do that has some.
     pub fn activity(&self) -> Vec<WorldActivity> {
         self.0.board.read()
+    }
+
+    /// The running edit of a sender, and its world.
+    pub fn edit_of(&self, whose: Sender) -> Option<(WorldHandle, Progress)> {
+        self.0.board.edit_of(whose)
     }
 
     /// How many edits run or wait, in all sessions.

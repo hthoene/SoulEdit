@@ -165,7 +165,7 @@ Operators have `souledit.limit.unrestricted` by default; everybody else gets `li
 
 ### 2.10 Messages
 
-All texts are our own, live in a language file in English. An admin can change single texts or add a language; each player then gets the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are resolved before the arguments of the message are inserted.
+All texts are our own, live in a language file in English. An admin can change single texts or add a language; each player then gets the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are filled in for the player who gets the message, and never looked for in what the message puts in. SoulEdit's own values, `%souledit_...%`, are in the [reference](reference.md#placeholders).
 
 **Colours** follow the kind of message, as builders know them from WorldEdit, watched there on a server. Each is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. With ` bold` behind it, as in `gold bold`, the text is bold. The console gets neither.
 

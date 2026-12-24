@@ -589,10 +589,10 @@ A session is a value behind one lock per player. The lock is held only to copy s
 
 ### 6.6 Placeholders
 
-A small module `placeholders` in the plugin crate, both directions through Soulshale's `services`, no dependency on any plugin:
+Both directions go through Soulshale's `services`, without a dependency on any plugin:
 
-- **Offer:** namespace `souledit`. `souledit_selection` and `souledit_world` are there (7.4). A provider may be called from any thread and must not wait. Each player therefore has a small status record of atomic numbers that engine and session update: selection volume and size, progress, waiting edits, last change count, limit. The provider only reads it.
-- **Resolve:** only in texts admins can change, once per message and never per block. In language files `%` already marks arguments, and a pattern with any other `%` is shown as it stands. So our files use the form with braces, `{luckperms_prefix}`. When loading, a text with such a placeholder is marked. Only these are resolved for the player and rendered by us; all others go the usual way. Arguments are inserted **after** resolving, so that a player's input cannot contain a placeholder.
+- **Offer:** namespace `souledit`, one line per value in `souledit-commands::placeholder`; the module `exchange` of the plugin crate connects them to the server, and the reference lists them. A provider may be called from any thread and must not wait. So the values come from what is there anyway: the session, the limits, and for running edits the `Board`, on which each world writes once per tick without ever waiting. An edit notes one number when it is over. The size of a selection is kept until it changes; large round ones are counted in the background, and their volume is empty until then.
+- **Resolve:** SoulKit's `Texts` does it, only in texts an admin has changed, once per message and never per block. `%` marks arguments there, so placeholders stand in braces, `{luckperms_prefix}`. When the texts are read, each becomes an argument behind those of the message, and its value is sent as that. So neither what a player has typed nor a value is ever searched for placeholders, and texts without any go the usual way.
 
 ### 6.7 Protection plugins and SoulGuard
 

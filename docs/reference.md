@@ -2133,6 +2133,35 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.version` | operators | `/souledit version` |
 | `souledit.world` | operators | `//world` |
 
+## Placeholders
+
+What other plugins show of a player, in a scoreboard for example, through Soulshale's placeholder service. Numbers come without separators; a value is empty where nothing can be said. Your own texts can have placeholders of other plugins, too: [for server operators](for-operators.md#placeholders).
+
+| Placeholder | Example | Value |
+|---|---|---|
+| `%souledit_selection_shape%` | `cuboid` | The shape of the selection, as `//sel` names it. |
+| `%souledit_selection_size%` | `10x5x8` | How far it reaches along x, y and z. |
+| `%souledit_selection_width%` | `10` | How far it reaches along x. |
+| `%souledit_selection_height%` | `5` | How far it reaches along y. |
+| `%souledit_selection_length%` | `8` | How far it reaches along z. |
+| `%souledit_selection_volume%` | `400` | How many blocks are selected. Large round shapes are counted in the background when somebody first asks; it is empty until then. |
+| `%souledit_selection%` | `cuboid minecraft:overworld 0,64,0 9,68,7` | The selection for other plugins, see the [specification](specification.md#63-for-other-plugins). |
+| `%souledit_world%` | `minecraft:the_nether` | The world chosen with `//world`; empty without one. |
+| `%souledit_edit_progress%` | `42` | How far the running edit is, in percent. While it only reads, how far that is. |
+| `%souledit_edit_changed%` | `1250000` | The blocks it has changed so far. |
+| `%souledit_edit_seconds%` | `3` | The seconds since it has begun. |
+| `%souledit_edit_speed%` | `416666` | The blocks it has changed per second on average. |
+| `%souledit_edits_waiting%` | `2` | How many edits of the player wait behind the running one. |
+| `%souledit_last_changed%` | `21504` | The blocks changed by the player's last edit, undo or redo that has changed any. |
+| `%souledit_clipboard_size%` | `12x4x12` | How large the clipboard is along x, y and z, as it is turned now. |
+| `%souledit_clipboard_volume%` | `310` | How many blocks it has. |
+| `%souledit_fast%` | `true` | Whether `//fast` is on. |
+| `%souledit_superpickaxe%` | `false` | Whether the super pickaxe is on. |
+| `%souledit_server_running%` | `3` | How many edits run on the server, of all players. |
+| `%souledit_server_waiting%` | `1` | How many edits wait on the server. |
+| `%souledit_server_speed%` | `2400000` | The blocks all edits change per second. |
+| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `entities`, `block_entities`, `points`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
+
 ## Settings
 
 They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.

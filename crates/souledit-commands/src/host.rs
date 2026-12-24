@@ -33,6 +33,9 @@ pub trait Host: Caller<SoulEdit> {
     /// What the edits of all senders do now and what that costs. Not for a tick.
     fn activity(&self) -> Activity;
 
+    /// The running edit of a sender. From any thread, also in a tick; without the name.
+    fn edit_of(&self, whose: Sender) -> Option<RunningEdit>;
+
     /// The ids in a registry of the game.
     fn ids(&self, registry: Registry) -> Vec<String>;
 
@@ -111,7 +114,7 @@ pub struct Activity {
 pub struct RunningEdit {
     /// Whose it is.
     pub whose: Sender,
-    /// The name of the player, if the server knows it.
+    /// The name of the player, if the server knows it and was asked for it.
     pub name: Option<String>,
     /// The id of the world.
     pub world: String,

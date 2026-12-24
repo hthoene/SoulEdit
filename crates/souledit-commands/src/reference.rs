@@ -5,7 +5,9 @@ use souledit_core::{mask, pattern};
 use soulkit::message::Message;
 use soulkit::testing::{Reference, code};
 
+use crate::limits::Limit;
 use crate::permissions::EXTRA;
+use crate::placeholder::{self, LIMIT};
 use crate::settings::Settings;
 use crate::testing::ENGLISH;
 use crate::{COMMANDS, biome, brush, chunk, clipboard, general, generation, history, navigation};
@@ -83,6 +85,25 @@ fn the_reference_is_up_to_date() {
     );
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     page.permissions(COMMANDS, EXTRA, "souledit", format!("{root}/crates"));
+    page.section(
+        "Placeholders",
+        "What other plugins show of a player, in a scoreboard for example, through Soulshale's \
+         placeholder service. Numbers come without separators; a value is empty where nothing can \
+         be said. Your own texts can have placeholders of other plugins, too: \
+         [for server operators](for-operators.md#placeholders).",
+    );
+    let limits: Vec<_> = Limit::short_names().map(|name| code(&name)).collect();
+    let limits = format!(
+        "What holds for the player, -1 for no limit. `<limit>` is one of {}.",
+        limits.join(", ")
+    );
+    let shown = |name: &str| code(&format!("%souledit_{name}%"));
+    let rows = placeholder::ALL.iter().map(|one| {
+        let about = one.about.to_owned();
+        [shown(one.name), code(one.example), about]
+    });
+    let limits = [shown(&format!("{LIMIT}<limit>")), code("10000000"), limits];
+    page.table(["Placeholder", "Example", "Value"], rows.chain([limits]));
     page.section(
         "Settings",
         "They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.",

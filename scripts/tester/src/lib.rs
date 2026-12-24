@@ -6,6 +6,7 @@
 //! operators:
 //!
 //! - `/probe read <player>` answers `read: <souledit_selection>|<souledit_world>`
+//! - `/probe ask <player> <text>` answers `asked: <text>` with its placeholders `%…%` replaced
 //! - `/probe select <player> [text]` answers `selected: true` if SoulEdit has done it. What is not
 //!   a player's name goes into the request as it is.
 //! - `/probe grant <player> <permission>` answers `granted: <permission>`; it ends when the player
@@ -17,7 +18,9 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use soulshale_plugin::prelude::*;
-use soulshale_plugin::services::placeholder;
+use soulshale_plugin::services::{
+    ServicePriority, placeholder, register_placeholders, resolve_placeholders,
+};
 use soulshale_plugin::{Concurrent, Owner, data_dir, error, raw, scheduler, server};
 
 struct Probe;
@@ -25,6 +28,21 @@ struct Probe;
 impl ConcurrentPlugin for Probe {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let select = load.event_kind("souledit:select")?;
+        // A value that looks like a placeholder and like an argument.
+        register_placeholders("probe", ServicePriority::Normal, |player, name| {
+            let player = player.and_then(|player| Player::new(player).name().ok());
+            let player = player.unwrap_or_else(|| "nobody".to_owned());
+            (name == "rank").then(|| format!("[{player} {{probe_rank}} %s]"))
+        })?;
+        let ask = Command::literal("ask").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let line = given.string("line").unwrap_or_default();
+                let (name, text) = line.split_once(' ').unwrap_or((line, ""));
+                let text = resolve_placeholders(Some(Player::find(name)?.uuid()), text)?;
+                given.reply(&Text::plain(format!("asked: {text}")))?;
+                Ok(1)
+            }),
+        );
         let read = Command::literal("read").then(
             Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
                 let player = Player::find(given.string("line").unwrap_or_default())?;
@@ -61,6 +79,7 @@ impl ConcurrentPlugin for Probe {
             Command::literal("probe")
                 .requires_level(2)
                 .then(read)
+                .then(ask)
                 .then(set)
                 .then(grant),
         )?;
