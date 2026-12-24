@@ -5,6 +5,7 @@ use std::ops::{Range, RangeInclusive};
 
 use super::{Context, MAX_DISTANCE, MAX_LOOKS, Named, ParseError, ParseErrorKind};
 use crate::common::pos::BlockPos;
+use crate::foreign::{self, Plan};
 use crate::op::Reach;
 
 /// How deep brackets and prefixes may be nested.
@@ -320,7 +321,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads one of a list of names, if one comes next, with its arguments.
-    pub(crate) fn named<P>(
+    pub(crate) fn named<P: Plan>(
         &mut self,
         all: &[&Named<P>],
         unknown: fn(String) -> ParseErrorKind,
@@ -336,9 +337,10 @@ impl<'a> Reader<'a> {
             self.offer_names(start, all);
             let name = word.lower();
             let found = all.iter().find(|named| named.names.contains(&&*name));
+            let of_plugin = self.peek() == Some(':') && self.knows_plugin(&name);
             return Some(match found {
-                Some(named) => (named.parse)(self),
-                None => Err(word.error(unknown(name))),
+                Some(named) if !of_plugin => (named.parse)(self),
+                _ => foreign::read(self, &word, unknown),
             });
         }
         let signs = |named: &&&Named<P>| {
@@ -350,7 +352,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Offers the names of a list for the piece from `from` up to here.
-    pub(crate) fn offer_names<P>(&mut self, from: usize, all: &[&Named<P>]) {
+    pub(crate) fn offer_names<P: Plan>(&mut self, from: usize, all: &[&Named<P>]) {
         self.offer(from, |_, texts| {
             for named in all {
                 let open = if named.usage.starts_with('[') {
@@ -361,6 +363,32 @@ impl<'a> Reader<'a> {
                 texts.extend(named.names.iter().map(|name| format!("{name}{open}")));
             }
         });
+        self.offer_foreign(from, P::KIND);
+    }
+
+    /// Offers the names of other plugins for the piece from `from` up to here.
+    pub(crate) fn offer_foreign(&mut self, from: usize, kind: foreign::Kind) {
+        self.offer(from, |context, texts| {
+            let names = context
+                .foreign
+                .iter()
+                .flat_map(|others| others.names.all(kind));
+            texts.extend(names.map(|(name, entry)| {
+                let open = if entry.usage().starts_with('[') {
+                    "["
+                } else {
+                    ""
+                };
+                format!("{name}{open}")
+            }));
+        });
+    }
+
+    /// Whether `#name` is the id of a plugin that has added something.
+    fn knows_plugin(&self, name: &str) -> bool {
+        let plugin = name.trim_start_matches('#');
+        let others = self.context.foreign.as_ref();
+        others.is_some_and(|others| others.names.knows(plugin))
     }
 }
 

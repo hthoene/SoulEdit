@@ -936,7 +936,7 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 
 ## 13. The interface for other plugins
 
-*State: 2026-12-24, a plan. Nothing of it is built.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
+*State: 2026-12-24, a plan. Built is SE2 (13.6), which nobody can use yet.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
 
 ### 13.1 What plugins use of the original
 
@@ -1019,9 +1019,11 @@ An extension `my-terrain:souledit`, version 1.0, with these functions, all open:
 | `brush.use` | `name`, `arguments`, `player`, `world`, `at`, `size`, `pattern` | a step as in 13.2, or nothing |
 
 - **Typed** as `#name[argument][…]` like our own, or `#my-terrain:name` if the short name is taken; brushes as `/brush name …`. They stand in `/patterns`, `/masks` and the suggestions with the name of their plugin.
-- **`check` runs once** when a command or a brush is typed. `pattern.fill` gets the same arguments with each section and keeps, if it likes, what it has made of them under `edit`.
+- **`check` runs once** for the same arguments, when a command or a brush is typed. Clicks with the brush do not ask again. `pattern.fill` gets the same arguments with each section and keeps, if it likes, what it has made of them under `edit`.
 - **Called in the background, by several workers at once, in any order.** So the answer may depend only on the request. A plugin with `threading = "serialized"` works, one section after the other.
 - **Only the section itself can be seen.** A field `reach` for neighbours can come later; our `Reach` has a place for it.
+- **Never on a tick.** The mask that stops a view (`/tracemask`) is asked while the server waits, so it takes none of another plugin.
+- **Not what the settings forbid.** A block that patterns may not name stays as it is, as with `=`.
 - **Blocks only.** Contents of chests and biomes stay as the edit leaves them.
 - **A brush answers with a step,** not with blocks for each click, so everything else (size limits, protection, history, mask) is as for our own.
 
@@ -1030,9 +1032,10 @@ An extension `my-terrain:souledit`, version 1.0, with these functions, all open:
 | The other plugin | What happens |
 |---|---|
 | answers an error, or nonsense | the edit ends like one with a broken formula (2.7) and names the plugin |
-| is `Busy` | the section goes back into the queue, for up to 5 seconds |
+| is `Busy` | The section goes back into the queue and is tried again with the next tick, with what was answered for it already. The edit ends when neither the chunk nor any other one of the edit has got on for 5 seconds. |
+| is `Busy` in work that cannot begin again: searches (`//fill`, `//copy` with a mask), plantings such as `//forest`, brushes that compute their box as a whole, formulas with `gmegabuf` | `Ask::wait` decides: a worker waits up to 5 seconds. Where no job may wait, as in the WASM build, the edit ends at once. |
 | is gone | the edit ends; a brush with it says so at the next click |
-| is slow | A call cannot be broken off. A section that takes longer than 5 ms on average over 64 of them is one line in the log with the plugin's name. `//cancel` works between two sections. |
+| is slow | A call cannot be broken off. A section that takes longer than 5 ms on average over 64 of them is one line in the log with the plugin's name (`Pace`). `//cancel` works between two sections. |
 
 **Cost:** 8 KiB each way for each section, 1 to 7 µs **[A]**, so 3 to 17 ms for 10 million blocks, in the background. Writing them costs 560 ms of ticks. An edit without a foreign pattern does not know that there are any: a name is looked up when a text is parsed (7.2).
 
@@ -1057,7 +1060,7 @@ flowchart LR
 | `souledit-core/src/foreign.rs` (new) | `ForeignPattern`, `ForeignMask`: `Pattern` and `Mask` over a trait `Ask` with one call for each section |
 | `souledit/src/foreign/` (new) | functions, orders, extensions, `Ask` through the server |
 
-The grammar of patterns and masks gets the names of others as part of the tables it is given anyway. No list, no trait and nothing in the engine changes.
+The grammar of patterns and masks gets the names of others with the `Context` it is given anyway (`foreign::Others`). `Reach` says that another plugin is asked (`foreign`), and only then does the engine keep what it needs to put a section off (`foreign::Later`). For every other edit nothing changes.
 
 ### 13.6 Work packages
 

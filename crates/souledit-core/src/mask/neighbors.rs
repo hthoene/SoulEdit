@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 use super::Mask;
 use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
+use crate::common::shared::Failure;
 use crate::common::state::Direction;
 use crate::op::Reach;
 use crate::world::OldWorld;
@@ -57,6 +58,10 @@ impl Neighbors {
 impl Mask for Neighbors {
     fn reach(&self) -> Reach {
         self.mask.reach().moved(1)
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.mask.failure()
     }
 
     fn retain(&self, at: SectionPos, old: &dyn OldWorld, set: &mut BlockSet) {

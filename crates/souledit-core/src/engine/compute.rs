@@ -13,13 +13,13 @@ use super::memory::{Memory, Permit};
 use super::searching::Search;
 use super::view::{OldColumn, View, ViewCache};
 use super::waiting::{Packed, Shelf};
-use super::{Allowed, Change, EditId, End, Failure, Piece, Recorder, Summary};
+use super::{Allowed, Change, EditId, End, Failure, Piece, Recorder, Summary, Urgency};
 use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockIndex, ChunkPos, SECTION_BLOCKS, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::state::StateId;
 use crate::op::Operation;
-use crate::world::OldWorld;
+use crate::world::{Later, OldWorld};
 
 /// A job in pieces, so that others get their turn between them where a job holds them up.
 pub(super) trait Job: Send + 'static {
@@ -42,6 +42,8 @@ pub(super) struct Report {
 pub(super) enum Content {
     Searched(Box<Search>),
     Computed(Box<Computed>),
+    /// The work on a chunk has to go on later.
+    PutOff(Box<Compute>),
     Packed(Box<Packing>),
     Recorded(Box<Record>),
     Entities(Box<EntityJob>, Result<(), Failure>),
@@ -86,10 +88,26 @@ pub(super) struct Compute {
     pub new: Vec<SectionContent>,
     pub permit: Permit,
     pub at: Place,
+    pub urgency: Urgency,
+    /// Why it has to go on later, until it does.
+    pub put_off: Option<Box<Failure>>,
+    /// Where it is put off again and again, and since when.
+    pub since: Option<Box<(Standstill, u64)>>,
     /// The result, once there is one.
     pub computed: Option<Result<Column, Failure>>,
     /// The buffers that hold nothing any more.
     pub spare: Vec<SectionContent>,
+}
+
+/// As long as this stays the same, neither the chunk nor its edit gets on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Standstill {
+    section: usize,
+    blocks: usize,
+    /// What other plugins have answered for the piece that comes next.
+    answers: usize,
+    /// How many chunks of the edit are computed.
+    chunks: u64,
 }
 
 /// How far the computing of a chunk is.
@@ -309,13 +327,56 @@ impl Compute {
         column
     }
 
+    /// Where it stands, with so many chunks of the edit computed.
+    pub fn standstill(&self, chunks: u64) -> Standstill {
+        Standstill {
+            section: self.at.section,
+            blocks: self.at.blocks,
+            answers: self.view.later.as_deref().map_or(0, Later::answers),
+            chunks,
+        }
+    }
+
+    /// Forgets what came of the last piece, which began here.
+    fn begin_again(&mut self, from: Place) {
+        let end = if self.at.section == from.section && self.at.blocks > from.blocks {
+            self.at.blocks
+        } else {
+            SECTION_BLOCKS
+        };
+        let again = match &*self.operation {
+            Operation::Block(_) => self.new.get_mut(from.section..=from.section),
+            _ => Some(&mut self.new[..]),
+        };
+        let part = BlockSet::from_rows(from.blocks..end);
+        for section in again.into_iter().flatten() {
+            if part.is_full() {
+                section.reset(section.y);
+                continue;
+            }
+            section.blocks.fill_set(&part, StateId::KEEP);
+            section.block_entities.retain(|e| !part.contains(e.block));
+            if let Some(biomes) = &mut section.biomes {
+                biomes.fill_set(&part, BiomeId::KEEP);
+            }
+        }
+        self.at = from;
+    }
+
     /// Does the next piece, and gives the result once there is one.
     fn try_on(&mut self, piece: Piece, last_ns: u64) -> Result<Option<Column>, Failure> {
         if self.cancelled.load(Relaxed) {
             self.spare.append(&mut self.new);
             return Ok(Some(Column::empty(self.number, self.chunk)));
         }
-        if !guarded(|| self.compute(piece, last_ns))? {
+        let from = self.at;
+        let is_last = guarded(|| self.compute(piece, last_ns))?;
+        if let Some(failure) = self.view.later.as_deref().and_then(Later::take) {
+            self.begin_again(from);
+            self.put_off = Some(Box::new((&failure).into()));
+            return Ok(None);
+        }
+        if !is_last {
             return Ok(None);
         }
         // Without a failure by now, none has touched this chunk.
@@ -345,10 +406,13 @@ impl Compute {
 impl Job for Compute {
     fn go_on(&mut self, piece: Piece, last_ns: u64) -> bool {
         self.computed = self.try_on(piece, last_ns).transpose();
-        self.computed.is_none()
+        self.computed.is_none() && self.put_off.is_none()
     }
 
     fn done(self) -> Content {
+        if self.put_off.is_some() {
+            return Content::PutOff(Box::new(self));
+        }
         Content::Computed(Box::new(self.into_computed()))
     }
 }

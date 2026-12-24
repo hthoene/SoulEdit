@@ -2,6 +2,7 @@
 
 use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
+use crate::common::shared::Failure;
 use crate::expr::Formula;
 use crate::mask::{Mask, MaskPlan};
 use crate::op::Reach;
@@ -26,5 +27,9 @@ impl Mask for Matches {
 
     fn retain(&self, at: SectionPos, old: &dyn OldWorld, set: &mut BlockSet) {
         self.0.retain(at, old, set);
+    }
+
+    fn failure(&self) -> Option<&Failure> {
+        self.0.failure()
     }
 }

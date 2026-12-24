@@ -125,6 +125,7 @@ impl<E: Executor> Engine<E> {
         let missing = self.tools.loading.collect(world);
         for edit in &mut self.running {
             edit.try_again(&missing);
+            edit.go_on(&self.tools);
         }
         self.pass_again();
         self.work(world, budget);
@@ -328,6 +329,7 @@ impl<E: Executor> Engine<E> {
             match content {
                 Content::Searched(search) => edit.searched(&mut self.tools, *search),
                 Content::Computed(computed) => edit.computed(&mut self.tools, *computed),
+                Content::PutOff(compute) => edit.put_off(&mut self.tools, *compute),
                 Content::Packed(packing) => edit.packed(&mut self.tools, *packing),
                 Content::Recorded(record) => edit.recorded(&mut self.tools, *record),
                 Content::Entities(job, result) => {
