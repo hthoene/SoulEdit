@@ -53,7 +53,7 @@ Each command starts with a line like this:
 
 - A command shown as `//name` is typed with two slashes: its registered name is `/name`. A command shown as `/name` also answers to `//name`. Commands shown with `//` do not answer to one slash, so they do not collide with Vanilla (`/fill`) or other plugins.
 - Short names made of symbols (`//`, `/;`, `/,`, `/!`) are ordinary aliases. The foundation has to confirm that Soulshale and the client accept them as root names; if not, that is a Soulshale report and only the alias waits.
-- `/worldedit`, `/we` and `/fawe` are aliases of `/souledit`, and the tools also answer to their bare names (section 12.1). `commands.familiar-names = false` switches both off, with `/souledit reload` at once.
+- `/souledit` has the alias `/se`. There is no `/worldedit`, `/we` or `/fawe` (section 20). The tools also answer to their bare names (section 12.1); `commands.familiar-names = false` switches these off, with `/souledit reload` at once.
 - If another plugin already owns a single-slash name, it keeps it; the `//` form, for tools `/tool …`, still works.
 
 ### 2.2 Arguments
@@ -1227,7 +1227,7 @@ Finds blocks and items whose id contains all words; `-b` only blocks, `-i` only 
 
 Lists the named patterns, masks or transforms with their arguments and what they do. A click on one, or a name that fits only one, shows an example as well, which a click copies.
 
-> **`/souledit <help|version|reload|status>`** (`/se`, `/worldedit`, `/we`, `/fawe`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
+> **`/souledit <help|version|reload|status>`** (`/se`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
 
 `version` shows version, format (native or WASM) and server; `reload` reads configuration, language files and the table of block colours (3.3) again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
 
@@ -1312,6 +1312,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 | Difference | Reason |
 |---|---|
+| **No `/worldedit`, `/we` or `/fawe`** (2.1): the plugin's own command is `/souledit` or `/se`. | The plugins go by their own names. |
 | **`//redo` brings back what the undo replaced** (17), also where others had changed the blocks after the edit. | Loss of data: items put into a chest after the edit would be lost, or items taken out would come back a second time. |
 | **No neighbour updates by default** (2.6). As in FAWE, unlike WorldEdit. `side-effects.neighbors = true` or `//perf neighbors on` gives WorldEdit's behaviour. | Speed: an update per block would undo the gain of writing whole sections. |
 | **`//fast` works without history** (18). As in FAWE; in WorldEdit it switches side effects. `fast.mode = "side-effects"` gives WorldEdit's meaning. It ends with a relog. | Speed; the end with a relog prevents edits that cannot be undone by mistake. |
