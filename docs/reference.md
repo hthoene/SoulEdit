@@ -2181,7 +2181,7 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 
 | Setting | Default | What it does |
 |---|---|---|
-| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower. Players switch it for themselves with //perf. |
+| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower. Players switch it for themselves with //perf. Has no effect yet: it waits for a function of Soulshale. |
 
 ### `[chunks]`
 

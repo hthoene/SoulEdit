@@ -1,0 +1,160 @@
+# Changing over from WorldEdit or FastAsyncWorldEdit
+
+Commands, aliases, arguments, patterns and masks are the ones you know, `/we`, `/worldedit` and `/fawe` included. Permissions begin with `souledit` instead of `worldedit`, settings are in a new file, and schematics are copied by hand.
+
+**Stay with the Java plugin for now if** you
+
+- have Java plugins that need it: **they do not find WorldEdit with SoulEdit**, because it is not a Java plugin and does not imitate one. WorldEdit itself goes on running on Soulshale's layer for Java plugins,
+- let players edit **only inside their own regions or plots**, as FastAsyncWorldEdit does with `region-restrictions`. SoulEdit leaves out what others have protected, but edits everywhere else,
+- depend on something that is [not there yet](#not-there-yet).
+
+## Step by step
+
+1. Make a backup of the server.
+2. Stop it. Take the jar of WorldEdit or FastAsyncWorldEdit out of `plugins/`, but keep its folder. Both at once do not work well: each would answer to the same commands and to the same wand.
+3. Install SoulEdit as the [README](../README.md#install) says and start the server.
+4. Copy your [schematics](#schematics).
+5. Give the [permissions](#permissions). Only operators have any before that.
+6. Look through [settings](#settings), above all the limits: **everybody but operators has some here.** [For server operators](for-operators.md) explains them.
+
+Histories, clipboards and selections do not come along. Undo what has to be undone before you change over.
+
+## Schematics
+
+| From | To |
+|---|---|
+| `plugins/WorldEdit/schematics/` | `plugins/souledit/schematics/` |
+| `plugins/FastAsyncWorldEdit/schematics/` | `plugins/souledit/schematics/` |
+
+For the WASM build it is `plugins/wasm/souledit/schematics/`. Subfolders come along as they are. `schematics.folder` names another folder, `schematics.per-player = true` gives every player one of their own, named by UUID.
+
+| File | Loads |
+|---|---|
+| `.schem` (Sponge versions 1, 2 and 3) of this version of the game | yes, with chests, signs, entities and biomes |
+| `.schem` of an older version of the game | only if none of its blocks have changed since and none hold data, as chests and signs do; otherwise SoulEdit says why not. Its entities are left out |
+| `.nbt` of structure blocks | the same |
+| `.schematic`, from before Minecraft 1.13 | not yet |
+| `.litematic` of Litematica | not yet |
+
+**A file SoulEdit refuses** can be loaded and saved again with a current version of WorldEdit; the new file then loads here. `/schem save` writes Sponge version 3, which others read as well; `/schem save <name> sponge.2` is for older programs.
+
+Files you have copied belong to nobody, so only players with `souledit.schematic.overwrite` can replace, move or delete them.
+
+## Permissions
+
+SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `souledit` in place of `worldedit`.** So `worldedit.region.set` becomes `souledit.region.set`. These have other names:
+
+| WorldEdit, FastAsyncWorldEdit | SoulEdit |
+|---|---|
+| none needed: `//sel`, `/tool none`, `/brush none`, `/toggleplace`, `/we version` | `souledit.selection.sel`, `souledit.tool.none`, `souledit.brush.none`, `souledit.placement`, `souledit.version` |
+| `worldedit.wand`, `worldedit.wand.toggle` | `souledit.selection.wand`, `souledit.selection.wand.toggle` |
+| `worldedit.setwand` | `souledit.tool.selwand`, `souledit.tool.navwand` |
+| `worldedit.analysis.count`, `worldedit.analysis.distr` | `souledit.selection.count`, `souledit.selection.distr` |
+| `worldedit.drawsel` | `souledit.selection.draw` |
+| `worldedit.revolve` | `souledit.region.revolve` |
+| `worldedit.clipboard.load`, `worldedit.clipboard.save` | `souledit.schematic.load`, `souledit.schematic.save` |
+| `worldedit.schematic.*.other` | `souledit.schematic.others` for folders of others, `souledit.schematic.overwrite` for their files |
+| `worldedit.generation.shape.biome` | `souledit.generation.biome` |
+| `worldedit.biome.set` for `//replacebiome` | `souledit.biome.replace` |
+| `worldedit.fill`, `fill.recursive`, `drain`, `fixlava`, `fixwater`, `removeabove`, `removebelow`, `removenear`, `replacenear`, `snow`, `thaw`, `green`, `extinguish`, `butcher`, `remove`, `calc` | `souledit.utility.fill`, `souledit.utility.fillr`, `souledit.utility.drain` and so on |
+| `worldedit.chunkinfo`, `worldedit.listchunks` | `souledit.chunk.info`, `souledit.chunk.list` |
+| `worldedit.searchitem` | `souledit.search` |
+| `worldedit.patterns`, `worldedit.masks` | `souledit.help` |
+| `worldedit.navigation.ceiling` | `souledit.navigation.ceil` |
+| `worldedit.navigation.jumpto.command`, `.tool`; `worldedit.navigation.thru.command`, `.tool` | `souledit.navigation.jumpto`, `souledit.navigation.jumpto.wand`; `souledit.navigation.thru`, `souledit.navigation.thru.wand` |
+| `worldedit.tool.data-cycler`, `flood-fill`, `replacer`, `stack` | `souledit.tool.cycler`, `floodfill`, `repl`, `stacker` |
+| `worldedit.brush.ex`, `worldedit.brush.copy` | `souledit.brush.extinguish`, `souledit.brush.clipboard` |
+| `worldedit.brush.morph` for `erode` and `dilate` | `souledit.brush.erode`, `souledit.brush.dilate` |
+| `worldedit.brush.targetmask` | `souledit.brush.options.tracemask` |
+| `worldedit.setnbt` | `souledit.nbt` |
+| `worldedit.override.bedrock`, `worldedit.override.data-cycler` | `souledit.superpickaxe.bedrock`, `souledit.tool.cycler.any` |
+| `fawe.cancel`, `fawe.confirm` | `souledit.cancel`, `souledit.confirm` |
+| `fawe.limit.<group>`, `fawe.limit.unlimited` | `souledit.limit.<group>`, `souledit.limit.unrestricted` |
+| `fawe.bypass` | `souledit.bypass.regions` with `souledit.limit.unrestricted` |
+| `fawe.permpack.basic` | none; [a list to copy](for-operators.md#a-set-for-builders) |
+| `fawe.worldguard`, `fawe.plotsquared` and the like, `fawe.admin` | none: protection counts for everybody who has no `souledit.bypass.regions` |
+| `worldedit.inventory.unrestricted`, `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*`, `worldedit.snapshots.*` | none: what they were for is not here |
+
+All permissions with what they allow: [reference](reference.md#permissions).
+
+## Settings
+
+They stand in `plugins/souledit/config.toml`, each with its default and an explanation. Nothing is converted; most servers have changed only a few. WorldEdit's settings have the names of its documentation here, `config.yml` puts them into sections and writes them with hyphens.
+
+| WorldEdit | SoulEdit |
+|---|---|
+| `defaultChangeLimit`, `maxChangeLimit` | `max-changes` in `[limits.default]`, here 10,000,000 instead of none |
+| `maxRadius`, `maxBrushRadius` | `max-radius` (here 256 instead of none), `max-brush-radius` |
+| `maxPolygonalPoints`, `maxPolyhedronPoints` | `max-points` |
+| `disallowedBlocks` | `blocks.disallowed`, empty by default |
+| `wandItem`, `navigationWand`, `navigationWandMaxDistance` | `wand.item`, `wand.navigation-item`, `wand.navigation-range` |
+| `maxSuperPickaxeSize`, `superPickaxeDrop`, `superPickaxeManyDrop` | `superpickaxe.max-range`, `superpickaxe.drops`, `superpickaxe.drops-many` |
+| `navigationUseGlass` | `navigation.hold` |
+| `allowedDataCycleBlocks` | `tools.cycler-blocks` |
+| `saveDir`, `allowSymlinks` | `schematics.folder`, `schematics.allow-symlinks` |
+| `butcherDefaultRadius`, `butcherMaxRadius` | `butcher.default-radius`; the most is `max-radius` |
+| `logCommands` | `log.commands`; they stand in the server's log |
+| `defaultLocale` | none: every player reads the language of their client, if there is a file for it |
+| `calculationTimeout`, `maxCalculationTimeout` | none: formulas stop after a number of steps |
+| `useInventory`, `scriptsDir`, `scriptTimeout`, `snapshotRepo` | none: what they were for is not here |
+
+| FastAsyncWorldEdit | SoulEdit |
+|---|---|
+| limits of a group, with `fawe.limit.<group>` | `[limits.<group>]`, with `souledit.limit.<group>` |
+| `region-restrictions` | `protection.region-restrictions`. It leaves out what is protected against the player; it does not hold players inside their own regions |
+| history on disk and how long it is kept | always on disk, `max-history-days` and `max-history-mb` |
+| clipboards on disk | by itself, as soon as `clipboard.memory-mb` is full |
+| schematics for each player | `schematics.per-player` |
+| settings of the queue and of threads | mostly not needed; `[engine]` has the time per tick, the memory and the workers |
+
+## What is different
+
+Everything else is meant to work as you know it. If something does not, please [tell us](https://github.com/hthoene/SoulEdit/issues).
+
+| Difference | Reason |
+|---|---|
+| Permissions are called `souledit.*`, and commands that need none elsewhere have one | it is a plugin of its own |
+| Settings in TOML instead of YAML | a mistake is named with its line, and all our plugins share one way |
+| Limits for everybody but operators, among them 10 million changed blocks and radius 256 | tick time, memory and disk of the server |
+| The history has a limit for operators and the console too | nobody else would ever delete it from the disk |
+| Blocks around an edit do not react: sand floats, water stands, fences keep their connections. As in FastAsyncWorldEdit | speed |
+| `//fast` writes no history, so such edits cannot be undone. As in FastAsyncWorldEdit. It ends with a relog | speed; nobody shall forget it by mistake |
+| Selection, clipboard, history, brushes and settings outlive a relog and a restart, for 14 days | loss of data |
+| `/undo` also brings back entities, biomes, trees and what `/butcher` has removed | loss of data |
+| `/redo` brings back what the undo replaced, also where others have built since | items would be lost or doubled |
+| `/undo` and `/redo` leave out areas the player may not edit now | an old edit would overwrite what somebody has protected since |
+| `/butcher` without a radius reaches as far as `max-radius` for players with that limit; it and `/remove` spare what the player may not damage and NPCs of plugins | the limit would mean nothing; animals and shopkeepers of others |
+| Replacing, moving and deleting schematics of others needs `souledit.schematic.overwrite` | a file that is gone has no undo |
+| `perlin`, `voronoi`, `ridgedmulti` and the noise patterns give similar shapes, not the same ones | our own work |
+| Shares in noise patterns and in the mask `#simplex` are shares of the blocks | otherwise some blocks of a list would hardly show |
+| Colour patterns know the 61 tones of maps and are coarser | nothing extracted from Minecraft is in the plugin |
+| Patterns and masks look at most 128 blocks away, `//deform` fetches blocks from at most 65,536 chunks, veins of `//ore` have at most 1,000 blocks | memory and speed |
+| `pos1` in patterns needs a loaded chunk nearby | loading one for a single word would hold up the server |
+| Formulas stop after a number of steps, not after a time, so there is no `//timeout` | the same formula gives the same result on a busy server |
+| No blocks are forbidden by default | they are set silently, so they neither drop nor cause lag |
+| Mistakes show what you typed with the faulty place marked | it says where to look |
+| What a click with a tool or brush has done stands above the hotbar; `messages.clicks = "chat"` puts it into the chat | many clicks would push everything else away |
+
+Section 20 of the [specification](specification.md#20-differences-from-the-originals) has all of it in detail, also what we chose where the public documentation leaves something open.
+
+## Not there yet
+
+| What | State |
+|---|---|
+| Schematics of older versions of the game, `.schematic` | planned next |
+| `.litematic` | planned later |
+| Editing only inside one's own regions, `//wea`, `//wer` | planned together with SoulGuard |
+| `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
+| `//regen`, `//feature`, `//structure`, `/brush feature`, `/delchunks` | wait for Soulshale |
+| Restoring from backups: `/restore`, `/snapshot` | planned later |
+| Some brushes and settings of brushes | the [reference](reference.md#brushes) lists those that are there |
+| Several clipboards at once, `//lazycopy`, `//lazycut`, `//place`, transforms, `//caves` | planned later |
+| Angles between multiples of 90 for `//rotate`, other counts than 1 and 3 for `//revolve` | planned later |
+| Editing with blocks from the inventory | planned later |
+| Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned later |
+| Scripts, `/schem share`, loading from web addresses, `//image`, `/cfi` | open: they run foreign code or make the server fetch any address |
+| Setting light, `//fixlighting` | the server computes light itself after every edit |
+| `//inspect`, `//frb`: who has changed what | a plugin for logging does that, and also sees changes by hand |
+| `//reorder`, `//watchdog`, `/we trace`, `/we report`, `threads` | not planned: they are for the inner workings of the other programs |
+
+Section 21 of the [specification](specification.md#21-later-with-reasons) gives the reasons.

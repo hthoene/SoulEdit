@@ -1,0 +1,154 @@
+# For server operators
+
+- [Who may do what](#who-may-do-what)
+- [Limits for groups](#limits-for-groups)
+- [Tick time](#tick-time)
+- [Memory](#memory)
+- [What is on the disk](#what-is-on-the-disk)
+- [Protected areas and SoulGuard](#protected-areas-and-soulguard)
+- [The WASM build](#the-wasm-build)
+- [Switching things off, keeping an eye on it](#switching-things-off-keeping-an-eye-on-it)
+
+All settings named here are in `plugins/souledit/config.toml`, with explanations. `/souledit reload` reads them again; where it says so, a change needs a restart. A mistake in the file is named with its line, and the old settings stay.
+
+## Who may do what
+
+Operators may do everything, everybody else nothing until a permission plugin says otherwise. Each command has a permission of its own: [reference](reference.md#permissions). With a permission plugin that knows wildcards, such as LuckPerms, `souledit.region.*` gives all of an area.
+
+### A set for builders
+
+What is harmless on a creative server. A single permission for it will come once Soulshale can tell a denied permission from one that is not set.
+
+```
+souledit.help
+souledit.version
+souledit.search
+souledit.limits
+souledit.limit
+souledit.cancel
+souledit.confirm
+souledit.placement
+souledit.global-mask
+souledit.selection.*
+souledit.region.*
+souledit.clipboard.*
+souledit.generation.*
+souledit.brush.*
+souledit.tool.*
+souledit.superpickaxe
+souledit.superpickaxe.area
+souledit.superpickaxe.recursive
+souledit.utility.*
+souledit.biome.*
+souledit.navigation.*
+souledit.history.undo
+souledit.history.redo
+souledit.history.clear
+souledit.schematic.load
+souledit.schematic.save
+souledit.schematic.list
+souledit.schematic.formats
+souledit.schematic.delete
+```
+
+**Think twice about these:**
+
+| Permission | Why |
+|---|---|
+| `souledit.limit.unrestricted` | no limits but those of the history |
+| `souledit.bypass.regions` | edits in protected areas |
+| `souledit.nbt` | data in patterns: chests with any items, command blocks with commands |
+| `souledit.fast` | edits that cannot be undone |
+| `souledit.history.*.others`, `souledit.cancel.others` | taking back and stopping what others do |
+| `souledit.schematic.overwrite`, `souledit.schematic.others` | replacing and deleting files of others |
+
+## Limits for groups
+
+`[limits.default]` holds for everybody but operators. A table of its own holds for whoever has the permission with its name:
+
+```toml
+[limits.builder]            # souledit.limit.builder
+max-changes = 50000000
+max-brush-radius = 15
+
+[limits.guest]              # souledit.limit.guest
+max-changes = 100000
+max-radius = 30
+max-history-mb = 50
+```
+
+- **The group replaces the default,** so it can also be stricter. What it does not name comes from `[limits.default]`.
+- **With several groups** the most generous value of each limit counts.
+- **`-1`** means no limit. `souledit.limit.unrestricted` lifts all but `max-history-days` and `max-history-mb`.
+- **`//limits`** shows a player what holds, `//limits <player>` an operator what holds for others. With `//limit` players set a lower limit for themselves.
+
+All limits and their defaults: [reference](reference.md#limitsdefault). `confirm.blocks` asks before edits above a size; nobody is asked by default.
+
+## Tick time
+
+Edits are computed beside the ticks and written in slices, at most `engine.tick-budget-ms` (8 ms) per tick and world. When a tick takes longer than `engine.target-tick-ms` (40 ms), they get less. The server needs about as much time again on other threads, for light and for sending the blocks.
+
+- **The server stutters while somebody edits:** lower `tick-budget-ms`. Edits take longer then.
+- **Edits are too slow, and there is time left in the ticks:** raise it.
+- **`engine.workers`** says how many threads compute, by default half of the processor's cores and at most 8.
+
+These settings need a restart. Measured numbers with their conditions are in the [architecture, section 9.2](architecture.md#92-performance-targets).
+
+## Memory
+
+| What | Setting | Default | WASM |
+|---|---|---|---|
+| All running edits together, however large they are | `engine.memory-mb` | 256 MB | 32 MB |
+| Clipboards of all players together | `clipboard.memory-mb` | 64 MB | 16 MB |
+
+These are upper bounds, not what is taken at once; without work the plugin needs a few MB. What does not fit goes to the disk. The server itself needs memory too for an edit, above all while light changes over large areas.
+
+## What is on the disk
+
+Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/souledit/`:
+
+| Folder, file | Holds | Goes away |
+|---|---|---|
+| `config.toml`, `lang/` | settings and your own texts | never by itself |
+| `schematics/` | saved builds | never by itself; `max-schematics` and `max-schematic-mb` limit what a player saves |
+| `sessions/<uuid>/` | selection, brushes, clipboard and history of a player | `session.keep-days` (14) after the last visit |
+| `temp/` | what running edits do not keep in memory | with the edit, or at the next start |
+
+- **History:** each player keeps edits for `max-history-days` (7) and up to `max-history-mb` (1,024 MB), operators and the console too; the oldest go first. An edit of 10 million blocks takes about 2 to 14 MB. If the disk is full, an edit stops instead of going on without a history.
+- **Clipboards:** up to `clipboard.max-file-mb` (1,024 MB) for each.
+- **With many players or a small disk** lower `max-history-mb`, `clipboard.max-file-mb` and `max-schematic-mb`. At worst, every player who was there within `keep-days` takes all three.
+- **After a crash** a player can still take back what an edit had written: the history reaches the disk before the world changes.
+- **Moving to another server:** copy the whole folder while the server is stopped.
+
+## Protected areas and SoulGuard
+
+SoulEdit asks Soulshale about every block it changes, and Soulshale asks whatever protection plugins there are. [SoulGuard](https://github.com/hthoene/SoulGuard) needs no setting for it, in either plugin.
+
+- **Blocks the player may not break and place stay as they are,** with commands, brushes, tools, `/undo` and `/redo`. The message tells how many. Entities stay too if the player may not hurt them.
+- **Outside of regions everybody with the permission for a command may edit.** Keeping players inside their own regions is planned. Until then a region over the whole world does it: in SoulGuard `__global__` with the flag `passthrough` set to `deny`.
+- **Without a check** edit players with `souledit.bypass.regions`, the console and command blocks. `protection.region-restrictions = false` switches it off for all.
+- **Regions from a selection:** `/rg define` takes what is selected with `//wand`, `/rg select` makes a region the selection.
+- **It costs time** for each changed block as soon as a protection plugin protects anything, beside the ticks and not in them.
+- **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
+
+Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
+
+## The WASM build
+
+Take the native build unless you want the plugin in a sandbox. Both come from the same code and do the same; the WASM build
+
+- computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
+- lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer 0.1.3 and is reported,
+- **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
+- stays off after a crash until somebody types `/wasm reload souledit`, with layer 0.1.3. With the native build it takes a restart of the server.
+
+Install only one of the two builds. They keep their files in different folders: when you change from one to the other, move `config.toml`, `lang`, `schematics` and `sessions` along.
+
+## Switching things off, keeping an eye on it
+
+- **Commands nobody shall use:** `permissions.off = ["souledit.brush.butcher", "souledit.superpickaxe.*"]` takes them from everybody, operators and the console included.
+- **Blocks nobody shall use:** `blocks.disallowed = ["bedrock", "#minecraft:beds"]`; `souledit.anyblock` is the exception.
+- **Names another plugin needs:** `commands.familiar-names = false` gives up `/we`, `/worldedit`, `/fawe` and tools without `/tool`, such as `/tree`, after a restart.
+- **Who types what:** `log.commands = true` writes every command into the server's log.
+- **Command blocks and functions** may use SoulEdit only with `senders.command-blocks = true`. They do so without any check of permissions.
+- **What runs now:** `/souledit status` lists the running edits, the longest first, with whose they are and how far, and says how many wait. Below stand their speed, their time per tick on the thread of the world where they take the most (`engine.tick-budget-ms` is the limit), their memory with its limit (`engine.memory-mb`), and the disk space of all sessions. The line `Server` is the server's whole tick, everything else in it included. `//cancel <player>` stops the edit of a player.
