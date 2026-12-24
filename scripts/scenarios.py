@@ -1007,6 +1007,54 @@ def deleted_chunks(server, _):
     run(server, "//set air")
 
 
+def three_worlds(server, tester):
+    """Edits in three worlds at once that need more chunks than the server keeps for one plugin (512):
+    copies keep what they have read, and //set beside them has to get along with what is left."""
+    side, blocks = 320, "819,200"
+    worlds = ("overworld", "the_nether", "the_end")
+
+    def at_once(copies, line):
+        """Has the players and the console work side by side until all are done."""
+        starts = [len(player.heard) for player in players]
+        for player in players:
+            player.do(copies)
+        assert blocks in (told := run(server, line, 120)), told
+        for player, start in zip(players, starts):
+            told = " ".join(player.wait_for("chat", start, 120))
+            assert blocks in told, f"{player.name}: {told}"
+
+    def let_go():
+        """All chunks are unloaded, so nothing keeps them any more."""
+        places = [(world, 8192) for world in worlds] + [("overworld", 12288)]
+        until = time.monotonic() + 60
+        for world, x in places:
+            for dx in range(0, side, 64):
+                for z in range(0, side, 64):
+                    ask = f"execute in {world} if loaded {x + dx} 100 {z}"
+                    while "passed" in server.ask(ask, "Test (passed|failed)"):
+                        assert time.monotonic() < until, f"{x + dx} {z} in {world} stays loaded"
+                        time.sleep(0.2)
+
+    def corners(x):
+        return f"//pos1 {x},100,0", f"//pos2 {x + side - 1},107,{side - 1}"
+
+    players = [server.join(tester, name) for name in ("Over", "Nether", "End")]
+    for player, world in zip(players, worlds):
+        player.slowly(f"//world {world}", *corners(8192))
+    for line in ("//world overworld", *corners(12288)):
+        server.say(line)
+    time.sleep(0.5)
+    at_once("//set stone", "//set stone")
+    let_go()
+    at_once("//copy", "//set glass")
+    let_go()
+    told = server.ask("//count glass", "Matching blocks", 60)
+    assert f"Matching blocks: {blocks} of" in told, told
+    at_once("//set air", "//set air")
+    for player in players:
+        player.leave()
+
+
 def older_files(server, _):
     """Files of older versions of the game: what is in them is upgraded, and //cancel ends that."""
     folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
@@ -1090,6 +1138,7 @@ CHECKS = [
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
     ("deleting chunks and bringing them back", deleted_chunks),
+    ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
 ]
 
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is
