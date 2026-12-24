@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use souledit_core::clipboard::{Clipboard, Content, Copy, HeldClipboard, Missing};
+use souledit_core::common::pos::BlockBox;
 use souledit_core::engine::Summary;
 use souledit_core::mask::MaskPlan;
 use souledit_core::pattern::Pattern;
@@ -12,7 +13,7 @@ use super::{air, refused};
 use crate::edit::{self, Region, grouped};
 use crate::limits::Limit;
 use crate::session::Slot;
-use crate::{Answer, Call, NewEdit, Outcome, Tell};
+use crate::{Answer, Call, Failure, NewEdit, Outcome, Tell};
 
 /// What to copy and what to leave.
 #[derive(Debug)]
@@ -60,21 +61,13 @@ impl Drop for Replaced {
 /// commands mean it; its content is there before the next edit of the session begins.
 pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
     let limits = call.limits();
-    let bounds = region.shape.bounds();
-    let (volume, most) = (bounds.volume(), limits.get(Limit::Clipboard));
-    if volume > most {
-        let what = Message::new("clipboard.too-large");
-        return Err(what.arg(grouped(volume)).arg(grouped(most)).into());
-    }
+    let new = next_clipboard(call, region.shape.bounds())?;
     let context = call.context()?;
     let states = &context.states;
     let air = air(states)?;
-    let origin = call.host.position().unwrap_or_else(|| bounds.min());
-    let old = call.session.with(|session| session.clipboard().cloned());
     let is_cut = order.cut.is_some();
 
     call.may_wait(call.sender)?;
-    let new = Arc::new(Clipboard::new(bounds, origin));
     let copy = Copy {
         clipboard: Arc::clone(&new),
         shape: Arc::clone(&region.shape),
@@ -99,6 +92,31 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
         }
     };
     edit.entities = entities;
+    Ok(into_clipboard(call, edit, (new, is_cut), || None))
+}
+
+/// An empty clipboard for the blocks of a box, if it may be that large.
+pub fn next_clipboard(call: &Call<'_>, bounds: BlockBox) -> Result<Arc<Clipboard>, Failure> {
+    let (volume, most) = (bounds.volume(), call.limits().get(Limit::Clipboard));
+    if volume > most {
+        let what = Message::new("clipboard.too-large");
+        return Err(what.arg(grouped(volume)).arg(grouped(most)).into());
+    }
+    let origin = call.host.position().unwrap_or_else(|| bounds.min());
+    Ok(Arc::new(Clipboard::new(bounds, origin)))
+}
+
+/// The edit that fills a new clipboard, which becomes the one of the session. It comes
+/// with whether the edit also changes the world. `problem` tells what
+/// else can have gone wrong with it.
+pub fn into_clipboard(
+    call: &Call<'_>,
+    mut edit: NewEdit,
+    (new, is_cut): (Arc<Clipboard>, bool),
+    problem: impl FnOnce() -> Option<Message> + Send + 'static,
+) -> Outcome {
+    let limits = call.limits();
+    let old = call.session.with(|session| session.clipboard().cloned());
     let replaced = Replaced {
         slot: Arc::clone(&call.session),
         new: Arc::clone(&new),
@@ -114,7 +132,11 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
             }
             Err(missing) => {
                 let kept = |why| Message::new("clipboard.refused").arg(why).tone(Tone::Error);
-                refused(missing, &limits).map(kept).into_iter().collect()
+                problem()
+                    .or_else(|| refused(missing, &limits))
+                    .map(kept)
+                    .into_iter()
+                    .collect()
             }
         };
         let is_copied = replaced.new.content().is_ok();
@@ -125,7 +147,7 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
     let held = HeldClipboard::new(new);
     call.session
         .change(|session| session.set_clipboard(Some(held)));
-    Ok(Outcome::Edit(edit))
+    Outcome::Edit(edit)
 }
 
 /// What there is in the clipboard now.

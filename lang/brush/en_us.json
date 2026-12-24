@@ -57,6 +57,7 @@
   "souledit.brush.empty-hand": "Take an item into your main hand first.",
   "souledit.brush.erode.help": "Binds a brush that wears terrain away.",
   "souledit.brush.extinguish.help": "Binds a brush that puts out fires.",
+  "souledit.brush.feature.help": "Binds a brush that places a feature of the game on the ground around the block you look at.",
   "souledit.brush.flatten.flag-l": "Shows the fraction of the heights with layers of snow.",
   "souledit.brush.flatten.flag-r": "Turns the image at random with every click.",
   "souledit.brush.flatten.flag-s": "Does not smooth the terrain as well.",

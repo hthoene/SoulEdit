@@ -437,6 +437,15 @@ Covers the highest block of each column of the selection.
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - Permission: `souledit.region.overlay`
 
+### `//regen [seed] [-b] [-c]`
+
+Generates the selection anew, with the seed of the world or another one. Single blocks can differ from before.
+
+- `seed` – a seed: a number or any text
+- `-b` – Also brings back the biomes.
+- `-c` – Copies the result into the clipboard and leaves the world as it is.
+- Permission: `souledit.region.regen`
+
 ### `//replace [mask=#existing] <pattern>`
 
 Replaces the blocks of the selection that match a mask, without one all but air.
@@ -670,6 +679,13 @@ Builds a cylinder from where you are upwards, with a negative height downwards. 
 - `-h` – Only the wall, open above and below.
 - Permission: `souledit.generation.cylinder`
 
+### `//feature <feature>`
+
+Places a feature of the game where you are, such as a geode or a tree.
+
+- `feature` – a feature of the game or a data pack, such as amethyst_geode
+- Permission: `souledit.generation.feature`
+
 ### `/forestgen [size=10] [tree=oak] [density=5]`
 
 Lets trees grow in a square around you.
@@ -775,6 +791,13 @@ Builds a sphere around you. Three radii make an ellipsoid: north-south, up-down,
 - `-h` – Only the outer layer.
 - `-r` – Lifts it until its lowest block is where you are.
 - Permission: `souledit.generation.sphere`
+
+### `//structure <structure>`
+
+Generates a structure of the game in the chunk where you are, such as a village. Its height follows the generator, not the blocks that are there.
+
+- `structure` – a structure of the game or a data pack, such as igloo
+- Permission: `souledit.generation.structure`
 
 ## Brushes
 
@@ -947,6 +970,17 @@ Binds a brush that puts out fires.
 - Also: `/brush ex`
 - `radius` – a number from 0 to 4294967295, default in the setting `brush-extinguish-radius`
 - Permission: `souledit.brush.extinguish`
+- Only for players in the game
+
+### `/brush feature <shape> [radius=5] [density=5] <feature>`
+
+Binds a brush that places a feature of the game on the ground around the block you look at.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-feature-radius`
+- `density` – a number from 0 to 100, default in the setting `brush-feature-density`
+- `feature` – a feature of the game or a data pack, such as amethyst_geode
+- Permission: `souledit.brush.feature`
 - Only for players in the game
 
 ### `/brush flatten [radius=5] [image] [rotation=0] [yscale=1] [-r] [-l] [-s]`
@@ -1991,6 +2025,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.brush.dilate` | operators | `/brush dilate` |
 | `souledit.brush.erode` | operators | `/brush erode` |
 | `souledit.brush.extinguish` | operators | `/brush extinguish` |
+| `souledit.brush.feature` | operators | `/brush feature` |
 | `souledit.brush.flatten` | operators | `/brush flatten` |
 | `souledit.brush.forest` | operators | `/brush forest` |
 | `souledit.brush.gravity` | operators | `/brush gravity` |
@@ -2050,12 +2085,14 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.generation.biome` | operators | `//generatebiome` |
 | `souledit.generation.cone` | operators | `//cone` |
 | `souledit.generation.cylinder` | operators | `//cyl`, `//hcyl` |
+| `souledit.generation.feature` | operators | `//feature` |
 | `souledit.generation.forest` | operators | `/forestgen` |
 | `souledit.generation.ore` | operators | `//ore`, `//ores` |
 | `souledit.generation.pumpkins` | operators | `/pumpkins` |
 | `souledit.generation.pyramid` | operators | `//hpyramid`, `//pyramid` |
 | `souledit.generation.shape` | operators | `//generate` |
 | `souledit.generation.sphere` | operators | `//hsphere`, `//sphere` |
+| `souledit.generation.structure` | operators | `//structure` |
 | `souledit.global-mask` | operators | `/gmask`, `/gsmask` |
 | `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help` |
 | `souledit.history.clear` | operators | `/clearhistory` |
@@ -2095,6 +2132,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.region.move` | operators | `//move` |
 | `souledit.region.naturalize` | operators | `//naturalize` |
 | `souledit.region.overlay` | operators | `//overlay` |
+| `souledit.region.regen` | operators | `//regen` |
 | `souledit.region.replace` | operators | `//replace` |
 | `souledit.region.revolve` | operators | `//revolve` |
 | `souledit.region.set` | operators | `//set` |
@@ -2193,7 +2231,7 @@ What other plugins show of a player, in a scoreboard for example, through Soulsh
 | `%souledit_server_running%` | `3` | How many edits run on the server, of all players. |
 | `%souledit_server_waiting%` | `1` | How many edits wait on the server. |
 | `%souledit_server_speed%` | `2400000` | The blocks all edits change per second. |
-| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `entities`, `block_entities`, `points`, `delete_chunks`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
+| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `entities`, `block_entities`, `points`, `delete_chunks`, `regen_chunks`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
 
 ## Settings
 
@@ -2292,6 +2330,7 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | Setting | Default | What it does |
 |---|---|---|
 | `generate-missing` | `true` | Whether edits generate chunks that nobody has ever been to. With false they leave them out and tell their number. Commands that only read never generate any. |
+| `regen-side` | `16` | How many chunks along each side //regen generates together. More are faster per chunk and take more memory: about 40 MB for 16. The squares lie on a fixed grid, so another number can change single blocks of the result. |
 | `restore-days` | `14` | Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back. |
 | `restore-mb` | `4096` | Megabytes of disk for that. The oldest deletions go first; the last one stays whatever its size. |
 | `min-free-mb` | `1024` | /delchunks stops when fewer megabytes than this are free on the disk. |
@@ -2448,6 +2487,8 @@ What commands take for an argument that is left out. The help shows the values f
 | `brush-dilate-radius` | `5` | The radius of /brush dilate. |
 | `brush-erode-radius` | `5` | The radius of /brush erode. |
 | `brush-extinguish-radius` | `5` | The radius of /brush extinguish. |
+| `brush-feature-radius` | `5` | The radius of /brush feature. |
+| `brush-feature-density` | `5` | In how many percent of the columns /brush feature places one. |
 | `brush-forest-radius` | `5` | The radius of /brush forest. |
 | `brush-forest-density` | `20` | In how many percent of the columns /brush forest plants a tree. |
 | `brush-gravity-radius` | `5` | The radius of /brush gravity. |
@@ -2531,6 +2572,7 @@ Limits for everybody but operators, who have souledit.limit.unrestricted. Only t
 | `max-block-entities` | `50000` | Block entities an edit creates. |
 | `max-points` | `20` | Points of polygon, convex and curve selections. |
 | `max-delete-chunks` | `1000` | Chunks that /delchunks deletes at once. |
+| `max-regen-chunks` | `4096` | Chunks that //regen generates at once. |
 | `max-history-days` | `7` | Days of history kept per player. |
 | `max-history-mb` | `1024` | Megabytes of history kept per player. |
 | `max-schematics` | `200` | Number of schematics stored per player. |

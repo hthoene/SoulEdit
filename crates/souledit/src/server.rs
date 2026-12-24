@@ -23,12 +23,12 @@ use souledit_core::common::state::{Fact, StateId, StateSet};
 use souledit_core::engine::{Allowed, Progress, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
-use souledit_core::op::TreePlanner;
+use souledit_core::op::{Terrain, TreePlanner};
 use souledit_core::trace::{Ray, Sight, trace};
 use souledit_core::upgrade::Upgrade;
 use souledit_world::{
-    Buffers, Edits, Listener, LiveWorld, Order, Protection, Start, Tables, Trees, Upgrader, Work,
-    block_data,
+    Buffers, Edits, Generator, Listener, LiveWorld, Order, Protection, Start, Tables, Trees,
+    Upgrader, Work, block_data,
 };
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
@@ -967,6 +967,10 @@ impl<P: Place> Host for Server<P> {
 
     fn trees(&self) -> Option<Arc<dyn TreePlanner>> {
         Some(Arc::new(Trees))
+    }
+
+    fn terrain(&self, world: &str) -> Option<Arc<dyn Terrain>> {
+        Some(Arc::new(Generator(worlds::find(world)?.0)))
     }
 
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {

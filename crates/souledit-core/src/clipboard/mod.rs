@@ -13,6 +13,7 @@ mod grab;
 mod held;
 mod paste;
 mod pieces;
+mod regenerate;
 mod store;
 mod survey;
 #[cfg(test)]
@@ -30,5 +31,6 @@ pub use held::{Filter, HeldClipboard};
 pub use paste::Paste;
 pub(crate) use paste::put;
 pub use pieces::{Pieces, Strew};
+pub use regenerate::Regenerate;
 pub use store::{Opening, Storing};
 pub use survey::ClipboardSurvey;

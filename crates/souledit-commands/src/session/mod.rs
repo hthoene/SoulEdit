@@ -216,6 +216,7 @@ impl Session {
         let (states, biomes) = (tables.states.clone(), tables.biomes.clone());
         let mut context = Context::new(states, biomes, area, seed);
         context.entity_types = tables.entity_types.clone();
+        context.placeable = Arc::clone(&tables.placeable);
         let clipboard = self.clipboard.as_ref();
         let tile = clipboard.map(|held| held.tile(&tables.states, Filter::default()));
         context.captured.clipboard = tile.map(Arc::from);

@@ -3,6 +3,7 @@
   "souledit.generation.cone.help": "Builds a cone from where you are upwards, with a negative height downwards.",
   "souledit.generation.cyl.flag-h": "Only the wall, open above and below.",
   "souledit.generation.cyl.help": "Builds a cylinder from where you are upwards, with a negative height downwards. Two radii make it oval: north-south, east-west.",
+  "souledit.generation.feature.help": "Places a feature of the game where you are, such as a geode or a tree.",
   "souledit.generation.forestgen.help": "Lets trees grow in a square around you.",
   "souledit.generation.generate.flag-c": "Counts blocks from the centre of the selection.",
   "souledit.generation.generate.flag-h": "Only the outer layer.",
@@ -29,5 +30,6 @@
   "souledit.generation.pyramid.help": "Builds a pyramid with so many layers where you are.",
   "souledit.generation.sphere.flag-h": "Only the outer layer.",
   "souledit.generation.sphere.flag-r": "Lifts it until its lowest block is where you are.",
-  "souledit.generation.sphere.help": "Builds a sphere around you. Three radii make an ellipsoid: north-south, up-down, east-west."
+  "souledit.generation.sphere.help": "Builds a sphere around you. Three radii make an ellipsoid: north-south, up-down, east-west.",
+  "souledit.generation.structure.help": "Generates a structure of the game in the chunk where you are, such as a village. Its height follows the generator, not the blocks that are there."
 }

@@ -15,6 +15,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::Shared;
 use crate::common::state::{OldNumbers, StateId, StateSet, StateTable};
+use crate::common::tables::Placeable;
 
 /// What the texts of one edit refer to. All patterns and masks of an edit are read with the same
 /// one, so that their random choices are independent of each other.
@@ -26,6 +27,8 @@ pub struct Context {
     pub biomes: Arc<BiomeTable>,
     /// The ids of all kinds of entities, for spawners.
     pub entity_types: Arc<[Box<str>]>,
+    /// What the generator can place, by its ids.
+    pub placeable: Arc<Placeable>,
     /// A box around the blocks the edit may change: where `#linear` and `#clipboard` begin.
     pub area: BlockBox,
     /// The selection at the time of the edit.
@@ -190,6 +193,7 @@ impl Context {
             states,
             biomes,
             entity_types: Arc::new([]),
+            placeable: Arc::default(),
             area,
             selection: None,
             clicked: None,

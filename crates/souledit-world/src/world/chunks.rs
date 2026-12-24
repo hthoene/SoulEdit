@@ -22,6 +22,13 @@ pub struct Buffers {
     states: Vec<StateId>,
 }
 
+impl Buffers {
+    /// The block entities that were read last, as binary NBT.
+    pub(super) fn block_entities(&self) -> &[u8] {
+        self.sections.block_entities_nbt()
+    }
+}
+
 /// Fills blocks and, where there is a buffer for them, biomes of sections of a loaded chunk.
 pub fn read(
     ctx: &Ctx<'_>,
@@ -30,16 +37,27 @@ pub fn read(
     into: &mut [SectionContent],
     buffers: &mut Buffers,
 ) -> Result<()> {
+    let ctx = ctx.world(world);
+    read_from(into, ChunkRead::new(), buffers, |heights, what, found| {
+        ctx.read_chunk(chunk.x, chunk.z, heights, what, found)
+    })
+}
+
+/// The same from whatever reads chunks: `read` gets the heights, what to read and where to.
+pub(super) fn read_from(
+    into: &mut [SectionContent],
+    what: ChunkRead,
+    buffers: &mut Buffers,
+    read: impl FnOnce(Vec<i32>, ChunkRead, &mut ChunkSections) -> Result<()>,
+) -> Result<()> {
     let with_biomes = into.iter().any(|section| section.biomes.is_some());
-    let what = ChunkRead::new().biomes(if with_biomes {
+    let what = what.biomes(if with_biomes {
         BiomeDetail::Blocks
     } else {
         BiomeDetail::Skip
     });
-    let heights = into.iter().map(|section| section.y);
-    let found = &mut buffers.sections;
-    ctx.world(world)
-        .read_chunk(chunk.x, chunk.z, heights, what, found)?;
+    let heights = into.iter().map(|section| section.y).collect();
+    read(heights, what, &mut buffers.sections)?;
     for (section, found) in into.iter_mut().zip(&buffers.sections) {
         buffers.states.clear();
         for state in found.palette() {

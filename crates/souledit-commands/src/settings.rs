@@ -200,6 +200,10 @@ settings! {
         /// Whether edits generate chunks that nobody has ever been to. With false they leave them out and
         /// tell their number. Commands that only read never generate any.
         generate_missing: bool = true => Switch,
+        /// How many chunks along each side //regen generates together. More are faster per chunk and take more
+        /// memory: about 40 MB for 16. The squares lie on a fixed grid, so another number can change single
+        /// blocks of the result.
+        regen_side: u32 = 16 => Whole(1, 32),
         /// Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as
         /// much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back.
         restore_days: u32 = 14 => Whole(0, 36_500),
@@ -490,8 +494,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Eighty-four settings, 54 defaults of commands, sixteen ores and fifteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 169);
+        // Eighty-five settings, 56 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 173);
     }
 
     #[test]

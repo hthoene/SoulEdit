@@ -8,7 +8,7 @@ mod copies;
 
 area! {
     Command: center, curve, deform, faces, fall, flora, forest, hollow, lay, line, r#move,
-    naturalize, overlay, replace, revolve, set, smooth, snowsmooth, stack, walls
+    naturalize, overlay, regen, replace, revolve, set, smooth, snowsmooth, stack, walls
 }
 
 pub use deform::{VARIABLES, deforming};

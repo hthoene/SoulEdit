@@ -12,6 +12,8 @@ use crate::edit::grouped;
 use crate::limits::{Limit, Limits};
 use crate::{Call, Command, Failure};
 
+pub use copying::{into_clipboard, next_clipboard};
+
 area! { Command: clearclipboard, copy, cut, flip, paste, rotate }
 
 /// What the sender has copied last, or an error that says how to copy.

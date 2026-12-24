@@ -92,8 +92,13 @@ fn read_box(ctx: &Ctx<'_>, world: WorldHandle, area: Aabb) -> Result<Vec<Compoun
 }
 
 /// Position and id stand beside the data, the type in it.
-fn taken_apart(mut data: Compound) -> Result<Entity> {
+fn taken_apart(data: Compound) -> Result<Entity> {
     let uuid = id_of(&data).ok_or_else(|| Error::msg("an entity without an id"))?;
+    with_id(uuid, data)
+}
+
+/// The same for one that has no id yet.
+pub(super) fn with_id(uuid: u128, mut data: Compound) -> Result<Entity> {
     let pos = match data.remove("Pos") {
         Some(Tag::List(pos)) => match pos[..] {
             [Tag::Double(x), Tag::Double(y), Tag::Double(z)] => Some([x, y, z]),

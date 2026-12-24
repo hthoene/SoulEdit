@@ -28,6 +28,7 @@ pub mod session;
 pub mod settings;
 mod sizes;
 mod state;
+mod terrain;
 #[cfg(test)]
 mod testing;
 mod trees;

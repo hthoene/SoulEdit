@@ -91,6 +91,8 @@ struct Stroked {
     told: Option<Message>,
     /// Takes what the edit has found, if it only reads.
     reads: Option<Tell>,
+    /// Tells the player what went wrong with the edit, if something did.
+    tell: Option<Tell>,
     /// Commands to run in place of an edit.
     commands: Vec<CommandsAt>,
 }
@@ -221,7 +223,7 @@ macro_rules! brushes {
 
 brushes! {
     apply, biome, blendball, butcher, catenary, circle, cliff, clipboard, command, copypaste, cylinder, deform, dilate, erode, extinguish,
-    flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
+    feature, flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
     smooth, snow, snowsmooth, sphere, spline, splatter, stencil, surface, surfacespline, sweep;
     mask, material, primary, range, scroll, secondary, size, smask, target, tracemask;
     deletebrush, listbrush, loadbrush, none, savebrush
@@ -462,6 +464,7 @@ pub fn stroke(
             };
             Ok(Outcome::Edit(NewEdit {
                 entities: stroked.entities,
+                tell: stroked.tell,
                 urgency,
                 ..edit
             }))

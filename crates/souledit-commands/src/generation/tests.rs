@@ -3,6 +3,7 @@
 
 use souledit_core::common::biome::BiomeId;
 use souledit_core::common::state::StateSet;
+use souledit_core::op::Trouble;
 use souledit_core::sim::{SimWorld, states};
 use souledit_core::world::OldWorld;
 
@@ -219,4 +220,41 @@ fn ores_replace_only_what_the_mask_matches() {
     assert!(found(&world, "white_wool", [0, 60, 0], [31, 75, 31]).0 > 100);
     server.configure("[ores]");
     assert!(server.type_line("//ores")[0].contains("[ores]"));
+}
+
+#[test]
+fn features_and_structures_stand_where_the_player_is() {
+    let mut server = Server::new("features");
+    let mut world = empty();
+    let told = run(&server, &mut world, "//feature geode");
+    assert!(told[0].starts_with("1 block"), "{told:?}");
+    assert_eq!(at(&world, [10, 64, -5]), "red_wool");
+    assert_eq!(told.len(), 1);
+
+    let told = run(&server, &mut world, "//structure minecraft:igloo");
+    assert_eq!(told[1], "Entities created: 1.");
+    assert_eq!(world.all_entities().len(), 1);
+
+    let told = run(&server, &mut world, "//feature mod:rock");
+    assert_eq!(
+        told,
+        ["There is no room for mod:rock here. Nothing has changed."]
+    );
+    for (line, part) in [
+        ("//feature igloo", "no feature"),
+        ("//structure geode", "no structure"),
+    ] {
+        assert!(server.type_line(line)[0].contains(part), "{line}");
+    }
+    for (trouble, part) in [
+        (Trouble::Missing, "newer Soulshale"),
+        (Trouble::NoGenerator, "this world"),
+        (Trouble::Unknown, "no structure minecraft:igloo"),
+        (Trouble::NoStart, "in this chunk"),
+        (Trouble::TooLarge, "too many chunks"),
+    ] {
+        server.trouble = Some(trouble);
+        let told = run(&server, &mut world, "//structure igloo");
+        assert!(told.len() == 1 && told[0].contains(part), "{told:?}");
+    }
 }

@@ -61,6 +61,8 @@ limits! {
     Points "max-points" "general.limits.points" = 20,
     /// Chunks that /delchunks deletes at once.
     DeletedChunks "max-delete-chunks" "general.limits.delete-chunks" = 1_000,
+    /// Chunks that //regen generates at once.
+    RegenChunks "max-regen-chunks" "general.limits.regen-chunks" = 4_096,
     /// Days of history kept per player.
     HistoryDays "max-history-days" "general.limits.history-days" = 7,
     /// Megabytes of history kept per player.

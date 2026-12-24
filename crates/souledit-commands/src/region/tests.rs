@@ -4,7 +4,7 @@ use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
 use souledit_core::common::pos::{BlockBox, BlockIndex, BlockPos, SectionPos};
 use souledit_core::common::section::{BlockEntity, SectionContent};
 use souledit_core::common::shape::{Selection, SelectionKind};
-use souledit_core::op::Operation;
+use souledit_core::op::{Operation, Trouble};
 use souledit_core::sim::{SimClock, SimWorld, states};
 use souledit_core::world::OldWorld;
 
@@ -654,4 +654,76 @@ fn copies_turn_around_the_player() {
     assert_eq!(world.all_entities().len(), 4);
     let unique: std::collections::HashSet<_> = world::ids(&mut world).into_iter().collect();
     assert_eq!(unique.len(), 4);
+}
+
+#[test]
+fn regen_makes_the_selection_anew() {
+    let server = Server::new("regen");
+    let mut world = empty();
+    put(&mut world, [20, 70, 3], "chest[facing=north]");
+    world::select(&server, [-3, 60, 0], [20, 70, 3]);
+    let told = run(&server, &mut world, "//regen");
+    assert!(told[0].starts_with("1,056 blocks changed"), "{told:?}");
+    assert_eq!(
+        [[-3, 60, 0], [20, 70, 3], [21, 70, 3], [20, 71, 3]].map(|place| at(&world, place)),
+        ["red_wool", "red_wool", "air", "air"]
+    );
+    let biome = |world: &SimWorld| {
+        world
+            .section(SectionPos::new(0, 4, 0))
+            .unwrap()
+            .biomes
+            .clone()
+    };
+    let before = biome(&world);
+    run(&server, &mut world, "//regen -b");
+    assert_ne!(biome(&world), before);
+    // A text stands for the same number as in the game.
+    run(&server, &mut world, "//regen -7");
+    run(&server, &mut world, "//regen hello");
+    let seeds = server.seeds.lock().unwrap();
+    assert!(seeds.contains(&None) && seeds.contains(&Some(-7)));
+    assert_eq!(seeds.last(), Some(&Some(99_162_322)));
+}
+
+#[test]
+fn regen_can_go_into_the_clipboard() {
+    let mut server = Server::new("regen-copy");
+    let mut world = empty();
+    world::select(&server, [0, 0, 0], [3, 3, 3]);
+    let told = run(&server, &mut world, "//regen -c");
+    assert!(told[0].contains("64") && told[0].contains('1'), "{told:?}");
+    assert_eq!(at(&world, [1, 1, 1]), "air");
+    let clipboard = |server: &Server| {
+        let session = server.state.sessions.get(server.sender);
+        session
+            .with(|session| session.clipboard().cloned())
+            .unwrap()
+    };
+    let content = clipboard(&server);
+    assert_eq!(content.clipboard.content().unwrap().entity_count(), 1);
+
+    // One that fails leaves the one before.
+    server.trouble = Some(Trouble::Missing);
+    let told = run(&server, &mut world, "//regen -c");
+    assert!(told[0].contains("newer Soulshale"), "{told:?}");
+    assert_eq!(told.len(), 1);
+    assert_eq!(
+        clipboard(&server).clipboard.bounds(),
+        content.clipboard.bounds()
+    );
+    assert!(clipboard(&server).clipboard.content().is_ok());
+    let told = run(&server, &mut world, "//regen");
+    assert!(told[0].ends_with("Nothing has changed."), "{told:?}");
+}
+
+#[test]
+fn regen_has_a_limit_of_chunks() {
+    let mut server = Server::new("regen-limit");
+    server.denied.push(UNRESTRICTED);
+    server.configure("limits.default.max-regen-chunks = 3");
+    world::select(&server, [0, 0, 0], [31, 0, 31]);
+    let told = server.type_line("//regen").join(" ");
+    assert!(told.contains("4 chunks") && told.contains('3'), "{told}");
+    assert!(server.edits.borrow().is_empty());
 }
