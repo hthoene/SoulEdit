@@ -4,6 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- `/brush spline <pattern> -o` joins whole shapes: click several lines or loops of blocks, then the last one again, and a smooth hull connects them, such as a tube, a trunk or a tail. `brush.outline-reach` sets how far an outline may reach from your click.
 - `//caves` digs a network of winding tunnels and rooms into the selection. Water, lava and the blocks next to them stay, and so does what the new setting `caves.keep` lists, by default bedrock. The defaults of its ten numbers are in `[defaults]`.
 - Containers that a schematic holds without their contents are empty after `//paste`. Before, they kept what the container in their place had.
 - `/restore` brings the selection back from a backup of the world, with `-b` its biomes and with `-e` its entities; `/undo` takes it back. `/snapshot list` shows the backups, `/snapshot use`, `sel`, `before` and `after` choose one, also with dates such as `"last friday"`, and `/souledit tz` sets your time zone for them.
@@ -15,11 +16,13 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `//frb <player> <radius> <time>` takes back what a player, or with `*` anybody, has changed around you in that time, such as `//frb Alex 20 3d4h`. What somebody has changed since stays, and `//undo` takes the rollback back. It also finds the edits from before this version, as long as they are in a history.
 - `-o` of `/delchunks` also takes years, `1y`.
 - Finer colours for `#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate` and `#averagecolor`: with `scripts/block-colors.py` you make a table of block colours from your own copy of the game, and `max-complexity` works with it. [How to do it](docs/for-operators.md#finer-colours-for-colour-patterns). Without a table the colours of maps stay.
-- Colour patterns no longer put mangrove roots, waxed copper grates, pistons, budding amethyst and reinforced deepslate.
+- `//image <image> [randomize] [complexity] [width,height]` lays a PNG file from the folder `heightmaps` on the ground as pixel art, in the blocks whose colours fit best, its upper edge in the north. See-through parts leave the blocks. A table of block colours makes the result much better.
+- Colour patterns no longer put chorus flowers, which vanish, mangrove roots, waxed copper grates, pistons, budding amethyst and reinforced deepslate.
 - Several clipboards at once: `/schem loadall <folder>` loads all schematics of a folder, and each `//paste` or stroke of a clipboard brush takes one of them at random, with `-r` turned at random too. `//rotate` and `//flip` turn all of them, `/schem unload` takes one out, `/schem clear` all. The limit `max-clipboards` is 100.
 - `//place` pastes the clipboard as it was copied, whatever `//rotate` and `//flip` have done. `//lazycopy` and `//lazycut` copy and cut with entities.
 - `//rotate` takes any angle, also `22.5`, without gaps in the result; several turns add up, so four times 45 is exactly 180. `//revolve` takes any count from 1 to 360. Quarter turns are as exact and fast as before.
 - `#anglecolor` darkens the ground the steeper it is. The mask `#brightness[1][15]` finds blocks that give light, `#surfaceangle[30][90][3]` the top three blocks of steep ground. `#saturate` and `#averagecolor` take a fourth value for how strongly the colour counts, and `#~` is short for `#relative`.
+- `//gtransform` moves, turns, scales or scatters what all your edits place, `/transform` what the brush in your hand places: `#offset`, `#spread`, `#rotate`, `#scale`, `#pattern`, `#linear` and `#linear3d`, also several at once as `#rotate[0][45][0]&#offset[0][5][0]` or one at random for each block. `/transforms` lists them with examples.
 - `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
 - Players can pay for blocks with items: with `inventory.enable = true` an edit places only what the player has in the inventory, lists what was missing, and `//undo` gives the items back. `give-back`, `free`, `never` and `free-in-creative` adjust it, and `souledit.inventory.unrestricted`, which operators have, edits for nothing. It is off by default. [How it works](docs/for-operators.md#building-with-items-from-the-inventory).
 

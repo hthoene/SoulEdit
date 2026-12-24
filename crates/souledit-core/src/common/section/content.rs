@@ -92,6 +92,16 @@ impl SectionContent {
         }
     }
 
+    /// Leaves these blocks as they are in the world.
+    pub(crate) fn leave_out(&mut self, these: &BlockSet) {
+        self.blocks.fill_set(these, StateId::KEEP);
+        self.block_entities
+            .retain(|entity| !these.contains(entity.block));
+        if let Some(biomes) = &mut self.biomes {
+            biomes.fill_set(these, BiomeId::KEEP);
+        }
+    }
+
     /// Turns it into what the world holds after `new` was written over it, apart from fresh data
     /// of blocks that change without any. Answers how many blocks change.
     pub fn lay_over(&mut self, new: &Self) -> u32 {

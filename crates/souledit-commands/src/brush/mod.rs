@@ -5,7 +5,7 @@ mod action;
 mod choosing;
 mod heights;
 pub mod held;
-mod image;
+pub mod image;
 mod loading;
 mod points;
 mod preset;
@@ -32,17 +32,19 @@ use loading::{Goal, Wanted};
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::shape::Outline;
 use souledit_core::common::state::{Axis, Direction, Fact, StateSet, Turn};
 use souledit_core::engine::Urgency;
 use souledit_core::mask::{Mask, MaskPlan};
 use souledit_core::op::{EntityOperation, Operation, Within};
 use souledit_core::relief::Relief;
 use souledit_core::trace::Sight;
+use souledit_core::transform::TransformPlan;
 use soulkit::command::Kind;
 use soulkit::command::caller::{View, WithOwn};
 use soulkit::message::Message;
 
-use crate::blocks::{BlockMask, before_click};
+use crate::blocks::{BlockMask, BlockTransform, before_click};
 use crate::clipboard::first::names_clipboard;
 use crate::edit::{Region, hurry};
 use crate::limits::{Limit, UNLIMITED};
@@ -176,6 +178,8 @@ struct Target<'a> {
     clipboards: Option<Clipboards>,
     /// Where was clicked before, for a brush that remembers it.
     points: &'a [BlockPos],
+    /// The outlines that were clicked before, likewise.
+    outlines: &'a [Arc<Outline>],
     /// What it has read.
     loaded: Option<&'a Loaded>,
     /// The side that was hit.
@@ -242,7 +246,7 @@ brushes! {
     apply, biome, blendball, butcher, catenary, circle, cliff, clipboard, command, copypaste, cylinder, deform, dilate, erode, extinguish,
     flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
     smooth, snow, snowsmooth, sphere, spline, splatter, stencil, surface, surfacespline, sweep;
-    mask, material, primary, range, scroll, secondary, size, smask, target, targetoffset, tracemask;
+    mask, material, primary, range, scroll, secondary, size, smask, target, targetoffset, tracemask, transform;
     deletebrush, listbrush, loadbrush, none, savebrush
 }
 
@@ -453,10 +457,16 @@ pub fn stroke(
     let stroke = if is_left { brush.left } else { None };
     let stroke = stroke.unwrap_or(brush.stroke);
     let place = (sight, world.clone());
+    call.clicks(sight.at);
     let stroked = paint(call, (brush, stroke), (binding, Some(grip)), place, context)?;
-    if brush.uses_points {
-        let at = stroked.points;
-        points::remember(call, grip, Points { world, at });
+    // What a click only looks for is remembered once it is found.
+    if brush.uses_points && stroked.reads.is_none() {
+        let points = Points {
+            world,
+            at: stroked.points,
+            outlines: Vec::new(),
+        };
+        points::remember(call, grip, points);
     }
     if !stroked.commands.is_empty() {
         return Ok(Outcome::Commands(stroked.commands));
@@ -475,7 +485,7 @@ pub fn stroke(
                 hurry(&mut edit);
                 return Ok(Outcome::Edit(edit));
             }
-            let edit = call.click_edit(region, operation)?;
+            let edit = call.placed_click_edit(region, operation)?;
             let entities = stroked.entities.as_ref();
             let urgency = if entities.is_some_and(|all| all.within() != Within::Nowhere) {
                 // Those of a few chunks, however high.
@@ -584,6 +594,7 @@ fn paint(
     let mask = limit(call, &mut caller, (&binding.mask, &binding.mask_captured))?;
     let source = (&binding.source_mask, &binding.source_captured);
     let source = limit(call, &mut caller, source)?;
+    let transform = transform_of(call, &mut caller, binding)?;
     if let Some(context) = &mut caller.own.context {
         context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
     }
@@ -594,12 +605,14 @@ fn paint(
         bound.or_else(|| call.session.with(|session| session.clipboards().cloned()))
     });
     let points = binding.points.of(&world);
+    let outlines = binding.points.outlines_of(&world);
     let target = Target {
         at,
         world,
         context,
         clipboards: clipboards.flatten(),
         points,
+        outlines,
         loaded: binding.loaded.as_ref(),
         side: side_of(sight),
         grip,
@@ -608,8 +621,14 @@ fn paint(
     };
     let mut stroked = stroke(&mut given, call, &target)?;
     if stroked.reads.is_none()
-        && let Some((region, mut operation)) = stroked.edit
+        && let Some((mut region, mut operation)) = stroked.edit
     {
+        // Whether the brush works does not depend on what else the session has set.
+        let global = grip.map(|_| call.global_transform()).transpose()?.flatten();
+        for plan in [transform, global].iter().flatten() {
+            check_stretched(call, &region, plan)?;
+            (region, operation) = call.moved(region, operation, plan)?;
+        }
         if let Some(mask) = target.mask {
             operation = operation.masked(mask);
         }
@@ -663,6 +682,37 @@ fn limit(
     let mask = Kind::parse(&BlockMask, mask, caller).map_err(|fault| fault.what)?;
     let mask = mask.into_mask(&context_of(caller)?.states);
     Ok(Some(mask.into()))
+}
+
+/// Reads the transform of a brush, if it has one, with what it referred to when it was set.
+fn transform_of(
+    call: &Call<'_>,
+    caller: &mut WithOwn<'_, SoulEdit>,
+    binding: &Binding,
+) -> Result<Option<TransformPlan>, Failure> {
+    let Some(transform) = &binding.transform else {
+        return Ok(None);
+    };
+    if let Some(context) = &mut caller.own.context {
+        context.captured = call.captured(binding.transform_captured.as_ref(), transform)?;
+    }
+    let plan = Kind::parse(&BlockTransform, transform, caller).map_err(|fault| fault.what)?;
+    Ok(Some(plan))
+}
+
+/// Fails if a transform makes what a brush does larger than the player may have a brush. What the
+/// brush itself does has been checked.
+fn check_stretched(call: &Call<'_>, region: &Region, plan: &TransformPlan) -> Result<(), Message> {
+    let bounds = region.shape.bounds();
+    let (min, max) = (bounds.min(), bounds.max());
+    let lengths = [max.x - min.x, max.y - min.y, max.z - min.z];
+    for (length, by) in lengths.into_iter().zip(plan.stretch()) {
+        if by > 1.0 {
+            let radius = f64::from(length) / 2.0;
+            checked_size(call, radius * by, radius)?;
+        }
+    }
+    Ok(())
 }
 
 /// The radius if the player may have a brush of that size. That of the brush itself is always

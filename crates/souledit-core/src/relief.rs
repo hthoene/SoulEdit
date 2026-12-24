@@ -1,9 +1,6 @@
 //! Grey images that brushes press into the terrain or paint on it.
 
 use std::fmt;
-use std::io::{BufReader, Read, Seek};
-
-use png::{ColorType, Decoder, DecodingError, Limits, Reader, Transformations};
 
 use crate::clipboard::put;
 use crate::common::context::Tile;
@@ -13,15 +10,11 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::common::state::{Direction, StateId};
 use crate::mask::Mask;
 use crate::op::Reach;
+use crate::picture::{PictureError, PixelRows, ROWS_AT_ONCE, scaled};
 use crate::world::OldWorld;
 
 /// Images are kept with at most so many values along each side: finer than any brush.
 const EDGE: u32 = 512;
-/// The rows of an image that are read in one step.
-const ROWS_AT_ONCE: usize = 64;
-/// The bytes that reading an image may take.
-const MOST_BYTES: usize = 64 << 20;
-
 /// How bright each place of a square is, from 0 to 1.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Relief {
@@ -30,24 +23,23 @@ pub struct Relief {
     values: Box<[u8]>,
 }
 
-/// Why an image could not be read.
+/// Why there is no image.
 #[derive(Debug)]
 pub enum ReliefError {
-    /// It is no image of this kind or is damaged, or the file cannot be read; the reason.
-    Damaged(String),
-    /// It has more pixels along a side than allowed.
-    TooLarge([u32; 2]),
+    /// The file cannot be read.
+    Picture(PictureError),
     /// The clipboard has no content or cannot be read.
     NoClipboard,
 }
 
-impl From<DecodingError> for ReliefError {
-    fn from(error: DecodingError) -> Self {
-        Self::Damaged(error.to_string())
+impl From<PictureError> for ReliefError {
+    fn from(error: PictureError) -> Self {
+        Self::Picture(error)
     }
 }
 
 /// Adds up the values that fall on the same place of a smaller image.
+#[derive(Debug)]
 struct Shrinking {
     from: [u32; 2],
     to: [u32; 2],
@@ -65,10 +57,7 @@ impl Shrinking {
     }
 
     fn add(&mut self, [x, y]: [u32; 2], value: u8) {
-        let along = |axis: usize, at: u32| {
-            let place = u64::from(at) * u64::from(self.to[axis]) / u64::from(self.from[axis]);
-            u32::try_from(place).unwrap_or(0)
-        };
+        let along = |axis: usize, at: u32| scaled(at, self.from[axis], self.to[axis]);
         let place = along(1, y) * self.to[0] + along(0, x);
         if let Some((sum, count)) = self.sums.get_mut(place as usize) {
             *sum += u32::from(value);
@@ -127,11 +116,6 @@ impl fmt::Debug for Relief {
     }
 }
 
-/// A file that holds an image.
-pub trait ImageFile: Read + Seek + Send {}
-
-impl<F: Read + Seek + Send> ImageFile for F {}
-
 /// An image on its way into the memory.
 pub enum ReliefReading {
     /// A PNG file.
@@ -141,11 +125,9 @@ pub enum ReliefReading {
 }
 
 /// A PNG file that is read row by row.
+#[derive(Debug)]
 pub struct PngReading {
-    reader: Reader<BufReader<Box<dyn ImageFile>>>,
-    channels: usize,
-    /// Where the pixels of each row lie: the row, the first column and the step to the next one.
-    rows: Box<dyn Iterator<Item = [u32; 3]> + Send>,
+    rows: PixelRows,
     shrinking: Shrinking,
 }
 
@@ -157,41 +139,9 @@ pub struct TileReading {
     shrinking: Shrinking,
 }
 
-/// The rows of an image in the order in which they stand in the file, each with its first column
-/// and the step to the next one.
-fn rows(
-    [width, height]: [u32; 2],
-    is_interlaced: bool,
-) -> Box<dyn Iterator<Item = [u32; 3]> + Send> {
-    /// The first row and column and the steps of the seven passes of an interlaced image.
-    const PASSES: [[u32; 4]; 7] = [
-        [0, 8, 0, 8],
-        [0, 8, 4, 8],
-        [4, 8, 0, 4],
-        [0, 4, 2, 4],
-        [2, 4, 0, 2],
-        [0, 2, 1, 2],
-        [1, 2, 0, 1],
-    ];
-    if !is_interlaced {
-        return Box::new((0..height).map(|y| [y, 0, 1]));
-    }
-    let passes = PASSES.into_iter().filter(move |pass| pass[2] < width);
-    Box::new(passes.flat_map(move |[first, down, x, across]| {
-        let rows = (first..height).step_by(down as usize);
-        rows.map(move |y| [y, x, across])
-    }))
-}
-
 impl fmt::Debug for ReliefReading {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ReliefReading")
-    }
-}
-
-impl fmt::Debug for PngReading {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PngReading")
     }
 }
 
@@ -202,27 +152,10 @@ impl fmt::Debug for TileReading {
 }
 
 impl ReliefReading {
-    /// Begins to read a PNG file with at most so many pixels along each side.
-    pub fn png(file: Box<dyn ImageFile>, most: u32) -> Result<Self, ReliefError> {
-        let limits = Limits { bytes: MOST_BYTES };
-        let mut decoder = Decoder::new_with_limits(BufReader::new(file), limits);
-        decoder.set_transformations(Transformations::normalize_to_color8());
-        decoder.set_ignore_text_chunk(true);
-        decoder.set_ignore_iccp_chunk(true);
-        let header = decoder.read_header_info()?;
-        let size = [header.width, header.height];
-        if size.iter().any(|&n| n > most) {
-            return Err(ReliefError::TooLarge(size));
-        }
-        let is_interlaced = header.interlaced;
-        let reader = decoder.read_info()?;
-        let channels = reader.output_color_type().0.samples();
-        Ok(Self::Png(Box::new(PngReading {
-            reader,
-            channels,
-            rows: rows(size, is_interlaced),
-            shrinking: Shrinking::new(size),
-        })))
+    /// Begins to read a PNG file.
+    pub fn png(rows: PixelRows) -> Self {
+        let shrinking = Shrinking::new(rows.size());
+        Self::Png(Box::new(PngReading { rows, shrinking }))
     }
 
     /// Begins to read the heights of the blocks of a tile: the highest layer is white. What is not
@@ -255,31 +188,16 @@ impl ReliefReading {
 
 impl PngReading {
     fn step(&mut self) -> Result<bool, ReliefError> {
-        let has_alpha = matches!(
-            self.reader.output_color_type().0,
-            ColorType::GrayscaleAlpha | ColorType::Rgba
-        );
+        let shrinking = &mut self.shrinking;
         for _ in 0..ROWS_AT_ONCE {
-            let Some([y, first, step]) = self.rows.next() else {
-                return Ok(true);
-            };
-            let Some(row) = self.reader.next_row()? else {
-                return Ok(true);
-            };
-            let xs = (first..self.shrinking.from[0]).step_by(step as usize);
-            for (pixel, x) in row.data().chunks_exact(self.channels).zip(xs) {
-                let [red, green, blue] = match pixel {
-                    [red, green, blue, ..] => [*red, *green, *blue].map(u32::from),
-                    _ => [u32::from(pixel[0]); 3],
-                };
+            let is_more = self.rows.read_row(|at, pixel| {
+                let [red, green, blue, alpha] = pixel.map(u32::from);
                 // As bright as the eye sees it, on a black ground.
                 let grey = (red * 299 + green * 587 + blue * 114 + 500) / 1000;
-                let alpha = pixel
-                    .last()
-                    .filter(|_| has_alpha)
-                    .map_or(255, |&a| u32::from(a));
-                let value = u8::try_from(grey * alpha / 255).unwrap_or(u8::MAX);
-                self.shrinking.add([x, y], value);
+                shrinking.add(at, u8::try_from(grey * alpha / 255).unwrap_or(u8::MAX));
+            })?;
+            if !is_more {
+                return Ok(true);
             }
         }
         Ok(false)
@@ -424,71 +342,36 @@ mod tests {
     use std::io::Cursor;
     use std::sync::Arc;
 
+    use png::ColorType;
+
+    use crate::sim::png_of;
+
     use super::*;
 
-    /// A PNG file with these pixels.
-    fn file(size: [u32; 2], color: ColorType, pixels: &[u8]) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        let mut encoder = png::Encoder::new(&mut bytes, size[0], size[1]);
-        encoder.set_color(color);
-        let mut writer = encoder.write_header().unwrap();
-        writer.write_image_data(pixels).unwrap();
-        drop(writer);
-        bytes
-    }
-
-    fn read(bytes: Vec<u8>, most: u32) -> Result<Relief, ReliefError> {
-        let mut reading = ReliefReading::png(Box::new(Cursor::new(bytes)), most)?;
+    fn read(bytes: Vec<u8>) -> Relief {
+        let rows = PixelRows::open(Box::new(Cursor::new(bytes)), 4096).unwrap();
+        let mut reading = ReliefReading::png(rows);
         loop {
-            if let Some(relief) = reading.step()? {
-                return Ok(relief);
+            if let Some(relief) = reading.step().unwrap() {
+                return relief;
             }
         }
     }
 
     #[test]
     fn images_become_grey_and_small() {
-        let relief = read(file([2, 1], ColorType::Grayscale, &[0, 255]), 16).unwrap();
+        let relief = read(png_of([2, 1], ColorType::Grayscale, &[0, 255]));
         let bright = |at: [f64; 2]| relief.at(at);
         assert!(bright([-0.6, 0.0]).abs() < 1e-9 && (bright([0.6, 0.9]) - 1.0).abs() < 1e-9);
         assert!((bright([0.0, 0.0]) - 0.5).abs() < 1e-9);
         assert!(bright([1.1, 0.0]).abs() < 1e-9);
         // Green is brighter than blue, and nothing is seen of what is transparent.
         let pixels = [0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 0];
-        let relief = read(file([3, 1], ColorType::Rgba, &pixels), 16).unwrap();
+        let relief = read(png_of([3, 1], ColorType::Rgba, &pixels));
         assert_eq!(*relief.values, [150, 29, 0]);
         let white = vec![255; 2000 * 3];
-        let relief = read(file([2000, 3], ColorType::Grayscale, &white), 4096).unwrap();
+        let relief = read(png_of([2000, 3], ColorType::Grayscale, &white));
         assert_eq!((relief.size, relief.values[5]), ([512, 3], 255));
-    }
-
-    #[test]
-    fn what_is_no_image_or_too_large_is_told() {
-        let large = file([20, 1], ColorType::Grayscale, &[0; 20]);
-        assert!(matches!(
-            read(large, 16),
-            Err(ReliefError::TooLarge([20, 1]))
-        ));
-        let mut cut = file([64, 64], ColorType::Grayscale, &[7; 64 * 64]);
-        cut.truncate(60);
-        assert!(matches!(read(cut, 64), Err(ReliefError::Damaged(_))));
-        assert!(matches!(
-            read(b"text".into(), 64),
-            Err(ReliefError::Damaged(_))
-        ));
-    }
-
-    #[test]
-    fn an_interlaced_image_has_each_pixel_once() {
-        for size in [[1, 1], [3, 9], [17, 5]] {
-            let mut seen = vec![0; (size[0] * size[1]) as usize];
-            for [y, first, step] in rows(size, true) {
-                for x in (first..size[0]).step_by(step as usize) {
-                    seen[(y * size[0] + x) as usize] += 1;
-                }
-            }
-            assert!(seen.iter().all(|&count| count == 1), "{size:?}");
-        }
     }
 
     #[test]

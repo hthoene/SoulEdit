@@ -2,8 +2,7 @@
 
 use soulkit::message::{Message, Tone};
 
-use crate::edit;
-use crate::{Call, Outcome, Task, Tell};
+use crate::{Call, Next, Outcome, Task};
 
 /// Work that ends with a line more.
 struct Mentioning {
@@ -20,6 +19,10 @@ impl Task for Mentioning {
 
     fn progress(&self) -> Option<Message> {
         self.task.progress()
+    }
+
+    fn next(&mut self) -> Option<Next> {
+        self.task.next()
     }
 }
 
@@ -60,16 +63,7 @@ pub fn mention(call: &Call<'_>, outcome: Outcome) -> Outcome {
             after_edits,
         },
         Outcome::Edit(mut new) => {
-            let (outside, is_recorded) = (new.outside, new.recording.is_some());
-            let tell = new.tell.take();
-            new.tell = Some(Tell::new(move |summary| {
-                let mut lines = match tell {
-                    Some(tell) => tell.about(summary),
-                    None => edit::finished(summary, outside, is_recorded),
-                };
-                lines.push(line);
-                lines
-            }));
+            new.add_line(line);
             Outcome::Edit(new)
         }
         other => other,

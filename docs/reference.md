@@ -47,6 +47,13 @@ Lets all of your edits place only matching blocks, without a mask all.
 - `mask` – a mask: stone, ##wool or #existing
 - Permission: `souledit.global-mask`
 
+### `//gtransform [transform]`
+
+Moves, turns, scales or scatters the blocks of all your edits, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- Permission: `souledit.global-transform`
+
 ### `//help [-s] [-p <page>] [command]`
 
 Lists the commands or explains one.
@@ -142,6 +149,14 @@ Switches between building where you stand and at the first position.
 
 - Permission: `souledit.placement`
 - Only for players in the game
+
+### `/transforms [-p <page>] [name]`
+
+Lists the transforms, or explains the one with this name.
+
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `name` – a text; put it in quotes if it contains spaces
+- Permission: `souledit.help`
 
 ### `/souledit tz <timezone>`
 
@@ -862,6 +877,16 @@ Builds a hollow sphere around you.
 - `-r` – Lifts it until its lowest block is where you are.
 - Permission: `souledit.generation.sphere`
 
+### `//image <image> [randomize=true] [complexity=100] [size]`
+
+Lays an image flat on the ground where you are, one block a pixel, its upper edge in the north. What is see-through stays as it is.
+
+- `image` – an image in the folder heightmaps
+- `randomize` – one of: true, false
+- `complexity` – a whole number from 0 to 100
+- `size` – width and height in blocks, such as 64,48; without it the size of the image
+- Permission: `souledit.generation.image`
+
 ### `//ore <mask> <pattern> <size> <frequency> <rarity> <min_y> <max_y>`
 
 Puts veins into the selection: blocks per vein, how many may start in a chunk, in how many percent of the cases, lowest and highest height.
@@ -1335,13 +1360,14 @@ Binds a brush that puts a sphere around the block you look at.
 - Permission: `souledit.brush.sphere`
 - Only for players in the game
 
-### `/brush spline <pattern> [radius=0] [-h]`
+### `/brush spline <pattern> [radius=0] [-h] [-o]`
 
 Binds a brush that draws a smooth curve through the points you click.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - `radius` – a number from 0 to 4294967295
 - `-h` – Only the outer layer.
+- `-o` – Joins whole outlines, the lines and loops of blocks you click, with a smooth hull.
 - Permission: `souledit.brush.spline`
 - Only for players in the game
 
@@ -1605,6 +1631,24 @@ Sets the blocks your view stops at with the brush in your hand, without a mask a
 - `mask` – a mask: stone, ##wool or #existing
 - `-h` – The brush in your off hand.
 - Permission: `souledit.brush.options.tracemask`
+- Only for players in the game
+
+### `/transform [transform] [-h]`
+
+Moves, turns, scales or scatters what the brush in your hand places, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- `-h` – The brush in your off hand.
+- Permission: `souledit.brush.options.transform`
+- Only for players in the game
+
+### `/brush transform [transform] [-h]`
+
+Moves, turns, scales or scatters what the brush in your hand places, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- `-h` – The brush in your off hand.
+- Permission: `souledit.brush.options.transform`
 - Only for players in the game
 
 ### `/deletebrush <name> [-g]`
@@ -2200,6 +2244,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.brush.options.target` | operators | `/target`, `/brush target` |
 | `souledit.brush.options.targetoffset` | operators | `/targetoffset`, `/brush targetoffset` |
 | `souledit.brush.options.tracemask` | operators | `/tracemask`, `/brush tracemask` |
+| `souledit.brush.options.transform` | operators | `/transform`, `/brush transform` |
 | `souledit.brush.paint` | operators | `/brush paint` |
 | `souledit.brush.populateschematic` | operators | `/brush populateschematic` |
 | `souledit.brush.preset` | operators | `/deletebrush`, `//listbrush`, `/loadbrush`, `/savebrush` |
@@ -2244,13 +2289,15 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.generation.cone` | operators | `//cone` |
 | `souledit.generation.cylinder` | operators | `//cyl`, `//hcyl` |
 | `souledit.generation.forest` | operators | `/forestgen` |
+| `souledit.generation.image` | operators | `//image` |
 | `souledit.generation.ore` | operators | `//ore`, `//ores` |
 | `souledit.generation.pumpkins` | operators | `/pumpkins` |
 | `souledit.generation.pyramid` | operators | `//hpyramid`, `//pyramid` |
 | `souledit.generation.shape` | operators | `//generate` |
 | `souledit.generation.sphere` | operators | `//hsphere`, `//sphere` |
 | `souledit.global-mask` | operators | `/gmask`, `/gsmask` |
-| `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help` |
+| `souledit.global-transform` | operators | `//gtransform` |
+| `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help`, `/transforms` |
 | `souledit.history.clear` | operators | `/clearhistory` |
 | `souledit.history.clear.others` | operators | Deleting the history of others. |
 | `souledit.history.list` | operators | `//history` |
@@ -2606,10 +2653,11 @@ What other plugins may do with this one.
 |---|---|---|
 | `allow-blocks` | `true` | Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush. |
 | `max-waiting` | `10` | How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do nothing. max-waiting of the limits holds too. |
-| `image-folder` | `"heightmaps"` | The folder of the images for brushes such as heightmap, from the folder of this file. The images are PNG files. |
+| `image-folder` | `"heightmaps"` | The folder of the images for //image and for brushes such as heightmap, from the folder of this file. The images are PNG files. |
 | `max-image-size` | `4096` | The most pixels such an image may have along each side. |
 | `max-schematics` | `100` | The most schematics that a brush reads from a folder. |
 | `copy-reach` | `32` | How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory it needs meanwhile grows with the cube of this. |
+| `outline-reach` | `128` | How many blocks from the clicked one an outline may reach that /brush spline -o joins. |
 | `max-commands` | `100` | The most commands that one click with the command brushes runs. |
 | `max-saved` | `50` | The most brushes that a player can save with /savebrush. |
 | `max-shared` | `200` | The most brushes that can be saved for everybody with /savebrush -g. |
