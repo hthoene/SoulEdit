@@ -774,7 +774,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 |---|---|---|---|---|
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
 | **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
-| **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | - | 14.3 |
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
@@ -1251,7 +1250,7 @@ flowchart LR
 
 ### 14.1 Several clipboards
 
-Built; section 4.4 describes them. `#fullcopy` (14.3) is to take its choice from `Clipboards::pick` too. **`/scroll clipboard`** needs none of it: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
+Built; section 4.4 describes them. `#fullcopy` (14.3) takes its choice from `Clipboards::pick` too. **`/scroll clipboard`** needs none of it: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
 
 *Decision: a random one per paste, not all of them on top of each other.* The documentation only says that several are loaded; a random turn as the only flag makes no sense otherwise **[A]**.
 
@@ -1261,7 +1260,7 @@ Built; section 4.4 describes it. The transform `#rotate` (14.3) uses the same la
 
 ### 14.3 Transforms and `#fullcopy`
 
-Transforms are built (`core/transform`, `core/op/relocated.rs`), `#fullcopy` is not. A transform is a wrapper around an operation, like `masked`: `Operation::relocated(plan, heights)`. **An edit without one is never wrapped and pays nothing.** The engine knows nothing of it.
+Both are built (`core/transform`, `core/op/relocated.rs`, `core/op/stamped.rs`). A transform is a wrapper around an operation, like `masked`: `Operation::relocated(plan, heights)`. **An edit without one is never wrapped and pays nothing.** The engine knows nothing of it.
 
 ```mermaid
 flowchart LR
@@ -1279,7 +1278,10 @@ flowchart LR
 - **Whole columns** (`//smooth`): the inner operation computes the column of the source, all its sections are kept. **Searches** (`//fill`) are wrapped in what they end with. **`gmegabuf`** needs a fixed order and is refused together with a transform.
 - **Data of blocks** moves along; `scale` above 1 puts it only once, as `Slanted` does (4.4).
 - **WASM:** a chunk's sources are computed in short jobs before it, through `ColumnOperation::prepare`.
-- **`#fullcopy`** is no pattern in the sense of 2.3, since one block becomes many. In a text it parses to a choice "stamp"; if one occurs, the command wraps its operation in `Stamped`, which gathers like `Relocated`: for each section all changes in reach of the clipboard's size, then its blocks through `Tile`. Bound: 128 blocks a side and as many stamps in an edit as `max-volume` divided by the volume of the clipboard. Within `#offset`, `#spread` and other patterns that ask elsewhere it is an error.
+- **`#fullcopy`** is no pattern in the sense of 2.3, since one block becomes many. In a text it parses to a *stamp*, one of 255 state numbers that no block has, and leaves what it stands for in `Context::stamps`. The operation runs as with any block. If its texts left a stamp, `Call::stamped` puts a stage around it, before all transforms: the `Stamper`, a `Transform` whose sources are all changes in reach of the builds. An edit without a stamp is not wrapped.
+    - **Order:** for each chunk it lays the builds from the last place in the order x, z, y back to the first, only on blocks nothing lies on yet, and stops once all are covered. So dense builds cost little, and threads do not matter.
+    - **Bounds:** the volumes of all builds are counted once for each chunk of places; above `max-volume` the edit fails. Files are read in steps before the first block changes, by a search that ends in the operation. In WASM `Transform::prepare` lays 32 builds in a job.
+    - **Elsewhere:** patterns that ask other positions read their arguments with `Context::elsewhere`, which makes `#fullcopy` an error there. A new pattern of that kind has to do the same.
 
 ### 14.4 Rollback by player, place and time
 

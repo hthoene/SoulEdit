@@ -6,7 +6,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::op::Reach;
 use crate::parse::{MAX_DISTANCE, Named, ParseError, Reader};
 use crate::pattern::scattered::{Grid, Scattered};
-use crate::pattern::{Pattern, PatternPlan, pattern};
+use crate::pattern::{Pattern, PatternPlan, elsewhere};
 use crate::world::OldWorld;
 
 pub const NAMED: Named<PatternPlan> = Named {
@@ -24,7 +24,7 @@ pub(super) fn spread(reader: &mut Reader<'_>) -> Result<PatternPlan, ParseError>
         *distance = reader.bracket(|r| r.integer(0..=MAX_DISTANCE))?;
     }
     let start = reader.at();
-    let plan = reader.bracket(pattern)?;
+    let plan = reader.bracket(elsewhere)?;
     if plan.is_same_everywhere() {
         return Ok(plan);
     }

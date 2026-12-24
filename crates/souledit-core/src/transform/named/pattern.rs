@@ -9,7 +9,7 @@ use crate::common::shared::{Failure, Shared};
 use crate::common::state::StateId;
 use crate::op::Reach;
 use crate::parse::{MAX_DISTANCE, Named, ParseErrorKind};
-use crate::pattern::{Pattern, pattern};
+use crate::pattern::{Pattern, elsewhere};
 use crate::transform::{Changes, Transform, TransformPlan};
 use crate::world::OldWorld;
 
@@ -21,7 +21,7 @@ pub const NAMED: Named<TransformPlan> = Named {
     parse: |reader| {
         let start = reader.at();
         let context = reader.context();
-        let pattern = reader.bracket(pattern)?.into_pattern(context);
+        let pattern = reader.bracket(elsewhere)?.into_pattern(context);
         if pattern.reach().blocks > MAX_DISTANCE.unsigned_abs() {
             return Err(reader.error_since(start, ParseErrorKind::TooFar));
         }

@@ -157,7 +157,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
-| `#fullcopy`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
+| `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
 | `/schem share`, `/download`, loading from web addresses | open: players could make the server fetch any address |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |

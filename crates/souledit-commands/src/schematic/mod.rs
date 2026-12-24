@@ -3,6 +3,7 @@
 mod name;
 mod owners;
 mod reading;
+mod several;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ pub(crate) use name::with_extension;
 pub use name::{FileOrFolder, SchematicName};
 pub(crate) use reading::{Asker, Order, Reading, Source, Unread, order, remarks};
 pub(crate) use save::{Save, Saved};
+pub(crate) use several::Several;
 pub use shelf::Shelf;
 
 use name::{FolderName, is_format, writable};

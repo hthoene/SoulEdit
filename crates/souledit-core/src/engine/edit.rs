@@ -86,6 +86,8 @@ pub enum Failure {
     Formula(shared::Mistake),
     /// The clipboard could not be read from disk; the reason.
     Clipboard(String),
+    /// The builds of a pattern could not be read or are too large; what a player is told.
+    Builds(Box<shared::Message>),
     /// A pattern or mask of another plugin could not go on.
     Foreign(shared::Fault),
     /// The operation panicked, which is a bug in it.
@@ -127,6 +129,7 @@ impl From<&shared::Failure> for Failure {
         match failure {
             shared::Failure::Formula(mistake) => Self::Formula(mistake.clone()),
             shared::Failure::Clipboard(reason) => Self::Clipboard(reason.clone()),
+            shared::Failure::Builds(what) => Self::Builds(what.clone()),
             shared::Failure::Foreign(fault) => Self::Foreign(fault.clone()),
             shared::Failure::Backup(reason) => Self::Record(RecordError::Failed(reason.clone())),
         }
@@ -146,6 +149,7 @@ impl fmt::Display for Failure {
                 )
             }
             Self::Clipboard(reason) => write!(f, "the clipboard could not be read: {reason}"),
+            Self::Builds(what) => write!(f, "the builds could not be placed: {:?}", what.content),
             Self::Foreign(shared::Fault { plugin, what }) => {
                 write!(f, "the plugin {plugin} could not go on: {what:?}")
             }

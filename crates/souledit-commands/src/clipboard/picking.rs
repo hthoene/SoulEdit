@@ -93,6 +93,11 @@ impl Picked {
         once_filled(Arc::clone(&self.held.clipboard), Box::new(fill), paste)
     }
 
+    /// It alone, with its name and what reads its blocks if they are not there.
+    pub fn apart(self) -> (HeldClipboard, String, Option<(Reading, Source)>) {
+        (self.held, self.name.unwrap_or_default(), self.reading)
+    }
+
     fn result(&self) -> Read {
         std::mem::take(&mut *self.result.lock().unwrap_or_else(PoisonError::into_inner))
     }

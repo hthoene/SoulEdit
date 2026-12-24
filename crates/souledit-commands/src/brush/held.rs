@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 
+use souledit_core::op::Builds;
 use soulkit::command;
 use soulkit::command::args::Role;
 use soulkit::message::Message;
 
+use crate::full_copy::names_builds;
 use crate::session::{Binding, Session};
 use crate::{Answer, Call, Failure, Hand, Outcome, Registry, tool};
 
@@ -98,11 +100,16 @@ pub fn change_argument(
         let now = capture(call, value)?;
         let mut captured = call.captured(binding.captured.as_ref(), &binding.line)?;
         captured.blocks.renew(value, &now.blocks, &binding.line);
-        if names_clipboard(value) {
+        let names_any = |text| names_clipboard(text) || names_builds(text);
+        if names_any(value) {
             captured.clipboard = now.clipboard;
-        } else if !names_clipboard(&binding.line) {
+        } else if !names_any(&binding.line) {
             captured.clipboard = None;
         }
+        if names_builds(value) {
+            binding.clipboards = call.clipboards();
+        }
+        binding.builds = Builds::default();
         binding.captured = Some(captured);
         if names_buffer(value) {
             binding.marks = Arc::default();
