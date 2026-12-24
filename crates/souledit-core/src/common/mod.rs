@@ -17,6 +17,7 @@ pub mod shape;
 pub mod shared;
 pub mod state;
 pub mod storage;
+pub mod tables;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 

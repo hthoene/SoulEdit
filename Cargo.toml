@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 souledit-core = { path = "crates/souledit-core" }
+souledit-world = { path = "crates/souledit-world" }
 souledit-commands = { path = "crates/souledit-commands" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
@@ -75,7 +76,9 @@ strip = "debuginfo"
 inherits = "release"
 lto = "thin"
 
-# The packages wait for it at the end.
+# The packages wait for these two at the end.
+[profile.checks.package.souledit-world]
+codegen-units = 16
 [profile.checks.package.souledit]
 codegen-units = 16
 

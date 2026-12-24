@@ -11,11 +11,12 @@ use serde::{Deserialize, Serialize};
 use souledit_core::clipboard::{ClipFile, Clipboard, Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::state::{Direction, Turn};
+use souledit_core::common::tables::Tables;
 use souledit_core::parse::Context;
 use soulkit::message::Message;
 
+use crate::Command;
 use crate::selection::Distribution;
-use crate::{Command, Tables};
 
 pub use binding::{Aim, Binding, Grip, Loaded, Points, Scroll};
 pub use selection::{Selections, Which, explain as explain_selection};

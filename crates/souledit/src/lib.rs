@@ -3,15 +3,14 @@
 #![deny(unsafe_code)]
 
 mod exchange;
+mod facts;
 mod input;
 mod items;
+mod mobs;
 mod outline;
 mod players;
 mod plugin;
 mod reload;
-mod runtime;
 mod server;
-mod tables;
-mod world;
 
 soulkit_server::sdk::export_plugin!(concurrent plugin::SoulEdit);

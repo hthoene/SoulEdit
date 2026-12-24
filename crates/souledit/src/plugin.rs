@@ -11,6 +11,7 @@ use souledit_commands::{ClipboardRoom, Handler, RENAMED_TEXTS, State};
 use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
+use souledit_world::{Config, Edits, read_tables};
 use soulkit_server::register::Names;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, data_dir};
@@ -19,9 +20,8 @@ use soulkit_server::{Soon, Texts, Wait};
 
 use crate::input::{self, Commands};
 use crate::outline::Drawn;
-use crate::runtime::{Config, Edits};
 use crate::server::{Running, Shared};
-use crate::{exchange, players, reload, tables};
+use crate::{exchange, players, reload};
 
 /// The memory for all running edits together, in bytes, unless configured.
 const DEFAULT_MEMORY: usize = by_target(256 << 20, 32 << 20);
@@ -124,7 +124,7 @@ impl ConcurrentPlugin for SoulEdit {
     }
 
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
-        let tables = tables::read()?;
+        let tables = read_tables()?;
         let settings = self.shared.state.settings();
         self.shared.texts.log(&unknown(&settings, &tables.states));
         let folder = data_dir()?.join("temp/edits");

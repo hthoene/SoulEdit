@@ -13,6 +13,7 @@ use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::StateId;
+use souledit_core::common::tables::Tables;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
 use souledit_core::sim::{SimWorld, states};
@@ -31,8 +32,8 @@ use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
     COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Host, Look,
-    NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, SoulEdit, State, Tables,
-    click, run, taker,
+    NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, SoulEdit, State, click, run,
+    taker,
 };
 
 pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -86,11 +87,7 @@ impl MobKinds for Farm {
 
 /// The names of its blocks and biomes.
 fn names() -> souledit_core::history::Tables {
-    let tables = tables();
-    souledit_core::history::Tables {
-        states: tables.states,
-        biomes: tables.biomes,
-    }
+    tables().into()
 }
 
 /// A server with one sender: a player at 10, 64, -5 who looks south.

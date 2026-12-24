@@ -97,6 +97,7 @@ fn record(case: &Case, history: &History<Folder>, tables: &Tables) {
     let limits = KeepLimits {
         age_ms: u64::MAX,
         bytes: u64::MAX,
+        edits: u64::MAX,
     };
     let mut recorder = history.recorder(info, tables.clone(), limits);
     for (chunk, old, new) in &case.chunks {

@@ -6,4 +6,4 @@ mod order;
 mod world;
 
 pub use edits::{Config, Edits};
-pub use order::{Listener, Order, Start, Work};
+pub use order::{Listener, Order, Prepare, Start, Work};

@@ -121,6 +121,7 @@ impl From<&shared::Failure> for Failure {
         match failure {
             shared::Failure::Formula(mistake) => Self::Formula(mistake.clone()),
             shared::Failure::Clipboard(reason) => Self::Clipboard(reason.clone()),
+            shared::Failure::Backup(reason) => Self::Record(RecordError::Failed(reason.clone())),
         }
     }
 }

@@ -377,6 +377,7 @@ fn fast_edits_leave_no_history_and_all_others_a_limited_one() {
     let default = KeepLimits {
         age_ms: 7 * 86_400_000,
         bytes: 1 << 30,
+        edits: u64::MAX,
     };
     // Also with `souledit.limit.unrestricted`.
     assert_eq!(keep(&server), Some(default));

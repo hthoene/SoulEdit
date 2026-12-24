@@ -2,24 +2,22 @@
 
 use std::sync::Arc;
 
-use souledit_commands::Task;
 use souledit_commands::blocks::unknown;
-use soulkit::message::Message;
+use souledit_world::Tagging;
 use soulkit_server::sdk::{Result, warn};
 
 use crate::server::{Running, Shared};
-use crate::tables::Tagging;
 
 /// Reads the tags again in the background, in small pieces.
 pub fn read_tags(shared: &Arc<Shared>) {
     // Before the start there is nothing to replace.
     if let Some(running) = shared.running.get() {
-        let reading = Reading {
+        let mut reading = Reading {
             shared: Arc::clone(shared),
             reload: running.reloaded(),
             tagging: None,
         };
-        running.edits.work_through(Box::new(reading), drop);
+        running.edits.work_through(move || reading.step(), drop);
     }
 }
 
@@ -51,12 +49,13 @@ impl Reading {
     }
 }
 
-impl Task for Reading {
-    fn step(&mut self) -> Option<Vec<Message>> {
+impl Reading {
+    /// Goes on for a moment. Answers once there is nothing left to do.
+    fn step(&mut self) -> Option<()> {
         let shared = Arc::clone(&self.shared);
         let running = shared.running.get();
         let Some(running) = running.filter(|running| running.is_latest(self.reload)) else {
-            return Some(Vec::new());
+            return Some(());
         };
         let is_done = self.go_on(running).unwrap_or_else(|error| {
             // A reload in the middle of it may have taken a tag away.
@@ -67,6 +66,6 @@ impl Task for Reading {
             }
             true
         });
-        is_done.then(Vec::new)
+        is_done.then_some(())
     }
 }

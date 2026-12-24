@@ -1,0 +1,20 @@
+[package]
+name = "souledit-world"
+description = "Runs the edits of the engine on a Soulshale server, for any plugin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+souledit-core.workspace = true
+soulkit-server.workspace = true
+
+[[example]]
+name = "clearing"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
