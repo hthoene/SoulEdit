@@ -7,7 +7,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 The first version: world editing for Soulshale 0.1.0-beta.38 or newer, with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).
 
 - **Take the native build, `souledit.soul`.** The WASM build does the same, but computes on one thread and with less memory.
-- **Not there yet:** schematics of older versions of the game whose blocks have changed since, `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, `/delchunks`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
+- **Not there yet:** schematics of older versions of the game if they hold chests, signs or blocks that have changed since, `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, `/delchunks`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
 
 ### Commands in general
 
@@ -46,7 +46,7 @@ The first version: world editing for Soulshale 0.1.0-beta.38 or newer, with the 
 ### Clipboard and schematics
 
 - `//copy`, `//cut` and `//paste` copy, move and repeat builds, with the contents of chests and the texts of signs. `//rotate` and `//flip` turn and mirror them in between, `/clearclipboard` empties the clipboard, `//size -c` describes it, and the pattern `#clipboard` repeats it. `-e` takes entities along, `-b` biomes. The clipboard outlasts a relog and a restart. `clipboard.memory-mb` limits the memory for all of them; what does not fit goes to disk, up to `clipboard.max-file-mb` for each.
-- `/schem save` and `/schem load` keep builds as files that other editors read, with the contents of chests, entities and biomes: Sponge versions 3 and 2 and Minecraft's structure files, version 1 for loading. `/schem list`, `/schem move` and `/schem delete` look after the files, `/schem formats` lists the formats. Files of older versions of the game are loaded only if nothing in them has changed since. `[schematics]` in `config.toml` sets the folder, a folder for each player and links; `max-schematics` and `max-schematic-mb` limit what a player keeps.
+- `/schem save` and `/schem load` keep builds as files that other editors read, with the contents of chests, entities and biomes: Sponge versions 3 and 2 and Minecraft's structure files, version 1 for loading. `/schem list`, `/schem move` and `/schem delete` look after the files, `/schem formats` lists the formats. Files of older versions of the game are loaded without their entities, and only if they hold no chests, signs or blocks that have changed since. `[schematics]` in `config.toml` sets the folder, a folder for each player and links; `max-schematics` and `max-schematic-mb` limit what a player keeps.
 
 ### Shapes, nature and surroundings
 
@@ -79,7 +79,7 @@ The first version: world editing for Soulshale 0.1.0-beta.38 or newer, with the 
 
 - Settings are in `plugins/souledit/config.toml`. Texts can be changed and translated in `plugins/souledit/lang/`.
 - New settings reach an existing `config.toml`: SoulEdit adds them at the start with explanation and default. Your values, comments and order stay.
-- Many more settings: blocks nobody may use (`blocks.disallowed`, `souledit.anyblock` allows them), permissions nobody has (`permissions.off`), commands in the log (`log.commands`), results of clicks in the chat (`messages.clicks`), the look of the outline, the layers of `//naturalize`, when progress is shown, how long `//confirm` waits and from how many blocks on an edit asks for it, and the limits of `/tool deltree`, `/tool info`, `/thru`, `/forestgen`, `/pumpkins`, `//flora` and of waiting clicks.
+- Among the settings are blocks nobody may use (`blocks.disallowed`, `souledit.anyblock` allows them), permissions nobody has (`permissions.off`), commands in the log (`log.commands`), results of clicks in the chat (`messages.clicks`), the look of the outline, the layers of `//naturalize`, when progress is shown, how long `//confirm` waits and from how many blocks on an edit asks for it, and the limits of `/tool deltree`, `/tool info`, `/thru`, `/forestgen`, `/pumpkins`, `//flora` and of waiting clicks.
 - What commands take for an argument that is left out can be set in `[defaults]` of `config.toml`, such as the radius of `/snow` or the kind of tree of `//forest`. The help shows the values in force, and one above a player's limit is cut to the limit.
 - Messages have the colours builders know from WorldEdit: results, hints, mistakes and lists are told apart at a glance. `[colors]` in `config.toml` changes the colour of each kind.
 - Whoever points at something clickable in the chat reads what a click does. Colours in `[colors]` can also be bold: `name = "gold bold"`.
