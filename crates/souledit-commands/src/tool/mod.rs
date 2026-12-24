@@ -109,7 +109,7 @@ macro_rules! tools {
 }
 
 tools! {
-    cycler, deltree, farwand, floodfill, info, lrbuild, navwand, repl, selwand, stacker, tree;
+    cycler, deltree, farwand, floodfill, info, inspect, lrbuild, navwand, repl, selwand, stacker, tree;
     none
 }
 

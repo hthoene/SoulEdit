@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod age;
 mod block_colors;
 pub mod blocks;
 mod click;
@@ -55,8 +56,8 @@ mod utility;
 pub use click::{Click, Taker, click, is_off_hand_brush, scroll, taker};
 pub use host::{
     Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Hand, Host, Job, Look, Move,
-    NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Recording, Registry, RunningEdit, Task,
-    Tell,
+    NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, PlayerNames, Recording, Registry,
+    RunningEdit, Task, Tell,
 };
 pub use run::{Call, run};
 pub use schematic::Shelf;
@@ -163,8 +164,10 @@ pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
     utility::COMMANDS,
 ];
 
-/// Texts that had a key of their own before the library had them.
+/// Texts that had another key before the library or several commands had them.
 pub const RENAMED_TEXTS: &[(&str, &str)] = &[
+    ("chunk.delchunks.age", "common.kind.age"),
+    ("chunk.delchunks.not-age", "common.no-age"),
     ("general.help.aliases", "common.help.aliases"),
     ("general.help.group", "common.help.group"),
     ("general.help.line", "common.help.line"),

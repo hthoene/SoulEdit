@@ -33,8 +33,8 @@ use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
     Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Hand,
-    Host, Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, RENAMED_TEXTS, Reader,
-    Registry, RunningEdit, SoulEdit, State, click, run, taker,
+    Host, Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, PlayerNames,
+    RENAMED_TEXTS, Reader, Registry, RunningEdit, SoulEdit, State, click, run, taker,
 };
 
 pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -83,6 +83,24 @@ impl MobKinds for Farm {
             "minecraft:squid" => MobKind::Water,
             _ => MobKind::Other,
         }
+    }
+}
+
+/// The sender, the other player and one who is not in the game.
+#[derive(Debug)]
+struct Players;
+
+const PLAYERS: [(u128, &str); 3] = [(1, "builder"), (2, "other"), (3, "gone")];
+
+impl PlayerNames for Players {
+    fn name(&self, id: u128) -> Option<String> {
+        let mut all = PLAYERS.into_iter();
+        Some(all.find(|(of, _)| *of == id)?.1.to_owned())
+    }
+
+    fn id(&self, name: &str) -> Option<u128> {
+        let mut all = PLAYERS.into_iter();
+        Some(all.find(|(_, of)| of.eq_ignore_ascii_case(name))?.0)
     }
 }
 
@@ -504,6 +522,10 @@ impl Host for Server {
 
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {
         Some(Arc::new(Farm))
+    }
+
+    fn names(&self) -> Arc<dyn PlayerNames> {
+        Arc::new(Players)
     }
 
     fn upgrade(&self) -> Option<Arc<dyn Upgrade>> {

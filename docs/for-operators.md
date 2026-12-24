@@ -64,6 +64,7 @@ souledit.schematic.delete
 | `souledit.nbt` | data in patterns: chests with any items, command blocks with commands |
 | `souledit.fast` | edits that cannot be undone |
 | `souledit.history.*.others`, `souledit.cancel.others` | taking back and stopping what others do |
+| `souledit.tool.inspect`, `souledit.history.rollback` | seeing who has changed a block with SoulEdit, and taking back with `//frb <player> <radius> <time>` what somebody has changed in an area |
 | `souledit.schematic.overwrite`, `souledit.schematic.others` | replacing and deleting files of others |
 
 ## Limits for groups
@@ -118,6 +119,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `schematics/` | saved builds | never by itself; `max-schematics` and `max-schematic-mb` limit what a player saves |
 | `sessions/<uuid>/` | selection, brushes, clipboard and history of a player | `session.keep-days` (14) after the last visit |
 | `brushes.json` | brushes saved for everybody with `/savebrush -g`, once there are any | with `/deletebrush -g` |
+| `sessions/edits.log` | the list of all edits for `/tool inspect` and `//frb`, some 80 bytes for each. If it is lost, it is made anew from the histories | nothing; lines of edits that are gone go by themselves |
 | `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
 | `temp/` | what running edits do not keep in memory, and what `/restore` unpacks | with the edit, or at the next start |
 

@@ -25,8 +25,10 @@ use crate::sim::{Renaming, SimClock, SimDisk, SimExecutor, SimWorld, states, sta
 use crate::world::{Entity, OldWorld};
 
 mod entities;
+mod ledger;
 mod old;
 mod overlap;
+mod rollback;
 
 use Direction::{Redo, Undo};
 

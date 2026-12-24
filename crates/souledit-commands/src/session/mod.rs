@@ -7,7 +7,7 @@ mod selection;
 mod store;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 use souledit_core::clipboard::{ClipFile, Clipboard, Filter, HeldClipboard};
@@ -29,7 +29,7 @@ pub use clipboards::{Clipboards, FromFile, Pick, Shelved, Stamp};
 pub use presets::SharedPresets;
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
-pub use store::{History, Saving, Sessions, Slot, uuid};
+pub use store::{History, Ledger, Saving, Sessions, Slot, name_of, read_uuid, uuid};
 
 /// The state of one player or the console. A new part is a field here; what shall outlive the
 /// server is saved by itself, the rest gets `#[serde(skip)]`.
@@ -87,6 +87,9 @@ pub struct Session {
     /// The snapshots that were listed last.
     #[serde(skip)]
     pub listed_snapshots: Option<ListedSnapshots>,
+    /// The block that `/tool inspect` was asked about last.
+    #[serde(skip)]
+    pub inspected: Option<Inspected>,
 }
 
 impl Session {
@@ -259,6 +262,17 @@ pub struct ListedSnapshots {
     pub world: String,
     /// The snapshots, in the order of their numbers.
     pub all: Arc<Vec<Snapshot>>,
+}
+
+/// A block that somebody wanted to know everything about.
+#[derive(Clone, Debug)]
+pub struct Inspected {
+    /// The id of the world.
+    pub world: String,
+    /// The block.
+    pub at: BlockPos,
+    /// Alive as long as the answer is on its way.
+    pub running: Weak<()>,
 }
 
 /// A clipboard on disk.

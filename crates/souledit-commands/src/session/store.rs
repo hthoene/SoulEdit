@@ -22,6 +22,9 @@ use crate::placeholder::Measured;
 /// The history of a session on disk.
 pub type History = history::History<Folder>;
 
+/// The list of the edits of all sessions.
+pub type Ledger = history::Ledger<Folder>;
+
 /// The file with what a session remembers, in the folder of the session.
 const FILE: &str = "session.json";
 /// The folder with its history, next to it.
@@ -40,6 +43,8 @@ pub struct Sessions {
     slots: RwLock<HashMap<Sender, Arc<Slot>>>,
     /// All histories in use. That of a player who has left is among them as long as an edit runs.
     histories: Mutex<HashMap<Sender, WeakHistory<Folder>>>,
+    /// The edits of all of them.
+    ledger: Arc<Ledger>,
     /// The memory of all clipboards.
     memory: Arc<Memory>,
     /// The names of blocks and biomes. Until they are known, clipboards are neither read nor
@@ -47,6 +52,31 @@ pub struct Sessions {
     tables: RwLock<Option<Tables>>,
     /// The most bytes of a clipboard on disk.
     max_clipboard: AtomicU64,
+}
+
+/// The folder with the folders of all sessions.
+#[derive(Debug)]
+struct Homes(PathBuf);
+
+impl history::Histories<Folder> for Homes {
+    fn names(&self) -> io::Result<Vec<String>> {
+        let entries = match fs::read_dir(&self.0) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries?,
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                names.extend(entry.file_name().into_string().ok());
+            }
+        }
+        Ok(names)
+    }
+
+    fn folder(&self, name: &str) -> Folder {
+        Folder::new(self.0.join(name).join(HISTORY))
+    }
 }
 
 /// A session on its way to its files, the clipboard first. [`Sessions::go_on`] does the work.
@@ -207,8 +237,8 @@ impl Slot {
     }
 }
 
-/// The name of the folder of a session.
-fn name_of(sender: Sender) -> String {
+/// The name of the folder of a session, by which the list of all edits knows it.
+pub fn name_of(sender: Sender) -> String {
     let [block, entity] = OTHERS;
     match sender {
         Sender::Player(id) => uuid(id),
@@ -231,10 +261,19 @@ pub fn uuid(id: u128) -> String {
     parts.join("-")
 }
 
+/// The number of a UUID, with or without hyphens.
+pub fn read_uuid(text: &str) -> Option<u128> {
+    let hex = text.replace('-', "");
+    let is_uuid = hex.len() == 32 && hex.bytes().all(|byte| byte.is_ascii_hexdigit());
+    u128::from_str_radix(&hex, 16).ok().filter(|_| is_uuid)
+}
+
 impl Sessions {
     /// No sessions yet; each has a folder in `folder`. All clipboards share the memory.
     pub fn new(folder: PathBuf, memory: Arc<Memory>) -> Self {
+        let homes = Homes(folder.clone());
         Self {
+            ledger: Ledger::new(Folder::new(&folder), homes),
             folder,
             slots: RwLock::default(),
             histories: Mutex::default(),
@@ -250,7 +289,8 @@ impl Sessions {
         *self.tables.write().unwrap_or_else(PoisonError::into_inner) = Some(tables);
     }
 
-    fn tables(&self) -> Option<Tables> {
+    /// The names of blocks and biomes, once they are known.
+    pub fn tables(&self) -> Option<Tables> {
         let tables = self.tables.read().unwrap_or_else(PoisonError::into_inner);
         tables.clone()
     }
@@ -278,13 +318,17 @@ impl Sessions {
         let history = if let Some(history) = known {
             history
         } else {
-            let folder = self.folder.join(slot.name()).join(HISTORY);
-            let history = History::open(Folder::new(folder))?;
+            let history = History::open_in(&self.ledger, &slot.name())?;
             histories.retain(|_, history| history.upgrade().is_some());
             histories.insert(slot.sender, history.downgrade());
             history
         };
         Ok(slot.history.get_or_init(|| history).clone())
+    }
+
+    /// The list of the edits of all sessions.
+    pub const fn ledger(&self) -> &Arc<Ledger> {
+        &self.ledger
     }
 
     /// The folder of the files.

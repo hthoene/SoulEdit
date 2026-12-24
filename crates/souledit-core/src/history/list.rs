@@ -9,6 +9,7 @@ use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::file::{Contents, Ending, Journal};
+use super::ledger::{Ledger, digest};
 use super::old::OldContent;
 use super::recorder::EditRecorder;
 use super::replay::Replay;
@@ -18,7 +19,7 @@ use crate::common::pos::ChunkPos;
 use crate::common::storage::{Storage, StoredFile};
 use crate::engine::RecordError;
 
-const INDEX: &str = "index";
+pub(super) const INDEX: &str = "index";
 /// The next index while it is written.
 const NEW_INDEX: &str = "index.new";
 /// Takes up room that is given back when the disk is full. An edit that ends for this reason can
@@ -50,6 +51,8 @@ impl<S> WeakHistory<S> {
 #[derive(Debug)]
 struct Shared<S> {
     storage: S,
+    /// The list of the edits of all sessions, and the digest of the name of this one.
+    ledger: Option<(Arc<Ledger<S>>, u64)>,
     /// Never held while a whole file is read.
     list: Mutex<List>,
 }
@@ -134,11 +137,11 @@ impl Entry {
     }
 }
 
-fn file_name(number: u32) -> String {
+pub(super) fn file_name(number: u32) -> String {
     format!("{number:06}.seh")
 }
 
-fn file_number(name: &str) -> Option<u32> {
+pub(super) fn file_number(name: &str) -> Option<u32> {
     name.strip_suffix(".seh")?.parse().ok()
 }
 
@@ -157,6 +160,16 @@ impl<S: Storage> History<S> {
     /// Reads which edits there are. Edits during which the server stopped are part of it as far
     /// as they were recorded. Touches files.
     pub fn open(storage: S) -> Result<Self, HistoryError> {
+        Self::open_with(storage, None)
+    }
+
+    /// The same for the history of the session with this name, whose edits the ledger lists.
+    pub fn open_in(ledger: &Arc<Ledger<S>>, session: &str) -> Result<Self, HistoryError> {
+        let known = (Arc::clone(ledger), digest(session));
+        Self::open_with(ledger.folder(session), Some(known))
+    }
+
+    fn open_with(storage: S, ledger: Option<(Arc<Ledger<S>>, u64)>) -> Result<Self, HistoryError> {
         let mut list = List::default();
         let names = storage.names()?;
         let mut numbers: Vec<_> = names.iter().filter_map(|name| file_number(name)).collect();
@@ -167,7 +180,7 @@ impl<S: Storage> History<S> {
         }
         let mut lines = 0;
         if names.iter().any(|name| name == INDEX) {
-            let (entries, count) = read_index(&storage)?;
+            let (entries, count) = read_index(&mut storage.open(INDEX)?)?;
             lines = count;
             list.index = (PREFACE.len() + LINE * count) as u64;
             list.entries = entries;
@@ -203,7 +216,11 @@ impl<S: Storage> History<S> {
             list.write_index(&storage)?;
         }
         let list = Mutex::new(list);
-        Ok(Self(Arc::new(Shared { storage, list })))
+        Ok(Self(Arc::new(Shared {
+            storage,
+            ledger,
+            list,
+        })))
     }
 
     fn list(&self) -> MutexGuard<'_, List> {
@@ -375,6 +392,19 @@ impl<S: Storage> History<S> {
         self.0.storage.sync()
     }
 
+    /// For an edit that begins, to tell [`note`](Self::note) later.
+    pub(super) fn now(&self) -> u64 {
+        let ledger = self.0.ledger.as_ref();
+        ledger.map_or(0, |(ledger, _)| ledger.now())
+    }
+
+    /// Lets the ledger know that an edit or redo that has begun at `since` is over.
+    pub(super) fn note(&self, info: &EditInfo, number: u32, since: u64) {
+        if let Some((ledger, session)) = &self.0.ledger {
+            ledger.add(info, *session, number, since);
+        }
+    }
+
     /// Makes the file of a new edit.
     pub(super) fn create(&self) -> io::Result<(u32, S::File)> {
         let number = {
@@ -526,8 +556,7 @@ impl List {
 /// Reads the index and answers the last state of each entry, sorted by number, and the number of
 /// lines in order. Behind the first line that is not, nothing counts: the server stopped while
 /// writing it.
-fn read_index(storage: &impl Storage) -> io::Result<(Vec<Entry>, usize)> {
-    let mut file = storage.open(INDEX)?;
+pub(super) fn read_index(file: &mut impl StoredFile) -> io::Result<(Vec<Entry>, usize)> {
     let size = usize::try_from(file.size()?).unwrap_or(usize::MAX);
     let mut content = vec![0; size];
     file.read(0, &mut content)?;

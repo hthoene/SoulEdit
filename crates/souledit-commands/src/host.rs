@@ -82,6 +82,9 @@ pub trait Host: Caller<SoulEdit> {
     /// Who knows which entities are what kind of mob; `None` while the server starts.
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>>;
 
+    /// Who knows the names of players, also of those who are not in the game.
+    fn names(&self) -> Arc<dyn PlayerNames>;
+
     /// Who upgrades content of older versions of the game.
     fn upgrade(&self) -> Option<Arc<dyn Upgrade>>;
 
@@ -129,6 +132,15 @@ impl Hand {
             Self::Off => "weapon.offhand",
         }
     }
+}
+
+/// Knows the players the server has seen. From any thread; does not wait for anybody.
+pub trait PlayerNames: std::fmt::Debug + Send + Sync {
+    /// The name of a player.
+    fn name(&self, id: u128) -> Option<String>;
+
+    /// The player with a name, in any case.
+    fn id(&self, name: &str) -> Option<u128>;
 }
 
 /// What all edits do now and what that costs.
