@@ -4,18 +4,19 @@ use std::sync::Arc;
 
 use souledit_core::op::{Lift, Operation};
 use soulkit::arguments;
-use soulkit::command::{Or, Required};
+use soulkit::command::{Preset, Required};
 use soulkit::command::kind::SIZE;
 
 use super::shape::{BrushShape, SHAPE};
 use super::{Brush, Stroked, Target, binds};
 use crate::clipboard::air;
 use crate::{Call, Failure, Param, Reader, SoulEdit};
+use crate::sizes::within_brush;
 
 arguments! {
     struct Input for SoulEdit {
         shape: BrushShape = Required(SHAPE),
-        radius: f64 = Or(SIZE, "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-raise-radius", "The radius of /brush raise and lower."),
     }
 }
 

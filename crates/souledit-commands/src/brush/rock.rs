@@ -7,11 +7,12 @@ use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
 use soulkit::arguments;
 use soulkit::command::kind::{SIZE, Whole};
-use soulkit::command::{Or, Required, Switch};
+use soulkit::command::{Or, Preset, Required, Switch};
 
 use super::{Brush, binds, checked_size};
 use crate::SoulEdit;
 use crate::blocks::BlockPattern;
+use crate::sizes::within_brush;
 
 /// The radius when none is typed.
 const RADIUS: f64 = 10.0;
@@ -23,7 +24,7 @@ const PERCENT: Whole<u32> = Whole(0, 100);
 arguments! {
     struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
-        radius: f64 = Or(SIZE, "10"),
+        radius: f64 = Preset(within_brush(SIZE, 10.0), "10", "brush-rock-radius", "The radius of /brush rock."),
         roundness: u32 = Or(PERCENT, "100"),
         frequency: u32 = Or(PERCENT, "30"),
         amplitude: u32 = Or(PERCENT, "50"),

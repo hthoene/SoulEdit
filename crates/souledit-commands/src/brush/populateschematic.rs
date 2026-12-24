@@ -9,7 +9,7 @@ use souledit_core::mask::MaskPlan;
 use souledit_core::op::Operation;
 use soulkit::arguments;
 use soulkit::command::kind::{SIZE, Whole};
-use soulkit::command::{Or, Required, Switch};
+use soulkit::command::{Preset, Required, Switch};
 use soulkit::message::Message;
 
 use super::loading::Wanted;
@@ -20,6 +20,7 @@ use crate::blocks::BlockMask;
 use crate::limits::DEFAULT_BRUSH_RADIUS;
 use crate::schematic::{FileOrFolder, SchematicName};
 use crate::session::Loaded;
+use crate::sizes::within_brush;
 
 /// The radius when none is typed.
 const RADIUS: f64 = 30.0;
@@ -28,8 +29,8 @@ arguments! {
     struct Input for SoulEdit {
         mask: MaskPlan = Required(BlockMask),
         schematic: SchematicName = Required(FileOrFolder),
-        radius: f64 = Or(SIZE, "30"),
-        points: usize = Or(Whole(1_usize, 10_000), "5"),
+        radius: f64 = Preset(within_brush(SIZE, 30.0), "30", "brush-populateschematic-radius", "The radius of /brush populateschematic."),
+        points: usize = Preset(Whole(1_usize, 10_000), "5", "brush-populateschematic-points", "At how many places /brush populateschematic pastes."),
         at_random: bool = Switch('r'),
     }
 }

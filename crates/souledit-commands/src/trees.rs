@@ -10,6 +10,7 @@ use souledit_core::common::state::{Fact, StateSet, StateTable};
 use souledit_core::engine::End;
 use souledit_core::op::{Forest, Operation, TREE_AREA, TreePlanner, TreeSite};
 use soulkit::command::{Caller, Fault, Kind, Offers};
+use soulkit::config::{Rule, Text, Value};
 use soulkit::message::Message;
 
 use crate::blocks::named_states;
@@ -248,15 +249,14 @@ fn loose(table: &StateTable) -> StateSet {
     loose
 }
 
-impl Kind<SoulEdit> for OneTree {
-    type Value = Tree;
-
-    fn parse(&self, text: &str, _: &dyn Caller<SoulEdit>) -> Result<Tree, Fault> {
+impl OneTree {
+    /// The tree with a name or id; `None` if no tree can be called like that.
+    fn named(text: &str) -> Option<Tree> {
         let name = text.to_ascii_lowercase();
         let mut kinds = KINDS.iter();
         if let Some((_, features, ground)) = kinds.find(|(names, ..)| names.contains(&&*name)) {
             let features = features.iter().map(|id| format!("minecraft:{id}").into());
-            return Ok(Tree {
+            return Some(Tree {
                 features: features.collect(),
                 is_foreign: false,
                 ground: *ground,
@@ -264,18 +264,26 @@ impl Kind<SoulEdit> for OneTree {
         }
         let is_id = |c: char| c.is_ascii_alphanumeric() || "_-./:".contains(c);
         if name.is_empty() || !name.chars().all(is_id) {
-            return Err(Fault::all(text, unknown(text)));
+            return None;
         }
         let id = if name.contains(':') {
             name
         } else {
             format!("minecraft:{name}")
         };
-        Ok(Tree {
+        Some(Tree {
             features: vec![id.into()],
             is_foreign: true,
             ground: Ground::Any,
         })
+    }
+}
+
+impl Kind<SoulEdit> for OneTree {
+    type Value = Tree;
+
+    fn parse(&self, text: &str, _: &dyn Caller<SoulEdit>) -> Result<Tree, Fault> {
+        Self::named(text).ok_or_else(|| Fault::all(text, unknown(text)))
     }
 
     fn suggest(&self, _: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
@@ -292,4 +300,19 @@ impl Kind<SoulEdit> for OneTree {
 /// Says that there is no such kind of tree.
 fn unknown(name: &str) -> Message {
     Message::new("common.unknown-tree").arg(name)
+}
+
+/// As the default of an argument. Whether the server has a tree with an id shows when it is used.
+impl Rule for OneTree {
+    type Value = String;
+
+    fn read(&self, value: &Value<'_>) -> Result<String, Message> {
+        let text = value.as_str().unwrap_or_default();
+        Self::named(text).ok_or_else(|| unknown(text))?;
+        Ok(text.to_owned())
+    }
+
+    fn write(&self, text: &String) -> String {
+        Text.write(text)
+    }
 }

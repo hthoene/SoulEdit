@@ -1,10 +1,12 @@
 //! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
 //! and the defaults come from that.
 
+use soulkit::command::preset::Presets;
 use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Text, Value, Whole};
 use soulkit::message::Message;
 use soulkit::settings;
 
+use crate::SoulEdit;
 use crate::colors::Colors;
 use crate::limits::LimitGroups;
 use crate::ores::OreTable;
@@ -73,6 +75,7 @@ settings! {
         navigation: Navigation,
         naturalize: Naturalizing,
         plants: Plants,
+        defaults: Presets<SoulEdit>,
         ores: OreTable,
         limits: LimitGroups,
     }
@@ -462,8 +465,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Seventy-five settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 105);
+        // Seventy-five settings, 54 defaults of commands, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 159);
     }
 
     #[test]
@@ -477,5 +480,18 @@ mod tests {
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].line, Some(2));
         assert_eq!(problems[0].key, "session.keep-days");
+    }
+
+    #[test]
+    fn defaults_of_commands_are_checked_as_if_typed() {
+        let right =
+            "[defaults]\nforest-tree = 'mod:elm'\nschem-save-format = 'schem'\nflora-density = 2.5";
+        assert_eq!(Settings::parse(FILE, right).1, []);
+        let wrong = "[defaults]\nforest-tree = 'an oak'\nschem-save-format = 'png'\nflora-density = 101\n\
+                     green-radius = -1\npumpkins-size = 2.5";
+        let (settings, problems) = Settings::parse(FILE, wrong);
+        assert_eq!(settings, Settings::default());
+        let lines: Vec<_> = problems.iter().map(|problem| problem.line).collect();
+        assert_eq!(lines, [2, 3, 4, 5, 6].map(Some));
     }
 }

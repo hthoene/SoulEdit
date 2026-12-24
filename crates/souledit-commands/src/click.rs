@@ -95,7 +95,7 @@ pub fn click(
         Taker::Bound => use_bound(item, click, sender, state, host),
         Taker::Wand(which, at) => prepare(&selection::WAND, "", sender, state, host)
             .and_then(|call| selection::click(&call, which, at))
-            .unwrap_or_else(|failure| explain(&selection::WAND, "", failure)),
+            .unwrap_or_else(|failure| explain(&selection::WAND, "", failure, host)),
         Taker::Navigation => {
             // The wand has permissions of its own, so the command's is not asked for.
             let command = navigation::wand_command(click.is_left);
