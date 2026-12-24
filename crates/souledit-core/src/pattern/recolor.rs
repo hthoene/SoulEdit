@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use super::named::as_kind;
 use super::{Change, PatternPlan};
 use crate::common::state::{
-    BlockId, Color, Fact, StateId, StateSet, StateTable, Wanted, block_color,
+    BlockColors, BlockId, Color, Fact, StateId, StateSet, StateTable, Wanted,
 };
 use crate::parse::{ParseError, ParseErrorKind, Reader};
 
@@ -30,10 +30,11 @@ pub enum Towards {
 /// Reads `[randomize=true][max-complexity=100]` of a pattern that makes blocks lighter or darker.
 pub fn shade(reader: &mut Reader<'_>, towards: Towards) -> Result<PatternPlan, ParseError> {
     let randomize = reader.optional_bracket(Reader::switch)?;
-    if randomize.is_some() {
-        // The server does not tell how uneven a block looks, so this one changes nothing.
-        reader.optional_bracket(|r| r.integer(0..=100))?;
-    }
+    let max_unevenness = match randomize {
+        Some(_) => reader.optional_bracket(|r| r.integer(0..=100))?,
+        None => None,
+    };
+    let max_unevenness = max_unevenness.and_then(|most| u8::try_from(most).ok());
     let count = if randomize == Some(false) { 1 } else { CHOICES };
     let wanted = move |old: Color| {
         let lightness = old.lightness;
@@ -47,7 +48,7 @@ pub fn shade(reader: &mut Reader<'_>, towards: Towards) -> Result<PatternPlan, P
         };
         (color, range)
     };
-    Ok(recolor(reader, count, wanted))
+    Ok(recolor(reader, count, max_unevenness, wanted))
 }
 
 /// Swaps each block for the one nearest to what `change` makes of its colour.
@@ -56,12 +57,13 @@ pub fn tint(
     change: impl Fn(Color) -> Color + Send + Sync + 'static,
 ) -> PatternPlan {
     let anything = (f32::NEG_INFINITY, f32::INFINITY);
-    recolor(reader, 1, move |old| (change(old), anything))
+    recolor(reader, 1, None, move |old| (change(old), anything))
 }
 
 fn recolor(
     reader: &Reader<'_>,
     count: usize,
+    max_unevenness: Option<u8>,
     wanted: impl Fn(Color) -> (Color, (f32, f32)) + Send + Sync + 'static,
 ) -> PatternPlan {
     let context = reader.context();
@@ -70,6 +72,8 @@ fn recolor(
     found.resize_with(table.blocks().len(), OnceLock::new);
     let recolor = Arc::new(Recolor {
         table: Arc::clone(table),
+        colors: Arc::clone(&context.colors),
+        max_unevenness: max_unevenness.unwrap_or(100),
         forbidden: context.forbidden.clone(),
         wanted: Box::new(wanted),
         found,
@@ -89,6 +93,8 @@ type Rule = dyn Fn(Color) -> (Color, (f32, f32)) + Send + Sync;
 
 struct Recolor {
     table: Arc<StateTable>,
+    colors: Arc<BlockColors>,
+    max_unevenness: u8,
     forbidden: StateSet,
     /// The colour a block should have, and the range of its lightness.
     wanted: Box<Rule>,
@@ -108,21 +114,22 @@ impl Recolor {
     #[cold]
     fn find(&self, old: StateId) -> [Option<BlockId>; CHOICES] {
         const NOTHING: [Option<BlockId>; CHOICES] = [None; CHOICES];
-        let table = &self.table;
+        let (table, colors) = (&self.table, &self.colors);
         // What holds data is not swapped for its looks.
         let has_data = table.with_fact(Fact::BlockEntity).contains(old);
-        let Some(own) = block_color(table, old).filter(|_| !has_data) else {
+        let Some(own) = colors.of(table, old).filter(|_| !has_data) else {
             return NOTHING;
         };
         let (color, lightness) = (self.wanted)(own);
         let wanted = Wanted {
             color,
             lightness,
+            max_unevenness: self.max_unevenness,
             forbidden: &self.forbidden,
         };
-        let found = table.colors().nearest(table, &wanted);
+        let found = colors.nearest(table, &wanted);
         // Many blocks have the same colour: one that is as near as the best stays.
-        let found_color = |id| block_color(table, table.block(id).default_state());
+        let found_color = |id| colors.of(table, table.block(id).default_state());
         let best = found[0].and_then(found_color);
         let may_stay = (lightness.0..=lightness.1).contains(&own.lightness);
         let is_best = best.is_none_or(|best| own.distance(color) <= best.distance(color));

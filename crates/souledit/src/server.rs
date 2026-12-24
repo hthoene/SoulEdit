@@ -693,9 +693,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 let context =
                     |session: &Session| session.context(&tables, &world, position, self.seed);
                 let mut context = session.with(context);
-                narrow(&mut context, &self.shared.state.settings(), |node| {
-                    self.may(node)
-                });
+                narrow(&mut context, &self.shared.state, |node| self.may(node));
                 context
             };
             Own {

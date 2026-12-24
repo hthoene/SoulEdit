@@ -1,7 +1,10 @@
-//! The colours of blocks, for patterns that look for a similar one. They are those of maps: the
-//! server tells the number of each state's. Everything that asks for a colour asks here.
+//! The colours of blocks, for patterns that look for a similar one. They are those somebody has
+//! measured; blocks without have those of maps, of which the server tells the number of each
+//! state's. Everything that asks for a colour asks here.
 
-use super::{Block, BlockId, Fact, StateId, StateSet, StateTable};
+use std::sync::OnceLock;
+
+use super::{Block, BlockId, Fact, Look, Measured, StateId, StateSet, StateTable};
 
 /// The colours by their number, from 1 on, as the format of map files is publicly described.
 const ON_MAPS: [u32; 61] = [
@@ -17,15 +20,19 @@ const ON_MAPS: [u32; 61] = [
 
 /// Words in the names of blocks that do not stay as they are where they are put, that one can look
 /// through, or that nobody can take away or wants back.
-const UNFIT: [&str; 10] = [
+const UNFIT: [&str; 14] = [
     "bedrock",
+    "budding",
     "concrete_powder",
     "coral_block",
     "gravel",
+    "grate",
     "glass",
     "ice",
     "infested",
     "leaves",
+    "piston",
+    "reinforced",
     "slime",
     "tnt",
 ];
@@ -42,9 +49,18 @@ pub struct Color {
     pub yellow: f32,
 }
 
-/// The blocks of one server that can stand for a colour.
-#[derive(Clone, Debug)]
-pub struct BlockColors(Vec<(BlockId, Color)>);
+/// The most uneven a block can look, and what counts for one that is not measured while others are.
+const MOST_UNEVEN: u8 = 100;
+
+/// The colours of the blocks of one server. The first table of states it is asked with decides
+/// which blocks can stand for a colour, so it is only for tables that differ in nothing but tags.
+#[derive(Clone, Debug, Default)]
+pub struct BlockColors {
+    /// `None` if all colours are those of maps.
+    measured: Option<Measured>,
+    /// The blocks that can stand for a colour. Found when somebody asks for them first.
+    choices: OnceLock<Vec<(BlockId, Look)>>,
+}
 
 /// What a block has to be like to stand for a colour.
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +69,8 @@ pub struct Wanted<'a> {
     pub color: Color,
     /// The lowest and highest lightness.
     pub lightness: (f32, f32),
+    /// How uneven the block may look, from 0 to 100. Counts only if blocks are measured.
+    pub max_unevenness: u8,
     /// States that may not be put.
     pub forbidden: &'a StateSet,
 }
@@ -88,15 +106,51 @@ impl Color {
 }
 
 impl BlockColors {
-    /// Finds the full blocks of the table that have a colour and stay as they are.
-    pub(super) fn new(table: &StateTable) -> Self {
-        let color = |(place, block): (u16, &Block)| {
-            let state = block.default_state();
-            let has_data = table.with_fact(Fact::BlockEntity).contains(state);
-            let color = color(table, state).filter(|_| !has_data && stays(block.name()))?;
-            Some((BlockId(place), color))
-        };
-        Self((0..).zip(table.blocks()).filter_map(color).collect())
+    /// With the colours somebody has measured, and those of maps for all other blocks.
+    pub fn new(measured: Measured) -> Self {
+        Self {
+            measured: Some(measured),
+            choices: OnceLock::new(),
+        }
+    }
+
+    /// The colours that are not those of maps.
+    pub fn measured(&self) -> Option<&Measured> {
+        self.measured.as_ref()
+    }
+
+    /// The colour of a full cube.
+    pub fn of(&self, table: &StateTable, state: StateId) -> Option<Color> {
+        self.look(table, state).map(|look| look.color)
+    }
+
+    fn look(&self, table: &StateTable, state: StateId) -> Option<Look> {
+        if !table.with_fact(Fact::FullCube).contains(state) {
+            return None;
+        }
+        let measured = self.measured.as_ref();
+        let look = measured.and_then(|all| all.look(table.block_of(state)?.name()));
+        look.or_else(|| {
+            let number = usize::from(table.map_color(state)).checked_sub(1)?;
+            Some(Look {
+                color: Color::rgb(*ON_MAPS.get(number)?),
+                unevenness: measured.map_or(0, |_| MOST_UNEVEN),
+            })
+        })
+    }
+
+    /// The full blocks that have a colour and stay as they are.
+    fn choices(&self, table: &StateTable) -> &[(BlockId, Look)] {
+        self.choices.get_or_init(|| {
+            let look = |(place, block): (u16, &Block)| {
+                let state = block.default_state();
+                let has_data = table.with_fact(Fact::BlockEntity).contains(state);
+                let is_fit = !has_data && stays(block.name());
+                let look = is_fit.then(|| self.look(table, state))??;
+                Some((BlockId(place), look))
+            };
+            (0..).zip(table.blocks()).filter_map(look).collect()
+        })
     }
 
     /// The blocks that come nearest to a colour, the best first. Of equally near ones the first of
@@ -108,8 +162,9 @@ impl BlockColors {
     ) -> [Option<BlockId>; N] {
         let mut best = [(f32::INFINITY, None); N];
         let (low, high) = wanted.lightness;
-        for &(block, color) in &self.0 {
-            if !(low..=high).contains(&color.lightness) {
+        for &(block, Look { color, unevenness }) in self.choices(table) {
+            let is_plain = unevenness <= wanted.max_unevenness;
+            if !is_plain || !(low..=high).contains(&color.lightness) {
                 continue;
             }
             let distance = color.distance(wanted.color);
@@ -124,21 +179,14 @@ impl BlockColors {
     }
 }
 
-/// The colour of a full cube.
-pub fn color(table: &StateTable, state: StateId) -> Option<Color> {
-    let number = usize::from(table.map_color(state)).checked_sub(1)?;
-    let is_cube = table.with_fact(Fact::FullCube).contains(state);
-    let rgb = ON_MAPS.get(number).filter(|_| is_cube)?;
-    Some(Color::rgb(*rgb))
-}
-
 /// Whether a block keeps its look: it does not fall, melt, wither or turn green.
 fn stays(name: &str) -> bool {
     let name = name.rsplit(':').next().unwrap_or(name);
     let weathers =
         name.contains("copper") && !name.starts_with("waxed_") && !name.ends_with("_ore");
-    let is_sand = matches!(name, "sand" | "red_sand");
-    !weathers && !is_sand && !UNFIT.iter().any(|word| name.contains(word))
+    // The roots can be seen through, unlike those in mud.
+    let is_unfit = matches!(name, "sand" | "red_sand" | "mangrove_roots");
+    !weathers && !is_unfit && !UNFIT.iter().any(|word| name.contains(word))
 }
 
 #[cfg(test)]
@@ -151,12 +199,14 @@ mod tests {
         let table = states();
         let name = |id: Option<BlockId>| id.map(|id| table.block(id).name());
         let forbidden = StateSet::new();
+        let colors = BlockColors::default();
         let wanted = |rgb| Wanted {
             color: Color::rgb(rgb),
             lightness: (0.0, 1.1),
+            max_unevenness: 0,
             forbidden: &forbidden,
         };
-        let first = |wanted: &Wanted<'_>| name(table.colors().nearest::<1>(&table, wanted)[0]);
+        let first = |wanted: &Wanted<'_>| name(colors.nearest::<1>(&table, wanted)[0]);
         assert_eq!(first(&wanted(0xa0_2020)), Some("minecraft:red_wool"));
         // Sand would be nearer, but falls.
         assert_ne!(first(&wanted(0xf7_e9a3)), Some("minecraft:sand"));
@@ -167,9 +217,39 @@ mod tests {
         };
         assert_ne!(first(&other), Some("minecraft:red_wool"));
 
-        let of = |text| color(&table, table.parse(text).unwrap());
+        let of = |text| colors.of(&table, table.parse(text).unwrap());
         assert_eq!(of("sand"), Some(Color::rgb(0xf7_e9a3)));
         assert_eq!((of("water"), of("oak_fence")), (None, None));
+    }
+
+    #[test]
+    fn measured_colours_come_before_those_of_maps() {
+        let table = states();
+        let text = "souledit-block-colors 1\nversion 1 1\nblocks 3\n\
+                    102030 80 stone\n112030 20 dirt\n102030 0 oak_fence";
+        let colors = BlockColors::new(Measured::read(text).unwrap().0);
+        let of = |text| colors.of(&table, table.parse(text).unwrap());
+        assert_eq!(of("stone"), Some(Color::rgb(0x10_2030)));
+        assert_eq!(of("sand"), Some(Color::rgb(0xf7_e9a3)));
+        assert_eq!(of("oak_fence"), None);
+
+        let forbidden = StateSet::new();
+        let nearest = |rgb, max_unevenness| {
+            let wanted = Wanted {
+                color: Color::rgb(rgb),
+                lightness: (0.0, 1.1),
+                max_unevenness,
+                forbidden: &forbidden,
+            };
+            let [found] = colors.nearest(&table, &wanted);
+            found.map(|id| table.block(id).name())
+        };
+        assert_eq!(nearest(0x10_2030, 100), Some("minecraft:stone"));
+        assert_eq!(nearest(0x10_2030, 79), Some("minecraft:dirt"));
+        assert_eq!(nearest(0x10_2030, 19), None);
+        // How uneven a block looks that is not measured, nobody knows.
+        assert_eq!(nearest(0x99_3333, 100), Some("minecraft:red_wool"));
+        assert_eq!(nearest(0x99_3333, 99), Some("minecraft:dirt"));
     }
 
     #[test]
@@ -181,6 +261,8 @@ mod tests {
             "blue_ice",
             "tnt",
             "red_sand",
+            "mangrove_roots",
+            "waxed_copper_grate",
         ] {
             assert!(!stays(name), "{name}");
         }
@@ -188,6 +270,7 @@ mod tests {
             "waxed_copper_block",
             "copper_ore",
             "sandstone",
+            "muddy_mangrove_roots",
             "minecraft:red_concrete",
         ] {
             assert!(stays(name), "{name}");
