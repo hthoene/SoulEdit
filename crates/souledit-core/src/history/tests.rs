@@ -680,6 +680,40 @@ fn a_cancelled_undo_goes_on_with_the_next_one() {
 }
 
 #[test]
+fn a_chosen_edit_is_taken_back_wherever_it_stands() {
+    let mut sim = Sim::new(5);
+    let start = cells(&sim.world);
+    let [one, two] = [area([0, 0, 0], [9, 9, 9]), area([20, 0, 0], [29, 9, 9])];
+    sim.edit(one, 1);
+    let first = cells(&sim.world);
+    sim.edit(two, 2);
+    let both = cells(&sim.world);
+    let replay = |sim: &mut Sim, id: u128, direction| {
+        let entry = sim.history.find(id).unwrap()?;
+        let (history, tables) = (sim.history.clone(), sim.tables.clone());
+        let replay = history.replay_one(entry.number, direction, &tables);
+        let replay = replay.unwrap()?;
+        assert_eq!(replay.info.id, id);
+        sim.submit_with(replay.operation, replay.entities, replay.recorder, None);
+        assert_eq!(sim.finish().end, End::Done);
+        Some(())
+    };
+    assert_eq!(replay(&mut sim, 3, Undo), None);
+    assert_eq!(replay(&mut sim, 1, Redo), None);
+    replay(&mut sim, 1, Undo).unwrap();
+    assert_eq!(replay(&mut sim, 1, Undo), None);
+    replay(&mut sim, 2, Undo).unwrap();
+    assert_world(&sim, &start, "both undone");
+    replay(&mut sim, 1, Redo).unwrap();
+    assert_world(&sim, &first, "the first repeated");
+    replay(&mut sim, 2, Redo).unwrap();
+    assert_world(&sim, &both, "both repeated");
+    // The usual undo still takes the last one.
+    assert!(sim.done(Undo));
+    assert_world(&sim, &first, "the second undone");
+}
+
+#[test]
 fn a_cancelled_edit_leaves_alone_what_it_never_wrote() {
     let mut sim = Sim::new(7);
     sim.world.write_ns = 2_000;

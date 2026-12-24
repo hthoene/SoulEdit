@@ -478,6 +478,7 @@ The history must be on disk before the world changes, yet the old content must b
 
 - **One history per folder:** the first edit, undo or redo of a session opens it in the background; every later edit starts without that step. While an edit of a player who has left still runs, the player gets the same open history after coming back, never a second one.
 - **Several steps:** `//undo 5` gives five orders, so that others of the session keep their place. Each finds out which edit it takes back when its turn comes. A missing world is noticed before that edit counts as begun.
+- **A chosen edit:** `History::find` looks for an edit by its id, `replay_one` takes it back or repeats it wherever it stands. Only orders of other plugins do that (13.3); `//undo` and `//redo` keep to the order.
 - **Undo** and **redo** are edits of the engine: an operation that reads its blocks from the file, and a recorder. They have no limits and no mask but the allowed area (6.7). They write whole contents, not differences, so repeating one is harmless.
 - **What an undo replaces is what the redo brings back, and the other way round.** Computing compares the world with what the edit had left. Where something else is there now, its content is added to the file as the true new (undo) or true old (redo) content before the world changes. A chest filled after the edit thus returns with its items on redo, and one emptied after an undo does not come back full with the next undo.
 - **Ended early:** a further `//undo` finishes an undo that was cancelled or hit by a crash. A redo that ended early counts as an edit that ended early: `//undo` takes back what it did. Both remember that some positions are in their final state already and leave the record of those alone. The same mark serves positions that were left out.
@@ -936,7 +937,7 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 
 ## 13. The interface for other plugins
 
-*State: 2026-12-24, a plan. Nothing of it is built.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
+*State: 2026-12-24. SE1 of 13.6 is built, and nothing of it can be reached by other plugins yet; the rest is a plan.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
 
 ### 13.1 What plugins use of the original
 
@@ -996,14 +997,20 @@ API `souledit`, version 1.0. All but the first are restricted.
 | Field of `edit.start` | Without `player` | With `player` |
 |---|---|---|
 | `protect`: leave out what the player may not change | `false` | `true` |
-| `limit`: most changed blocks | `api.max-changed-blocks` (no limit) | the player's own limit |
+| `limit`: most changed blocks | `api.max-changed-blocks` (no limit) | the player's own limit: that of the groups, or the lower one of `//limit` |
 | `history` | `"plugin"` | `"player"`: `//undo` takes it back |
 | `tell`: the line at the end | | `false` |
 
-- Every field can be set apart from `player`; `history = "none"` records nothing, as with `//fast`. A limit of the settings can be lowered by a call, never raised.
-- **Permissions are not asked** (SoulKit, 13.7).
-- **Order:** edits with a history run one after another for each player, as today, and for each plugin. Without a history nothing depends on the order, so up to eight of a plugin run side by side: a server that lays out twenty arenas does not wait for the slowest. Edits on the same chunks keep their order in either case (2.6).
-- **The history of a plugin** lies where that of a player does, under a UUID made from the plugin's id, with the same bounds in days and MB. The edit's id is the UUID that the file carries already (3.1), so `edit.undo` works after a restart.
+- Every field can be set apart from `player`; `history = "none"` records nothing, as with `//fast`. Without a player, `protect` and `tell` cannot be `true` and `history` not `"player"`: that is `InvalidArgument` with the name of the field.
+- **A limit of the settings** can be lowered by a call, never raised. A higher one is no mistake: the lower of both counts, and the end `limit` tells if it was reached.
+- **The player has to be in the game** when the edit is ordered, otherwise the answer is `offline`: limits and permissions of others are not known. Whoever leaves afterwards finds the edit in the history.
+- **What is personal does not count:** `//gmask`, `//gsmask` and `//fast` of the player are for what they type themselves. `protect` follows `protection.region-restrictions` and `souledit.bypass.regions` as every edit does.
+- **What texts refer to:** a plugin has no hands, no selection and no place, also when there is a player. Its area stands for the selection, distances count from the lowest corner of it, and `hand` or `pos1` cannot be read.
+- **Permissions are not asked** (SoulKit, 13.7), so all blocks and their data may be used.
+- **Order:** edits with a history run one after another for each player, as today, and for each plugin. Without a history nothing depends on the order, so up to eight of a plugin run side by side: a server that lays out twenty arenas does not wait for the slowest. Each has a session of its own in the engine.
+- **Edits on the same chunks keep their order in either case.** The engine sees to it (2.6), but only among the edits it has got. So `foreign::Orders` hands an order on when no earlier one of the same plugin that meets it in a chunk could still come after it. An undo or redo may meet anything, because its chunks are known only when its turn comes.
+- **The history of a plugin** lies where that of a player does, under a UUID made from the plugin's id, with the bounds in days and MB of `limits.default`. It has version 8, so it is never that of a player. The edit's id is the UUID that the file carries already (3.1), so `edit.undo` works after a restart.
+- **`edit.undo` and `edit.redo`** take any edit of the plugin's own history, not only the last one: arenas do not depend on each other. Where a later edit has changed the same blocks, what it left there is replaced as well. An edit that is in that state already ends with `done` and 0 blocks; one that is not in the history, such as one in that of a player, ends with `failed`. As for players, a new edit in the history ends the possibility to repeat what was taken back before it; so does a restart if a later edit still stands.
 - **Urgency:** edits of plugins are bulk edits. They share the time of a tick with those of players in turn and never get ahead of a brush.
 
 ### 13.4 Patterns, masks and brushes of other plugins
@@ -1053,7 +1060,7 @@ flowchart LR
 | Part | Holds |
 |---|---|
 | `crates/souledit-api` (new) | requests, answers, `Edit`, `Clipboard`, `Selection`, `SoulEdit::extend` |
-| `souledit-commands/src/foreign/` (new) | without a server: from a request to the `Edit` a command would give; sessions and clipboards of plugins |
+| `souledit-commands/src/foreign/` | without a server. `request`: from a request to the edit a command would give. `orders`: whose turn it is, what is known of each order. `replaying`: undo and redo. `plugin`: the UUID. Clipboards of plugins follow |
 | `souledit-core/src/foreign.rs` (new) | `ForeignPattern`, `ForeignMask`: `Pattern` and `Mask` over a trait `Ask` with one call for each section |
 | `souledit/src/foreign/` (new) | functions, orders, extensions, `Ask` through the server |
 
@@ -1091,6 +1098,6 @@ flowchart LR
 
 | Assumption | Confirmed by |
 |---|---|
-| Eight edits of one plugin side by side fit into the engine as sessions of their own | SE1 |
-| A UUID made from the plugin's id never meets that of a player | by its version bits, SE1 |
 | Plugins are content with one step for each edit | the first authors |
+
+**Confirmed by SE1:** eight edits of one plugin side by side fit into the engine as sessions of their own, but more than eight orders need a queue before it (13.3), or a later one could overtake an earlier one on the same chunks. A UUID made from the plugin's id never meets that of a player: it has version 8, theirs have 4, 3 without a check of accounts, or 0.
