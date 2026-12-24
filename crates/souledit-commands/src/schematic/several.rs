@@ -30,10 +30,16 @@ impl Several {
     /// The schematics that a name means, with the limits of a sender.
     pub fn new(call: &Call<'_>, name: SchematicName) -> Result<Self, Message> {
         let most = call.settings.brush.max_schematics as usize;
+        let context = call.context()?;
         Ok(Self {
             name: Some((call.shelf(), name, most)),
             paths: Vec::new().into_iter(),
-            order: order(call, call.context()?, call.state.room_for_copies(), 0),
+            order: order(
+                call.into(),
+                (&context.states, &context.biomes),
+                call.state.room_for_copies(),
+                0,
+            ),
             now: None,
             done: Vec::new(),
             left: call.limits().get(Limit::Clipboard),
@@ -69,7 +75,7 @@ impl Several {
         let name = path.file_name().unwrap_or_default();
         let name = name.to_string_lossy().into_owned();
         let file = File::open(&path).map_err(|error| failed(&error))?;
-        let loading = format::Loading::new((self.order)(file, self.left));
+        let loading = format::Loading::new((self.order)(Box::new(file), self.left));
         let loading = loading.map_err(|error| about(&name, &error))?;
         self.now = Some((name, Box::new(loading)));
         Ok(false)

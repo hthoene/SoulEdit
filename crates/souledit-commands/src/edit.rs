@@ -6,7 +6,9 @@ use std::sync::Arc;
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::Shape;
-use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary, Urgency};
+use souledit_core::engine::{
+    End, Failure as Broken, Missing, Progress, RecordError, Summary, Urgency,
+};
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
 use souledit_core::world::WorldError;
@@ -38,6 +40,9 @@ const MOST_INTERACTIVE: u64 = 32_768;
 /// Unless it lists its chunks and touches at most so many sections, such as a long line: that is
 /// quickly read too.
 const MOST_SECTIONS: usize = 96;
+
+/// So many kinds of missing items are listed.
+const MOST_LISTED: usize = 10;
 
 /// Where a command works.
 #[derive(Clone, Debug)]
@@ -102,12 +107,7 @@ impl Call<'_> {
 
     /// Fails if an edit may not cover so many blocks.
     pub fn check_volume(&self, volume: u64) -> Result<(), Failure> {
-        let most = self.limits().get(Limit::Volume);
-        if volume > most {
-            let what = Message::new("common.edit.too-large");
-            return Err(what.arg(grouped(volume)).arg(grouped(most)).into());
-        }
-        Ok(())
+        Ok(check_volume(volume, self.limits().get(Limit::Volume))?)
     }
 
     /// Fails if a command may not have so large a radius.
@@ -248,6 +248,15 @@ impl Call<'_> {
     }
 }
 
+/// Fails if an edit that may cover so many blocks at most is larger.
+pub(crate) fn check_volume(volume: u64, most: u64) -> Result<(), Message> {
+    if volume > most {
+        let what = Message::new("common.edit.too-large");
+        return Err(what.arg(grouped(volume)).arg(grouped(most)));
+    }
+    Ok(())
+}
+
 /// The part of a shape that lies inside the world, whatever its size.
 pub(crate) fn inside(
     host: &dyn Host,
@@ -361,7 +370,10 @@ pub fn finished_quietly(summary: &Summary) -> Option<Message> {
 
 /// Whether an edit did all that was meant.
 pub fn is_complete(summary: &Summary) -> bool {
-    summary.end == End::Done && summary.left_out == 0 && summary.not_loaded == 0
+    summary.end == End::Done
+        && summary.left_out == 0
+        && summary.not_loaded == 0
+        && summary.unpaid.is_empty()
 }
 
 /// How an edit ended; `None` for one that was cancelled before it ran.
@@ -393,7 +405,34 @@ pub fn missing(summary: &Summary) -> impl Iterator<Item = Message> {
         ("common.edit.left-out", summary.left_out),
     ];
     let left_out = left_out.into_iter().filter(|&(_, count)| count > 0);
-    left_out.map(|(text, count)| Message::new(text).arg(grouped(count)).tone(Tone::Error))
+    let left_out =
+        left_out.map(|(text, count)| Message::new(text).arg(grouped(count)).tone(Tone::Error));
+    let unpaid = [("common.edit.no-item", false), ("common.edit.unpaid", true)];
+    let unpaid = unpaid.map(|(text, has_item)| {
+        let all = summary.unpaid.iter().filter(|one| one.has_item == has_item);
+        let names = listed(all)?;
+        Some(Message::new(text).arg(names).tone(Tone::Error))
+    });
+    left_out.chain(unpaid.into_iter().flatten())
+}
+
+/// The first of them with their numbers, and how many kinds more there are.
+fn listed<'a>(all: impl Iterator<Item = &'a Missing>) -> Option<String> {
+    let mut names: Vec<_> = all
+        .map(|one| {
+            let name = one.name.strip_prefix("minecraft:").unwrap_or(&one.name);
+            format!("{} {name}", grouped(one.count))
+        })
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let more = names.len().saturating_sub(MOST_LISTED);
+    names.truncate(MOST_LISTED);
+    if more > 0 {
+        names.push(format!("+{more}"));
+    }
+    Some(names.join(", "))
 }
 
 /// Why an edit could not go on.
@@ -506,6 +545,7 @@ mod tests {
             entities: 0,
             left_out: 0,
             not_loaded: 0,
+            unpaid: Vec::new(),
             took_ns: 2_080_000_000,
         };
         let lines = |summary: &Summary, outside| -> Vec<String> {
@@ -525,6 +565,21 @@ mod tests {
         assert!(quiet.unwrap().starts_with("1,234 blocks were left out"));
         assert!(lines(&summary, false)[2].starts_with("1,234 blocks were left out"));
         summary.left_out = 0;
+        let missing = |name: &str, count, has_item| Missing {
+            name: name.into(),
+            count,
+            has_item,
+        };
+        summary.unpaid = (1..=11)
+            .map(|count| missing("minecraft:stone", 1000 * count, true))
+            .chain([missing("minecraft:spawner", 2, false)])
+            .collect();
+        let told = lines(&summary, false);
+        assert!(told[2].contains(": 2 spawner"), "{told:?}");
+        assert!(told[3].contains(": 1,000 stone, 2,000 stone"), "{told:?}");
+        assert!(told[3].ends_with("10,000 stone, +1"), "{told:?}");
+        assert!(!is_complete(&summary));
+        summary.unpaid.clear();
         for failure in [
             Broken::World(WorldError::Unloaded),
             Broken::World(WorldError::Refused("x".to_owned())),

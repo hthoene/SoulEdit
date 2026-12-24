@@ -1,6 +1,5 @@
 //! What brushes read from files, such as images and schematics, in the background.
 
-use std::fs::File;
 use std::sync::Arc;
 
 use souledit_core::common::context::Tile;
@@ -9,7 +8,8 @@ use souledit_core::relief::{ReliefError, ReliefReading};
 use soulkit::message::{Message, Tone};
 
 use super::choosing;
-use crate::schematic::{Running, SchematicName, Several, Shelf, failed};
+use super::image::{open, wrong};
+use crate::schematic::{Running, SchematicName, Several, Shelf};
 use crate::session::{Binding, Grip, Loaded, Scroll, Slot};
 use crate::{Answer, Call, Failure, Outcome, Task};
 
@@ -89,12 +89,10 @@ impl Loading {
         self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Image(shelf, name, most) => {
-                let file = File::open(shelf.image(&name)?).map_err(|error| failed(&error))?;
-                let reading = ReliefReading::png(Box::new(file), most);
-                self.stage = Stage::Relief(reading.map_err(|error| wrong(&error, most))?);
+                self.stage = Stage::Relief(ReliefReading::png(open(&shelf, &name, most)?));
             }
             Stage::Relief(mut reading) => {
-                if let Some(relief) = reading.step().map_err(|error| wrong(&error, 0))? {
+                if let Some(relief) = reading.step().map_err(|error| no_relief(&error))? {
                     return Ok(Some(Loaded::Relief(Arc::new(relief))));
                 }
                 self.stage = Stage::Relief(reading);
@@ -183,13 +181,9 @@ pub fn again(call: &Call<'_>, wanted: Wanted, grip: &Grip) -> Answer {
 }
 
 /// What is wrong with an image.
-fn wrong(error: &ReliefError, most: u32) -> Message {
+fn no_relief(error: &ReliefError) -> Message {
     match error {
-        ReliefError::Damaged(why) => Message::new("brush.image.damaged").arg(why.clone()),
-        ReliefError::TooLarge([width, height]) => Message::new("brush.image.too-large")
-            .arg(*width)
-            .arg(*height)
-            .arg(most),
+        ReliefError::Picture(error) => wrong(error, 0),
         ReliefError::NoClipboard => Message::new("clipboard.unfinished"),
     }
 }

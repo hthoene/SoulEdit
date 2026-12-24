@@ -7,31 +7,56 @@ use std::io::ErrorKind;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use souledit_core::clipboard::{Clipboard, Missing, Room};
-use souledit_core::common::context::Context;
+use souledit_core::common::biome::BiomeTable;
+use souledit_core::common::state::StateTable;
 use souledit_core::engine::Memory;
-use souledit_core::format::{FormatError, LoadOrder, Loaded, Loading};
+use souledit_core::format::{FormatError, LoadOrder, Loaded, Loading, SchematicFile};
 use soulkit::message::{Message, Tone};
 
 use super::{Schematics, Shelf, failed, told, upgraded};
-use crate::Call;
 use crate::edit::grouped;
-use crate::limits::Limit;
+use crate::limits::{Limit, Limits};
 use crate::session::{FromFile, Stamp};
+use crate::settings::Settings;
+use crate::{Call, Host, State};
 
 /// Makes the order to read a file that may have so many blocks.
-pub(crate) type Order = Box<dyn Fn(File, u64) -> LoadOrder + Send>;
+pub(crate) type Order = Box<dyn Fn(Box<dyn SchematicFile>, u64) -> LoadOrder + Send>;
 
-/// Orders with the limits of a sender, for clipboards that lie in `room` and may have so many
+/// For whom a file is read.
+#[derive(Clone, Copy)]
+pub(crate) struct Asker<'a> {
+    pub host: &'a dyn Host,
+    pub state: &'a State,
+    pub settings: &'a Settings,
+    pub limits: Limits,
+}
+
+impl<'a> From<&'a Call<'_>> for Asker<'a> {
+    fn from(call: &'a Call<'_>) -> Self {
+        Self {
+            host: call.host,
+            state: call.state,
+            settings: &call.settings,
+            limits: call.limits(),
+        }
+    }
+}
+
+/// Orders with the limits of somebody, for clipboards that lie in `room` and may have so many
 /// entities.
-pub(crate) fn order(call: &Call<'_>, context: &Context, room: Room, max_entities: u64) -> Order {
-    let (states, biomes) = (Arc::clone(&context.states), Arc::clone(&context.biomes));
-    let max_block_entities = call.limits().get(Limit::BlockEntities);
-    let upgraders = call
-        .state
-        .schematics
-        .upgraders(call, call.settings.schematics.load_older);
+pub(crate) fn order(
+    asker: Asker<'_>,
+    (states, biomes): (&Arc<StateTable>, &Arc<BiomeTable>),
+    room: Room,
+    max_entities: u64,
+) -> Order {
+    let (states, biomes) = (Arc::clone(states), Arc::clone(biomes));
+    let max_block_entities = asker.limits.get(Limit::BlockEntities);
+    let settings = &asker.settings.schematics;
+    let upgraders = (asker.state.schematics).upgraders(asker.host, settings, settings.load_older);
     Box::new(move |file, max_volume| LoadOrder {
-        file: Box::new(file),
+        file,
         format: None,
         states: Arc::clone(&states),
         biomes: Arc::clone(&biomes),
@@ -55,11 +80,16 @@ pub(crate) struct Source {
 impl Source {
     /// For a sender, with their limits.
     pub fn new(call: &Call<'_>, room: Room) -> Result<Self, Message> {
-        let limits = call.limits();
+        let (limits, context) = (call.limits(), call.context()?);
         Ok(Self {
             shelf: call.shelf(),
             all: Arc::clone(&call.state.schematics),
-            order: order(call, call.context()?, room, limits.get(Limit::Entities)),
+            order: order(
+                call.into(),
+                (&context.states, &context.biomes),
+                room,
+                limits.get(Limit::Entities),
+            ),
             max_volume: limits.get(Limit::Clipboard),
         })
     }
@@ -134,7 +164,7 @@ impl Reading {
                 return Err(Unread::Lost);
             }
             let file = File::open(path).map_err(FormatError::Io)?;
-            let order = (source.order)(file, source.max_volume);
+            let order = (source.order)(Box::new(file), source.max_volume);
             source.all.make_room(&order.room.memory);
             self.loading = Some(Box::new(Loading::new(order)?));
             return Ok(None);
@@ -222,7 +252,7 @@ impl First {
 }
 
 /// What of a file did not come along.
-pub(super) fn remarks(loaded: &Loaded) -> Vec<Message> {
+pub(crate) fn remarks(loaded: &Loaded) -> Vec<Message> {
     let mut lines = Vec::new();
     let mut tell = |what: Message| lines.push(what.tone(Tone::Error));
     if loaded.unknown_count > 0 {
@@ -306,7 +336,7 @@ impl Outlining {
         let path = source.shelf.path(&key)?;
         let stamp = Stamp::of(&path).map_err(|error| failed(&error))?;
         let file = File::open(path).map_err(|error| failed(&error))?;
-        let loading = Loading::new((source.order)(file, source.max_volume));
+        let loading = Loading::new((source.order)(Box::new(file), source.max_volume));
         Ok(Self {
             key,
             stamp,

@@ -4,6 +4,7 @@ use std::io;
 
 use super::content::{Meaning, Writer};
 use super::frame::{Head, Kind, PREFACE, Packer, Place, Records};
+use super::paid::{Moves, Paid};
 use super::recorder::{RECORD_BYTES, height};
 use super::{EditInfo, HistoryError, Tables};
 use crate::common::bytes::{Bytes, put_block};
@@ -55,6 +56,10 @@ pub(super) struct Contents {
     /// From the lowest section of any record to the highest one.
     pub bounds: Option<BlockBox>,
     pub ending: Option<Ending>,
+    /// How the edit was paid, if it was.
+    pub paid: Option<Paid>,
+    /// Where it is taken back, if the file says so.
+    pub moves: Option<Moves>,
     /// Blocks changed according to the records.
     pub changed: u64,
     /// Where the last whole record ends.
@@ -290,6 +295,11 @@ impl Ending {
     }
 }
 
+/// Whether a record holds blocks.
+const fn is_of_sections(kind: Kind) -> bool {
+    matches!(kind, Kind::Sections | Kind::TrueOld | Kind::TrueNew)
+}
+
 /// The order of sections in lists that are searched.
 pub(super) const fn section_key(at: &SectionPos) -> (i32, i32, i32) {
     (at.x, at.z, at.y)
@@ -346,7 +356,7 @@ impl Contents {
     ) -> Result<Self, HistoryError> {
         let mut contents = Self::of(Self::read_info(file)?);
         let mut records = Records::new(file)?;
-        let wanted = |kind| matches!(kind, Kind::Info | Kind::Names | Kind::End);
+        let wanted = |kind| kind != Kind::Entities && !is_of_sections(kind);
         contents.collect(
             &mut records,
             tables,
@@ -368,7 +378,7 @@ impl Contents {
     ) -> Result<Self, HistoryError> {
         let mut contents = Self::of(Self::read_info(file)?);
         let mut records = Records::few(file)?;
-        let wanted = |kind| matches!(kind, Kind::Info | Kind::Names | Kind::End);
+        let wanted = |kind| kind != Kind::Entities && !is_of_sections(kind);
         let (low, high) = (within.min().section(), within.max().section());
         let (low_y, high_y) = (height(low.y), height(high.y));
         let is_inside = |chunk: ChunkPos, [from, to]: [i16; 2]| {
@@ -403,6 +413,8 @@ impl Contents {
             entities: Vec::new(),
             bounds: None,
             ending: None,
+            paid: None,
+            moves: None,
             changed: 0,
             size: 0,
         }
@@ -424,8 +436,7 @@ impl Contents {
             };
             let lowest = head.chunk.section(i32::from(head.heights[0]));
             match head.kind {
-                Kind::Sections | Kind::TrueOld | Kind::TrueNew
-                    if !wanted(head.chunk, head.heights) => {}
+                kind if is_of_sections(kind) && !wanted(head.chunk, head.heights) => {}
                 Kind::Info => {
                     let (_, version) = EditInfo::read(&raw).ok_or(HistoryError::Damaged)?;
                     let origin = match tables {
@@ -454,6 +465,13 @@ impl Contents {
                     contents.corrections.push((lowest, place, head.kind));
                 }
                 Kind::Entities => contents.entities.push(place),
+                Kind::Payment => {
+                    contents.paid = Some(Paid::read(&raw).ok_or(HistoryError::Damaged)?);
+                }
+                Kind::Moves => {
+                    let moves = contents.moves.get_or_insert_default();
+                    moves.read(head.chunk, &raw).ok_or(HistoryError::Damaged)?;
+                }
                 Kind::End => {
                     contents.ending = Some(Ending::read(&raw).ok_or(HistoryError::Damaged)?);
                 }

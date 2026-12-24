@@ -100,8 +100,31 @@ pub struct Filled {
 }
 
 impl Filled {
+    /// The blocks of a section.
+    pub fn of(section: &mut Section) -> Self {
+        section.compact();
+        let mut palette = Vec::new();
+        let states = section.palette().iter();
+        let places = states.map(|&state| {
+            if state == StateId::KEEP {
+                return KEEP;
+            }
+            palette.push(state.get().into());
+            // There are no more entries than blocks.
+            u16::try_from(palette.len() - 1).unwrap_or(KEEP)
+        });
+        let places: Vec<u16> = places.collect();
+        let mut blocks = Vec::new();
+        if let Some(indices) = section.indices() {
+            blocks.reserve_exact(2 * SECTION_BLOCKS);
+            let place = |&index: &u16| places.get(usize::from(index)).copied().unwrap_or(KEEP);
+            blocks.extend(indices.iter().map(place).flat_map(u16::to_le_bytes));
+        }
+        Self { palette, blocks }
+    }
+
     /// The answer as a section, or what is wrong with it.
-    pub(super) fn section(&self, states: &StateTable) -> Result<Section, String> {
+    pub fn section(&self, states: &StateTable) -> Result<Section, String> {
         let known = |&number: &u32| {
             let state = u16::try_from(number).ok().and_then(|n| states.state(n));
             state.ok_or_else(|| format!("there is no block state {number}"))

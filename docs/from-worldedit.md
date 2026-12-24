@@ -1,6 +1,6 @@
 # Changing over from WorldEdit or FastAsyncWorldEdit
 
-Commands, aliases, arguments, patterns and masks are the ones you know, `/we`, `/worldedit` and `/fawe` included. Permissions begin with `souledit` instead of `worldedit`, settings are in a new file, and schematics are copied by hand.
+Commands, aliases, arguments, patterns and masks are the ones you know. Only `/we`, `/worldedit` and `/fawe` do not exist: type `/souledit` or `/se`, such as `/se reload`. Permissions begin with `souledit` instead of `worldedit`, settings are in a new file, and schematics are copied by hand.
 
 **Stay with the Java plugin for now if** you
 
@@ -76,7 +76,8 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `fawe.worldeditregion` | `souledit.selection.allowed` |
 | `fawe.worldguard`, `fawe.plotsquared` and the like | none: protection counts for everybody who has no `souledit.bypass.regions` |
 | `worldedit.snapshots.restore`, `worldedit.snapshots.list` | `souledit.snapshot.restore`, `souledit.snapshot.list` |
-| `worldedit.inventory.unrestricted`, `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*` | none: what they were for is not here |
+| `worldedit.inventory.unrestricted` | `souledit.inventory.unrestricted` |
+| `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*` | none: what they were for is not here |
 
 All permissions with what they allow: [reference](reference.md#permissions).
 
@@ -100,7 +101,10 @@ They stand in `plugins/souledit/config.toml`, each with its default and an expla
 | `defaultLocale` | none: every player reads the language of their client, if there is a file for it |
 | `calculationTimeout`, `maxCalculationTimeout` | none: formulas stop after a number of steps |
 | `snapshotRepo` | `snapshots.folder`, here `backups` instead of none |
-| `useInventory`, `scriptsDir`, `scriptTimeout` | none: what they were for is not here |
+| `useInventory` | `inventory.enable`; [what is different](for-operators.md#building-with-items-from-the-inventory) |
+| `useInventoryOverride` | the permission `souledit.inventory.unrestricted` |
+| `useInventoryCreativeOverride` | `inventory.free-in-creative` |
+| `scriptsDir`, `scriptTimeout` | none: what they were for is not here |
 
 | FastAsyncWorldEdit | SoulEdit |
 |---|---|
@@ -117,6 +121,7 @@ Everything else is meant to work as you know it. If something does not, please [
 
 | Difference | Reason |
 |---|---|
+| `/souledit` or `/se` instead of `/worldedit`, `/we` and `/fawe` | SoulEdit goes by its own name |
 | Permissions are called `souledit.*`, and commands that need none elsewhere have one | it is a plugin of its own |
 | Settings in TOML instead of YAML | a mistake is named with its line, and all our plugins share one way |
 | Limits for everybody but operators, among them 10 million changed blocks and radius 256 | tick time, memory and disk of the server |
@@ -138,6 +143,7 @@ Everything else is meant to work as you know it. If something does not, please [
 | Formulas stop after a number of steps, not after a time, so there is no `//timeout` | the same formula gives the same result on a busy server |
 | No blocks are forbidden by default | they are set silently, so they neither drop nor cause lag |
 | Mistakes show what you typed with the faulty place marked | it says where to look |
+| `/brush spline` draws a curve through the points you click; with `-o` it joins the lines and loops of blocks you click with a hull, which FastAsyncWorldEdit documents without a flag | most use the curve |
 | What a click with a tool or brush has done stands above the hotbar; `messages.clicks = "chat"` puts it into the chat | many clicks would push everything else away |
 
 Section 20 of the [specification](specification.md#20-differences-from-the-originals) has all of it in detail, also what we chose where the public documentation leaves something open.
@@ -150,9 +156,8 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
-| Editing with blocks from the inventory | planned |
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
-| `/visualize`, `//image`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
+| `/visualize`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
 | `/schem share`, `/download`, loading from web addresses | open: players could make the server fetch any address |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |

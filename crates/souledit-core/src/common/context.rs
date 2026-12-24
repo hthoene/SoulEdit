@@ -14,7 +14,7 @@ use crate::common::random::PositionRandom;
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::Shared;
-use crate::common::state::{BlockColors, OldNumbers, StateId, StateSet, StateTable};
+use crate::common::state::{BlockColors, Matching, OldNumbers, StateId, StateSet, StateTable};
 use crate::foreign::Others;
 use crate::op::{Builds, Stamp};
 
@@ -294,6 +294,16 @@ impl Context {
         let number = self.layers.get();
         self.layers.set(number.wrapping_add(1));
         Some(Marks::layer(marks, number))
+    }
+
+    /// What the edit may put for a colour, blocks that look at most so uneven.
+    pub fn matching(&self, max_unevenness: u8) -> Matching {
+        Matching {
+            table: Arc::clone(&self.states),
+            colors: Arc::clone(&self.colors),
+            max_unevenness,
+            forbidden: self.forbidden.clone(),
+        }
     }
 
     /// The numbers the blocks had before Minecraft 1.13.

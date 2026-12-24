@@ -22,6 +22,8 @@ pub(super) struct EntityWork {
     operation: Option<Box<dyn EntityOperation>>,
     within: Within,
     waits_for_search: bool,
+    /// Whether entities may be created.
+    may_create: bool,
     /// The chunks in which it looks for entities. Those that are loaded are known only then.
     chunks: Option<Chunks>,
     phase: Phase,
@@ -84,6 +86,7 @@ pub(super) struct EntityJob {
     allowed: Option<Arc<dyn Allowed>>,
     change: EntityChange,
     task: Task,
+    may_create: bool,
     left_out: u64,
 }
 
@@ -119,11 +122,12 @@ impl Chunks {
 }
 
 impl EntityWork {
-    pub fn new(operation: Box<dyn EntityOperation>) -> Self {
+    pub fn new(operation: Box<dyn EntityOperation>, may_create: bool) -> Self {
         let within = operation.within();
         let waits_for_search = operation.waits_for_search();
         Self {
             waits_for_search,
+            may_create,
             operation: Some(operation),
             within,
             chunks: match within {
@@ -388,6 +392,7 @@ impl EntityWork {
             allowed: allowed.cloned(),
             change,
             task,
+            may_create: self.may_create,
             left_out: 0,
         })
     }
@@ -476,6 +481,9 @@ impl EntityJob {
                 }
                 *entities = match self.change {
                     EntityChange::Removed => self.operation.removed()?,
+                    EntityChange::Added if !self.may_create && self.operation.creates() => {
+                        Vec::new()
+                    }
                     EntityChange::Added => self.operation.added()?,
                 };
                 let mut ids = HashSet::new();

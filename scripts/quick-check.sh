@@ -28,8 +28,9 @@ documentation() {
 }
 
 pids=()
-# With the example of souledit-world, a plugin that uses the engine without SoulEdit.
-step "clippy for WASM" wasm clippy -p souledit -p souledit-world --lib --examples -- -D warnings & pids+=($!)
+# With the example of souledit-world, a plugin that uses the engine without SoulEdit, and with
+# examples/arena, one that gives SoulEdit orders.
+step "clippy for WASM" wasm clippy -p souledit -p souledit-world -p arena --lib --examples -- -D warnings & pids+=($!)
 {
     step "clippy" lint --workspace --all-targets &&
         step "documentation" documentation

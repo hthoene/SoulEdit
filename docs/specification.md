@@ -53,7 +53,7 @@ Each command starts with a line like this:
 
 - A command shown as `//name` is typed with two slashes: its registered name is `/name`. A command shown as `/name` also answers to `//name`. Commands shown with `//` do not answer to one slash, so they do not collide with Vanilla (`/fill`) or other plugins.
 - Short names made of symbols (`//`, `/;`, `/,`, `/!`) are ordinary aliases. The foundation has to confirm that Soulshale and the client accept them as root names; if not, that is a Soulshale report and only the alias waits.
-- `/worldedit`, `/we` and `/fawe` are aliases of `/souledit`, and the tools also answer to their bare names (section 12.1). `commands.familiar-names = false` switches both off, with `/souledit reload` at once.
+- `/souledit` has the alias `/se`. There is no `/worldedit`, `/we` or `/fawe` (section 20). The tools also answer to their bare names (section 12.1); `commands.familiar-names = false` switches these off, with `/souledit reload` at once.
 - If another plugin already owns a single-slash name, it keeps it; the `//` form, for tools `/tool …`, still works.
 
 ### 2.2 Arguments
@@ -558,6 +558,8 @@ Worlds are named by their ids. Spaces, control characters and `%` in a name stan
 - **Reading:** the placeholder `souledit_selection` for the player answers with the selection in the world their commands work in, `souledit_world` with the id of the world chosen with `//world`, or with nothing. Both always answer while SoulEdit runs.
 - **Setting:** the plugin event `souledit:select`. Its data is the UUID of the player, a space and the text of the selection; without a text the selection is cleared. SoulEdit sets it at once and marks the event as cancelled, which here means "done". It stays unmarked, and nothing changes, if the player is not in the game, the world is not loaded or the text is not one of those above. `max-points` does not count here. The player gets no message from SoulEdit; the outline follows.
 
+**Edits:** other plugins have SoulEdit fill, replace, paste, undo and redo, and load, copy and save clipboards, with the functions of the interface `souledit`. The [reference for authors](api.md) describes them, section 13 of the [architecture plan](architecture.md#13-the-interface-for-other-plugins) the reasons.
+
 **The engine provides:** exact, fast "is this block inside" and "rows inside this chunk section" for each shape; reading any number of chunks off the tick; a client-only outline.
 
 ## 7. Region commands
@@ -820,6 +822,10 @@ Veins in the selection: per chunk `frequency` attempts, each with a chance of `r
 
 `//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`): a name and the arguments of `//ore` for each kind of vein.
 
+> **`//image <image> [randomize=true] [complexity=100] [size]`** · `souledit.generation.image` · rare · world · undo
+
+Lays a PNG file from the folder of the brush images (section 11) flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north. Each pixel gets a block by the block colours of section 3.3: with `randomize` one of the three nearest at random, otherwise always the nearest, and none more uneven than `complexity`, as with `#lighten`. `size` is `width,height` in blocks: where the image has more pixels a block gets their mean, where it has fewer they repeat. Pixels that cover less than half leave the block. The file is read in the background, and the edit takes its place among the others when that is done. The volume counts for the limits as with any edit and is checked before memory is taken for the image. Without the operator's table the answer says that the image would look much better with one. Images from the web: section 21.3.
+
 > **`//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
 
 Digs caves into the selection: they become air.
@@ -918,7 +924,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `blendball` | `[radius=5] [difference=1] [-a] [-m <mask>]` | Each block becomes the most frequent among its 26 neighbours, if that leads by `difference`; `-a` only compares air with non-air. | common |
 | `recursive` | `<pattern> [radius=5]` | Replaces blocks connected to the target within the radius: those of its kind, or those the brush's mask names. | rare |
 | `line` | `<pattern> [radius=0] [-h] [-s] [-f]` | First click sets the start, second draws `//line`. `-s` goes on from there, `-f` keeps the height of the start. | common |
-| `spline` | `<pattern> [radius=0] [-h]` | Each click adds a point; clicking the last again draws the curve of `//curve`. A click while sneaking forgets the points, here and with `line`. | common |
+| `spline` | `<pattern> [radius=0] [-h] [-o]` | Each click adds a point; clicking the last again draws the curve of `//curve`. A click while sneaking forgets the points, here and with `line`. `-o` joins outlines instead of points, see below. | common |
 | `surfacespline` (`sspl`) | `<pattern> [radius=0] [tension=0] [bias=0] [continuity=0] [quality=10]` | As `spline`, each point of the curve moved to the ground below or above it. The three numbers shape the curve, `quality` says how finely it is drawn. | rare |
 | `catenary` | `<pattern> [slack=1.2] [radius=0] [-h] [-s]` | Hanging rope between two clicks, `slack` times as long as the distance. At least 1. | rare |
 | `sweep` | `[copies=-1]` | Points as `spline`; pastes the clipboard along the curve, turned to its direction in quarter turns; -1 without gaps, otherwise evenly spaced copies. | rare |
@@ -935,6 +941,12 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 **Images** are PNG files in `plugins/souledit/heightmaps/`; the settings `brush.image-folder` and `brush.max-image-size` (4096 pixels a side) change that. `#clipboard` takes the heights of what the player has copied. Images and schematics are read when the brush is bound, away from the tick; a click before that is refused with a message.
 
 **Commands of a brush** run with the player's own rights, so everything the player may not type fails here too. One click runs at most `brush.max-commands` (100). Commands of SoulEdit are edits of their own, each with its history entry; what other commands do has no undo. In the WASM build other commands need the capability `commands.run`, which only an operator grants: `/wasm grant souledit commands.run`. Without it a click says so. There a command of SoulEdit inside one of the server, such as `execute run /set stone`, does nothing.
+
+**`/brush spline -o`** takes whole outlines: each click takes the blocks of the same kind connected to the clicked one, also over edges and corners, and a click on any block of the last outline joins all of them in the order they were clicked with a smooth hull, whose middle follows the curve of `//curve`.
+
+- An outline is a simple line or a loop, one block thick, or a single block. One that branches is an error that names the place, as is one that reaches farther than `brush.outline-reach` (128) blocks from the click or has more than 16,384 blocks. It does not count then, and the others stay.
+- Loops give a tube without gaps, open where it begins and ends. Lines alone give a sheet, a line between loops a flat piece of the tube, a single block a tip. In which direction the outlines run and where they begin does not matter: each is turned so that the hull is not twisted.
+- `radius` makes the wall thicker, `-h` leaves only the outer layer of a thick one. At most as many outlines as points; the size counts before anything is computed.
 
 Sneaking and clicking resets a brush that remembers something: the points of `line`, `spline`, `surfacespline`, `catenary` and `sweep`, the object of `copypaste`.
 
@@ -1227,7 +1239,7 @@ Finds blocks and items whose id contains all words; `-b` only blocks, `-i` only 
 
 Lists the named patterns, masks or transforms with their arguments and what they do. A click on one, or a name that fits only one, shows an example as well, which a click copies.
 
-> **`/souledit <help|version|reload|status>`** (`/se`, `/worldedit`, `/we`, `/fawe`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
+> **`/souledit <help|version|reload|status>`** (`/se`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
 
 `version` shows version, format (native or WASM) and server; `reload` reads configuration, language files and the table of block colours (3.3) again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
 
@@ -1240,6 +1252,19 @@ Lists the named patterns, masks or transforms with their arguments and what they
 The time zone of the dates one types and reads with `/snapshot` (24): a name such as `Europe/Berlin` or a distance such as `+02:00`. Kept with the session.
 
 With `log.commands = true` the server's log names every command with its sender.
+
+### Paying for blocks from the inventory
+
+Off by default, as in WorldEdit. With `inventory.enable = true` an edit places only blocks whose items the player has, and takes them out of the inventory. The rest stays as it was, and the message lists what was missing.
+
+- **Who pays:** players, with commands, brushes, tools, `//undo`, `//redo` and `//frb`. Not the console and command blocks, not other plugins unless they edit for a player, not whoever has `souledit.inventory.unrestricted`, which operators have by default, and with `free-in-creative = true` nobody in creative mode.
+- **What pays:** items in the hotbar and the inventory, first the hotbar. Renamed, enchanted or filled items do not, nor what is worn or in the off hand.
+- **Prices:** the item that places the block; two for double slabs, as many as there are for layers of snow, candles, pickles, eggs and petals, and for each side of lichen and veins; one for both halves of doors, beds and tall plants. Where the same item was there before, only the difference counts, so turning stairs costs nothing. `free` names blocks and tags that cost nothing, by default water, lava and fire, `never` those that nobody who pays can place. Blocks without an item cannot be placed, nor those that hold more than their item: grown crops, full composters and beehives, charged respawn anchors, portal frames with an eye.
+- **Too few items:** they go to the first blocks in the order of the edit, and the lower half of a door may be paid without the upper one being placed or the other way round, as with any mask.
+- **Nothing is doubled:** contents of chests, texts of signs and other data of blocks are not pasted by those who pay, nor are entities. `//move -e` still moves them.
+- **`//undo`** gives the items back to whoever has paid, for each block that still stands there; a block of the same item that was changed since is left alone. `//redo` pays again. An edit that nobody has paid gives nothing back.
+- **What an edit removes** gives nothing. With `give-back = true` its items go into the inventory as far as they fit, the rest is gone. `//undo` then takes the items of the blocks it puts back, and leaves out what is missing. So it does with blocks that the super pickaxe has dropped.
+- **However an edit ends,** finished, cancelled, at a limit, by an error, what was paid and not placed comes back, once. What does not fit into the inventory drops at the player's feet. If the player has left or the server stops, it waits in their session and comes when they join again, as long as the session is kept (`session.keep-days`). A crash of the server can cost the items of the edits that were running.
 
 ## 19. What the engine has to provide
 
@@ -1299,6 +1324,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 | Difference | Reason |
 |---|---|
+| **No `/worldedit`, `/we` or `/fawe`** (2.1): the plugin's own command is `/souledit` or `/se`. | The plugins go by their own names. |
 | **`//redo` brings back what the undo replaced** (17), also where others had changed the blocks after the edit. | Loss of data: items put into a chest after the edit would be lost, or items taken out would come back a second time. |
 | **No neighbour updates by default** (2.6). As in FAWE, unlike WorldEdit. `side-effects.neighbors = true` or `//perf neighbors on` gives WorldEdit's behaviour. | Speed: an update per block would undo the gain of writing whole sections. |
 | **`//fast` works without history** (18). As in FAWE; in WorldEdit it switches side effects. `fast.mode = "side-effects"` gives WorldEdit's meaning. It ends with a relog. | Speed; the end with a relog prevents edits that cannot be undone by mistake. |
@@ -1334,7 +1360,10 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
+| **Who pays for blocks gets no contents and no entities** (18), and pays for candles, layers and double slabs by their number. The originals do not say what they do there. | Otherwise a copied chest would double what is in it. |
+| **The setting is `inventory.enable`,** and operators do not pay by default (18). In WorldEdit it is `use-inventory.enable`, with a permission for whoever may do without. | Operators have all permissions of SoulEdit unless they are taken from them. |
 | **Files of Litematica are loaded** (9). Neither original does. | Builders on a server get many builds only in this format; it adds a format and changes nothing else. |
+| **`/brush spline` joins outlines only with `-o`** (11.4). FAWE's documentation describes the brush that way without a flag. | Builders use the curve through points far more often; both are there. |
 | **Images of brushes are PNG files on the server** (11.4), no web addresses. | Players could make the server fetch any address. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 | **`snapshots.folder` is `backups` by default** (24), not empty. | Soulshale puts its own backups there, so `/restore` works without setting anything. |
@@ -1345,7 +1374,9 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 **Where the public documentation contradicts itself or says nothing,** we chose:
 
+- `//image`: what happens to half see-through pixels and how it is scaled is not documented; a pixel counts if it covers at least half, and a smaller image has the mean of its pixels.
 - `#lighten` and `#darken`: how far is not documented; we take the nearest colour that is lighter or darker at all, about a twentieth of the way from black to white.
+- `[inventory]`: not documented are whether removed blocks give their items, so `give-back` is off; which slots pay; and what a double slab costs. The setting, the hotbar with the inventory, and what the block drops are our reading.
 - `#anglecolor`: how dark a slope gets is not documented. We take the light that falls on it from straight above, so 45 degrees make a block about an eighth darker; very gentle slopes stay. A distance above 16 is refused, because all columns within it have to be kept as they were before the edit.
 - `#averagecolor` with a fourth value: how much it does is not documented. With 255 the block goes halfway, as without it.
 - `#fullcopy`: only its arguments are documented. We put the origin of the build on the block, as `//paste` does, leave out air, biomes and entities, and let the last place win where builds overlap.
@@ -1376,6 +1407,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `//deform`: results that are no numbers leave the block as it is.
 - The pattern `=`: that its result is a number is documented, but not which one. We take the old block number, as `query` and `//generate` do.
 - `/brush scattercommand`: the points lie within the first radius and at least the command radius apart; FAWE's text calls the first one the distance between them, which leaves no room for a second point.
+- `/brush spline -o`: that the shapes are simple lines or loops is documented, but not what counts as connected. We take blocks of the same kind, so that an outline may lie on the ground. The tube has no lids.
 - `/brush rock`, `shatter` and the hills of `height`: only what they are for is documented, their exact form is our own.
 - `//frb`: the edits of others on top of those taken back, and what a history can no longer tell, are not documented; ours never touches what somebody has changed since. A click with `/tool inspect` lists ten edits, the originals leave the number open.
 - Transforms: the documentation names them and their arguments, but not the center of `#rotate` and `#scale`, what wins where two blocks meet, what becomes of the data of a block that is there several times, or which masks look where. Section 25 has our choices.
@@ -1388,14 +1420,6 @@ Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](ht
 The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
 
 ### 21.1 To be built
-
-**W5 Paying blocks from the inventory**
-
-`[inventory]`, off by default as in WorldEdit (`useInventory`). With `use = true` an edit places only blocks whose items the player has and takes them out of the inventory; the rest stays as it was, and the message lists what was missing. `free-in-creative` (off) spares players in creative mode, `souledit.inventory.unrestricted` those who have it.
-
-- **Prices:** the item that places the block; two for double slabs, as many as there are for layers of snow, candles, pickles, eggs and petals; one for both halves of doors, beds and tall plants. `free` names blocks that cost nothing, by default water, lava and fire, `never` those nobody may place this way. Blocks without an item cannot be placed.
-- **Nothing is doubled:** contents of chests and other data of pasted blocks are left out, and so are entities. `//undo` gives back the items of a block only if it still stands there, and puts back what was there for nothing.
-- **What an edit removes** gives nothing by default; `give-back = true` puts its items into the inventory as far as they fit. The documentation of the original does not say what it does.
 
 **W6 Outlines through the client mod**
 
@@ -1412,17 +1436,10 @@ Players with the mod WorldEdit CUI see their selection drawn by it, in all shape
 | `log.file` | a file for the lines of `log.commands`, besides the server's log |
 | `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
 
-**W10 `//image <image> [randomize=true] [complexity=100] [width,height]`** · `souledit.generation.image` · rare · world · undo
-
-Lays an image from the folder of the brush images flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north, in the blocks of the colour patterns. `randomize` and `complexity` as with `#lighten`; `width,height` scales it. See-through pixels leave the block. Images from the web belong to 21.3.
 
 **W12 Preview of a brush: `/visualize [0-2]`** (`/vis`) · `souledit.brush.visualize` · rare · player · no undo
 
 0 off, 1 shows a block at the target, 2 shows in glass which blocks the next click would change. Only this player sees it. Without argument: the next one, as does `/scroll visual`. FAWE documents it, though as not working at present.
-
-**W13 Joining shapes with `/brush spline`**
-
-FAWE's documentation describes `spline` differently from ours: each click takes the connected blocks around it as an outline, a second click on the last one joins all outlines with a smooth hull. The outlines have to be simple lines or loops. That becomes `/brush spline` with `-o`; without it points stay points as today, because builders use that far more often **[A]**.
 
 **With plans of their own:** finer colours for the colour patterns, the interface for other plugins.
 
@@ -1489,6 +1506,7 @@ The recommendations hold for the first version.
 | `souledit.schematic.overwrite`, `souledit.schematic.others` | overwriting, moving and deleting others' files; access to others' folders with `schematics.per-player` |
 | `souledit.brush.preset.global` | saving and deleting brushes for everybody |
 | `souledit.tool.cycler.any`, `souledit.superpickaxe.bedrock` | exceptions of these tools |
+| `souledit.inventory.unrestricted` | edits that cost no items although `inventory.enable` is on |
 | `souledit.bypass.regions` | edits, undo and redo outside the area a protection plugin allows |
 
 All commands, from the entries above; what is built already is in the [reference](reference.md), generated from the code:
@@ -1562,6 +1580,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Generation | `/pumpkins` | `souledit.generation.pumpkins` | rare | world | undo |
 | Generation | `//ore` | `souledit.generation.ore` | rare | world | undo |
 | Generation | `//ores` | `souledit.generation.ore` | rare | world | undo |
+| Generation | `//image` | `souledit.generation.image` | rare | world | undo |
 | Generation | `//caves` | `souledit.generation.caves` | rare | world | undo |
 | Generation | `//feature` | `souledit.generation.feature` | rare | world | undo |
 | Generation | `//structure` | `souledit.generation.structure` | rare | world | undo |

@@ -1,0 +1,492 @@
+//! The inventories of players as purses of their edits.
+//!
+//! Items are taken in one task on the player's owner, so nobody else reaches into the inventory in
+//! between. What goes back to a player is noted until it is handed over: if they have left or the
+//! plugin stops, it goes into their session file, and they get it when they are back.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
+
+use souledit_commands::permissions::UNPAID;
+use souledit_commands::session::{Sender, Slot};
+use souledit_commands::settings;
+use souledit_core::common::state::{StateId, StateTable};
+use souledit_core::engine::{Answer, Charge, Items, Payment, Purse, Terms};
+use souledit_core::history::{Gains, Paid, Payer, Replay, Settlement};
+use souledit_core::prices::Prices;
+use soulkit::command::caller::Caller as _;
+use soulkit_server::sdk::abi::{block_state, game_mode, item_stack};
+use soulkit_server::sdk::prelude::*;
+use soulkit_server::sdk::{EntityMut, Key, item_type, registry_entries, scheduler, warn};
+
+use crate::server::{Place, Running, Server, Shared};
+
+/// The slots that pay: those of the hotbar, then the rest of the inventory.
+const SLOTS: [(&str, usize); 2] = [("hotbar", 9), ("inventory", 27)];
+/// Price lists kept at the same time: that of the settings and those with which edits were paid
+/// before somebody changed them.
+const MOST_LISTS: usize = 4;
+
+/// How a player pays for an edit.
+#[derive(Clone, Debug)]
+pub struct Paying {
+    player: Uuid,
+    settings: settings::Inventory,
+}
+
+/// The price lists in use, the latest one last.
+#[derive(Debug, Default)]
+pub struct PriceLists(Mutex<Vec<PriceList>>);
+
+#[derive(Debug)]
+struct PriceList {
+    table: Arc<StateTable>,
+    free: Vec<String>,
+    never: Vec<String>,
+    prices: Arc<Prices>,
+}
+
+/// Items on their way back to players.
+#[derive(Debug, Default)]
+pub struct Returns {
+    parcels: Mutex<Parcels>,
+    /// Held while a parcel goes into a session file.
+    storing: Mutex<()>,
+}
+
+#[derive(Debug, Default)]
+struct Parcels {
+    next: u64,
+    /// Whoever takes one out hands it over.
+    waiting: HashMap<u64, Parcel>,
+}
+
+#[derive(Debug)]
+struct Parcel {
+    player: Uuid,
+    /// The names of the items.
+    items: Vec<(String, u64)>,
+    /// Whether what does not fit drops. Otherwise it is gone.
+    drops: bool,
+}
+
+/// Hands a parcel over or, dropped before that, puts it into the session file.
+struct Delivery {
+    shared: Arc<Shared>,
+    number: u64,
+}
+
+/// The inventory of a player for one edit.
+#[derive(Debug)]
+struct Inventory {
+    shared: Arc<Shared>,
+    player: Uuid,
+    /// Who gets the items of the blocks it removes.
+    earner: Uuid,
+    /// Whether these drop where they do not fit.
+    drops: bool,
+    prices: Arc<Prices>,
+    question: Arc<Mutex<Option<Question>>>,
+}
+
+#[derive(Debug)]
+struct Question {
+    wanted: Items,
+    answer: Answer,
+}
+
+/// Answers "nothing" if the task never runs, because the player has left.
+struct Asked(Arc<Mutex<Option<Question>>>);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // Every change is a plain assignment or a move of one entry.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl PriceLists {
+    /// The prices for these blocks. Takes a few milliseconds if they are not known yet.
+    fn get(&self, table: &Arc<StateTable>, free: &[String], never: &[String]) -> Arc<Prices> {
+        let mut lists = lock(&self.0);
+        let is_it = |list: &PriceList| {
+            Arc::ptr_eq(&list.table, table) && list.free == free && list.never == never
+        };
+        if let Some(at) = lists.iter().position(is_it) {
+            let list = lists.remove(at);
+            let prices = Arc::clone(&list.prices);
+            lists.push(list);
+            return prices;
+        }
+        let items = placing(table).unwrap_or_else(|error| {
+            warn!("Nobody can pay for blocks, because the items cannot be read: {error}");
+            Vec::new()
+        });
+        let items = items.iter().map(|(name, state)| (&**name, *state));
+        let prices = Arc::new(Prices::new(table, items, free, never));
+        lists.retain(|list| Arc::ptr_eq(&list.table, table));
+        if lists.len() >= MOST_LISTS {
+            lists.remove(0);
+        }
+        lists.push(PriceList {
+            table: Arc::clone(table),
+            free: free.to_vec(),
+            never: never.to_vec(),
+            prices: Arc::clone(&prices),
+        });
+        prices
+    }
+}
+
+/// All items that place a block, with a state of it.
+fn placing(table: &StateTable) -> Result<Vec<(String, StateId)>> {
+    let mut items = Vec::new();
+    for name in registry_entries("minecraft:item")? {
+        let state = item_type(Key::of(&name)?)?.block_state;
+        let state = StateId::new(state).filter(|_| state != block_state::NONE);
+        if let Some(state) = state.filter(|&state| table.block_of(state).is_some()) {
+            items.push((name, state));
+        }
+    }
+    Ok(items)
+}
+
+impl<P: Place> Server<P> {
+    /// How the sender pays for edits; `None` if they do not.
+    pub fn pays(&self) -> Option<Paying> {
+        let settings = &self.shared.state.settings().inventory;
+        let Sender::Player(player) = self.sender else {
+            return None;
+        };
+        if !settings.enable || self.may(UNPAID) {
+            return None;
+        }
+        let player = Uuid::from_u128(player);
+        let is_creative = || {
+            Player::new(player)
+                .info()
+                .is_ok_and(|info| info.game_mode == game_mode::CREATIVE)
+        };
+        if settings.free_in_creative && is_creative() {
+            return None;
+        }
+        Some(Paying {
+            player,
+            settings: settings.clone(),
+        })
+    }
+}
+
+impl Paying {
+    fn payer(self, running: &Running) -> Payer {
+        let states = running.tables().states;
+        let settings = &self.settings;
+        Payer {
+            player: self.player.to_u128(),
+            prices: running.prices.get(&states, &settings.free, &settings.never),
+            earns: settings.give_back,
+        }
+    }
+
+    /// The payment of an edit, and what the history notes about it. If its blocks drop, nobody gets
+    /// them a second time.
+    pub fn edit(self, shared: &Arc<Shared>, running: &Running, drops: bool) -> (Payment, Paid) {
+        let payer = self.payer(running);
+        let paid = Paid {
+            payer: payer.player,
+            charges: true,
+            gains: match (drops, payer.earns) {
+                (true, _) => Gains::Dropped,
+                (false, true) => Gains::Given,
+                (false, false) => Gains::Nothing,
+            },
+            free: payer.prices.free().to_vec(),
+        };
+        let terms = Terms {
+            prices: payer.prices,
+            charge: Charge::Everything,
+            earns: paid.gains == Gains::Given,
+            keeps_data: false,
+        };
+        let settlement = Settlement {
+            terms,
+            earner: payer.player,
+        };
+        (
+            Inventory::payment(shared, payer.player, settlement, false),
+            paid,
+        )
+    }
+}
+
+/// The payment of an undo or redo that `sender` has asked for. Touches files.
+pub fn replay(
+    shared: &Arc<Shared>,
+    running: &Running,
+    pays: Option<Paying>,
+    replay: &Replay,
+) -> Result<Option<Payment>, souledit_core::history::HistoryError> {
+    let states = running.tables().states;
+    let now = pays.map(|pays| pays.payer(running));
+    // Whoever takes nothing neither is asked, so it does not matter who that is.
+    let player = now.as_ref().map_or(0, |now| now.player);
+    let is_undo = !replay.is_redo();
+    let settlement = replay.settle(now, |free| running.prices.get(&states, free, &[]))?;
+    Ok(settlement.map(|settlement| Inventory::payment(shared, player, settlement, is_undo)))
+}
+
+impl Inventory {
+    fn payment(shared: &Arc<Shared>, player: u128, settlement: Settlement, drops: bool) -> Payment {
+        let purse = Self {
+            shared: Arc::clone(shared),
+            player: Uuid::from_u128(player),
+            earner: Uuid::from_u128(settlement.earner),
+            drops,
+            prices: Arc::clone(&settlement.terms.prices),
+            question: Arc::default(),
+        };
+        Payment {
+            terms: settlement.terms,
+            purse: Box::new(purse),
+        }
+    }
+
+    fn give(&self, player: Uuid, items: &Items, drops: bool) {
+        let name = |&(item, count): &(_, u64)| (self.prices.name(item).to_string(), count);
+        let items = items.iter().map(name).collect();
+        give(
+            &self.shared,
+            Parcel {
+                player,
+                items,
+                drops,
+            },
+        );
+    }
+}
+
+impl Purse for Inventory {
+    fn ask(&mut self, wanted: &Items, answer: Answer) {
+        let wanted = wanted.clone();
+        *lock(&self.question) = Some(Question { wanted, answer });
+        let asked = Asked(Arc::clone(&self.question));
+        let (player, prices) = (self.player, Arc::clone(&self.prices));
+        // Fails only when the player has left, and then the closure is dropped.
+        let _ = scheduler::owner_of_entity(player).and_then(|owner| {
+            scheduler::run_on(owner, 0, move |ctx| {
+                let question = lock(&asked.0).take();
+                if let Some(Question { wanted, answer }) = question {
+                    answer.taken(take(ctx, player, &prices, &wanted));
+                }
+                Ok(())
+            })
+        });
+    }
+
+    fn revoke(&mut self) {
+        // Dropped, it answers that nothing was taken. If the task has it already, that one answers.
+        let question = lock(&self.question).take();
+        drop(question);
+    }
+
+    fn settle(self: Box<Self>, back: Items, earned: Items) {
+        self.give(self.player, &back, true);
+        self.give(self.earner, &earned, self.drops);
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        let question = lock(&self.0).take();
+        drop(question);
+    }
+}
+
+/// The names of the slots that pay.
+fn slots() -> impl Iterator<Item = String> {
+    let part = |(name, count)| (0..count).map(move |at| format!("{name}.{at}"));
+    SLOTS.into_iter().flat_map(part)
+}
+
+/// Takes as many of the items as the player has and answers how many. Only items as they are when
+/// they are new count, not renamed or filled ones.
+fn take(ctx: &Ctx<'_>, player: Uuid, prices: &Prices, wanted: &Items) -> Items {
+    let mut taken = Vec::new();
+    let body = ctx.player(player);
+    for &(item, count) in wanted {
+        let mut left = count;
+        let result = take_one(&body, prices.name(item), &mut left);
+        if let Err(error) = result {
+            warn!("The items of a player cannot be taken: {error}");
+        }
+        taken.push((item, count - left));
+    }
+    taken
+}
+
+/// Takes one kind of item and reduces `left` by what is taken.
+fn take_one(body: &EntityMut<'_>, name: &str, left: &mut u64) -> Result<()> {
+    let plain = ItemStack::of(name, 1)?;
+    for slot in slots() {
+        if *left == 0 {
+            break;
+        }
+        let stack = body.slot(&slot)?;
+        if stack.is_empty() || !stack.same(&plain)? {
+            continue;
+        }
+        let count = stack.count()?;
+        let part = u32::try_from(*left).unwrap_or(u32::MAX).min(count);
+        if part == count {
+            body.set_slot(&slot, &ItemStack::from_handle(item_stack::EMPTY))?;
+        } else {
+            stack.set_count(count - part)?;
+            body.set_slot(&slot, &stack)?;
+        }
+        *left -= u64::from(part);
+    }
+    Ok(())
+}
+
+/// Puts items where there is room and reduces `left` by what fits.
+fn put(body: &EntityMut<'_>, name: &str, left: &mut u64) -> Result<()> {
+    let plain = ItemStack::of(name, 1)?;
+    let most = item_type(plain.kind()?)?.max_stack_size.max(1);
+    // First onto stacks there are, then into empty slots.
+    for empty in [false, true] {
+        for slot in slots() {
+            if *left == 0 {
+                return Ok(());
+            }
+            let stack = body.slot(&slot)?;
+            let count = if stack.is_empty() { 0 } else { stack.count()? };
+            if stack.is_empty() != empty || !empty && !stack.same(&plain)? || count >= most {
+                continue;
+            }
+            let part = u32::try_from(*left).unwrap_or(u32::MAX).min(most - count);
+            plain.set_count(count + part)?;
+            body.set_slot(&slot, &plain)?;
+            *left -= u64::from(part);
+        }
+    }
+    Ok(())
+}
+
+/// Sends items to a player.
+fn give(shared: &Arc<Shared>, parcel: Parcel) {
+    if parcel.items.is_empty() {
+        return;
+    }
+    let player = parcel.player;
+    let number = {
+        let mut parcels = lock(&shared.returns.parcels);
+        parcels.next += 1;
+        let number = parcels.next;
+        parcels.waiting.insert(number, parcel);
+        number
+    };
+    let delivery = Delivery {
+        shared: Arc::clone(shared),
+        number,
+    };
+    // Fails only when the player has left, and then the closure is dropped.
+    let _ = scheduler::owner_of_entity(player).and_then(|owner| {
+        scheduler::run_on(owner, 0, move |ctx| {
+            delivery.hand_over(ctx);
+            Ok(())
+        })
+    });
+}
+
+impl Returns {
+    fn take(&self, number: u64) -> Option<Parcel> {
+        lock(&self.parcels).waiting.remove(&number)
+    }
+
+    /// Puts a parcel into the session file. What only comes as far as it fits is gone.
+    fn store(shared: &Shared, parcel: Parcel) {
+        if !parcel.drops {
+            return;
+        }
+        let sessions = &shared.state.sessions;
+        let slot = sessions.get(Sender::Player(parcel.player.to_u128()));
+        let loaded = shared.state.load_session(&slot, SystemTime::now());
+        slot.change(|session| session.owe(parcel.items));
+        if let Err(error) = loaded.and_then(|()| sessions.save(&slot)) {
+            warn!("Items that a player gets back are not in the session file yet: {error}");
+        }
+    }
+
+    /// Puts everything that is not handed over into the session files, when the plugin stops.
+    pub fn stop(shared: &Shared) {
+        let _storing = lock(&shared.returns.storing);
+        let waiting = std::mem::take(&mut lock(&shared.returns.parcels).waiting);
+        for parcel in waiting.into_values() {
+            Self::store(shared, parcel);
+        }
+    }
+
+    /// Hands over what a player is owed. The session has been read. Touches files.
+    pub fn hand_out(shared: &Arc<Shared>, slot: &Slot) -> std::io::Result<()> {
+        let Sender::Player(player) = slot.sender() else {
+            return Ok(());
+        };
+        let items = shared.state.sessions.take_owed(slot)?;
+        let parcel = Parcel {
+            player: Uuid::from_u128(player),
+            items: items.into_iter().collect(),
+            drops: true,
+        };
+        give(shared, parcel);
+        Ok(())
+    }
+}
+
+impl Delivery {
+    fn hand_over(&self, ctx: &Ctx<'_>) {
+        let Some(parcel) = self.shared.returns.take(self.number) else {
+            return;
+        };
+        let body = ctx.player(parcel.player);
+        for (name, count) in parcel.items {
+            let mut left = count;
+            let mut result = put(&body, &name, &mut left);
+            if parcel.drops {
+                result = result.and_then(|()| {
+                    // The rest drops at the player's feet.
+                    while left > 0 {
+                        let part = u32::try_from(left).unwrap_or(u32::MAX).min(64);
+                        body.give(&ItemStack::of(&name, part)?)?;
+                        left -= u64::from(part);
+                    }
+                    Ok(())
+                });
+            }
+            if let Err(error) = result {
+                warn!("{left} {name} cannot be given back to a player: {error}");
+            }
+        }
+    }
+}
+
+impl Drop for Delivery {
+    fn drop(&mut self) {
+        let (shared, number) = (Arc::clone(&self.shared), self.number);
+        if !lock(&shared.returns.parcels).waiting.contains_key(&number) {
+            return;
+        }
+        // Fails only when the plugin stops, which stores it.
+        let _ = scheduler::run_async(move || {
+            let _storing = lock(&shared.returns.storing);
+            if let Some(parcel) = shared.returns.take(number) {
+                let player = parcel.player;
+                Returns::store(&shared, parcel);
+                if Player::new(player).info().is_err() {
+                    // Their session need not stay in memory.
+                    let sessions = &shared.state.sessions;
+                    sessions.quit(Sender::Player(player.to_u128()));
+                    shared.saving.ask();
+                }
+            }
+        });
+    }
+}

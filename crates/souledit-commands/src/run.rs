@@ -14,7 +14,10 @@ use crate::clipboard::first;
 use crate::limits::{Limit, Limits};
 use crate::session::{Clipboards, Slot, Waiting};
 use crate::settings::Settings;
-use crate::{Command, Failure, Hand, Host, Outcome, Reader, Shelf, SoulEdit, State};
+use crate::{Answer, Command, Failure, Hand, Host, Next, Outcome, Reader, Shelf, SoulEdit, State};
+
+/// Takes what a task has found, see [`Call::later`].
+pub type Then<T> = Box<dyn FnOnce(T) -> Next + Send>;
 
 /// What a command gets besides its arguments.
 #[derive(Clone)]
@@ -192,6 +195,37 @@ impl<'a> Call<'a> {
         })
     }
 
+    /// Goes on with the command after a task that has found a `T`, with the settings and limits of
+    /// that moment.
+    pub fn later<T: Send + 'static>(
+        &self,
+        go_on: impl FnOnce(&Call<'_>, T) -> Answer + Send + 'static,
+    ) -> Then<T> {
+        let (state, sender) = (Arc::clone(self.state), self.sender);
+        let (command, line) = (self.command, self.line.to_owned());
+        let confirmed = self.confirmed;
+        Box::new(move |found| {
+            Box::new(move |host| {
+                let call = Call::new(command, &line, sender, &state, host);
+                let answer = call.and_then(|mut call| {
+                    call.confirmed = confirmed;
+                    call.may_ask(go_on(&call, found))
+                });
+                answer.unwrap_or_else(|failure| explain(command, &line, failure, host))
+            })
+        })
+    }
+
+    /// Lets the command wait for `//confirm` if that is its answer.
+    fn may_ask(&self, answer: Answer) -> Answer {
+        if matches!(answer, Err(Failure::Confirm { .. }))
+            && let Some(asking) = self.asking()
+        {
+            asking.wait(self.host.now_ms());
+        }
+        answer
+    }
+
     /// Notes that the command works with the first clipboard, whatever others there are. The sender
     /// is told so.
     pub fn takes_first(&self) {
@@ -327,12 +361,7 @@ fn attempt(
     call.confirmed = confirmed;
     call.look_up(line)?;
     let mut reader = Reader::new(command.params, line, host)?;
-    let answer = (command.run)(&mut reader, &call);
-    if matches!(answer, Err(Failure::Confirm { .. }))
-        && let Some(asking) = call.asking()
-    {
-        asking.wait(host.now_ms());
-    }
+    let answer = call.may_ask((command.run)(&mut reader, &call));
     let takes_first = call.takes_first.get() || first::names_clipboard(line);
     answer.map(|outcome| {
         if takes_first {

@@ -130,6 +130,7 @@ impl<E: Executor> Engine<E> {
                     entities: 0,
                     left_out: 0,
                     not_loaded: 0,
+                    unpaid: Vec::new(),
                     took_ns: 0,
                 },
             });
@@ -381,6 +382,8 @@ impl<E: Executor> Engine<E> {
                 Content::PutOff(compute) => edit.put_off(&mut self.tools, *compute),
                 Content::Packed(packing) => edit.packed(&mut self.tools, *packing),
                 Content::Recorded(record) => edit.recorded(&mut self.tools, *record),
+                Content::Paid(items) => edit.paid(&mut self.tools, items),
+                Content::Shared(share) => edit.shared(&mut self.tools, *share),
                 Content::Entities(job, result) => {
                     edit.changed_entities(&mut self.tools, *job, result);
                 }

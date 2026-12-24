@@ -1,0 +1,8 @@
+# The package description of the native build. `scripts/package.sh` fills in the version.
+id = "arena"
+name = "Arena"
+version = "@version@"
+api = "1.0"
+library = "arena"
+description = "Fills and resets an arena with SoulEdit. The example for authors."
+website = "https://github.com/hthoene/SoulEdit"

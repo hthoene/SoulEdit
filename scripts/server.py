@@ -138,13 +138,15 @@ class Server:
     `settings` are values for config.toml, given as `section.key`; a wrong one ends the script. With
     `probe`, `ticks()` knows every tick and `/probe` uses the plugin as another one does. `package` is the plugin to use instead of the one in dist/,
     None for a server without it. A `solid` world is stone up to near its top, so that edits below
-    change no light.
+    change no light. `also` are more plugins, each with the folder it belongs into; with them the
+    server needs a `name` of its own.
     """
 
-    def __init__(self, wasm, console=False, settings=None, probe=None, package="", solid=False):
+    def __init__(
+        self, wasm, console=False, settings=None, probe=None, package="", solid=False, also=(), name=None
+    ):
         self.wasm = wasm
-        kind = "wasm" if wasm else "native"
-        self.folder = ROOT / "target/server" / kind
+        self.folder = ROOT / "target/server" / (name or ("wasm" if wasm else "native"))
         # Minecraft's data stays unpacked for the next start, everything else is new.
         for entry in self.folder.glob("*"):
             if entry.name != "cache":
@@ -158,9 +160,13 @@ class Server:
             # The rest has its defaults.
             lines = [f"{path} = {value}\n" for path, value in settings.items()]
             (plugins / ID / "config.toml").write_text("".join(lines))
-        if wasm:
+        if wasm or any(folder == "plugins/wasm" for folder, _ in also):
             if layer := os.environ.get("LAYER"):
-                shutil.copytree(layer, plugins, dirs_exist_ok=True)
+                shutil.copytree(layer, self.folder / "plugins/wasm", dirs_exist_ok=True)
+        for folder, source in also:
+            place = self.folder / folder / source.name
+            shutil.copytree(source, place) if source.is_dir() else shutil.copy(source, place)
+        if wasm:
             # Tells of a call that takes longer than the target.
             (plugins / "permissions.toml").write_text(f"[limits.{ID}]\nsoft-deadline = {SLOW_CALL_MS}\n")
         if probe:

@@ -220,6 +220,7 @@ fn limits_and_protection_count_every_block_of_a_build() {
             urgency: Urgency::Bulk,
             operation: Operation::Block(Box::new(fill)).stamped(stamper, &(0..=63)),
             entities: None,
+            payment: None,
             limit,
             generate: true,
             allowed,

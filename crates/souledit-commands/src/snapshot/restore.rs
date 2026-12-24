@@ -49,7 +49,11 @@ pub const COMMAND: Command = Command::with(&["restore"], RESTORE, |given, call| 
             biomes: input.biomes,
             entities: input.entities.then(|| call.limits().get(Limit::Entities)),
             tables,
-            upgraders: call.state.schematics.upgraders(call, settings.load_older),
+            upgraders: call.state.schematics.upgraders(
+                call.host,
+                &call.settings.schematics,
+                settings.load_older,
+            ),
             unpacked: Unpacked::new(
                 call.state.unpacking.next(),
                 u64::from(settings.max_unpacked_mb) << 20,

@@ -22,7 +22,8 @@ const EMPTY_AT_ONCE: usize = 1 << 14;
 /// Places of sections in one record.
 const PLACES_AT_ONCE: usize = 1 << 13;
 
-/// Writes a clipboard to disk as a whole. What lies there already stays where it is.
+/// Writes a clipboard to disk as a whole. What lies there already stays where it is, unless that is
+/// the folder of somebody else.
 #[derive(Debug)]
 pub struct Storing {
     clipboard: Arc<Clipboard>,
@@ -34,6 +35,8 @@ pub struct Storing {
     /// The records with places.
     parts: Vec<Place>,
     sections: u32,
+    /// Whether the parts on disk lie in this file, so that they need not be written again.
+    goes_on: bool,
 }
 
 /// Reads the index of a clipboard on disk. Its sections stay there.
@@ -74,7 +77,9 @@ impl Storing {
         if !content.waits_for_disk() {
             return Ok(None);
         }
-        let writer = match content.part_file() {
+        let part = content.part_file().filter(|file| file.is_in(vault));
+        let goes_on = part.is_some();
+        let writer = match part {
             Some(file) => Ok(ClipWriter::go_on(Arc::clone(file), max_file)),
             None => ClipWriter::new(vault, max_file),
         };
@@ -87,6 +92,7 @@ impl Storing {
             places: Vec::new(),
             parts: Vec::new(),
             sections: 0,
+            goes_on,
         }))
     }
 
@@ -120,7 +126,13 @@ impl Storing {
             self.next += 1;
             let place = match slot {
                 Slot::Nothing => continue,
-                Slot::There(place) => *place,
+                Slot::There(place) if self.goes_on => *place,
+                Slot::There(_) => {
+                    left -= 1;
+                    let at = content.grid().section(self.next - 1);
+                    let packed = content.section(at)?.ok_or_else(damaged)?;
+                    writer.section(&packed)?
+                }
                 Slot::Here(packed) => {
                     left -= 1;
                     writer.section(packed)?
@@ -136,7 +148,8 @@ impl Storing {
             return Ok(false);
         }
         let entities = match content.all_entities() {
-            Entities::There(place) => *place,
+            Entities::There(place) if self.goes_on => *place,
+            Entities::There(_) => writer.entities(&content.entities()?)?,
             Entities::Here(entities) => writer.entities(entities)?,
         };
         if !self.places.is_empty() {
@@ -159,7 +172,7 @@ impl Storing {
             out.extend([x, y, z].into_iter().flat_map(i32::to_le_bytes));
         }
         out.extend_from_slice(&self.tables.states.data_version().0.to_le_bytes());
-        let totals = &content.totals;
+        let totals = content.totals();
         for count in [totals.blocks, totals.block_entities, totals.entities] {
             out.extend_from_slice(&count.to_le_bytes());
         }

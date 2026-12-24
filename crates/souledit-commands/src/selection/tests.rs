@@ -175,6 +175,7 @@ fn search(server: &Server, world: &SimWorld) -> Vec<String> {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        unpaid: Vec::new(),
         took_ns: 1,
     };
     let lines = edit.tell.unwrap().about(&summary);

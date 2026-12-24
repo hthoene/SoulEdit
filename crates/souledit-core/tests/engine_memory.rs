@@ -61,6 +61,7 @@ fn allocations(rows: i32) -> usize {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: None,
         });
         while !engine.is_idle() {

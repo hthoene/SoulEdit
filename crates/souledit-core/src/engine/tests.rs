@@ -107,6 +107,7 @@ impl<const SMALL: bool> Simulation<SMALL> {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: None,
         });
     }
@@ -485,6 +486,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: None,
         });
         let summary = sim.finish().remove(0).summary;
@@ -576,6 +578,7 @@ fn what_is_not_allowed_stays_and_is_counted() {
         generate: true,
         allowed: Some(Box::new(Inside(allowed))),
         breaker: None,
+        payment: None,
         recorder: None,
     });
     let summary = sim.finish().remove(0).summary;
@@ -635,6 +638,7 @@ fn changed_biomes_count_as_changes() {
         generate: true,
         allowed: None,
         breaker: None,
+        payment: None,
         recorder: None,
     };
     sim.engine.submit(set(Some(5_000)));
@@ -797,6 +801,7 @@ fn recorded<const SMALL: bool>(
         generate: true,
         allowed: None,
         breaker: None,
+        payment: None,
         recorder: Some(Box::new(TestRecorder {
             log: Arc::clone(&log),
             fail_after,
@@ -932,6 +937,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         generate: true,
         allowed: None,
         breaker: None,
+        payment: None,
         recorder: None,
     });
     // The first tick computes chunks before and behind the failure; the first one has enough.
@@ -990,6 +996,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         generate: true,
         allowed: None,
         breaker: None,
+        payment: None,
         recorder: None,
     });
     while !engine.is_idle() {

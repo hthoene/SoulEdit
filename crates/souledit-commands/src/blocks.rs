@@ -60,6 +60,8 @@ fn named(settings: &Settings) -> impl Iterator<Item = (&'static str, &str)> {
             &settings.brush.natural_blocks,
         ),
         ("caves.keep", &settings.caves.keep),
+        ("inventory.free", &settings.inventory.free),
+        ("inventory.never", &settings.inventory.never),
         ("naturalize.ground", &ground.ground),
         ("plants.left-out", &settings.plants.left_out),
         ("tools.cycler-blocks", &settings.tools.cycler_blocks),
