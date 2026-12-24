@@ -835,6 +835,38 @@ def utility(server, tester):
     player.leave()
 
 
+def defaults(server, tester):
+    """A radius nobody types comes from the settings, after a reload and without joining again."""
+    player = builder(server, tester, name="Patient")
+    config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+    before = config.read_text()
+    assert "removenear-radius = 50\n" in before, "config.toml has no defaults of commands"
+
+    def removes(radius):
+        """Whether /removenear reaches as far as the radius says and no further."""
+        server.ask("//help /removenear", re.escape(f"[radius={radius}]"))
+        server.say("fill -3 -59 0 3 -59 0 gold_block")
+        player.go(*HOME)
+        expect(server, (3, -59, 0), "gold_block")
+        player.slowly("/removenear gold_block")
+        expect(server, (radius - 1, -59, 0), "air")
+        stays(server, (radius, -59, 0), "gold_block")
+        player.slowly("//undo")
+
+    for radius in (3, 2):
+        config.write_text(before.replace("removenear-radius = 50\n", f"removenear-radius = {radius}\n"))
+        server.ask("souledit reload", "up to date")
+        removes(radius)
+    config.write_text(before.replace("removenear-radius = 50\n", "removenear-radius = 0\n"))
+    line = before[: before.index("removenear-radius")].count("\n") + 1
+    server.ask("souledit reload", rf"config\.toml:{line}: defaults\.removenear-radius")
+    server.ask("//help /removenear", r"\[radius=2\]")
+    config.write_text(before)
+    server.ask("souledit reload", "up to date")
+    server.say("fill -3 -59 0 3 -59 0 air")
+    player.leave()
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -851,6 +883,7 @@ CHECKS = [
     ("clicks of the other hand", off_hand),
     ("a player without rights", without_rights),
     ("limits of two groups", limit_groups),
+    ("defaults of commands from the settings", defaults),
     ("tools", tools),
     ("the super pickaxe", pickaxe),
     ("/thru and /jumpto", walls),

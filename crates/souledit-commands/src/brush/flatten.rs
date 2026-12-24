@@ -2,17 +2,18 @@
 
 use soulkit::arguments;
 use soulkit::command::kind::{Decimal, SIZE};
-use soulkit::command::{Ignored, Optional, Or, Switch};
+use soulkit::command::{Ignored, Optional, Or, Preset, Switch};
 
 use super::heights::{Shaping, distance, print, shape};
 use super::image::Image;
 use super::{Brush, ImageFrom, Reader, Stroked, Target, binds};
 use crate::{Call, Failure, SoulEdit};
+use crate::sizes::within_brush;
 
 arguments! {
     #[allow(clippy::struct_excessive_bools, reason = "independent flags of a command")]
     pub struct Input for SoulEdit {
-        radius: f64 = Or(SIZE, "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-flatten-radius", "The radius of /brush flatten."),
         image: Option<ImageFrom> = Optional(Image),
         rotation: f64 = Or(Decimal(-360.0, 360.0), "0"),
         yscale: f64 = Or(Decimal(0.0, 1_000.0), "1"),

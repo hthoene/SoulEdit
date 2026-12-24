@@ -7,12 +7,13 @@ use souledit_core::common::state::Fact;
 use souledit_core::op::{FallingFill, Fill, Operation};
 use souledit_core::pattern::Pattern;
 use soulkit::arguments;
-use soulkit::command::{Or, Required, Switch};
+use soulkit::command::{Preset, Required, Switch};
 use soulkit::command::kind::SIZE;
 
 use super::{Brush, binds, checked_size};
 use crate::blocks::BlockPattern;
 use crate::SoulEdit;
+use crate::sizes::within_brush;
 
 /// The radius when none is typed.
 const RADIUS: f64 = 2.0;
@@ -20,7 +21,7 @@ const RADIUS: f64 = 2.0;
 arguments! {
     struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
-        radius: f64 = Or(SIZE, "2"),
+        radius: f64 = Preset(within_brush(SIZE, 2.0), "2", "brush-sphere-radius", "The radius of /brush sphere."),
         hollow: bool = Switch('h'),
         falling: bool = Switch('f'),
     }

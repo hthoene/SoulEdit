@@ -7,7 +7,7 @@ use souledit_core::pattern::Pattern;
 use souledit_core::relief::Stencil;
 use soulkit::arguments;
 use soulkit::command::kind::{Decimal, SIZE};
-use soulkit::command::{Optional, Or, Required, Switch};
+use soulkit::command::{Optional, Or, Preset, Required, Switch};
 
 use super::heights::print;
 use super::image::Image;
@@ -16,11 +16,12 @@ use super::surface::exposed;
 use super::{Brush, ImageFrom, binds};
 use crate::SoulEdit;
 use crate::blocks::BlockPattern;
+use crate::sizes::within_brush;
 
 arguments! {
     struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
-        radius: f64 = Or(SIZE, "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-stencil-radius", "The radius of /brush stencil."),
         image: Option<ImageFrom> = Optional(Image),
         rotation: f64 = Or(Decimal(-360.0, 360.0), "360"),
         yscale: f64 = Or(Decimal(0.0, 1_000.0), "1"),
