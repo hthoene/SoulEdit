@@ -1133,6 +1133,9 @@ impl Running {
         error: WorldError,
     ) -> Result<(), WorldError> {
         if !matches!(error, WorldError::NotLoaded(_)) {
+            if self.recorded {
+                self.unwritten.extend(column.unwritten());
+            }
             tools.give_column(column);
             return Err(error);
         }
