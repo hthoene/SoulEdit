@@ -440,8 +440,10 @@ pub fn finished(
     }
 }
 
-/// Ends the orders that have not begun and lets none begin any more. Before the edits are stopped.
+/// Ends the orders that have not begun, lets none begin any more and asks no other plugin. Before the
+/// edits are stopped.
 pub fn stop(shared: &Arc<Shared>) {
+    shared.foreign.added.stop();
     for job in shared.foreign.orders.stop() {
         finished(shared, &job.name, &STOPPED, Ok(Found::default()));
     }

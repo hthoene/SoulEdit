@@ -43,6 +43,7 @@
 //! | [`Edit`], [`undo`], [`redo`] | orders: they return at once, and [`EDITS`] hears the end |
 //! | [`GET`], [`CANCEL`] | how far an order is, and ending it early |
 //! | [`clipboard`] | loading, saving, copying and filling clipboards, and handing them to players |
+//! | [`extension`] | adding patterns and masks of your own |
 //! | [`CHECK`] | whether a pattern or mask can be read, before it is needed |
 //! | [`selection`], [`select`] | what a player has selected |
 //! | [`SOULEDIT`] | calls the functions, and says whether `SoulEdit` is there |
@@ -60,6 +61,7 @@
 
 pub mod clipboard;
 mod edit;
+pub mod extension;
 mod selection;
 
 use soulkit_api::Api;
@@ -123,6 +125,25 @@ plugin goes. An order that has begun with it goes on in any case.
 - **Sections** are 16 x 16 x 16 blocks. The numbers of block states are those of the server and hold \
   until it stops.";
 
+    const ABOUT_EXTENSIONS: &str = "\
+A plugin can add patterns and masks of its own. Players and plugins use them wherever those of SoulEdit \
+stand, as `#name[argument][…]`, or as `#my-plugin:name` if somebody else has the name already. For this \
+the plugin offers the functions below itself, open ones, as the interface `<its id>:souledit`, version \
+1.0. SoulEdit finds it, whichever of the two starts first, and calls them.
+
+- **Section by section, in the background, in any order, several at once.** So an answer may depend on \
+  nothing but the request: no world, no counter, no clock.
+- **Errors end the edit** with their text, and so do answers that cannot be right. What was changed \
+  until then can be taken back.
+- **A plugin that is busy** is asked again with the next ticks. After 5 seconds without an answer the \
+  edit ends.
+- **A plugin that is switched off or loaded anew** ends the edits that use it; the next ones find the \
+  new one.
+- **Blocks that the settings of SoulEdit forbid** stay as they are, and so do contents of chests and \
+  biomes.
+- **A WASM plugin** that has the right to call SoulEdit is called by SoulEdit's own WASM build only with \
+  consent in return: `/wasm grant souledit plugins.call.<plugin>`.";
+
     #[test]
     fn the_reference_is_up_to_date() {
         let mut page = Reference::plain("The interface of SoulEdit", ABOUT);
@@ -144,6 +165,11 @@ plugin goes. An order that has begun with it goes on in any case.
         page.function(&clipboard::TAKE);
         page.function(&clipboard::LIST);
         page.function(&clipboard::DROP);
+        page.section("Patterns and masks of your own", ABOUT_EXTENSIONS);
+        page.function(&soulkit_api::extension::describe::<extension::Adds>());
+        page.function(&extension::CHECK);
+        page.function(&extension::FILL);
+        page.function(&extension::MATCH);
         page.section("Events", "");
         page.event(&DONE);
         page.section("The selection of a player", selection::ABOUT);

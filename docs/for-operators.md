@@ -288,7 +288,8 @@ Plugins can have SoulEdit edit, for themselves or for a player. `[api]` in `conf
 - **Limits:** `api.max-changed-blocks` holds for each edit a plugin makes for itself, `api.max-open-orders` for how many it may have at a time. If the edit is for a player, that player's limits and protected areas hold, and they [pay with items](#building-with-items-from-the-inventory) where that is on, unless the plugin asks to leave protection or payment aside.
 - **Clipboards and files:** plugins load, copy and save schematics, in the folder for schematics of SoulEdit and, both being native, in their own (`plugins/<plugin>`), nowhere else. Their clipboards count within `clipboard.memory-mb` and go after `api.clipboard-minutes` without use.
 - **Who does what:** `api.log-changes = true` writes each order into the server's log. `/souledit status` lists the edits of plugins under the plugin's id.
-- **Plugins in the WASM build** need `/wasm grant <plugin> plugins.call.souledit` first.
+- **Patterns and masks of their own:** what plugins add stands in `/patterns` and `/masks` with the name of the plugin, and everybody who may edit can use it. If two plugins have the same name, the first one there has the short one; `#plugin:name` always works. If a plugin answers wrongly or is switched off, the edit ends, names the plugin, and `//undo` takes back what was done. A plugin that makes edits slow gets a line in the log. Those of plugins in `api.denied-plugins` are not taken.
+- **Plugins in the WASM build** need `/wasm grant <plugin> plugins.call.souledit` first. If SoulEdit itself is the WASM build, it needs `/wasm grant souledit plugins.call.<plugin>` for the patterns and masks of a plugin. If you switch it on while the server runs, `/souledit reload` makes it look for them.
 
 The [reference for authors](api.md) lists all functions.
 

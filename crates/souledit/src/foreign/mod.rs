@@ -2,6 +2,7 @@
 //! runs until one of them is called.
 
 mod clipboards;
+mod extensions;
 mod orders;
 mod words;
 
@@ -23,6 +24,7 @@ use soulkit_server::sdk::prelude::*;
 use crate::players;
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Server, Shared, random, unix_ms};
+use extensions::Added;
 use orders::{Hold, Job, finished};
 
 pub use orders::stop;
@@ -37,6 +39,8 @@ pub struct Interface {
     sweeping: Soon,
     /// The folder with those of all plugins, if they can be reached.
     plugins: Option<PathBuf>,
+    /// What they add to patterns and masks.
+    added: Added,
     /// Tells the ends of the orders.
     done: Tell<api::Done>,
 }
@@ -45,11 +49,13 @@ impl Interface {
     /// `shared` is what will hold it. The folders of other plugins lie in `plugins`.
     pub fn new(state: &Arc<State>, shared: &Weak<Shared>, plugins: Option<PathBuf>) -> Self {
         let state = Arc::clone(state);
+        let gate = Gate::new(move || state.settings(), |settings| &settings.api);
         Self {
             clipboards: Clipboards::default(),
             sweeping: clipboards::sweeping(Weak::clone(shared)),
             plugins,
-            gate: Gate::new(move || state.settings(), |settings| &settings.api),
+            added: Added::new(&gate, shared),
+            gate,
             orders: souledit_commands::foreign::Orders::default(),
             done: Tell::new(api::DONE),
         }
@@ -58,6 +64,16 @@ impl Interface {
     /// The id of the plugin whose edits are those of the player with this UUID, as nobody is.
     pub fn plugin(&self, uuid: u128) -> Option<String> {
         self.orders.plugin(uuid).map(|id| id.to_string())
+    }
+
+    /// Asks the plugins that are there what they add. In `enable`.
+    pub fn look(&self, ctx: &Ctx<'_>) {
+        self.added.extensions().look(ctx);
+    }
+
+    /// The same as soon as there is time, after the settings have changed.
+    pub fn look_soon(&self) {
+        self.added.extensions().look_soon();
     }
 
     /// Tells the ends that have not been told. In `disable`, after the edits.
@@ -124,6 +140,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
             Ok(())
         })
         .register()?;
+    interface.added.extensions().listen(load)?;
     load.on::<event::PluginDisable>()
         .handle(|plugin, _, gone| {
             // Its orders go on, and its history opens again with the next one.

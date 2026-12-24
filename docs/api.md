@@ -677,6 +677,107 @@ Request:
 
 Answer: no fields.
 
+## Patterns and masks of your own
+
+A plugin can add patterns and masks of its own. Players and plugins use them wherever those of SoulEdit stand, as `#name[argument][…]`, or as `#my-plugin:name` if somebody else has the name already. For this the plugin offers the functions below itself, open ones, as the interface `<its id>:souledit`, version 1.0. SoulEdit finds it, whichever of the two starts first, and calls them.
+
+- **Section by section, in the background, in any order, several at once.** So an answer may depend on nothing but the request: no world, no counter, no clock.
+- **Errors end the edit** with their text, and so do answers that cannot be right. What was changed until then can be taken back.
+- **A plugin that is busy** is asked again with the next ticks. After 5 seconds without an answer the edit ends.
+- **A plugin that is switched off or loaded anew** ends the edits that use it; the next ones find the new one.
+- **Blocks that the settings of SoulEdit forbid** stay as they are, and so do contents of chests and biomes.
+- **A WASM plugin** that has the right to call SoulEdit is called by SoulEdit's own WASM build only with consent in return: `/wasm grant souledit plugins.call.<plugin>`.
+
+### `describe`
+
+What the plugin adds. Open: every plugin may call it.
+
+Request: no fields.
+
+Answer:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `patterns` | a list, each fields |  | Its patterns. |
+| `patterns[].name` | a text | not allowed | Its name without `#`: small letters, digits, `_` and `-`, at most 64. |
+| `patterns[].usage` | a text | `""` | The arguments as they are shown to players, `[distance][mask]`. |
+| `patterns[].help` | a text | `""` | What it does, in one sentence. |
+| `masks` | a list, each fields |  | Its masks. |
+| `masks[].name` | a text | not allowed | Its name without `#`: small letters, digits, `_` and `-`, at most 64. |
+| `masks[].usage` | a text | `""` | The arguments as they are shown to players, `[distance][mask]`. |
+| `masks[].help` | a text | `""` | What it does, in one sentence. |
+
+### `check`
+
+Whether arguments can be read. If not, it is refused with `unreadable`, and players read the `text`. Asked once for the same arguments, while somebody types a command, so it must be quick. Open: every plugin may call it.
+
+Request:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `kind` | a word | not allowed | Of a pattern or of a mask. |
+| `name` | a text | not allowed | Its name. |
+| `arguments` | a list, each a text | `[]` | What stood in the brackets behind it, one text for each. |
+
+Words of `kind`; later versions may have more:
+
+- `pattern`: New blocks.
+- `mask`: Which blocks are meant.
+
+Answer: no fields.
+
+### `pattern.fill`
+
+The new blocks of a section. An error ends the edit, and its text is told. Open: every plugin may call it.
+
+Request:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `name` | a text | not allowed | The name of the pattern or mask. |
+| `arguments` | a list, each a text | `[]` | What stood in the brackets behind it, one text for each. They have been checked, except if the plugin was busy then. |
+| `edit` | a whole number | not allowed | The same number for all questions of an edit, and another one for each edit, so that a plugin can keep what it has made of the arguments. |
+| `seed` | a whole number | not allowed | For random choices: the same for all sections of an edit, and another one if the name stands in a text twice. |
+| `world` | a text | not allowed | The id of the world. |
+| `at` | a block as `[x, y, z]` | not allowed | The place of the section, counted in sections: its lowest block is at 16 times these numbers. |
+| `section` | blocks of a section | not allowed | What stands there. |
+| `section.palette` | a list, each a whole number | not allowed | Numbers of block states, at most 4096. None: all blocks stay as they are. |
+| `section.blocks` | bytes |  | 8192 bytes: for each block, x first, then z, then y, its place in the palette as two bytes, the lower one first. 65535 leaves a block as it is. Missing if the palette has at most one entry, which then holds for all blocks. |
+| `wanted` | 512 bytes: one bit for each block of a section, the lowest of a byte first; x first, then z, then y | not allowed | The blocks that are meant. What is answered for others does not count. |
+
+Answer:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `section` | blocks of a section | not allowed | They. A block that is left out stays as it is. |
+| `section.palette` | a list, each a whole number | not allowed | Numbers of block states, at most 4096. None: all blocks stay as they are. |
+| `section.blocks` | bytes |  | 8192 bytes: for each block, x first, then z, then y, its place in the palette as two bytes, the lower one first. 65535 leaves a block as it is. Missing if the palette has at most one entry, which then holds for all blocks. |
+
+### `mask.match`
+
+Which blocks of a section match. An error ends the edit, and its text is told. Open: every plugin may call it.
+
+Request:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `name` | a text | not allowed | The name of the pattern or mask. |
+| `arguments` | a list, each a text | `[]` | What stood in the brackets behind it, one text for each. They have been checked, except if the plugin was busy then. |
+| `edit` | a whole number | not allowed | The same number for all questions of an edit, and another one for each edit, so that a plugin can keep what it has made of the arguments. |
+| `seed` | a whole number | not allowed | For random choices: the same for all sections of an edit, and another one if the name stands in a text twice. |
+| `world` | a text | not allowed | The id of the world. |
+| `at` | a block as `[x, y, z]` | not allowed | The place of the section, counted in sections: its lowest block is at 16 times these numbers. |
+| `section` | blocks of a section | not allowed | What stands there. |
+| `section.palette` | a list, each a whole number | not allowed | Numbers of block states, at most 4096. None: all blocks stay as they are. |
+| `section.blocks` | bytes |  | 8192 bytes: for each block, x first, then z, then y, its place in the palette as two bytes, the lower one first. 65535 leaves a block as it is. Missing if the palette has at most one entry, which then holds for all blocks. |
+| `wanted` | 512 bytes: one bit for each block of a section, the lowest of a byte first; x first, then z, then y | not allowed | The blocks that are meant. What is answered for others does not count. |
+
+Answer:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `places` | 512 bytes: one bit for each block of a section, the lowest of a byte first; x first, then z, then y | not allowed | They. |
+
 ## Events
 
 ### `souledit:done`

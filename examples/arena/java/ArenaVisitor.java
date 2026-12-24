@@ -23,6 +23,14 @@ public final class ArenaVisitor extends JavaPlugin {
     public void onEnable() {
         PluginApis apis = PluginApis.of(this);
         soulEdit = apis.find("souledit", 1);
+        // Two patterns for everybody who edits. Arena has the first name as well.
+        apis.offer(apis.id() + ":souledit", 1, 0)
+                .open("describe", call -> new Data().with("patterns", List.of(
+                        pattern("checker", "Nothing but the first block of what is there."),
+                        pattern("mirror", "What is there, upside down in each section."))))
+                .open("check", call -> new Data())
+                .open("pattern.fill", call -> new Data().with("section", turned(call.request())))
+                .register();
         apis.on("souledit:done", event -> say("the end: " + event.data()));
     }
 
@@ -48,6 +56,27 @@ public final class ArenaVisitor extends JavaPlugin {
             say(deed + ": " + failed.code() + ", " + failed.getMessage());
         }
         return true;
+    }
+
+    private static Data pattern(String name, String help) {
+        return new Data().with("name", name).with("help", help);
+    }
+
+    /** The new blocks of a section: two bytes for each, the lowest layer first. */
+    private static Data turned(Data asked) {
+        Data section = asked.data("section");
+        byte[] old = (byte[]) section.get("blocks");
+        List<?> palette = (List<?>) section.get("palette");
+        boolean isUniform = old == null || asked.text("name").equals("checker");
+        if (isUniform) {
+            return new Data().with("palette", palette.subList(0, 1));
+        }
+        byte[] turned = new byte[old.length];
+        int layer = 2 * 16 * 16;
+        for (int from = 0; from < old.length; from += layer) {
+            System.arraycopy(old, from, turned, old.length - layer - from, layer);
+        }
+        return new Data().with("palette", palette).with("blocks", turned);
     }
 
     private static Data order() {

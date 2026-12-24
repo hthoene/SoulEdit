@@ -1655,10 +1655,10 @@ def inventory(server, tester):
     server.ask("forceload add 848 848 863 863", "force loaded")
     server.ask("setblock 848 -40 848 chest", "Changed")
     server.ask("item replace block 848 -40 848 container.0 with diamond 5", "Replaced")
-    player = server.join(tester, name="Miner", op=False)
-    server.say("gamemode survival Miner")
+    player = server.join(tester, name="Buyer", op=False)
+    server.say("gamemode survival Buyer")
     for node in ("selection.pos", "region.set", "history.undo", "history.redo", "clipboard.copy", "clipboard.paste"):
-        server.ask(f"probe grant Miner souledit.{node}", "granted")
+        server.ask(f"probe grant Buyer souledit.{node}", "granted")
     # What has a name of its own does not pay.
     for slot, item in (("hotbar.0", "stone 64"), ("inventory.5", "stone 64"), ("inventory.6", "stone[custom_name='Mine'] 64")):
         player.give(slot, item)
@@ -1668,7 +1668,7 @@ def inventory(server, tester):
         """Fails unless the player has so many soon."""
         until = time.monotonic() + 5
         while True:
-            answer = server.ask(f"clear Miner {item} 0", "Found|No items")
+            answer = server.ask(f"clear Buyer {item} 0", "Found|No items")
             number = re.search(r"Found (\d+)", answer)
             found = int(number[1]) if number else 0
             if found == amount:
@@ -1710,7 +1710,7 @@ def inventory(server, tester):
 
     # A preview shows what there are items for, and takes none.
     for node in ("brush.sphere", "brush.visualize"):
-        server.ask(f"probe grant Miner souledit.{node}", "granted")
+        server.ask(f"probe grant Buyer souledit.{node}", "granted")
     player.give("inventory.25", "gold_block 5")
     player.give("hotbar.7", "stick")
     time.sleep(1)
@@ -1743,7 +1743,7 @@ def inventory(server, tester):
     server.stop()
     server.start()
     for _ in range(2):
-        player = server.join(tester, name="Miner", op=False)
+        player = server.join(tester, name="Buyer", op=False)
         has("stone", 192)
         player.leave()
         time.sleep(1)

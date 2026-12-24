@@ -152,7 +152,7 @@ impl ConcurrentPlugin for SoulEdit {
         Ok(SoulEdit { shared })
     }
 
-    fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
+    fn enable(&self, ctx: &Ctx<'_>) -> Result<()> {
         let tables = read_tables()?;
         let settings = self.shared.state.settings();
         self.shared
@@ -168,6 +168,7 @@ impl ConcurrentPlugin for SoulEdit {
             self.shared.state.sessions.know(running.names());
         }
         chunks::start(&self.shared);
+        self.shared.foreign.look(ctx);
         players::start(&self.shared)
     }
 
