@@ -1120,7 +1120,7 @@ def snapshots(server, _):
     ours = plugin / "backups" if server.wasm else backups
     chest, sign, wall = (513, -58, 513), (514, -58, 513), (520, -55, 520)
     pig = "type=pig,name=Berta"
-    server.ask("forceload add 512 512 543 543", "force loaded")
+    server.ask("forceload add 512 512 543 543", "force|marked")
     for line in ("//world overworld", "//pos1 512,-60,512", "//pos2 543,-50,543"):
         server.say(line)
     run(server, "//set stone")
@@ -1208,7 +1208,7 @@ def switched_off(server, _):
     """The plugin is switched off in the middle of an edit and of a save: what was changed can be
     undone afterwards, and no half file is left."""
     folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
-    server.ask("forceload add 512 512 639 639", "force loaded")
+    server.ask("forceload add 512 512 639 639", "force|marked")
     area = ("//world overworld", "//pos1 512,70,512", "//pos2 639,197,639")
 
     def off_and_on():
