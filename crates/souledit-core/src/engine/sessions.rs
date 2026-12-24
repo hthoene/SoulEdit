@@ -50,6 +50,11 @@ impl<T> Sessions<T> {
         self.waiting.get(&session).map_or(0, VecDeque::len)
     }
 
+    /// The edits of all sessions that wait behind a running one.
+    pub fn all_waiting(&self) -> impl Iterator<Item = &T> {
+        self.waiting.values().flatten()
+    }
+
     /// Takes the waiting edits out; the running one stays.
     pub fn drop_waiting(&mut self, session: SessionId) -> impl Iterator<Item = T> {
         let waiting = self.waiting.get_mut(&session);

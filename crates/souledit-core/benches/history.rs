@@ -127,6 +127,7 @@ fn history(c: &mut Criterion) {
     let tables = Tables {
         states: Arc::new(states()),
         biomes: Arc::new(biomes),
+        upgrade: None,
     };
     let ores: StateSet = (4..14).map(id).collect();
     let mix: Vec<_> = (2..6).map(id).collect();

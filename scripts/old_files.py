@@ -1,0 +1,163 @@
+"""Schematics as older versions of the game wrote them, for the scenarios. All of them are made here."""
+
+import gzip
+import struct
+
+
+class Byte(int):
+    """A number of 8 bits."""
+
+
+class Short(int):
+    """A number of 16 bits."""
+
+
+class Ints(list):
+    """An array of numbers of 32 bits, no list."""
+
+
+class Long(int):
+    """A number of 64 bits."""
+
+
+# The number of each type in NBT and how it is written.
+NUMBERS = {Byte: (1, ">b"), Short: (2, ">h"), int: (3, ">i"), Long: (4, ">q"), float: (6, ">d")}
+
+
+def text(value):
+    data = value.encode()
+    return struct.pack(">H", len(data)) + data
+
+
+def tag(value):
+    """The type of a value and its bytes. What it has given may be part of another value."""
+    kind = type(value)
+    if kind is tuple:
+        return value
+    if kind in NUMBERS:
+        number, form = NUMBERS[kind]
+        return number, struct.pack(form, value)
+    if kind is bytes:
+        return 7, struct.pack(">i", len(value)) + value
+    if kind is str:
+        return 8, text(value)
+    if kind is Ints:
+        return 11, struct.pack(f">i{len(value)}i", len(value), *value)
+    if kind is list:
+        entries = [tag(entry) for entry in value]
+        head = struct.pack(">bi", entries[0][0] if entries else 0, len(entries))
+        return 9, head + b"".join(data for _, data in entries)
+    fields = ((name, *tag(field)) for name, field in value.items())
+    return 10, b"".join(bytes([number]) + text(name) + data for name, number, data in fields) + b"\0"
+
+
+def write(path, root, value):
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(gzip.compress(b"\x0a" + text(root) + tag(value)[1], 1))
+
+
+def sponge(version, size, corner, palette, blocks, **more):
+    """A file of the Sponge format 1 or 2; `blocks` are numbers of the palette, all below 128."""
+    names = ("Width", "Height", "Length")
+    return {
+        "Version": version,
+        **{name: Short(length) for name, length in zip(names, size)},
+        "Offset": Ints(corner),
+        "PaletteMax": len(palette),
+        "Palette": {name: number for number, name in enumerate(palette)},
+        "BlockData": bytes(blocks),
+        **more,
+    }
+
+
+SIGN = {f"Text{line}": f'{{"text":"Line {line}"}}' for line in range(1, 5)}
+
+
+def of_1_16(path, corner):
+    """Version 2 of Minecraft 1.16.5: 4 x 4 x 4 blocks with a chest, a sign, a pig and a biome."""
+    palette = [
+        "minecraft:air",
+        "minecraft:grass_path",
+        "minecraft:chest[facing=east,type=single,waterlogged=false]",
+        "minecraft:oak_sign[rotation=4,waterlogged=false]",
+        "mod:lamp",
+    ]
+    sword = {
+        "Slot": Byte(3),
+        "id": "minecraft:diamond_sword",
+        "Count": Byte(1),
+        "tag": {"Damage": 7, "display": {"Name": '{"text":"Old sword"}'}},
+    }
+    pig = {
+        "Pos": [2.5, 0.0, 2.5],
+        "Id": "minecraft:pig",
+        "UUID": Ints([1, 2, 3, 4]),
+        "CustomName": '{"text":"Olaf"}',
+        "NoAI": Byte(1),
+        "NoGravity": Byte(1),
+    }
+    chest = {"Pos": Ints([1, 0, 0]), "Id": "minecraft:chest", "Items": [sword]}
+    sign = {"Pos": Ints([2, 0, 0]), "Id": "minecraft:sign", **SIGN}
+    file = sponge(
+        2,
+        (4, 4, 4),
+        corner,
+        palette,
+        [1, 2, 3, 4] + [0] * 60,
+        DataVersion=2586,
+        BlockEntities=[chest, sign],
+        Entities=[pig],
+        BiomePaletteMax=1,
+        BiomePalette={"minecraft:mountains": 0},
+        BiomeData=bytes(16),
+    )
+    write(path, "Schematic", file)
+
+
+def of_1_13(path, corner):
+    """Version 1, which does not tell the version of the game: a slab and a sign of 1.13.2."""
+    palette = ["minecraft:stone_slab[type=bottom,waterlogged=false]", "minecraft:sign[rotation=4,waterlogged=false]"]
+    sign = {"Pos": Ints([1, 0, 0]), "Id": "minecraft:sign", **SIGN}
+    write(path, "Schematic", sponge(1, (2, 1, 1), corner, palette, [0, 1], TileEntities=[sign]))
+
+
+def structure_of_1_13(path):
+    """A file of a structure block of 1.13: a slab, a trapped chest and an armour stand."""
+    stack = {"Slot": Byte(0), "id": "minecraft:stone_slab", "Count": Byte(5)}
+    stand = {
+        "id": "minecraft:armor_stand",
+        "UUIDMost": Long(1),
+        "UUIDLeast": Long(2),
+        "CustomName": '{"text":"Bert"}',
+        "NoGravity": Byte(1),
+    }
+    file = {
+        "DataVersion": 1519,
+        "size": [2, 1, 1],
+        "palette": [
+            {"Name": "minecraft:stone_slab", "Properties": {"type": "bottom", "waterlogged": "false"}},
+            {"Name": "minecraft:trapped_chest", "Properties": {"facing": "north", "type": "single"}},
+        ],
+        "blocks": [
+            {"pos": [0, 0, 0], "state": 0},
+            # The two kinds of chests had the same type up to 1.13.
+            {"pos": [1, 0, 0], "state": 1, "nbt": {"id": "minecraft:chest", "Items": [stack]}},
+        ],
+        "entities": [{"pos": [0.5, 0.5, 0.5], "blockPos": [0, 0, 0], "nbt": stand}],
+    }
+    write(path, "", file)
+
+
+def full_chests(path, corner, layers):
+    """Layers of 32 x 32 full chests of 1.16.5, which take a while to upgrade."""
+    items = tag([{"Slot": Byte(slot), "id": "minecraft:cobblestone", "Count": Byte(64)} for slot in range(27)])
+    chests = [
+        {"Pos": Ints([x, y, z]), "Id": "minecraft:chest", "Items": items}
+        for y in range(layers)
+        for z in range(32)
+        for x in range(32)
+    ]
+    size = (32, layers, 32)
+    palette = ["minecraft:chest[facing=north,type=single,waterlogged=false]"]
+    file = sponge(2, size, corner, palette, bytes(1024 * layers), DataVersion=2586, BlockEntities=chests)
+    write(path, "Schematic", file)

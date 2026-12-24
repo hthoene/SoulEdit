@@ -14,6 +14,7 @@ import tomllib
 from functools import partial
 from threading import Thread
 
+import old_files
 from project import ROOT
 
 NAME = tomllib.loads((ROOT / "package/plugin.toml").read_text())["name"]
@@ -962,6 +963,104 @@ def defaults(server, tester):
     player.leave()
 
 
+def deleted_chunks(server, _):
+    """Deletes 8 chunks but the one that stays loaded, and brings them back."""
+    server.say("//world overworld")
+    if server.wasm:
+        server.say("//pos1 640,-50,640")
+        server.say("//pos2 703,-50,671")
+        server.ask("delchunks", "cannot be deleted here")
+        return
+    corner, kept = (703, -50, 671), (640, -50, 640)
+
+    def load():
+        server.ask("forceload add 640 640 703 671", "force loaded")
+
+    def delete():
+        """Lets go of all chunks but the first and deletes the selection."""
+        server.ask("forceload remove 656 640 703 671", "force loaded")
+        server.ask("forceload remove 640 656 655 671", "force loaded")
+        server.ask("delchunks", "That deletes 8 chunks")
+        start = len(server.lines)
+        server.ask("//confirm", "7 chunks deleted", 60)
+        server.wait_for("1 stay because something keeps them loaded", 5, start)
+
+    load()
+    for line in ("//pos1 640,-50,640", "//pos2 703,-50,671"):
+        server.say(line)
+    run(server, "//set stone")
+    delete()
+    server.ask("delchunks -o 30d", "up to 8 chunks")
+    server.ask("//confirm", "stay because they were saved more recently", 60)
+    load()
+    expect(server, corner, "air", 60)
+    server.ask("//undo", "7 chunks were left out", 60)
+    expect(server, kept, "air")
+    # They are there again, so the old ones come back only once the new ones are gone.
+    server.ask("restorechunks", "7 stay as they are", 60)
+    delete()
+    server.ask("restorechunks 2", "7 chunks brought back", 60)
+    load()
+    expect(server, corner, "stone", 60)
+    run(server, "//set air")
+
+
+def older_files(server, _):
+    """Files of older versions of the game: what is in them is upgraded, and //cancel ends that."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    old_files.of_1_16(folder / "old-116.schem", (320, -60, 320))
+    old_files.of_1_13(folder / "old-113.schem", (320, -60, 328))
+    old_files.structure_of_1_13(folder / "old-structure.nbt")
+    old_files.full_chests(folder / "old-chests.schem", (320, -60, 320), 40)
+    server.ask("forceload add 320 320 351 351", "force loaded")
+    for line in ("//world overworld", "//pos1 320,-60,332", "//placement pos1"):
+        server.say(line)
+
+    def data(at, path):
+        x, y, z = at
+        return server.ask(f"data get block {x} {y} {z} {path}", "block data|no block entity|No elements")
+
+    # The chests of the largest file take many seconds on one thread.
+    server.say("/schem load old-chests.schem")
+    time.sleep(1.5)
+    server.ask("//cancel", r"Cancelled\. Nothing was loaded", 5)
+
+    start = len(server.lines)
+    server.ask("/schem load old-116.schem", "is in your clipboard", 30)
+    server.wait_for("does not know: mod:lamp", 5, start)
+    run(server, "//paste -oeb")
+    expect(server, (320, -60, 320), "dirt_path")
+    expect(server, (321, -60, 320), "chest[facing=east]")
+    expect(server, (322, -60, 320), "oak_sign[rotation=4]")
+    expect(server, (323, -60, 320), "air")
+    sword = data((321, -60, 320), "Items")
+    for part in ("Slot: 3b", "count: 1", "Old sword", '"minecraft:damage": 7'):
+        assert part in sword, f"no {part} in {sword}"
+    sign = data((322, -60, 320), "front_text")
+    assert all(f"Line {line}" in sign for line in range(1, 5)), sign
+    assert count(server, "type=pig,name=Olaf") == 1, "the pig is missing"
+    assert has_biome(server, (321, -59, 321), "windswept_hills"), "the biome is another one"
+    run(server, "//undo")
+    assert count(server, "type=pig,name=Olaf") == 0, "the pig is still there"
+
+    server.ask("/schem load old-113.schem", "is in your clipboard", 30)
+    run(server, "//paste -o")
+    expect(server, (320, -60, 328), "smooth_stone_slab[type=bottom]")
+    expect(server, (321, -60, 328), "oak_sign[rotation=4]")
+    assert "Line 1" in (sign := data((321, -60, 328), "front_text")), sign
+    run(server, "//undo")
+
+    server.ask("/schem load old-structure.nbt", "is in your clipboard", 30)
+    run(server, "//paste -e")
+    expect(server, (320, -60, 332), "smooth_stone_slab[type=bottom]")
+    expect(server, (321, -60, 332), "trapped_chest[facing=north]")
+    assert "minecraft:trapped_chest" in (kind := data((321, -60, 332), "id")), kind
+    slabs = data((321, -60, 332), "Items")
+    assert "smooth_stone_slab" in slabs and "count: 5" in slabs, slabs
+    assert count(server, "type=armor_stand,name=Bert") == 1, "the armour stand is missing"
+    run(server, "//undo")
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -987,6 +1086,8 @@ CHECKS = [
     ("selections read and set by another plugin", other_plugins),
     ("placeholders, ours and those of another plugin", placeholders),
     ("shapes, formulas, plants and ores", generation),
+    ("schematics of older versions of the game", older_files),
+    ("deleting chunks and bringing them back", deleted_chunks),
 ]
 
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is

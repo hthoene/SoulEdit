@@ -25,8 +25,10 @@ use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
 use souledit_core::trace::{Ray, Sight, trace};
+use souledit_core::upgrade::Upgrade;
 use souledit_world::{
-    Buffers, Edits, Listener, LiveWorld, Order, Protection, Start, Tables, Trees, Work, block_data,
+    Buffers, Edits, Listener, LiveWorld, Order, Protection, Start, Tables, Trees, Upgrader, Work,
+    block_data,
 };
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
@@ -41,6 +43,7 @@ use soulkit_server::sdk::{
 };
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
+use crate::chunks;
 use crate::facts;
 use crate::input::Commands;
 use crate::items;
@@ -62,6 +65,8 @@ pub struct Shared {
     pub running: OnceLock<Running>,
     /// Who is shown an outline.
     pub drawn: Drawn,
+    /// Deletes chunks.
+    pub chunks: chunks::Work,
     /// The beginning of our clock.
     pub started: Instant,
 }
@@ -237,7 +242,11 @@ impl Replaying {
             found.set(worlds::find(world));
             found.get().is_some()
         };
-        let replay = self.steps.prepare(history, &running.names(), is_loaded)?;
+        let replay = {
+            let deleted = &self.shared.state.deleted;
+            self.steps
+                .prepare(history, &running.names(), deleted, is_loaded)?
+        };
         let world = found.get()?;
         Some(Start {
             whose: self.whose,
@@ -293,7 +302,15 @@ impl Running {
 
     /// The names in the history.
     pub fn names(&self) -> core::Tables {
-        self.tables().into()
+        core::Tables {
+            upgrade: Some(self.upgrade()),
+            ..self.tables().into()
+        }
+    }
+
+    /// Who upgrades content of older versions of the game.
+    fn upgrade(&self) -> Arc<dyn Upgrade> {
+        Arc::new(Upgrader(self.edits.clone()))
     }
 }
 
@@ -398,14 +415,19 @@ impl<P: Place> Server<P> {
         Ok(())
     }
 
-    /// Where the sender may change something in a world; `None` for everywhere. Every edit asks.
+    /// The same as an edit takes it. Every edit asks.
     fn allowed(&self, world: World) -> Option<Box<dyn Allowed>> {
+        Some(Box::new(self.protection(world)?))
+    }
+
+    /// Where the sender may change something in a world; `None` for everywhere.
+    pub fn protection(&self, world: World) -> Option<Protection> {
         let protection = Protection::of(self.player()?.uuid(), world)?;
         let settings = self.shared.state.settings();
         let session = self.shared.state.sessions.get(self.sender);
         let chosen = session.with(|session| session.passes_regions);
         let is_restricted = edit::is_restricted(&settings, chosen, |node| self.may(node));
-        is_restricted.then(|| Box::new(protection) as _)
+        is_restricted.then_some(protection)
     }
 
     /// Orders an edit. It tells its result itself.
@@ -544,7 +566,19 @@ impl<P: Place> Server<P> {
             server.send(lines);
             server.shared.saving.ask();
         };
-        let begin = move || edits.work_through(move || task.step(), tell);
+        let shown = self.anywhere();
+        let (start, mut last) = (Instant::now(), 0);
+        let step = move || {
+            let result = task.step();
+            let seconds = start.elapsed().as_secs();
+            if result.is_none() && seconds > last {
+                last = seconds;
+                let line = task.progress();
+                line.inspect(|line| shown.show_work(line, seconds));
+            }
+            result
+        };
+        let begin = move || edits.work_through(step, tell);
         if !after_edits {
             return begin();
         }
@@ -556,6 +590,14 @@ impl<P: Place> Server<P> {
             })),
             listener: Box::new(Silent),
         });
+    }
+
+    /// Shows how far something is that is no edit and has begun so many seconds ago.
+    fn show_work(&self, line: &Message, seconds: u64) {
+        let settings = &self.shared.state.settings().progress;
+        if settings.show && seconds >= u64::from(settings.after_seconds) {
+            self.hint(line);
+        }
     }
 
     fn show_progress(&self, progress: &Progress, waiting: usize) {
@@ -681,6 +723,16 @@ fn block_pos(at: BlockPos) -> soulkit_server::sdk::BlockPos {
         y: at.y,
         z: at.z,
     }
+}
+
+/// The lowest and the highest block of a world, `None` if it is gone.
+pub fn heights(world: World) -> Option<RangeInclusive<i32>> {
+    let mut heights = None;
+    let info = world.info(|info| {
+        let height = i32::try_from(info.height).unwrap_or(0);
+        heights = Some(info.min_y..=info.min_y.saturating_add(height) - 1);
+    });
+    info.ok().and(heights)
 }
 
 fn world_id(world: WorldHandle) -> String {
@@ -921,13 +973,16 @@ impl<P: Place> Host for Server<P> {
         Some(Arc::new(Mobs))
     }
 
+    fn upgrade(&self) -> Option<Arc<dyn Upgrade>> {
+        Some(self.shared.running.get()?.upgrade())
+    }
+
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {
-        let mut heights = None;
-        let info = worlds::find(world)?.info(|info| {
-            let height = i32::try_from(info.height).unwrap_or(0);
-            heights = Some(info.min_y..=info.min_y.saturating_add(height) - 1);
-        });
-        info.ok().and(heights)
+        heights(worlds::find(world)?)
+    }
+
+    fn can_delete_chunks(&self) -> Option<bool> {
+        self.shared.chunks.is_possible()
     }
 
     fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts> {
@@ -945,6 +1000,8 @@ impl<P: Place> Host for Server<P> {
     }
 
     fn cancel(&self, whose: Sender) -> Option<usize> {
-        self.shared.running.get()?.edits.cancel(session(whose))
+        let dropped = self.shared.running.get()?.edits.cancel(session(whose));
+        let is_deleting = self.shared.chunks.cancel(whose);
+        dropped.or(is_deleting.then_some(0))
     }
 }

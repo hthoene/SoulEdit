@@ -1,9 +1,12 @@
 //! The commands for schematics, with files in a folder of the test.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::PathBuf;
 
-use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use souledit_core::common::nbt::{Compound, EncodedCompound, Tag, write_named};
 use souledit_core::common::section::BlockEntity;
 use souledit_core::sim::SimWorld;
 use souledit_core::world::OldWorld as _;
@@ -11,10 +14,11 @@ use soulkit::command::run::suggest;
 
 use super::{CHANGE_OTHERS, SEE_OTHERS};
 use crate::COMMANDS;
+use crate::Outcome;
 use crate::limits::UNRESTRICTED;
 use crate::session::Sender;
-use crate::testing::Server;
 use crate::testing::world::{at, block, empty, entity, put, run, select};
+use crate::testing::{Server, english};
 
 const OTHER: Sender = Sender::Player(2);
 const OTHERS_FOLDER: &str = "00000000-0000-0000-0000-000000000002";
@@ -395,4 +399,78 @@ fn formats_are_listed() {
     let lines = server.type_line("/schem formats");
     assert_eq!(lines.len(), 5);
     assert!(lines[1].starts_with("sponge.3"), "{lines:?}");
+}
+
+/// A structure of 200 old chests in a row, the first of which the server refuses.
+fn old_chests(version: i32) -> Vec<u8> {
+    let numbers = |numbers: &[i32]| Tag::List(numbers.iter().copied().map(Tag::Int).collect());
+    let named = |id: &str| (Box::from("id"), Tag::String(id.to_owned()));
+    let block = |x| {
+        let broken = (x == 0).then(|| (Box::from("Broken"), Tag::Byte(1)));
+        let data = std::iter::once(named("chest")).chain(broken).collect();
+        Tag::Compound(Compound::from_iter([
+            (Box::from("pos"), numbers(&[x, 0, 0])),
+            (Box::from("state"), Tag::Int(0)),
+            (Box::from("nbt"), Tag::Compound(data)),
+        ]))
+    };
+    let chest = (Box::from("Name"), Tag::String("minecraft:chest".to_owned()));
+    let file = Compound::from_iter([
+        (Box::from("DataVersion"), Tag::Int(version)),
+        (Box::from("size"), numbers(&[200, 1, 1])),
+        (
+            Box::from("palette"),
+            Tag::List(vec![Tag::Compound(Compound::from_iter([chest]))]),
+        ),
+        (
+            Box::from("blocks"),
+            Tag::List((0..200).map(block).collect()),
+        ),
+    ]);
+    let mut bytes = Vec::new();
+    write_named("", &file, &mut bytes).unwrap();
+    let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+    packed.write_all(&bytes).unwrap();
+    packed.finish().unwrap()
+}
+
+#[test]
+fn files_of_older_versions_are_upgraded_as_the_settings_say() {
+    let (server, _) = server("schem-older");
+    server.write("schematics/old.nbt", old_chests(3000));
+    server.write("schematics/ancient.nbt", old_chests(1139));
+    let loaded = told(&server, "/schem load old.nbt");
+    assert!(loaded.contains("200 blocks"), "{loaded}");
+    assert!(loaded.contains("The data of 1 chests"), "{loaded}");
+    let refused = told(&server, "/schem load ancient.nbt");
+    assert!(refused.contains("data version 1139"), "{refused}");
+    server.configure("schematics.load-older = false");
+    let refused = told(&server, "/schem load old.nbt");
+    assert!(refused.contains("load-older"), "{refused}");
+}
+
+#[test]
+fn loading_tells_how_far_it_is_and_can_be_cancelled() {
+    let (server, _) = server("schem-cancel");
+    server.write("schematics/old.nbt", old_chests(3000));
+    let load = || {
+        let command = &super::load::COMMAND;
+        match crate::run(command, "old.nbt", server.sender, &server.state, &server) {
+            Outcome::Work { task, .. } => task,
+            _ => panic!("it takes a while"),
+        }
+    };
+    let mut task = load();
+    let shown = loop {
+        assert!(task.step().is_none(), "it is over");
+        if let Some(line) = task.progress() {
+            break english(&line);
+        }
+    };
+    assert!(shown.contains(" %"), "{shown}");
+    assert_eq!(server.type_line("//cancel"), [""; 0]);
+    let told: Vec<_> = task.step().unwrap().iter().map(english).collect();
+    assert_eq!(told, ["Cancelled. Nothing was loaded or saved."]);
+    drop(task);
+    assert_eq!(server.type_line("//cancel"), ["No edit is running."]);
 }

@@ -22,6 +22,7 @@ use crate::common::section::PackedContent;
 use crate::common::state::{StateId, StateSet};
 use crate::common::storage::{Files, Storage, StoredFile};
 use crate::entity;
+use crate::upgrade::{Origin, RecordKind};
 use crate::world::Entity;
 
 /// The version of the format. Another one is refused.
@@ -89,8 +90,10 @@ pub(super) struct Used {
 }
 
 /// States and biomes by their old numbers.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Meaning {
+    /// The version of the file.
+    pub origin: Origin,
     pub states: Vec<StateId>,
     pub biomes: Vec<BiomeId>,
 }
@@ -274,7 +277,7 @@ impl ClipFile {
         let raw = self.read(place)?;
         let section = match &self.meaning {
             None => PackedContent::read(&raw, (StateId::known, BiomeId::known)),
-            Some(Meaning { states, biomes }) => PackedContent::read(
+            Some(Meaning { states, biomes, .. }) => PackedContent::read(
                 &raw,
                 (
                     |number: u16| match states.get(usize::from(number)) {
@@ -288,7 +291,14 @@ impl ClipFile {
                 ),
             ),
         };
-        let section = Arc::new(section.ok_or_else(damaged)?);
+        let mut section = section.ok_or_else(damaged)?;
+        if let Some(Meaning { origin, .. }) = self.old_meaning() {
+            for entity in &mut section.entities {
+                let data = entity.data.clone();
+                entity.data = origin.now(RecordKind::BlockEntity, data);
+            }
+        }
+        let section = Arc::new(section);
         let mut kept = locked(&self.kept);
         if kept.len() >= KEPT {
             kept.pop_front();
@@ -297,10 +307,22 @@ impl ClipFile {
         Ok(section)
     }
 
+    /// What its numbers mean, if its data has to be upgraded.
+    fn old_meaning(&self) -> Option<&Meaning> {
+        let meaning = self.meaning.as_ref();
+        meaning.filter(|meaning| meaning.origin.is_old())
+    }
+
     /// Reads all entities.
     pub(super) fn entities(&self, place: Place) -> io::Result<Vec<Entity>> {
         let raw = self.read(place)?;
-        entity::read(&mut Bytes(&raw)).ok_or_else(damaged)
+        let mut entities = entity::read(&mut Bytes(&raw)).ok_or_else(damaged)?;
+        if let Some(Meaning { origin, .. }) = self.old_meaning() {
+            for entity in &mut entities {
+                entity.data = origin.now(RecordKind::Entity, entity.data.clone());
+            }
+        }
+        Ok(entities)
     }
 }
 

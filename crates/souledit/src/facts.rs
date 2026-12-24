@@ -30,9 +30,16 @@ pub fn of_chunk(ctx: &Ctx<'_>, world: WorldHandle, at: ChunkPos) -> Result<Optio
 
 /// The ticks players have spent in a chunk, which only its saved form tells.
 fn inhabited(chunk: ChunkCapture) -> Option<u64> {
-    let (_, data) = read_named(&*chunk.nbt().ok()?, LIMITS).ok()?;
-    match data.get("InhabitedTime") {
-        Some(&Tag::Long(ticks)) => u64::try_from(ticks).ok(),
+    let ticks = long(chunk, "InhabitedTime").ok()??;
+    u64::try_from(ticks).ok()
+}
+
+/// A number in the saved form of a chunk, `None` if it is not there or cannot be read. Fails if
+/// the server has no such form.
+pub fn long(chunk: ChunkCapture, name: &str) -> Result<Option<i64>> {
+    let data = read_named(&*chunk.nbt()?, LIMITS).ok();
+    Ok(data.and_then(|(_, data)| match data.get(name) {
+        Some(&Tag::Long(number)) => Some(number),
         _ => None,
-    }
+    }))
 }

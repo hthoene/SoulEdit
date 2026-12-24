@@ -95,6 +95,7 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `settings`, `limits` | the settings of `config.toml`, limit groups |
 | `permissions`, `reference` | permissions that belong to no command; the test that writes `docs/reference.md` from the descriptions and compares it |
 | `session` | session, bindings, persistence |
+| `deletion` | what `/delchunks` and `/restorechunks` do, on whatever deletes chunks (`Ground`); the records of what is gone |
 | `region`, `selection`, `clipboard`, `schematic`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
 | `souledit-world` | Holds |
@@ -377,7 +378,7 @@ flowchart LR
 | History | the record being written | pool, flushed at the latest every 16 MiB |
 | Undo and redo | records on their way from file to world | pool |
 | Clipboard | packed sections, those beyond the bound on disk | 64 MiB for all players together (WASM 16), 4.4; for each clipboard on disk the places of its sections and its last 128 sections read |
-| Schematics | streams, never the whole file | 1 MiB per running load or save, one per player |
+| Schematics | streams, never the whole file | 1 MiB per running load or save, one per player; upgrading files of older versions `upgrade-memory-mb` (200) for all together |
 | Brush | its box, at most 32,768 positions plus reach | below 1 MiB, pool, always guaranteed |
 | Block tables | facts, names and properties of all states | 4 MiB **[A]**, once |
 | Player without activity | session with bindings and settings | 16 KiB **[A]**; offline players: nothing, only files |
@@ -484,8 +485,15 @@ The history must be on disk before the world changes, yet the old content must b
 - **After a crash** a file without closing record is recognised at the start. A torn record at the end is cut off. The records may name sections that were never written; undoing them writes what is there already. After a cancelled edit the closing record names them, and undo leaves them alone.
 - **Entities** go the same way (2.10): undo removes those that were added and adds those that were removed, redo the other way round. They are found by their ids. What one was when it was removed is what the opposite brings back; one that was gone by then does not come back.
 - **Limits:** after each edit the oldest ones are deleted beyond `max-history-days` and `max-history-mb`. If the running edit alone exceeds the limit, it stops as incomplete.
-- **Another game version:** states are looked up by name. If the data version is older and a name is unknown, the undo is refused with a clear message. With **[S8]** the data could be upgraded.
+- **Another game version:** states are looked up by name. Those of an older data version are upgraded, block entities and entities when they are read; what cannot be upgraded keeps its data as it was. An edit that is redone or undone under a new version gets another Info record, and the version of a record is that of the last Info record before it, so nothing is upgraded twice. Saved clipboards go the same way.
 - **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. The engine does that for all edits (6.7).
+
+**Deleted chunks** are not in the history: Soulshale keeps them whole in its undo store, and `/restorechunks` asks for them there. `deleted-chunks.json` holds, for each deletion, the chunks and the time. An undo or redo leaves out the chunks deleted after its edit: writing old blocks into new terrain would leave neither.
+
+- **Order:** the record is written before the server deletes, one region at a time, and corrected afterwards. After a crash it names chunks that may still be there; undo leaves out too much then, never too little.
+- **A chunk that is back** counts again for the edits from before its deletion, and no longer for those from between the two.
+- **Edits:** the engine reserves the chunks of a region, on the owner of the world. Chunks a running or waiting edit needs are not given out; an edit that comes later waits for the reservation to end. A waiting undo asks the records only when its turn comes.
+- **Thread:** the calls wait for files and ticks, so they run on a thread of their own, the only one of its kind. It exists only while there is something to do and is not joined at the end: the server answers it that the world is gone.
 
 ### 3.4 Old content for other purposes
 
@@ -539,7 +547,7 @@ A format is a reader and a writer over a stream, with the clipboard's sections a
 - **10 million mixed blocks**, a file of 3.6 MB: saved in 0.2 s (0.2 to 0.5), loaded in 0.5 s (0.3 to 0.5); WASM 0.4 s (0.3 to 0.4) and 0.5 s (0.4 to 0.6). The world's thread worked at most 4 ms in any tick meanwhile, and no tick was longer than without it. The process grew by at most 19 MiB while loading, the new clipboard included **[M]**.
 - **Files:** a new one is written beside its place, synced and then renamed. Who has saved which file stands in `owners.json` of the same folder, read only when somebody saves, moves or deletes.
 
-The version of the data decides about upgrading: same version loads directly; older ones need **[S8]**. `.schematic` uses a table of old block numbers that we derive ourselves from public documentation; the same table serves `query`, `type` and `data` in expressions.
+The version of the data decides about upgrading: the same one loads directly, older ones go through the trait `Upgrade` of the core, which the world crate implements with the server's `DataVersion`. States and biomes are upgraded once per name in the palette. Block entities and entities are read first and then upgraded side by side: a queue hands them out in batches, at most 512 are on the way, helpers run as work that is not urgent, and a budget of bytes (1 % of `upgrade-memory-mb`, since a record takes up to 100 times its size) bounds the memory. Native helpers are background tasks; the WASM build upgrades in the job that loads. `.schematic` uses a table of old block numbers that we derive ourselves from public documentation; the same table serves `query`, `type` and `data` in expressions.
 
 ---
 
@@ -733,14 +741,14 @@ No workarounds on our side: a command that waits is not registered.
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
 | **S4** | WASM layer and guest built against beta.37 | block entities in the WASM build | not reported | Native first |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
-| **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | **new** | such chunks are loaded twice |
+| **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | on `dev` since `chunks` 1.8 (`HOLD`), in no build yet | such chunks are loaded twice |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
-| **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |
+| **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with the server beta after beta.38 | none; `.schematic` still needs `upgrade_chunk` |
 | **S9** | Many permissions for a player at once, or a node that brings others with it | `souledit.preset.builder` | `permission_state` has the three values now, but the server checks the node of each command itself, and every single grant sends the whole command tree | list of nodes in the documentation |
-| **S10** | Delete chosen chunks | `/delchunks` | found in the specification | command missing |
+| **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, after 0.1.0-beta.38 | the command says that the server cannot |
 | **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**; the off hand is untested | - |
 | **S12** | `transform_states` answers | nothing, checks our tables | **new**: always `UNSUPPORTED`, also on `dev` | own tables, compared with the server's code for all states |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
@@ -823,10 +831,10 @@ Core, per thread **[A]**: full section with one block below 1 µs; `//replace` w
 | 9 Patterns and masks | Expressions are missing in the title and are a piece of their own. | **9a** grammar, core and common ones. **9b** expressions, `//calc`. **9c** noise, colours, rare ones. |
 | 10 Region commands | Very wide, `//regen` blocks it. | **10a** walls, faces, overlay, move, stack. **10b** the rest. **10c** `//regen`, waits for S6. |
 | 11 Clipboard | | **11a** copy, cut, paste, rotate, flip with block entities. **11b** entities, biomes, large clipboards on disk. |
-| 12 Schematics | | **12a** Sponge 2 and 3, structure, list, delete. **12b** `.schematic` and older versions, partly waits for S8. |
+| 12 Schematics | | **12a** Sponge 2 and 3, structure, list, delete. **12b** older versions. **12c** `.schematic`, waits for the rest of S8. |
 | 13 Generation | Needs expressions for `//generate`. `//feature` and `//structure` wait for S7. | blocked ones as **13b** |
 | **14 Brushes** | Splitting makes the first useful set possible early. | **14a** frame, `sphere`, `cylinder`, `smooth` (with `//smooth`), `clipboard`, settings of the held brush, `/brush none`. **14b** tools. **14c** other common brushes. **14d** rare brushes. |
-| 15 Utility and others | Four independent topics. | **15a** navigation. **15b** utility. **15c** biomes, chunks, `/butcher`, `/remove`. `/delchunks` waits for S10. |
+| 15 Utility and others | Four independent topics. | **15a** navigation. **15b** utility. **15c** biomes, chunks, `/butcher`, `/remove`. `/delchunks` with S10. |
 | 16 Permissions and more | Comes too late: every command needs the frame. | **16a** command frame, parser, sessions, permissions, configuration, texts: **directly after 4**. **16b** limit groups, preset, generated reference. |
 | 21 Placeholders | Right as it is. | last |
 
@@ -880,7 +888,7 @@ flowchart LR
 | 4 | **14b, 14c** | 12a | 9b, then 13 | 15a, 15b |
 | 5 | 6c | 11b, 15c | 16b | 10b |
 | 6 | N5 | 12b | 14d | 9c, 21 |
-| when unblocked | 10c, 13b, `/delchunks` | | | |
+| when unblocked | 10c, 13b | | | |
 
 Brushes thus start directly after the first working edit, with nothing left to move forward: 14a needs engine, shapes, patterns, history and command frame, and all of these are in step 2.
 

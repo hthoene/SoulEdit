@@ -31,7 +31,7 @@ For the WASM build it is `plugins/wasm/souledit/schematics/`. Subfolders come al
 | File | Loads |
 |---|---|
 | `.schem` (Sponge versions 1, 2 and 3) of this version of the game | yes, with chests, signs, entities and biomes |
-| `.schem` of an older version of the game | only if none of its blocks have changed since and none hold data, as chests and signs do; otherwise SoulEdit says why not. Its entities are left out |
+| `.schem` of an older version of the game, from Minecraft 1.13 on | yes, everything in it is upgraded. Many full chests take a while; the progress is shown, and `//cancel` ends it |
 | `.nbt` of structure blocks | the same |
 | `.schematic`, from before Minecraft 1.13 | not yet |
 | `.litematic` of Litematica | not yet |
@@ -57,7 +57,7 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `worldedit.generation.shape.biome` | `souledit.generation.biome` |
 | `worldedit.biome.set` for `//replacebiome` | `souledit.biome.replace` |
 | `worldedit.fill`, `fill.recursive`, `drain`, `fixlava`, `fixwater`, `removeabove`, `removebelow`, `removenear`, `replacenear`, `snow`, `thaw`, `green`, `extinguish`, `butcher`, `remove`, `calc` | `souledit.utility.fill`, `souledit.utility.fillr`, `souledit.utility.drain` and so on |
-| `worldedit.chunkinfo`, `worldedit.listchunks` | `souledit.chunk.info`, `souledit.chunk.list` |
+| `worldedit.chunkinfo`, `worldedit.listchunks`, `worldedit.delchunks` | `souledit.chunk.info`, `souledit.chunk.list`, `souledit.chunk.delete` |
 | `worldedit.searchitem` | `souledit.search` |
 | `worldedit.patterns`, `worldedit.masks` | `souledit.help` |
 | `worldedit.navigation.ceiling` | `souledit.navigation.ceil` |
@@ -143,10 +143,10 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 
 | What | State |
 |---|---|
-| Schematics of older versions of the game, `.schematic` | planned next |
+| `.schematic`, from before Minecraft 1.13 | waits for Soulshale |
 | `.litematic` | planned later |
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
-| `//regen`, `//feature`, `//structure`, `/brush feature`, `/delchunks` | wait for Soulshale |
+| `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | Restoring from backups: `/restore`, `/snapshot` | planned later |
 | The action `item` of `/brush paint` and `/brush apply` | waits for Soulshale |
 | `/scroll clipboard`, `/scroll visual`, `/visualize`, `/savebrush -g`, `-h` of the brush settings for the off hand | planned later |

@@ -203,6 +203,7 @@ impl What {
 
 impl Save {
     fn go_on(&mut self) -> Result<Option<Vec<Message>>, Message> {
+        self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Begin => {
                 let (saving, part) = self.begin()?;

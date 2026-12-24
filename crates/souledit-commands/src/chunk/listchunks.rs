@@ -1,9 +1,5 @@
 //! `/listchunks`: lists the chunks of the region.
 
-use std::sync::Arc;
-
-use souledit_core::common::pos::ChunkPos;
-use souledit_core::common::shape::Shape;
 use soulkit::arguments;
 use soulkit::command::Setting;
 use soulkit::command::kind::PAGE;
@@ -11,11 +7,9 @@ use soulkit::command::page::page;
 use soulkit::message::{Message, Tone};
 
 use super::region_file;
+use crate::deletion::{MOST, spread, touched};
 use crate::edit::grouped;
 use crate::{Command, Outcome, SoulEdit};
-
-/// Looks at no more chunks than this: 16,384 blocks square.
-const MOST: u64 = 1 << 20;
 
 arguments! {
     struct Input for SoulEdit {
@@ -26,10 +20,7 @@ arguments! {
 pub const COMMAND: Command = Command::with(&["listchunks"], "souledit.chunk.list", |given, call| {
         let input = Input::read(given)?;
         let region = call.region()?;
-        let bounds = region.shape.bounds();
-        let (low, high) = (bounds.min().section(), bounds.max().section());
-        let along = |low: i32, high: i32| u64::from(high.abs_diff(low)) + 1;
-        let count = along(low.x, high.x) * along(low.z, high.z);
+        let count = spread(region.shape.bounds());
         if count > MOST {
             let what = Message::new("chunk.listchunks.too-many");
             return Err(what.arg(grouped(count)).arg(grouped(MOST)).into());
@@ -47,19 +38,6 @@ pub const COMMAND: Command = Command::with(&["listchunks"], "souledit.chunk.list
     })
 .text("chunk.listchunks")
 .takes(Input::PARAMS);
-
-/// The chunks in which the shape has blocks.
-fn touched(shape: &Arc<dyn Shape>) -> Vec<ChunkPos> {
-    let bounds = shape.bounds();
-    let has_blocks = |chunk: &ChunkPos| {
-        let mut heights = bounds.section_heights();
-        heights.any(|y| !shape.blocks_in(chunk.section(y)).is_empty())
-    };
-    let chunks = shape
-        .chunks()
-        .unwrap_or_else(|| bounds.chunks().collect());
-    chunks.into_iter().filter(has_blocks).collect()
-}
 
 #[cfg(test)]
 mod tests {

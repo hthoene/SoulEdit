@@ -1,6 +1,7 @@
 //! Undo and redo: an operation that takes its blocks from the file of an edit, and a recorder that
 //! adds to this file what the world holds instead of what the edit had left there.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::content::set_values;
@@ -29,6 +30,8 @@ pub struct Replay {
     pub recorder: Box<dyn Recorder>,
     /// The entities to remove and to bring back.
     pub entities: Option<Box<dyn EntityOperation>>,
+    /// Chunks that the edit has changed and this leaves out, because they are gone.
+    pub gone: usize,
 }
 
 /// Removes the entities that the edit has added and brings back those it has removed, or the other
@@ -47,6 +50,8 @@ struct Shared<S: Storage> {
     /// early.
     is_mixed: bool,
     contents: Contents,
+    /// Chunks to leave out. The contents do not name them any more, but may have entities there.
+    gone: HashSet<ChunkPos>,
     tables: Tables,
     journal: Mutex<Journal<S::File>>,
     /// What went wrong in a job. The next call of the recorder ends the edit with it.
@@ -75,6 +80,8 @@ struct ReplayRecorder<S: Storage> {
     shared: Arc<Shared<S>>,
     history: History<S>,
     number: u32,
+    /// Whether chunks are left out.
+    has_gone: bool,
 }
 
 impl Replay {
@@ -83,16 +90,28 @@ impl Replay {
         entry: Entry,
         direction: Direction,
         journal: Journal<S::File>,
-        contents: Contents,
+        mut contents: Contents,
         tables: Tables,
+        gone: HashSet<ChunkPos>,
     ) -> Self {
+        let mut left_out = HashSet::new();
+        if !gone.is_empty() {
+            contents.chunks.retain(|(at, _)| {
+                let is_gone = gone.contains(at);
+                if is_gone {
+                    left_out.insert(*at);
+                }
+                !is_gone
+            });
+        }
         let info = contents.info.clone();
-        let bounds = contents.bounds;
+        let bounds = contents.bounds.filter(|_| !contents.chunks.is_empty());
         let has_entities = !contents.entities.is_empty();
         let shared = Arc::new(Shared {
             direction,
             is_mixed: entry.is_mixed,
             contents,
+            gone,
             tables,
             journal: Mutex::new(journal),
             failed: Mutex::default(),
@@ -106,6 +125,7 @@ impl Replay {
             shared: Arc::clone(&shared),
             history,
             number: entry.number,
+            has_gone: !left_out.is_empty(),
         };
         Self {
             info,
@@ -115,6 +135,7 @@ impl Replay {
                 let to_add = Vec::new();
                 Box::new(ReplayEntities { shared, to_add }) as _
             }),
+            gone: left_out.len(),
         }
     }
 }
@@ -148,8 +169,14 @@ impl<S: Storage> Shared<S> {
 
     /// The entities that the edit has added and those that it has removed.
     fn entities(&self) -> Result<[Vec<Entity>; 2], HistoryError> {
-        self.contents
-            .read_entities(|record, place| self.load(record, place))
+        let load = |record: &mut Record, place| self.load(record, place);
+        let mut lists = self.contents.read_entities(load)?;
+        if !self.gone.is_empty() {
+            for list in &mut lists {
+                list.retain(|entity| !self.gone.contains(&entity.chunk()));
+            }
+        }
+        Ok(lists)
     }
 
     fn fail(&self, error: RecordError) {
@@ -196,7 +223,7 @@ impl<S: Storage> Shared<S> {
             while !bytes.is_empty() {
                 let meaning = &self.contents.meaning;
                 meaning
-                    .read_change(&mut bytes, old, new)
+                    .read_change(place, &mut bytes, old, new)
                     .ok_or(HistoryError::Damaged)?;
                 let at = chunk.section(new.y);
                 let is_unwritten = self.contents.ending.as_ref().is_some_and(|ending| {
@@ -315,7 +342,8 @@ impl<S: Storage> ColumnOperation for ReplayOperation<S> {
 
     fn chunks(&self) -> Option<Vec<ChunkPos>> {
         let known = &self.shared.contents.chunks;
-        is_sparse(&self.bounds, known.len()).then(|| known.iter().map(|&(at, _)| at).collect())
+        let is_listed = !self.shared.gone.is_empty() || is_sparse(&self.bounds, known.len());
+        is_listed.then(|| known.iter().map(|&(at, _)| at).collect())
     }
 
     fn reach(&self) -> Reach {
@@ -390,7 +418,7 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
         self.shared.check()?;
         let size = lock(&self.shared.journal).size();
         if summary.end == End::Done {
-            let is_mixed = summary.not_loaded > 0 || summary.left_out > 0;
+            let is_mixed = self.has_gone || summary.not_loaded > 0 || summary.left_out > 0;
             let direction = self.shared.direction;
             self.history
                 .replayed(self.number, direction, size, is_mixed)?;

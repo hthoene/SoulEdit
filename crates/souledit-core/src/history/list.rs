@@ -4,6 +4,7 @@
 //! It saves looking through all files at the start. What it does not know, because the server
 //! stopped before, is found out from the files.
 
+use std::collections::HashSet;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -13,6 +14,7 @@ use super::recorder::EditRecorder;
 use super::replay::Replay;
 use super::{Direction, EditInfo, HistoryError, KeepLimits, Tables};
 use crate::common::bytes::Bytes;
+use crate::common::pos::ChunkPos;
 use crate::common::storage::{Storage, StoredFile};
 use crate::engine::RecordError;
 
@@ -254,6 +256,17 @@ impl<S: Storage> History<S> {
         direction: Direction,
         tables: &Tables,
     ) -> Result<Option<Replay>, HistoryError> {
+        self.replay_without(direction, tables, HashSet::new())
+    }
+
+    /// The same without the chunks in `gone`: what the edit has changed there is no longer in the
+    /// world. They are neither loaded nor changed. Touches files.
+    pub fn replay_without(
+        &self,
+        direction: Direction,
+        tables: &Tables,
+        gone: HashSet<ChunkPos>,
+    ) -> Result<Option<Replay>, HistoryError> {
         let Some(entry) = self.next(direction) else {
             return Ok(None);
         };
@@ -282,7 +295,7 @@ impl<S: Storage> History<S> {
             entry.is_undone = false;
         })?;
         self.0.storage.open(INDEX)?.sync()?;
-        let journal = Journal::resume(file, &contents);
+        let journal = Journal::resume(file, &contents, tables)?;
         Ok(Some(Replay::new(
             self.clone(),
             entry,
@@ -290,6 +303,7 @@ impl<S: Storage> History<S> {
             journal,
             contents,
             tables.clone(),
+            gone,
         )))
     }
 

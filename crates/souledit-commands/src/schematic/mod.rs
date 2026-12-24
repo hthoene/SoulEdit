@@ -9,9 +9,11 @@ mod tests;
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use souledit_core::format::{Format, FormatError, Outdated};
+use souledit_core::format::{Format, FormatError, Loading};
+use souledit_core::upgrade::{UpgradeRoom, Upgraders};
 use soulkit::area;
 use soulkit::command::caller::Caller;
 use soulkit::command::suggest::Offers;
@@ -21,7 +23,7 @@ use soulkit::message::{Message, Tone};
 
 use crate::edit::grouped;
 use crate::session::Sender;
-use crate::{Command, Failure, Group, SoulEdit};
+use crate::{Call, Command, Failure, Group, SoulEdit};
 
 pub use list::quoted;
 pub use name::{FileOrFolder, SchematicName};
@@ -44,8 +46,17 @@ const SEE_OTHERS: &str = "souledit.schematic.others";
 #[derive(Debug, Default)]
 pub struct Schematics {
     owners: Owners,
-    /// Who loads or saves a file, and which one is written.
-    running: Mutex<HashMap<Sender, Option<PathBuf>>>,
+    /// Who loads or saves a file.
+    running: Mutex<HashMap<Sender, Work>>,
+    upgrades: Arc<UpgradeRoom>,
+}
+
+/// What somebody does with a file.
+#[derive(Debug, Default)]
+struct Work {
+    /// The file that is written.
+    written: Option<PathBuf>,
+    is_cancelled: Arc<AtomicBool>,
 }
 
 /// Somebody loads or saves a file as long as this exists.
@@ -53,10 +64,11 @@ pub struct Schematics {
 pub(crate) struct Running {
     all: Arc<Schematics>,
     who: Sender,
+    is_cancelled: Arc<AtomicBool>,
 }
 
 impl Schematics {
-    fn running(&self) -> MutexGuard<'_, HashMap<Sender, Option<PathBuf>>> {
+    fn running(&self) -> MutexGuard<'_, HashMap<Sender, Work>> {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -66,22 +78,60 @@ impl Schematics {
         if running.contains_key(&who) {
             return Err(Message::new("schematic.busy"));
         }
-        running.insert(who, None);
+        let work = Work::default();
+        let is_cancelled = Arc::clone(&work.is_cancelled);
+        running.insert(who, work);
         drop(running);
         Ok(Running {
             all: Arc::clone(self),
             who,
+            is_cancelled,
+        })
+    }
+
+    /// Ends the loading or saving of somebody, who is told that by the task. `false` if there is
+    /// none.
+    pub(crate) fn cancel(&self, whose: Sender) -> bool {
+        let running = self.running();
+        let work = running.get(&whose);
+        work.inspect(|work| work.is_cancelled.store(true, Relaxed))
+            .is_some()
+    }
+
+    /// Who upgrades files of older versions; `None` if the settings do not want them.
+    pub(crate) fn upgraders(&self, call: &Call<'_>) -> Option<Upgraders> {
+        let settings = &call.settings.schematics;
+        let by = call.host.upgrade().filter(|_| settings.load_older)?;
+        self.upgrades
+            .limit((settings.upgrade_memory_mb as usize) << 20);
+        Some(Upgraders {
+            by,
+            workers: match settings.upgrade_workers {
+                0 => usize::MAX,
+                count => count as usize,
+            },
+            room: Arc::clone(&self.upgrades),
         })
     }
 }
 
 impl Running {
+    /// Fails once the work is cancelled.
+    pub(crate) fn check(&self) -> Result<(), Message> {
+        if self.is_cancelled.load(Relaxed) {
+            return Err(Message::new("schematic.cancelled").tone(Tone::Error));
+        }
+        Ok(())
+    }
+
     /// Keeps others from writing the same file. `false` if somebody does.
     fn write(&self, path: &std::path::Path) -> bool {
         let mut running = self.all.running();
-        let is_free = running.values().flatten().all(|written| written != path);
+        let is_free = running
+            .values()
+            .all(|work| work.written.as_deref() != Some(path));
         if is_free {
-            running.insert(self.who, Some(path.to_owned()));
+            running.entry(self.who).or_default().written = Some(path.to_owned());
         }
         is_free
     }
@@ -171,20 +221,19 @@ pub(crate) fn told(error: &FormatError) -> Message {
         }
         FormatError::MemoryFull => Message::new("schematic.memory-full"),
         FormatError::DiskFull => Message::new("schematic.disk-full"),
-        FormatError::Outdated(outdated) => return self::outdated(outdated),
+        FormatError::TooOld(version) => Message::new("schematic.too-old").arg(version.0),
+        FormatError::NotUpgraded => Message::new("schematic.not-upgraded"),
         FormatError::NoRoom => Message::new("schematic.no-room"),
         FormatError::NoContent(_) => Message::new("schematic.no-content"),
     };
     what.tone(Tone::Error)
 }
 
-fn outdated(outdated: &Outdated) -> Message {
-    let what = if outdated.names.is_empty() {
-        Message::new("schematic.outdated-data").arg(grouped(outdated.block_entities))
-    } else {
-        Message::new("schematic.outdated-names").arg(outdated.names.join(", "))
-    };
-    what.tone(Tone::Error)
+/// How far the upgrade of a file is.
+pub(crate) fn upgraded(loading: &Loading) -> Option<Message> {
+    let [done, all] = loading.upgraded()?;
+    let percent = done * 100 / all.max(1);
+    Some(Message::new("schematic.load.upgrading").arg(percent))
 }
 
 /// What the system says about a file.

@@ -15,7 +15,7 @@ listed with one slash can also be typed with two.
 
 ### `//cancel [player]`
 
-Stops your running edit and drops the waiting ones.
+Stops your running edit and drops the waiting ones. Also stops loading or saving a schematic.
 
 - `player` – the name of a player in the game
 - Permission: `souledit.cancel`
@@ -1806,12 +1806,26 @@ Tells about the chunk you are in.
 - Permission: `souledit.chunk.info`
 - Only for players in the game
 
+### `/delchunks [-o <older>]`
+
+Deletes the chunks the selection touches, so that the server generates them anew.
+
+- `-o` – Only those that were not saved for this long, such as 30d. (a time, such as 30d, 12h or 1w3d)
+- Permission: `souledit.chunk.delete`
+
 ### `/listchunks [-p <page>]`
 
 Lists the chunks the selection touches.
 
 - `-p` – Shows this page. (a whole number from 1 to 100000)
 - Permission: `souledit.chunk.list`
+
+### `/restorechunks [number=1]`
+
+Brings back the chunks that /delchunks has deleted last in this world.
+
+- `number` – a whole number from 1 to 100000
+- Permission: `souledit.chunk.restore`
 
 ## Navigation
 
@@ -2021,8 +2035,10 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.bypass.regions.switch` | operators | `//wea` |
 | `souledit.cancel` | operators | `//cancel` |
 | `souledit.cancel.others` | operators | Cancelling the edits of others. |
+| `souledit.chunk.delete` | operators | `/delchunks` |
 | `souledit.chunk.info` | operators | `/chunkinfo` |
 | `souledit.chunk.list` | operators | `/listchunks` |
+| `souledit.chunk.restore` | operators | `/restorechunks` |
 | `souledit.clipboard.clear` | operators | `/clearclipboard` |
 | `souledit.clipboard.copy` | operators | `//copy` |
 | `souledit.clipboard.cut` | operators | `//cut` |
@@ -2177,7 +2193,7 @@ What other plugins show of a player, in a scoreboard for example, through Soulsh
 | `%souledit_server_running%` | `3` | How many edits run on the server, of all players. |
 | `%souledit_server_waiting%` | `1` | How many edits wait on the server. |
 | `%souledit_server_speed%` | `2400000` | The blocks all edits change per second. |
-| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `entities`, `block_entities`, `points`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
+| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `entities`, `block_entities`, `points`, `delete_chunks`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
 
 ## Settings
 
@@ -2213,6 +2229,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 |---|---|---|
 | `seconds` | `30` | Seconds within which //confirm has to follow a command that asks for it. |
 | `blocks` | `0` | Edits that cover more blocks than this ask for it. 0 means that none does. |
+| `delete-chunks` | `true` | Whether /delchunks asks for it. |
 
 ### `[progress]`
 
@@ -2275,6 +2292,11 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | Setting | Default | What it does |
 |---|---|---|
 | `generate-missing` | `true` | Whether edits generate chunks that nobody has ever been to. With false they leave them out and tell their number. Commands that only read never generate any. |
+| `restore-days` | `14` | Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back. |
+| `restore-mb` | `4096` | Megabytes of disk for that. The oldest deletions go first; the last one stays whatever its size. |
+| `min-free-mb` | `1024` | /delchunks stops when fewer megabytes than this are free on the disk. |
+| `keep-spawn` | `2` | Chunks around the spawn of the world that /delchunks leaves alone, in each direction. In the End it is the exit portal, which does not come back. -1 means that it leaves none alone. |
+| `keep-homes` | `-1` | The same around beds, respawn anchors and the places where players have died or left the game. |
 
 ### `[fast]`
 
@@ -2312,6 +2334,9 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `folder` | `"schematics"` | The folder of the schematics, from the folder of this file. |
 | `per-player` | `false` | Whether every player has a folder of their own in it, named by their UUID. Those with souledit.schematic.others also reach the folders of others, with the UUID before the name. |
 | `allow-symlinks` | `false` | Whether links in the folder are followed, wherever they lead. |
+| `load-older` | `true` | Whether files of older versions of the game are loaded, from Minecraft 1.13 on. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests take a while. |
+| `upgrade-workers` | `0` | How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0 means as many as there are. The WASM build always has one. |
+| `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. |
 
 ### `[wand]`
 
@@ -2505,6 +2530,7 @@ Limits for everybody but operators, who have souledit.limit.unrestricted. Only t
 | `max-entities` | `1000` | Entities an edit creates. |
 | `max-block-entities` | `50000` | Block entities an edit creates. |
 | `max-points` | `20` | Points of polygon, convex and curve selections. |
+| `max-delete-chunks` | `1000` | Chunks that /delchunks deletes at once. |
 | `max-history-days` | `7` | Days of history kept per player. |
 | `max-history-mb` | `1024` | Megabytes of history kept per player. |
 | `max-schematics` | `200` | Number of schematics stored per player. |

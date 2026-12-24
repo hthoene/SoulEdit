@@ -13,6 +13,7 @@ use crate::common::state::{DataVersion, StateId};
 use crate::common::storage::StoredFile;
 use crate::engine::Memory;
 use crate::history::Tables;
+use crate::upgrade::Origin;
 
 /// Sections written in a step.
 const SECTIONS_AT_ONCE: usize = 32;
@@ -276,22 +277,30 @@ impl Opening {
         let head = head().ok_or_else(damaged)?;
         let (bounds, origin, version, totals, entities, left, parts) = head;
         let has_data = totals.block_entities > 0 || totals.entities > 0;
-        if has_data && version != self.tables.states.data_version() {
+        let now = self.tables.states.data_version();
+        let written = Origin::new(version, now, self.tables.upgrade.as_ref());
+        if has_data && version != now && !written.is_old() {
             return Err(io::Error::other(
                 "the clipboard has data of another version of the game",
             ));
         }
-        let mut meaning = Meaning::default();
+        let mut meaning = Meaning {
+            origin: written,
+            states: Vec::new(),
+            biomes: Vec::new(),
+        };
         for _ in 0..bytes.u32().ok_or_else(damaged)? {
             let mut name = || Some((bytes.u16()?, bytes.text()?));
             let (number, name) = name().ok_or_else(damaged)?;
-            let state = self.tables.states.parse(name).map_err(|_| unknown(name))?;
+            let state = meaning.origin.state(name, &self.tables.states);
+            let state = state.ok_or_else(|| unknown(name))?;
             put(&mut meaning.states, number, state, StateId::KEEP);
         }
         for _ in 0..bytes.u32().ok_or_else(damaged)? {
             let mut name = || Some((bytes.u16()?, bytes.text()?));
             let (number, name) = name().ok_or_else(damaged)?;
-            let biome = self.tables.biomes.find(name).ok_or_else(|| unknown(name))?;
+            let biome = meaning.origin.biome(name, &self.tables.biomes);
+            let biome = biome.ok_or_else(|| unknown(name))?;
             put(&mut meaning.biomes, number, biome, BiomeId::KEEP);
         }
         let count = Grid::of(&bounds).count();

@@ -7,7 +7,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 The first version: world editing for the first Soulshale after 0.1.0-beta.38, or newer, with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).
 
 - **Take the native build, `souledit.soul`.** The WASM build does the same, but computes on one thread and with less memory.
-- **Not there yet:** schematics of older versions of the game if they hold chests, signs or blocks that have changed since, `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, `/delchunks`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
+- **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
 
 ### Commands in general
 
@@ -48,7 +48,7 @@ The first version: world editing for the first Soulshale after 0.1.0-beta.38, or
 ### Clipboard and schematics
 
 - `//copy`, `//cut` and `//paste` copy, move and repeat builds, with the contents of chests and the texts of signs. `//rotate` and `//flip` turn and mirror them in between, `/clearclipboard` empties the clipboard, `//size -c` describes it, and the pattern `#clipboard` repeats it. `-e` takes entities along, `-b` biomes. The clipboard outlasts a relog and a restart. `clipboard.memory-mb` limits the memory for all of them; what does not fit goes to disk, up to `clipboard.max-file-mb` for each.
-- `/schem save` and `/schem load` keep builds as files that other editors read, with the contents of chests, entities and biomes: Sponge versions 3 and 2 and Minecraft's structure files, version 1 for loading. `/schem list`, `/schem move` and `/schem delete` look after the files, `/schem formats` lists the formats. Files of older versions of the game are loaded without their entities, and only if they hold no chests, signs or blocks that have changed since. `[schematics]` in `config.toml` sets the folder, a folder for each player and links; `max-schematics` and `max-schematic-mb` limit what a player keeps.
+- `/schem save` and `/schem load` keep builds as files that other editors read, with the contents of chests, entities and biomes: Sponge versions 3 and 2 and Minecraft's structure files, version 1 for loading. `/schem list`, `/schem move` and `/schem delete` look after the files, `/schem formats` lists the formats. Files of older versions of the game, from Minecraft 1.13 on, are upgraded with all that is in them; `load-older`, `upgrade-workers` and `upgrade-memory-mb` set whether and how fast, and `//cancel` ends it. History and saved clipboards also survive an update of the game. `[schematics]` in `config.toml` sets the folder, a folder for each player and links; `max-schematics` and `max-schematic-mb` limit what a player keeps.
 
 ### Shapes, nature and surroundings
 
@@ -58,6 +58,7 @@ The first version: world editing for the first Soulshale after 0.1.0-beta.38, or
 - `/removeabove`, `/removebelow` and `/removenear` remove blocks around you, `/replacenear` replaces them. `/snow`, `/thaw` and `/green` change the ground, `/extinguish` puts out fires.
 - `/butcher` removes hostile mobs, others too with its flags, and `/remove` things such as items, arrows and boats; `/undo` brings them back with their data. NPCs of plugins stay, and so do mobs a protection plugin guards, also with the brush `butcher`. `butcher.default-radius` sets the radius when none is typed.
 - `/chunkinfo` tells about the chunk you are in, `/listchunks` lists those of the selection.
+- `/delchunks` deletes the chunks of the selection, with `-o 30d` only those not saved for that long, and the server generates them anew. It asks for `//confirm` first and tells how many chunks stay and why. `/restorechunks` brings them back within 14 days, as long as nobody has been there. Both need the native build. [More for operators](docs/for-operators.md#deleting-chunks).
 - `/thru` goes through a wall and `/jumpto` to the block in view. `//wand -n` gives a wand that does both.
 - `/ascend` and `/descend` go up and down by floors, `/ceil` goes to the ceiling and `/up` straight up. Glass below your feet or flight keeps you there; `navigation.hold` in `config.toml` says which, `-g` and `-f` choose for once. `/unstuck` gets you out of a block.
 

@@ -8,6 +8,8 @@
 //! | [`Edits`], [`Config`] | takes [`Order`]s and runs them, one after another for each session |
 //! | [`Order`], [`Work`], [`Start`], [`Listener`] | what to do, and who hears how it goes |
 //! | [`Edits::activity`], [`WorldActivity`] | what runs now and what it costs |
+//! | [`Edits::reserve`], [`Reservation`] | keeps edits out of chunks while somebody else works on them |
+//! | [`Upgrader`] | what content of older versions of the game is now |
 //! | [`Protection`], [`Trees`] | where a player may build, and how trees grow, as an edit asks for them |
 //! | [`LiveWorld`] | a world as the engine sees it, to read a few blocks on its thread |
 //! | [`count_entities`], [`count_block_entities`], [`block_data`] | what else there is to know about chunks and blocks |
@@ -37,10 +39,12 @@ mod runtime;
 mod tables;
 mod world;
 
-pub use runtime::{Config, Edits, Listener, Order, Prepare, Rates, Start, Work, WorldActivity};
+pub use runtime::{
+    Config, Edits, Listener, Order, Prepare, Rates, Reservation, Start, Work, WorldActivity,
+};
 pub use souledit_core::common::tables::Tables;
 pub use tables::{Tagging, read_tables};
 pub use world::{
-    Arrivals, Buffers, LiveWorld, Protection, Trees, block_data, count_block_entities,
+    Arrivals, Buffers, LiveWorld, Protection, Trees, Upgrader, block_data, count_block_entities,
     count_entities,
 };
