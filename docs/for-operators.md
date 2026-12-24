@@ -117,7 +117,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `sessions/<uuid>/` | selection, brushes, clipboard and history of a player | `session.keep-days` (14) after the last visit |
 | `brushes.json` | brushes saved for everybody with `/savebrush -g`, once there are any | with `/deletebrush -g` |
 | `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
-| `temp/` | what running edits do not keep in memory | with the edit, or at the next start |
+| `temp/` | what running edits do not keep in memory, and what `/restore` unpacks | with the edit, or at the next start |
 
 - **History:** each player keeps edits for `max-history-days` (7) and up to `max-history-mb` (1,024 MB), operators and the console too; the oldest go first. An edit of 10 million blocks takes about 2 to 14 MB. If the disk is full, an edit stops instead of going on without a history.
 - **Clipboards:** up to `clipboard.max-file-mb` (1,024 MB) for each.
@@ -137,6 +137,18 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 - **`//undo` and `//redo`** leave out chunks that were deleted after the edit, and say so.
 - **After a crash or a stop in the middle** Soulshale puts the files in order when the world opens, so no chunk is lost and none is both in the world and in the store. Which of the last region are gone shows only there; `/restorechunks` brings them back like the others.
 - **How many at once:** `max-delete-chunks` (1,000) in `[limits.default]`, no limit for operators. `confirm.delete-chunks = false` stops asking for `//confirm`.
+
+## Bringing a selection back from a backup
+
+`/restore` takes the selection back to how it was in a backup of the world, for example after griefing. `/snapshot list` shows which backups there are. SoulEdit makes none itself and never writes to them.
+
+- **Which ones:** everything in `snapshots.folder`, by default `backups` in the folder of the server, where Soulshale puts its own. Copies of folders, `.zip`, `.tar`, `.tar.gz` and `.tar.zst` work too, also those of other servers, from Minecraft 1.13 on.
+- **Put the time into the name**, such as `world-2026-01-31_18-30.zip`. Otherwise the time of the file counts, and that changes when somebody copies it. `snapshots.time-zone` is the zone of these names.
+- **Which world it is** says the folder of the world inside the backup, such as `world/`. A copy of only what is in that folder needs the world's name at the start of its own, as above.
+- **Take `.zip` or plain copies** if you can choose. A `.tar.gz` has to be read from its start each time, which takes about as long as unpacking it.
+- **Room on the disk:** only the needed parts of packed backups are unpacked, up to `snapshots.max-unpacked-mb` (4,096 MB), and deleted again after the edit.
+- **Whom to give it to:** `souledit.snapshot.restore` brings back the content of chests too, so items can be doubled with it. Limits, protected areas and `/undo` hold as for every edit.
+- **With the WASM build** the folder has to lie in `plugins/wasm/souledit/`, since the sandbox shows the plugin nothing else.
 
 ## Protected areas and SoulGuard
 
@@ -182,6 +194,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
 - lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer 0.1.3 and is reported,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
+- **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
 - needs version 0.1.4 of the WebAssembly layer. After a crash that starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 

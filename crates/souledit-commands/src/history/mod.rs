@@ -12,6 +12,7 @@ use soulkit::{area, arguments};
 
 use crate::{Answer, Call, Command, NewReplay, Outcome, Reader, SoulEdit};
 
+pub(crate) use edits::age;
 pub(crate) use steps::unusable;
 pub use steps::{Steps, cleared};
 

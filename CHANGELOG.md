@@ -4,6 +4,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- `/restore` brings the selection back from a backup of the world, with `-b` its biomes and with `-e` its entities; `/undo` takes it back. `/snapshot list` shows the backups, `/snapshot use`, `sel`, `before` and `after` choose one, also with dates such as `"last friday"`, and `/souledit tz` sets your time zone for them.
+- It reads Soulshale's own backups, also the incremental ones, copies of folders, `.zip`, `.tar`, `.tar.gz` and `.tar.zst`, from Minecraft 1.13 on. The new settings are in `[snapshots]`; the folder is `backups` by default. The WASM build sees only backups in its own folder.
 - `/schem load` reads `.litematic` files of the client mod Litematica from Minecraft 1.13 on: all regions with chests, signs and entities, upgraded if they are of an older version. Saving stays with the other formats.
 
 ## 0.1.0

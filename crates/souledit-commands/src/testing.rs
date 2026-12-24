@@ -157,6 +157,7 @@ impl Server {
         let folder = folder(name);
         let (state, problems) = State::open(
             folder.clone(),
+            folder.clone(),
             ClipboardRoom {
                 memory: 64 << 20,
                 file: 1 << 30,
@@ -378,6 +379,7 @@ impl Caller<SoulEdit> for Server {
                     .state
                     .presets
                     .with(|shared| session.with(|session| session.preset_names(shared))),
+                snapshots: Some(self.state.snapshots("world/dimensions/minecraft/overworld")),
             }
         })
     }

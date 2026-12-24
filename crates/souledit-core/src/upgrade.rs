@@ -10,11 +10,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::common::biome::{BiomeId, BiomeTable};
-use crate::common::nbt::{EncodedCompound, Limits, read_named};
-use crate::common::state::{DataVersion, StateId, StateTable};
+use crate::common::nbt::{EncodedCompound, Limits, NbtError, Tag, read_named};
+use crate::common::state::{Block, DataVersion, StateId, StateTable};
 
 pub(crate) use queue::{Queue, Record};
 
+/// Before this version the data of trapped chests had the type of the others.
+const TRAPPED_CHESTS: DataVersion = DataVersion(1624);
 /// The largest record that the server takes, in bytes.
 const MOST_RECORD: usize = 2 << 20;
 /// The memory the server needs for the worst record, for each byte of it.
@@ -99,6 +101,36 @@ impl UpgradeRoom {
     }
 }
 
+/// Room that was taken, until it is dropped.
+struct Taken<'a>(&'a UpgradeRoom, usize);
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        self.0.give(self.1);
+    }
+}
+
+impl Upgraders {
+    /// Upgrades a single record on this worker, and waits for the room if others have it. `None` if
+    /// it cannot be upgraded.
+    pub(crate) fn record(
+        &self,
+        origin: &Origin,
+        kind: RecordKind,
+        data: &EncodedCompound,
+    ) -> Option<EncodedCompound> {
+        let bytes = data.as_bytes().len();
+        while !self.room.take(bytes) {
+            if bytes > self.room.most_record() {
+                return None;
+            }
+            self.by.rest();
+        }
+        let _taken = Taken(&self.room, bytes);
+        origin.record(kind, data)
+    }
+}
+
 /// The version that has written some content.
 #[derive(Clone, Debug)]
 pub(crate) struct Origin {
@@ -149,6 +181,24 @@ impl Origin {
             return data;
         }
         self.record(kind, &data).unwrap_or(data)
+    }
+
+    /// The data of a block entity as its block needs it. In old versions the chests that are
+    /// trapped had the type of the others.
+    pub fn for_block(
+        &self,
+        state: StateId,
+        states: &StateTable,
+        data: &EncodedCompound,
+    ) -> Result<EncodedCompound, NbtError> {
+        const TRAPPED: &str = "minecraft:trapped_chest";
+        let is_trapped = || states.block_of(state).map(Block::name) == Some(TRAPPED);
+        if self.version >= TRAPPED_CHESTS || !is_trapped() {
+            return Ok(data.clone());
+        }
+        let mut data = data.decode(LIMITS)?;
+        data.insert("id", Tag::String(TRAPPED.to_owned()));
+        EncodedCompound::new(&data)
     }
 
     /// The old data of an entity or a block entity as this server has it; `None` if it cannot be

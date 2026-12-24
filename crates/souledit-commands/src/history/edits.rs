@@ -60,7 +60,7 @@ pub const COMMAND: Command = Command::with(&["/history"], "souledit.history.list
 .takes(Input::PARAMS);
 
 /// How long ago something was, in the largest unit that fits.
-fn age(ms: u64) -> Message {
+pub fn age(ms: u64) -> Message {
     let seconds = ms / 1_000;
     let (text, unit) = match seconds {
         0..60 => ("history.edits.seconds", 1),

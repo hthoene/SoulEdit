@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use souledit_core::clipboard::{Content, Room, Vault};
 use souledit_core::engine::Memory;
 use souledit_core::history::Folder;
+use souledit_core::snapshot::{Places, Search};
 use soulkit::command::Sender;
 use soulkit::command::spec::{Familiar, Roots, Slashes, all, roots};
 use soulkit::config::Current;
@@ -17,6 +18,7 @@ use crate::deletion::Records;
 use crate::schematic::Schematics;
 use crate::session::{Saving, Sessions, SharedPresets, Slot};
 use crate::settings::{FILE, Settings};
+use crate::snapshot::Unpacking;
 use crate::{COMMANDS, Handler, Shelf, SoulEdit};
 
 /// What clipboards take, unless the settings say otherwise.
@@ -46,6 +48,10 @@ pub struct State {
     pub deleted: Records,
     /// The brushes saved for everybody.
     pub presets: SharedPresets,
+    /// Where archives of snapshots are unpacked.
+    pub(crate) unpacking: Unpacking,
+    /// The folder from which that of the snapshots counts.
+    server: PathBuf,
     /// Who is at work on which schematic.
     pub(crate) schematics: Arc<Schematics>,
 }
@@ -60,8 +66,9 @@ struct SaveAll {
 
 impl State {
     /// Reads the settings from the plugin's folder. Wrong values keep their defaults. Touches
-    /// files. The clipboards take so much `room` unless the settings say otherwise.
-    pub fn open(folder: PathBuf, room: ClipboardRoom) -> (Self, Vec<Problem>) {
+    /// files. The clipboards take so much `room` unless the settings say otherwise. The folder of the
+    /// snapshots counts from `server`.
+    pub fn open(folder: PathBuf, server: PathBuf, room: ClipboardRoom) -> (Self, Vec<Problem>) {
         let (settings, problems) = Current::<Settings>::open(folder.join(FILE));
         let clipboard_bytes = match settings.get().clipboard.memory_mb {
             0 => room.memory,
@@ -78,6 +85,8 @@ impl State {
             deleted: Records::new(folder.join("deleted-chunks.json")),
             presets: SharedPresets::new(folder.join("brushes.json")),
             schematics: Arc::default(),
+            unpacking: Unpacking::new(folder.join("temp/backups")),
+            server,
             settings,
             sessions: Sessions::new(folder.join("sessions"), Arc::clone(&clipboards)),
             clipboards,
@@ -166,6 +175,14 @@ impl State {
     /// The images for brushes.
     pub fn images(&self) -> Shelf {
         Shelf::of_images(&self.folder, &self.settings().brush)
+    }
+
+    /// The snapshots of a world whose chunks lie in a folder, seen from that of the server.
+    pub fn snapshots(&self, world: &str) -> Search {
+        Search {
+            folder: self.server.join(&self.settings().snapshots.folder),
+            places: Places::new(world),
+        }
     }
 
     /// The folder with the texts an admin has changed.

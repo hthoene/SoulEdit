@@ -14,6 +14,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::state::{Direction, Turn};
 use souledit_core::common::tables::Tables;
 use souledit_core::parse::Context;
+use souledit_core::snapshot::Snapshot;
 use soulkit::message::Message;
 
 use crate::Command;
@@ -71,6 +72,14 @@ pub struct Session {
     /// Where it lies on disk, as the file of the session says.
     #[serde(rename = "clipboard", skip_serializing_if = "Option::is_none")]
     stored: Option<StoredClipboard>,
+    /// The time zone of the dates in `/snapshot`; `None` for that of the settings.
+    pub time_zone: Option<String>,
+    /// The name of the snapshot that `/restore` takes; `None` for the newest one.
+    #[serde(skip)]
+    pub snapshot: Option<String>,
+    /// The snapshots that were listed last.
+    #[serde(skip)]
+    pub listed_snapshots: Option<ListedSnapshots>,
     /// The clipboard that came from a schematic, and where this is.
     #[serde(skip)]
     schematic: Option<(Weak<Clipboard>, String)>,
@@ -229,6 +238,15 @@ impl Session {
         context.origin = self.place(world, position).ok();
         context
     }
+}
+
+/// A list of snapshots as somebody has seen it.
+#[derive(Clone, Debug)]
+pub struct ListedSnapshots {
+    /// The id of the world.
+    pub world: String,
+    /// The snapshots, in the order of their numbers.
+    pub all: Arc<Vec<Snapshot>>,
 }
 
 /// A clipboard on disk.
