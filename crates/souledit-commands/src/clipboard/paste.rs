@@ -52,7 +52,7 @@ pub const COMMAND: Command = Command::with(&["/paste"], "souledit.clipboard.past
         };
         let place = (at, world.clone());
         let (region, operation, entities) = paste(call, &held, place, parts, call.context()?)?;
-        let mut edit = call.new_edit(region, operation);
+        let mut edit = call.new_edit(region, operation)?;
         edit.entities = entities;
         let most = call.limits().get(Limit::Entities);
         let selected = input.select.then(|| select(call, &world, bounds));

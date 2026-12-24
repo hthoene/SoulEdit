@@ -15,6 +15,7 @@ use souledit_core::trace::Sight;
 use soulkit::command::{self, Caller, Fault, Sender};
 use soulkit::message::Message;
 
+use crate::global_mask::KeptOut;
 use crate::mobs::MobKinds;
 use crate::{Command, SoulEdit};
 
@@ -254,6 +255,8 @@ pub struct NewEdit {
     pub recording: Option<Recording>,
     /// What is told when it is over, in place of [`finished`](crate::edit::finished).
     pub tell: Option<Tell>,
+    /// Tells whether the global masks have kept all blocks out.
+    pub kept_out: KeptOut,
     /// Where the player goes when it is over, unless something of it was left out.
     pub then: Option<Move>,
 }

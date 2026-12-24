@@ -1,11 +1,13 @@
 //! Commands about the plugin itself and about the session.
 
+mod listing;
+
 use soulkit::area;
 
 use crate::{Command, Group};
 
 area! { Command:
-    cancel, confirm, fast, help, limit, limits, perf, placement, reload, searchitem, souledit_help, status,
+    cancel, confirm, fast, gmask, gsmask, help, limit, limits, masks, patterns, perf, placement, reload, searchitem, souledit_help, status,
     toggleplace, version, world,
 }
 

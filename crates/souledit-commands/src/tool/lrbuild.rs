@@ -46,7 +46,7 @@ fn build(call: &Call<'_>, clicked: &Clicked<'_>, pattern: &str) -> Answer {
         pattern,
         shared,
     };
-    Ok(edit(call, region, Operation::Block(Box::new(fill))))
+    edit(call, region, Operation::Block(Box::new(fill)))
 }
 
 pub const TOOL: Tool = Tool::new(

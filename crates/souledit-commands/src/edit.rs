@@ -13,6 +13,7 @@ use souledit_core::world::WorldError;
 use soulkit::command::Fault;
 use soulkit::message::{Message, Tone};
 
+use crate::global_mask::KeptOut;
 use crate::limits::{Limit, UNLIMITED};
 use crate::session::Sender;
 use crate::settings::{FastMode, Settings};
@@ -197,21 +198,31 @@ impl Call<'_> {
         {
             self.confirm(|| Message::new("common.edit.confirm").arg(grouped(volume)))?;
         }
-        Ok(Outcome::Edit(self.new_edit(region, operation)))
+        Ok(Outcome::Edit(self.new_edit(region, operation)?))
     }
 
     /// The edit of a click. It goes first if it is small, and says nothing when all is well.
-    pub fn click_edit(&self, region: Region, operation: Operation) -> NewEdit {
-        NewEdit {
+    pub fn click_edit(&self, region: Region, operation: Operation) -> Result<NewEdit, Failure> {
+        Ok(NewEdit {
             urgency: urgency(region.shape.bounds(), &operation),
             is_quiet: true,
-            ..self.new_edit(region, operation)
-        }
+            ..self.new_edit(region, operation)?
+        })
     }
 
-    /// An edit with the limits and the history of the sender. Ask [`may_wait`](Self::may_wait)
-    /// before.
-    pub fn new_edit(&self, region: Region, operation: Operation) -> NewEdit {
+    /// An edit with the limits, the global masks and the history of the sender. Ask
+    /// [`may_wait`](Self::may_wait) before.
+    pub fn new_edit(&self, region: Region, operation: Operation) -> Result<NewEdit, Failure> {
+        let (operation, kept_out) = self.under_global_masks(operation)?;
+        Ok(NewEdit {
+            kept_out,
+            ..self.unmasked_edit(region, operation)
+        })
+    }
+
+    /// The same without the global masks, only for an edit that changes no blocks and for the block
+    /// a player is to stand on.
+    pub fn unmasked_edit(&self, region: Region, operation: Operation) -> NewEdit {
         NewEdit {
             operation,
             entities: None,
@@ -224,6 +235,7 @@ impl Call<'_> {
             recording: self.recording(region.shape.bounds()),
             tell: None,
             then: None,
+            kept_out: KeptOut::default(),
             world: region.world,
         }
     }
@@ -374,6 +386,16 @@ pub fn seconds(ns: u64) -> String {
     format!("{}.{}", tenths / 10, tenths % 10)
 }
 
+/// A number of bytes, rounded up.
+pub fn file_size(bytes: u64) -> String {
+    const MB: u64 = 1 << 20;
+    if bytes < MB {
+        return format!("{} KB", bytes.div_ceil(1024));
+    }
+    let tenths = (bytes * 10).div_ceil(MB);
+    format!("{}.{} MB", tenths / 10, tenths % 10)
+}
+
 #[cfg(test)]
 mod tests {
     use souledit_core::common::shared;
@@ -390,6 +412,14 @@ mod tests {
         assert!(!is_restricted(&settings, |node| node == "souledit.bypass.regions"));
         settings.protection.region_restrictions = false;
         assert!(!is_restricted(&settings, |_| false));
+    }
+
+    #[test]
+    fn file_sizes_are_rounded_up() {
+        assert_eq!(
+            [0, 1, 1025, 1 << 20, 1_600_000].map(file_size),
+            ["0 KB", "1 KB", "2 KB", "1.0 MB", "1.6 MB"]
+        );
     }
 
     #[test]

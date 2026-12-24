@@ -12,6 +12,7 @@ mod click;
 mod colors;
 pub mod edit;
 pub mod exchange;
+pub mod global_mask;
 mod host;
 pub mod limits;
 pub mod mobs;

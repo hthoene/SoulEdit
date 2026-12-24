@@ -72,7 +72,7 @@ pub const TOOL: Tool = Tool::new(
         shared: Arc::clone(&clicked.context.shared),
     };
     let told = shown(property, next);
-    let mut outcome = edit(call, region, Operation::Block(Box::new(fill)));
+    let mut outcome = edit(call, region, Operation::Block(Box::new(fill)))?;
     if let Outcome::Edit(edit) = &mut outcome {
         edit.tell = Some(Tell::new(|_| vec![told]));
     }

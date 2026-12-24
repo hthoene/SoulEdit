@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `//gmask <mask>` limits all of your edits to matching blocks: commands, brushes, tools and the super pickaxe; `//gsmask <mask>` limits which blocks they place. Without a mask they are off again. Both last over a restart, `//limits` shows them, and an edit that changes nothing because of them says so.
+- `/patterns` and `/masks` list all patterns and masks and explain each with an example. `//history` lists the edits you can undo.
 - Limits per group: the limits of `[limits.<name>]` now replace those of `[limits.default]` for players with `souledit.limit.<name>`, so a group can also be stricter; with several groups the most generous value counts. `//limits` shows a player what holds, `//limits <player>` an operator that of others.
 - The WASM build works in pieces of 2 ms: a brush appears within one or two ticks, also in the middle of a huge edit, and forests, formulas and floods no longer hold up the server for long. It asks for 128 MiB of memory.
 - More patterns: noise (`#simplex`, `#perlin`, `#voronoi`, `#rmf`), colours (`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor`), `#all`, `#linear2d`, `#surfacespread`, `#solidspread`, `#relative`, `#!x`, `#!y`, `#!z`, `#buffer` and `#buffer2d`. More masks: light (`#light`, `#skylight`, `#blocklight`, `#haslight`, `#nolight`), slope (`/[0d][45d]`), distance (`{[2][8]`), `#simplex`, `#wall`, `#clipboard`, `#xaxis`, `#yaxis` and `#zaxis`. `patterns.fixed-noise` decides whether noise has the same patches in every edit.

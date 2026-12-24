@@ -43,9 +43,21 @@ pub const COMMAND: Command = Command::with(&["/limits"], "souledit.limits", |giv
                 value => value.into(),
             });
         }
-        let own = call.state.sessions.get(whose).with(|session| session.change_limit);
+        let (own, masks) = call
+            .state
+            .sessions
+            .get(whose)
+            .with(|session| (session.change_limit, session.global_masks.clone()));
         if let Some(own) = own.filter(|own| *own < limits.get(Limit::Changes)) {
             tell("general.limits.own", own.into());
+        }
+        for (mask, text) in [
+            (masks.target, "general.limits.global-mask"),
+            (masks.source, "general.limits.global-source-mask"),
+        ] {
+            if let Some(mask) = mask {
+                tell(text, mask.text.into());
+            }
         }
         Ok(Outcome::Reply(lines))
     })

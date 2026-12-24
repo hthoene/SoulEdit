@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use std::time::{Instant, SystemTime};
 
 use souledit_commands::blocks::narrow;
+use souledit_commands::global_mask::KeptOut;
 use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
@@ -118,6 +119,7 @@ struct Report {
     /// Only what went wrong is told, as an answer to a click.
     is_quiet: bool,
     tell: Option<Tell>,
+    kept_out: KeptOut,
     then: Option<Move>,
 }
 
@@ -156,16 +158,18 @@ impl Listener for Report {
         }
         if self.is_quiet {
             let told = edit::finished_quietly(summary);
+            let kept_out = || self.kept_out.told(summary);
             let tell = || self.tell.take()?.about(summary).pop();
-            if let Some(line) = told.or_else(tell) {
+            if let Some(line) = told.or_else(kept_out).or_else(tell) {
                 self.server.tell_click(line);
             }
             return;
         }
-        let lines = match self.tell.take() {
+        let mut lines = match self.tell.take() {
             Some(tell) => tell.about(summary),
             None => edit::finished(summary, self.outside, self.is_recorded),
         };
+        lines.extend(self.kept_out.told(summary));
         self.server.send(lines);
         // A new clipboard, or files that nobody uses any more.
         self.server.shared.saving.ask();
@@ -422,6 +426,7 @@ impl<P: Place> Server<P> {
                 is_recorded,
                 is_quiet: edit.is_quiet,
                 tell: edit.tell,
+                kept_out: edit.kept_out,
                 then: edit.then,
             }),
         };

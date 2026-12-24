@@ -41,7 +41,7 @@ use soulkit::command::caller::{View, WithOwn};
 use soulkit::message::Message;
 
 use crate::blocks::{BlockMask, before_click};
-use crate::edit::Region;
+use crate::edit::{Region, hurry};
 use crate::limits::{Limit, UNLIMITED};
 use crate::run::context_of;
 use crate::session::{Aim, Binding, Grip, Loaded, Points};
@@ -338,7 +338,7 @@ pub fn binding(call: &Call<'_>, name: &str) -> Result<Binding, Message> {
 }
 
 /// What a text refers to now, to be kept with it.
-fn capture(call: &Call<'_>, text: &str) -> Result<Captured, Message> {
+pub fn capture(call: &Call<'_>, text: &str) -> Result<Captured, Message> {
     let mut captured = call.captured(None, text)?;
     // A clipboard may be large, so only what needs it keeps it.
     captured.clipboard = captured.clipboard.filter(|_| names_clipboard(text));
@@ -440,7 +440,19 @@ pub fn stroke(
     }
     match (stroked.edit, stroked.told) {
         (Some((region, operation)), _) => {
-            let edit = call.click_edit(region, operation);
+            if let Some(tell) = stroked.reads {
+                let mut edit = NewEdit {
+                    entities: stroked.entities,
+                    generate: false,
+                    recording: None,
+                    tell: Some(tell),
+                    is_quiet: true,
+                    ..call.unmasked_edit(region, operation)
+                };
+                hurry(&mut edit);
+                return Ok(Outcome::Edit(edit));
+            }
+            let edit = call.click_edit(region, operation)?;
             let entities = stroked.entities.as_ref();
             let urgency = if entities.is_some_and(|all| all.within() != Within::Nowhere) {
                 // Those of a few chunks, however high.
@@ -448,13 +460,9 @@ pub fn stroke(
             } else {
                 edit.urgency
             };
-            let reads = stroked.reads.is_some();
             Ok(Outcome::Edit(NewEdit {
                 entities: stroked.entities,
                 urgency,
-                generate: edit.generate && !reads,
-                recording: edit.recording.filter(|_| !reads),
-                tell: stroked.reads,
                 ..edit
             }))
         }

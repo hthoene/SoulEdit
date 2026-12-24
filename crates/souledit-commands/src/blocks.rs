@@ -103,6 +103,10 @@ pub struct Biomes;
 #[derive(Clone, Copy, Debug)]
 pub struct Later<K>(pub K);
 
+/// The text of a pattern or mask that is read again at every edit. Now it is only checked.
+#[derive(Clone, Copy, Debug)]
+pub struct AsTyped<K>(pub K);
+
 impl Kind<SoulEdit> for BlockPattern {
     type Value = Box<dyn Pattern>;
 
@@ -195,6 +199,23 @@ pub fn before_click(context: &Context) -> Context {
     context.clicked = context.states.states().next();
     context.origin = context.origin.or(Some(BlockPos::new(0, 0, 0)));
     context
+}
+
+impl<K: Kind<SoulEdit>> Kind<SoulEdit> for AsTyped<K> {
+    type Value = String;
+
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<String, Fault> {
+        self.0.parse(text, caller)?;
+        Ok(text.to_owned())
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
+        self.0.suggest(caller, offers);
+    }
+
+    fn explain(&self) -> Message {
+        self.0.explain()
+    }
 }
 
 impl<K: Kind<SoulEdit>> Kind<SoulEdit> for Later<K> {

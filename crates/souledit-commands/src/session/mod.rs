@@ -14,6 +14,7 @@ use souledit_core::common::state::{Direction, Turn};
 use souledit_core::parse::Context;
 use soulkit::message::Message;
 
+use crate::global_mask::GlobalMasks;
 use crate::selection::Distribution;
 use crate::{Command, Tables};
 
@@ -36,6 +37,8 @@ pub struct Session {
     pub neighbors: Option<bool>,
     /// The change limit the player has set; `None` for that of the groups.
     pub change_limit: Option<u64>,
+    /// The masks all edits have to match.
+    pub global_masks: GlobalMasks,
     /// The id of the world commands work in; `None` for the player's own.
     pub world: Option<String>,
     /// What is selected in each world.

@@ -68,7 +68,7 @@ pub fn order<T: Send + Sync + 'static>(
         generate: false,
         recording: None,
         tell: Some(tell),
-        ..call.new_edit(region, operation)
+        ..call.unmasked_edit(region, operation)
     }))
 }
 

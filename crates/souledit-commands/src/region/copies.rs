@@ -100,12 +100,6 @@ pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
     };
 
     call.may_wait(call.sender)?;
-    if order.select {
-        let shifted = call
-            .session
-            .change(|session| session.selections.of(&region.world).shift(whole));
-        shifted.map_err(explain_selection)?;
-    }
     let is_move = order.left.is_some();
     let source = Arc::clone(&blocks);
     // Two edits never give the same ids.
@@ -138,7 +132,13 @@ pub fn put(call: &Call<'_>, region: Region, order: Order) -> Answer {
         outside: region.outside || target.outside,
     };
     let (operation, entities) = copy.into_operation();
-    let mut edit = call.new_edit(changed, operation);
+    let mut edit = call.new_edit(changed, operation)?;
+    if order.select {
+        let shifted = call
+            .session
+            .change(|session| session.selections.of(&edit.world).shift(whole));
+        shifted.map_err(explain_selection)?;
+    }
     edit.entities = entities;
     let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
     edit.tell = Some(Tell::new(move |summary| {

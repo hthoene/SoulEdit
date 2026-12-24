@@ -106,7 +106,9 @@ pub fn carry_out(edit: NewEdit, world: &mut SimWorld) -> Vec<String> {
         entities: touched,
         ..summary(End::Done, changed)
     };
-    told(edit.tell, &summary)
+    let mut lines = told(edit.tell, &summary);
+    lines.extend(edit.kept_out.told(&summary).as_ref().map(english));
+    lines
 }
 
 /// Takes away what an operation wants to be gone.
