@@ -29,7 +29,7 @@ use soulkit::files::Problem;
 use soulkit::message::{Message, Tone};
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{registry_entries, scheduler, server, warn};
+use soulkit_server::sdk::{WorldHandle, registry_entries, scheduler, server, warn};
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
 use crate::items;
@@ -66,6 +66,13 @@ pub struct Running {
 }
 
 impl Shared {
+    /// Notes for the placeholders what an edit has changed.
+    fn has_changed(&self, whose: Sender, summary: &Summary) {
+        if let Some(slot) = self.state.sessions.ready(whose) {
+            slot.has_changed(summary.changed);
+        }
+    }
+
     /// Reads the texts an admin has changed and takes the colours of the settings. Touches files.
     pub fn read_texts(&self) -> Vec<Problem> {
         self.texts
@@ -151,6 +158,7 @@ impl Listener for Report {
     }
 
     fn finished(&mut self, summary: &Summary) {
+        self.server.shared.has_changed(self.server.sender, summary);
         let then = self.then.take();
         if let Some(there) = then.filter(|_| edit::is_complete(summary)) {
             self.server.go_later(there);
@@ -179,6 +187,7 @@ impl Listener for StepReport {
     }
 
     fn finished(&mut self, summary: &Summary) {
+        self.0.shared.has_changed(self.0.whose, summary);
         if let Some(lines) = self.0.steps.finished(summary) {
             self.0.server().send(lines);
         }
@@ -659,6 +668,23 @@ fn block_pos(at: BlockPos) -> soulkit_server::sdk::BlockPos {
     }
 }
 
+fn world_id(world: WorldHandle) -> String {
+    worlds::name(World(world)).map_or_else(String::new, |world| world.id)
+}
+
+/// An edit as the commands tell of it, without the name of its player.
+fn running_edit(whose: Sender, progress: &Progress, world: String) -> RunningEdit {
+    RunningEdit {
+        whose,
+        name: None,
+        world,
+        is_reading: progress.is_reading,
+        percent: progress.done * 100 / progress.chunks.max(1),
+        changed: progress.changed,
+        seconds: progress.running_ns / 1_000_000_000,
+    }
+}
+
 /// A random number. The standard library draws the keys of its hashers at random.
 fn random() -> u64 {
     RandomState::new().hash_one(())
@@ -699,18 +725,13 @@ impl<P: Place> Host for Server<P> {
         let (edits, worlds) = (&running.edits, running.edits.activity());
         let mut all = Vec::new();
         for at in &worlds {
-            let world = worlds::name(World(at.world)).map(|world| world.id);
+            let world = world_id(at.world);
             all.extend(at.edits.iter().map(|(whose, progress)| RunningEdit {
-                whose: *whose,
                 name: match whose {
                     Sender::Player(id) | Sender::Entity(id) => who::name(*id),
                     Sender::Console | Sender::Block(..) => None,
                 },
-                world: world.clone().unwrap_or_default(),
-                is_reading: progress.is_reading,
-                percent: progress.done * 100 / progress.chunks.max(1),
-                changed: progress.changed,
-                seconds: progress.running_ns / 1_000_000_000,
+                ..running_edit(*whose, progress, world.clone())
             }));
         }
         let busiest = worlds.iter().map(|at| at.rates.tick).max();
@@ -722,6 +743,11 @@ impl<P: Place> Host for Server<P> {
             memory: edits.memory().used(),
             memory_limit: edits.memory().limit(),
         }
+    }
+
+    fn edit_of(&self, whose: Sender) -> Option<RunningEdit> {
+        let (world, progress) = self.shared.running.get()?.edits.edit_of(whose)?;
+        Some(running_edit(whose, &progress, world_id(world)))
     }
 
     fn ids(&self, registry: Registry) -> Vec<String> {

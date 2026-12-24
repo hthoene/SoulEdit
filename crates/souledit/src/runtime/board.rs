@@ -83,6 +83,16 @@ impl Board {
         true
     }
 
+    /// The first edit of a sender, and the world it runs in.
+    pub fn edit_of(&self, whose: Sender) -> Option<(WorldHandle, Progress)> {
+        let worlds = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        worlds.iter().find_map(|at| {
+            let mut edits = at.edits.iter();
+            let (_, progress) = edits.find(|(sender, _)| *sender == whose)?;
+            Some((at.world, *progress))
+        })
+    }
+
     /// What all worlds with edits do. Not for a tick.
     pub fn read(&self) -> Vec<WorldActivity> {
         self.0

@@ -31,8 +31,8 @@ use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
     Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Host,
-    Look, NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, SoulEdit, State,
-    Tables, click, run, taker,
+    Look, NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, RunningEdit, SoulEdit,
+    State, Tables, click, run, taker,
 };
 
 pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -373,6 +373,11 @@ impl Host for Server {
 
     fn activity(&self) -> Activity {
         self.activity.clone()
+    }
+
+    fn edit_of(&self, whose: Sender) -> Option<RunningEdit> {
+        let mut running = self.activity.running.iter();
+        running.find(|edit| edit.whose == whose).cloned()
     }
 
     fn ids(&self, registry: Registry) -> Vec<String> {
