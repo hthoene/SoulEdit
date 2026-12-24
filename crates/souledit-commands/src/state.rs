@@ -2,10 +2,11 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
 use souledit_core::clipboard::{Content, Room, Vault};
+use souledit_core::common::state::{BlockColors, StateTable};
 use souledit_core::engine::Memory;
 use souledit_core::history::Folder;
 use soulkit::command::Sender;
@@ -17,7 +18,7 @@ use crate::deletion::Records;
 use crate::schematic::Schematics;
 use crate::session::{Saving, Sessions, Slot};
 use crate::settings::{FILE, Settings};
-use crate::{COMMANDS, Handler, Shelf, SoulEdit};
+use crate::{COMMANDS, Handler, Shelf, SoulEdit, block_colors, blocks};
 
 /// What clipboards take, unless the settings say otherwise.
 #[derive(Clone, Copy, Debug)]
@@ -33,6 +34,7 @@ pub struct ClipboardRoom {
 pub struct State {
     folder: PathBuf,
     settings: Current<Settings>,
+    colors: RwLock<Arc<BlockColors>>,
     /// The sessions of all senders.
     pub sessions: Sessions,
     /// The memory of all clipboards.
@@ -60,7 +62,7 @@ impl State {
     /// Reads the settings from the plugin's folder. Wrong values keep their defaults. Touches
     /// files. The clipboards take so much `room` unless the settings say otherwise.
     pub fn open(folder: PathBuf, room: ClipboardRoom) -> (Self, Vec<Problem>) {
-        let (settings, problems) = Current::<Settings>::open(folder.join(FILE));
+        let (settings, mut problems) = Current::<Settings>::open(folder.join(FILE));
         let clipboard_bytes = match settings.get().clipboard.memory_mb {
             0 => room.memory,
             mb => (mb as usize).saturating_mul(1 << 20),
@@ -76,11 +78,13 @@ impl State {
             deleted: Records::new(folder.join("deleted-chunks.json")),
             schematics: Arc::default(),
             settings,
+            colors: RwLock::default(),
             sessions: Sessions::new(folder.join("sessions"), Arc::clone(&clipboards)),
             clipboards,
             folder,
         };
         state.sessions.limit_clipboards(state.max_file());
+        problems.extend(state.read_colors());
         (state, problems)
     }
 
@@ -93,6 +97,28 @@ impl State {
     pub fn reload(&self) -> Vec<Problem> {
         let problems = self.settings.reload();
         self.sessions.limit_clipboards(self.max_file());
+        problems
+    }
+
+    /// The colours of the blocks as they are now.
+    pub fn colors(&self) -> Arc<BlockColors> {
+        let colors = self.colors.read().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&colors)
+    }
+
+    /// Reads the table of measured colours again. Whatever is wrong or missing there gets the
+    /// colours of maps. Touches files.
+    pub fn read_colors(&self) -> Vec<Problem> {
+        let (colors, problems) = block_colors::read(&self.folder);
+        let mut now = self.colors.write().unwrap_or_else(PoisonError::into_inner);
+        *now = Arc::new(colors);
+        problems
+    }
+
+    /// What the settings and the table of colours name that the server does not have.
+    pub fn unknown(&self, table: &StateTable) -> Vec<Problem> {
+        let mut problems = blocks::unknown(&self.settings(), table);
+        problems.extend(block_colors::unfit(&self.colors(), table));
         problems
     }
 

@@ -3,12 +3,14 @@
 
 mod colors;
 mod id;
+mod measured;
 mod old_numbers;
 mod table;
 mod turn;
 
-pub use colors::{BlockColors, Color, Wanted, color as block_color};
+pub use colors::{BlockColors, Color, Wanted};
 pub use id::{StateId, StateSet};
+pub use measured::{Look, Measured, TableFault};
 pub use old_numbers::OldNumbers;
 pub use table::{
     Block, BlockId, DataVersion, Fact, Property, StateError, StateInfo, StateTable,

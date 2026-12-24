@@ -1,11 +1,11 @@
-//! `/souledit reload`: reads settings and texts again.
+//! `/souledit reload`: reads settings, texts and the table of block colours again.
 
 use std::sync::Arc;
 
 use soulkit::config::reloaded;
 use soulkit::files::Problem;
 
-use crate::{Command, Outcome, blocks};
+use crate::{Command, Outcome};
 
 pub const COMMAND: Command = Command::with(&["reload"], "souledit.reload", |_, call| {
         let state = Arc::clone(call.state);
@@ -13,10 +13,11 @@ pub const COMMAND: Command = Command::with(&["reload"], "souledit.reload", |_, c
         let states = call.context().ok().map(|context| Arc::clone(&context.states));
         Ok(Outcome::Later(Box::new(move |host| {
             let mut lines = reloaded(&state.reload(), &host.reload_texts());
+            let mut others = state.read_colors();
             if let Some(states) = states {
-                let unknown = blocks::unknown(&state.settings(), &states);
-                lines.extend(unknown.iter().map(Problem::message));
+                others.extend(state.unknown(&states));
             }
+            lines.extend(others.iter().map(Problem::message));
             if state.settings().commands.familiar_names != names {
                 host.change_names();
             }
@@ -28,7 +29,9 @@ pub const COMMAND: Command = Command::with(&["reload"], "souledit.reload", |_, c
 
 #[cfg(test)]
 mod tests {
-    use crate::testing::Server;
+    use souledit_core::common::state::Color;
+
+    use crate::testing::{Server, tables};
 
     #[test]
     fn a_faulty_file_changes_nothing_and_names_its_lines() {
@@ -58,6 +61,35 @@ mod tests {
         let lines = server.type_line("/souledit reload");
         assert_eq!(lines.len(), 3);
         assert!(lines[1].contains("blocks.disallowed") && lines[1].contains("minecraft:stoone"));
+    }
+
+    #[test]
+    fn the_table_of_colours_is_read_again() {
+        let server = Server::new("reload-colours");
+        let stone = |server: &Server| {
+            let table = tables().states;
+            let color = server.state.colors().of(&table, table.parse("stone").unwrap());
+            color == Some(Color::rgb(0x10_2030))
+        };
+        let version = tables().states.data_version().0;
+        let write = |version, rows: &str| {
+            let head = format!("souledit-block-colors 1\nversion {version} 1.2.3\nblocks 2\n");
+            server.write("block-colors.txt", head + rows);
+            server.type_line("/souledit reload")
+        };
+        assert_eq!(write(version, "102030 0 stone\n102030 9 dirt").len(), 1);
+        assert!(stone(&server));
+        let lines = write(version, "102030 0 stone\n0 0 dirt\n102030 9 mod:none");
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(lines[1].starts_with("block-colors.txt:5: "));
+        assert!(lines[2].contains("2 blocks") && lines[3].contains("mod:none"));
+        let lines = write(version + 1, "102030 0 stone\n102030 9 mod:none");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].contains("1.2.3") && stone(&server));
+
+        server.write("block-colors.txt", [0xff; 99]);
+        assert_eq!(server.type_line("/souledit reload").len(), 2);
+        assert!(!stone(&server));
     }
 
     #[test]

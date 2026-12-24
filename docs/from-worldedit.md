@@ -129,7 +129,7 @@ Everything else is meant to work as you know it. If something does not, please [
 | Replacing, moving and deleting schematics of others needs `souledit.schematic.overwrite` | a file that is gone has no undo |
 | `perlin`, `voronoi`, `ridgedmulti` and the noise patterns give similar shapes, not the same ones | our own work |
 | Shares in noise patterns and in the mask `#simplex` are shares of the blocks | otherwise some blocks of a list would hardly show |
-| Colour patterns know the 61 tones of maps and are coarser | nothing extracted from Minecraft is in the plugin |
+| Colour patterns know the 61 tones of maps and are coarser, until you [make a table](for-operators.md#finer-colours-for-colour-patterns) | nothing extracted from Minecraft is in the plugin |
 | Patterns and masks look at most 128 blocks away, `//deform` fetches blocks from at most 65,536 chunks, veins of `//ore` have at most 1,000 blocks | memory and speed |
 | `pos1` in patterns needs a loaded chunk nearby | loading one for a single word would hold up the server |
 | Formulas stop after a number of steps, not after a time, so there is no `//timeout` | the same formula gives the same result on a busy server |

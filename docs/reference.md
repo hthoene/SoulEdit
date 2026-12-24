@@ -106,7 +106,7 @@ Chooses where commands build that build where you are.
 
 ### `/souledit reload`
 
-Reads settings and texts again.
+Reads settings, texts and the table of block colours again.
 
 - Permission: `souledit.reload`
 
@@ -1923,8 +1923,8 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `#buffer[pattern]` | `#buffer[stone]` | Changes each block only once until the brush is bound again |
 | `#buffer2d[pattern]` | `#buffer2d[stone]` | Changes each column only once until the brush is bound again |
 | `#color[r][g][b] or [#rrggbb]` | `#color[255][128][0]` | The block with the nearest colour |
-| `#lighten[randomize=true][max-complexity=100]` | `#lighten[false][50]` | A lighter block than the one that is there; max-complexity is read but changes nothing here |
-| `#darken[randomize=true][max-complexity=100]` | `#darken[false][50]` | A darker block than the one that is there; max-complexity is read but changes nothing here |
+| `#lighten[randomize=true][max-complexity=100]` | `#lighten[false][50]` | A lighter block than the one that is there, at most as uneven as max-complexity |
+| `#darken[randomize=true][max-complexity=100]` | `#darken[false][50]` | A darker block than the one that is there, at most as uneven as max-complexity |
 | `#saturate[r][g][b] or [#rrggbb]` | `#saturate[255][128][0]` | The block that is there in another colour |
 | `#desaturate[percent]` | `#desaturate[50]` | The block that is there with less colour |
 | `#averagecolor[r][g][b] or [#rrggbb]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one |

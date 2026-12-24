@@ -2,6 +2,11 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## Unreleased
+
+- Finer colours for `#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate` and `#averagecolor`: with `scripts/block-colors.py` you make a table of block colours from your own copy of the game, and `max-complexity` works with it. [How to do it](docs/for-operators.md#finer-colours-for-colour-patterns). Without a table the colours of maps stay.
+- Colour patterns no longer put mangrove roots, waxed copper grates, pistons, budding amethyst and reinforced deepslate.
+
 ## 0.1.0
 
 The first version: world editing for the first Soulshale after 0.1.0-beta.38, or newer, with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).

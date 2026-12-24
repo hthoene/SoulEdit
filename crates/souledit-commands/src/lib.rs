@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod block_colors;
 pub mod blocks;
 mod click;
 mod colors;

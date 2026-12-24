@@ -262,7 +262,16 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#saturate`, `#averagecolor` | `[r][g][b]` or `[#hex]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. | rare |
 | `#desaturate` | `[percent]` | Swaps the existing block for one with so much less colour. | rare |
 
-An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20). Block colours are those of maps: the server tells the number of each block's map colour, and what colour a number stands for is part of the publicly documented format of map files. A block that is as near to the wanted colour as the best one stays. Blocks that fall, melt, wither or weather, that are see-through, or that hold data are never put; full blocks that hold data, and blocks that are no full cube, stay as they are.
+An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20).
+
+**Block colours** come from two places:
+
+- **The table of the operator,** `block-colors.txt` in the plugin's folder: the mean colour of each full, opaque block and how uneven it looks, from 0 for the plainest to 100. `scripts/block-colors.py` makes it from a client the operator has; it is not delivered (section 20). `/souledit reload` reads it again. Faulty lines, a table that is cut off and one from another version of the game are named, at the start and at each reload, and what is right in the table counts.
+- **The colours of maps** for all blocks the table does not have, or for all without a table: the server tells the number of each block's map colour, and what colour a number stands for is part of the publicly documented format of map files.
+
+`max-complexity` leaves out blocks that look more uneven than this number. A block that is not in the table counts as 100. Without a table it changes nothing.
+
+A block that is as near to the wanted colour as the best one stays. Blocks that fall, melt, wither or weather, that are see-through, or that hold data are never put; full blocks that hold data, and blocks that are no full cube, stay as they are.
 
 ## 4. Masks
 
@@ -1135,7 +1144,7 @@ Lists the named patterns or masks with their arguments and what they do. A click
 
 > **`/souledit <help|version|reload|status>`** (`/se`, `/worldedit`, `/we`, `/fawe`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
 
-`version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+`version` shows version, format (native or WASM) and server; `reload` reads configuration, language files and the table of block colours (3.3) again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
 
 **`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is.
 
@@ -1215,7 +1224,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
 | **The shares of noise patterns, and `min` and `max` of the mask `#simplex`, are shares of the blocks** (3.3, 4.3): `#simplex[10][0][30]` matches 30 % of them. The originals do not say what the numbers of the noise stand for. | Clarity: otherwise a list with equal shares would hardly ever show its first and last block. |
-| **Colour patterns know only the colours of maps** (3.3): 61 tones, so many blocks count as equal and results are coarser than in FAWE. `max-complexity` of `#lighten` and `#darken` is read but changes nothing. | Our rule not to commit data extracted from Minecraft: finer colours and how uneven a block looks could only come from its textures. |
+| **Colour patterns know only the colours of maps until the operator makes a table** (3.3): 61 tones, so many blocks count as equal and results are coarser than in FAWE, and `max-complexity` of `#lighten` and `#darken` changes nothing. With the table of `scripts/block-colors.py` both are as fine as the textures. | Our rule not to commit data extracted from Minecraft: finer colours and how uneven a block looks can only come from its textures, so whoever has the game makes the table. |
 | **`#buffer2d` takes the whole column at once** (3.3): the first click that changes a block of a column changes all blocks of the edit there. | Speed: sections are computed in any order and by several workers. |
 | **`#buffer` remembers the last 4,096 sections of a binding** (3.3), and nothing over a restart. | Memory: at most 4 MiB for a brush, nothing without the pattern. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |

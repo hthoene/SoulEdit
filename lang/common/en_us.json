@@ -1,4 +1,10 @@
 {
+  "souledit.common.block-colors.count": "The table says it has %s blocks, but there are %s lines with blocks. What is missing gets the colours of maps.",
+  "souledit.common.block-colors.line": "Must be a colour, a number from 0 to 100 and a block, such as \"8090a0 25 stone\". The line is left out.",
+  "souledit.common.block-colors.more": "There are %s more mistakes in this file.",
+  "souledit.common.block-colors.no-table": "This is no table of block colours for this version of SoulEdit, so all blocks have the colours of maps. Make a new one with block-colors.py.",
+  "souledit.common.block-colors.outdated": "The table was made from the files of Minecraft %s, but this server runs another version. Blocks it does not know get the colours of maps. Make a new one with block-colors.py.",
+  "souledit.common.block-colors.twice": "%s is in the table twice; the first line counts.",
   "souledit.common.config.unknown-block": "This server has no block or tag %s.",
   "souledit.common.config.not-block": "Must be a block such as \"minecraft:stone\" or a tag such as \"#minecraft:dirt\".",
   "souledit.common.config.not-id": "Must be an id such as \"minecraft:wooden_axe\".",

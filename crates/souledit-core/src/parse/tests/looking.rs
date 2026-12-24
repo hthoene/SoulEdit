@@ -8,7 +8,7 @@ use crate::common::light::{SectionLight, level};
 use crate::common::nbt::{Compound, EncodedCompound, Limits, Tag};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos, SectionPos};
 use crate::common::section::{BlockEntity, BlockSet, SectionContent};
-use crate::common::state::{Direction, Fact, StateId, StateTable, block_color};
+use crate::common::state::{Direction, Fact, StateId, StateTable};
 use crate::common::testing::Rng;
 use crate::mask::{self, Mask};
 use crate::op::Reach;
@@ -760,7 +760,7 @@ fn colours_and_spreads_give_what_their_names_say() {
             check(pos, world.state(pos).unwrap(), new.blocks.get(block));
         }
     };
-    let lightness = |state| block_color(table, state).unwrap().lightness;
+    let lightness = |state| context.colors.of(table, state).unwrap().lightness;
     compare("#lighten", &|_, old, new| {
         assert!(lightness(new) > lightness(old));
     });

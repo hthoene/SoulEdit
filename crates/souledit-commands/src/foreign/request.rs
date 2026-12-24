@@ -326,6 +326,7 @@ impl Around<'_> {
         let bounds = area.bounds();
         let mut context = Context::new(Arc::clone(states), Arc::clone(biomes), bounds, self.seed);
         context.entity_types = Arc::clone(&self.tables.entity_types);
+        context.colors = self.state.colors();
         context.has_fixed_noise = self.state.settings().patterns.fixed_noise;
         context.origin = Some(bounds.min());
         context.captured.selection = Some(Arc::clone(&area));
