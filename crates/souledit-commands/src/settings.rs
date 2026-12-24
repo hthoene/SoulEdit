@@ -412,6 +412,9 @@ settings! {
         point_block: String = "minecraft:light_blue_stained_glass".to_owned() => Id,
         /// How thick the lines are, in blocks.
         line_width: f64 = 0.06 => Decimal(0.01, 1.0),
+        /// Whether players with the client mod WorldEdit CUI see their selection through it, without typing
+        /// //drawsel. Nothing is sent to players without it.
+        client_mod: bool = true => Switch,
     }
 }
 
@@ -674,8 +677,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // 118 settings, 66 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 216);
+        // 119 settings, 66 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 217);
     }
 
     #[test]

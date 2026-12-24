@@ -51,6 +51,7 @@ use soulkit_server::sdk::{
 use soulkit_server::{Soon, Texts, Who, trouble, who, worlds};
 
 use crate::chunks;
+use crate::cui::{self, Mods};
 use crate::facts;
 use crate::foreign::Interface;
 use crate::input::{Commands, carry_out};
@@ -79,6 +80,8 @@ pub struct Shared {
     pub running: OnceLock<Running>,
     /// Who is shown an outline.
     pub drawn: Drawn,
+    /// Whose client draws selections by itself.
+    pub mods: Mods,
     /// Who is shown what the next click with a brush does.
     pub previews: Previews,
     /// Items on their way back to players.
@@ -267,6 +270,7 @@ impl Listener for Report {
 
     fn finished(&mut self, summary: &Summary) {
         self.server.shared.has_changed(self.server.sender, summary);
+        self.server.tell_client_mod();
         let then = self.then.take();
         if let Some(there) = then.filter(|_| edit::is_complete(summary)) {
             self.server.go_later(there);
@@ -699,6 +703,7 @@ impl<P: Place> Server<P> {
         let tell = move |(lines, next): (Vec<Message>, Option<Next>)| {
             server.send(lines);
             server.shared.saving.ask();
+            server.tell_client_mod();
             let carried_out = next.map(|next| carry_out(&server, next(&server)));
             if let Some(Err(e)) = carried_out {
                 trouble::note("going on after a task", &e);
@@ -727,6 +732,13 @@ impl<P: Place> Server<P> {
             })),
             listener: Box::new(Silent),
         });
+    }
+
+    /// Shows the player's client mod a selection that has changed in the background.
+    fn tell_client_mod(&self) {
+        if let Err(error) = cui::tell(&self.shared, self.sender) {
+            warn!("The client mod for outlines cannot be told: {error}");
+        }
     }
 
     /// Shows how far something is that is no edit and has begun so many seconds ago.
@@ -1036,6 +1048,13 @@ impl<P: Place> Host for Server<P> {
             trouble::note("changing the names of commands", &e);
             error!("The names of the commands cannot be changed: {e}");
         }
+    }
+
+    fn greet_client_mod(&self) -> bool {
+        cui::greet(&self.shared, self.sender).unwrap_or_else(|error| {
+            warn!("The client mod for outlines cannot be greeted: {error}");
+            false
+        })
     }
 
     fn seed(&self) -> u64 {

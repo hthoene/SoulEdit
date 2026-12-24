@@ -12,7 +12,7 @@ use soulkit_server::trouble;
 use crate::plugin::SoulEdit;
 use crate::purse::Returns;
 use crate::server::Shared;
-use crate::{outline, preview};
+use crate::{cui, outline, preview};
 
 /// Follows players who come and leave.
 pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
@@ -50,6 +50,9 @@ fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
         if let Err(error) = outline::follow(&all, &slot) {
             trouble::note("showing an outline", &error);
             warn!("The outline of a selection cannot be shown: {error}");
+        }
+        if let Err(error) = cui::tell(&all, slot.sender()) {
+            warn!("The client mod for outlines cannot be told: {error}");
         }
         if let Err(error) = preview::follow(&all, &slot) {
             trouble::note("showing a preview", &error);

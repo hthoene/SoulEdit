@@ -46,7 +46,7 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 
 | WorldEdit, FastAsyncWorldEdit | SoulEdit |
 |---|---|
-| none needed: `//sel`, `/tool none`, `/brush none`, `/toggleplace`, `/we version` | `souledit.selection.sel`, `souledit.tool.none`, `souledit.brush.none`, `souledit.placement`, `souledit.version` |
+| none needed: `//sel`, `/tool none`, `/brush none`, `/toggleplace`, `/we version`, `/we cui` | `souledit.selection.sel`, `souledit.tool.none`, `souledit.brush.none`, `souledit.placement`, `souledit.version`, `souledit.cui` |
 | `worldedit.wand`, `worldedit.wand.toggle` | `souledit.selection.wand`, `souledit.selection.wand.toggle` |
 | `worldedit.setwand` | `souledit.tool.selwand`, `souledit.tool.navwand` |
 | `worldedit.analysis.count`, `worldedit.analysis.distr` | `souledit.selection.count`, `souledit.selection.distr` |
@@ -79,7 +79,8 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `fawe.worldguard`, `fawe.plotsquared` and the like | none: protection counts for everybody who has no `souledit.bypass.regions` |
 | `worldedit.snapshots.restore`, `worldedit.snapshots.list` | `souledit.snapshot.restore`, `souledit.snapshot.list` |
 | `worldedit.inventory.unrestricted` | `souledit.inventory.unrestricted` |
-| `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*` | none: what they were for is not here |
+| `worldedit.report` | `souledit.report` |
+| `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.scripting.*` | none: what they were for is not here |
 
 All permissions with what they allow: [reference](reference.md#permissions).
 
@@ -160,7 +161,6 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
-| Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |
 | `//setblocklight`, `//setskylight`, `//removelight` | not planned: the server computes light itself. The block `light` does it: `//replace air light[level=12]` |

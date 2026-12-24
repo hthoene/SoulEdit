@@ -26,6 +26,13 @@ Runs the command that waits for confirmation.
 
 - Permission: `souledit.confirm`
 
+### `/souledit cui`
+
+Greets the client mod WorldEdit CUI again, which shows your selection.
+
+- Permission: `souledit.cui`
+- Only for players in the game
+
 ### `//fast [on]`
 
 Switches fast mode for your edits.
@@ -2351,6 +2358,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.clipboard.place` | operators | `//place` |
 | `souledit.clipboard.rotate` | operators | `//rotate` |
 | `souledit.confirm` | operators | `//confirm` |
+| `souledit.cui` | operators | `/souledit cui` |
 | `souledit.fast` | operators | `//fast` |
 | `souledit.generation.biome` | operators | `//generatebiome` |
 | `souledit.generation.caves` | operators | `//caves` |
@@ -2725,6 +2733,7 @@ What other plugins may do with this one.
 | `first-block` | `"minecraft:lime_stained_glass"` | The block around the first point. |
 | `point-block` | `"minecraft:light_blue_stained_glass"` | The block around all other points. |
 | `line-width` | `0.06` | How thick the lines are, in blocks. |
+| `client-mod` | `true` | Whether players with the client mod WorldEdit CUI see their selection through it, without typing //drawsel. Nothing is sent to players without it. |
 
 ### `[trace]`
 

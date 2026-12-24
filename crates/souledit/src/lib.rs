@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 mod chunks;
+mod cui;
 mod exchange;
 mod facts;
 mod foreign;

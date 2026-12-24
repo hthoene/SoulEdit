@@ -540,6 +540,8 @@ Table of block kinds with number and percentage (three digits), most frequent fi
 
 Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points. `[outline]` names the blocks it is made of and the width of its lines.
 
+**With the client mod WorldEdit CUI** players see their selection drawn by it, in every shape and without `//drawsel`, unless `outline.client-mod = false`. The mod is told each change at once, also what `//trim` and `fuzzy` find later, and the selection of the other world after a change of world. `fuzzy` goes out as the box around it, and so does a `poly` or `convex` with more than 256 points, or a shape that an older version of the mod does not know. The mod takes whole numbers only, so an ellipsoid or a cylinder an even number of blocks wide shows one block too wide on one side. Clients without the mod are sent nothing.
+
 Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; chunks that were never generated or cannot be loaded count as air and are named in the message. Edits that run at the same time are not waited for, except those of the same player. `//cancel` ends them.
 
 ### 6.3 For other plugins
@@ -1303,6 +1305,10 @@ Lists the named patterns, masks or transforms with their arguments and what they
 
 The time zone of the dates one types and reads with `/snapshot` (24): a name such as `Europe/Berlin` or a distance such as `+02:00`. Kept with the session.
 
+> **`/souledit cui`** · `souledit.cui` · rare · player · no undo
+
+Greets the client mod for outlines (6.2) again and sends it the selection anew; says so if the client has never reported the mod. Only needed if the mod shows nothing.
+
 With `log.commands = true` the server's log names every command with its sender. `log.file` names a file that gets the same lines with their time, counted from SoulEdit's folder; they are written in the background.
 
 ### Paying for blocks from the inventory
@@ -1472,13 +1478,9 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](https://worldedit.enginehub.org/en/latest/commands/), [permissions](https://worldedit.enginehub.org/en/latest/permissions/), [configuration](https://worldedit.enginehub.org/en/latest/config/) and the usage pages) and of FastAsyncWorldEdit ([command overview](https://intellectualsites.gitbook.io/fastasyncworldedit/features/main-commands-and-permissions), [brushes](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/brushes), [masks](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/masks), [patterns](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/patterns), [transforms](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/transforms)): commands, aliases, arguments, flags, patterns, masks, brushes, settings and permissions. **What is not named here is there**, or differs as section 20 says.
 
-The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
+How new parts fit in is in section 7.3 of the [architecture plan](architecture.md), the designs are in its section 14. Whoever builds an entry moves it from here to the section of its area.
 
 ### 21.1 To be built
-
-**W6 Outlines through the client mod**
-
-Players with the mod WorldEdit CUI see their selection drawn by it, in all shapes, without `//drawsel`. `outline.client-mod = true` (default). `/souledit cui` exists because the mod may type it, and only repeats the greeting.
 
 **With plans of their own:** finer colours for the colour patterns, the interface for other plugins.
 
@@ -1523,7 +1525,7 @@ The recommendations hold for the first version.
 
 1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.* Built since, section 24.
 2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* `.litematic` is there since then (section 9). The same table serves `query`, `type` and `data` in expressions.
-3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.*
+3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.* Built since, section 6.2.
 4. **Existing permissions:** should servers that change over be able to keep their `worldedit.*` permissions through a setting? *Recommendation: no, only `souledit.*`; a table in the documentation helps with changing over.*
 5. **Limits for everybody else:** operators may do everything; are 10 million changed blocks per edit for others who get the permission a sensible default? *Recommendation: yes, adjustable per group.*
 
@@ -1681,6 +1683,7 @@ All commands, from the entries above; what is built already is in the [reference
 | General and session | `//registry` | `souledit.registry` | rare | any | no undo |
 | General and session | `/patterns`, `/masks` | `souledit.help` | common | any | no undo |
 | General and session | `/transforms` | `souledit.help` | rare | any | no undo |
+| General and session | `/souledit cui` | `souledit.cui` | rare | player | no undo |
 | General and session | `/souledit tz` | `souledit.timezone` | rare | any | no undo |
 | General and session | `/souledit` | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status`, `souledit.report` | core | any | no undo |
 | Brushes | `/brush <type>` and settings | section 11 | section 11 | player | undo |

@@ -128,6 +128,8 @@ pub struct Server {
     pub activity: Activity,
     /// Whether the server got new first words.
     pub has_new_names: Cell<bool>,
+    /// Whether the player has the client mod for outlines.
+    pub has_client_mod: bool,
     /// Whose edits were cancelled.
     pub cancelled: Cell<Option<Sender>>,
     /// The item in the main hand.
@@ -204,6 +206,7 @@ impl Server {
             activity: Activity::default(),
             cancelled: Cell::new(None),
             has_new_names: Cell::new(false),
+            has_client_mod: false,
             held: None,
             off_hand: None,
             items: Vec::new(),
@@ -450,6 +453,10 @@ impl Host for Server {
 
     fn change_names(&self) {
         self.has_new_names.set(true);
+    }
+
+    fn greet_client_mod(&self) -> bool {
+        self.has_client_mod
     }
 
     fn seed(&self) -> u64 {
