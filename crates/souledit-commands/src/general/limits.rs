@@ -43,11 +43,15 @@ pub const COMMAND: Command = Command::with(&["/limits"], "souledit.limits", |giv
                 value => value.into(),
             });
         }
-        let (own, masks) = call
+        let (own, masks, transform) = call
             .state
             .sessions
             .get(whose)
-            .with(|session| (session.change_limit, session.global_masks.clone()));
+            .with(|session| {
+                let transform = session.global_transform.as_ref();
+                let transform = transform.map(|transform| transform.text.clone());
+                (session.change_limit, session.global_masks.clone(), transform)
+            });
         if let Some(own) = own.filter(|own| *own < limits.get(Limit::Changes)) {
             tell("general.limits.own", own.into());
         }
@@ -58,6 +62,9 @@ pub const COMMAND: Command = Command::with(&["/limits"], "souledit.limits", |giv
             if let Some(mask) = mask {
                 tell(text, mask.text.into());
             }
+        }
+        if let Some(transform) = transform {
+            tell("general.limits.global-transform", transform.into());
         }
         Ok(Outcome::Reply(lines))
     })

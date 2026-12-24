@@ -6,6 +6,8 @@ use super::PatternPlan;
 
 pub(super) use apply::as_kind;
 pub use biome::SetBiome;
+pub(crate) use linear::{in_turn, repeats};
+pub(crate) use linear3d::{SCALES, striped};
 
 crate::parse::named! {
     PatternPlan:

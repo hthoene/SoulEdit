@@ -229,5 +229,9 @@
   "souledit.brush.tracemask.removed": "Your view stops at every block again.",
   "souledit.brush.tracemask.set": "Your view now stops at %s.",
   "souledit.brush.tracemask.too-far": "This mask looks too far around to stop a view.",
+  "souledit.brush.transform.flag-h": "The brush in your off hand.",
+  "souledit.brush.transform.help": "Moves, turns, scales or scatters what the brush in your hand places, without a transform no more.",
+  "souledit.brush.transform.removed": "The brush places its blocks as they are again.",
+  "souledit.brush.transform.set": "The brush now places its blocks with %s.",
   "souledit.brush.wand": "%s is a wand. Take another item."
 }

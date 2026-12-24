@@ -193,6 +193,7 @@ pub fn apply(call: &Call<'_>, tool: &Tool, binding: &Binding, item: &str, click:
     let (Some(state), Some(world)) = (call.host.state(at), call.host.world()) else {
         return Ok(Outcome::nothing());
     };
+    call.clicks(at);
     let mut context = call.context()?.clone();
     context.captured = call.captured(binding.captured.as_ref(), &binding.line)?;
     context.clicked = Some(state);

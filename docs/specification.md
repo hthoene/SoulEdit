@@ -30,6 +30,7 @@ This document says **what** SoulEdit does, not how. Command names, arguments and
 22. Decisions on the scope
 23. Permissions and limits at a glance
 24. Snapshots
+25. Transforms
 
 ---
 
@@ -90,7 +91,7 @@ Commands that build "where you are" (spheres, cylinders, pyramids, forests, hole
 
 ### 2.5 Sessions
 
-Every player and the console has a session: selection per world, wand settings, clipboard, history, global mask, bound tools, limits set by themselves, placement, side effects, world override.
+Every player and the console has a session: selection per world, wand settings, clipboard, history, global mask and transform, bound tools, limits set by themselves, placement, side effects, world override.
 
 - Sessions survive a relog and a server restart (history and clipboard on disk, the rest as a small file).
 - A session unused for `session.keep-days` (default 14) is deleted, with its history and clipboard.
@@ -353,6 +354,7 @@ group   = "[" , mask , "]" ;
 - **Target** masks (`//gmask`, `/mask`, `//replace`) look at the world before the edit.
 - **Source** masks (`-m` of `//copy`, `//paste`, `//stack` …, `//gsmask`, `/smask`) look at the block that is about to be moved or placed. Neighbour masks then look at the neighbours inside the source, coordinates are those of the source for copying and those of the target for pasting.
 - All masks that apply are joined with "and".
+- With a transform (25) the command's own masks look at where a block comes from, `/mask`, `/smask` and the global masks at where it lands.
 - The global masks do not limit undo and redo, commands that only read (`//copy`, `//count`), entities, and the glass that `/up` and `/ceil` put below the player, who would fall without it.
 - A source mask that applies to a whole edit (`//gsmask`, `/smask`) sees each section of 16 × 16 × 16 blocks with its new blocks and the sections around it as they were. For a position whose biome alone changes it looks at the block there.
 - `#dregion` without a selection matches nothing; `#region` without a selection is an error when the mask is set.
@@ -845,6 +847,7 @@ All need a held item with a brush, otherwise error. `player`, `no undo`. Each al
 | `/range [blocks]` | 300 | `souledit.brush.options.range` | 1 to `trace.max-range`. Without argument: default. | common |
 | `/tracemask [mask]` (`/targetmask`) | `#existing` | `souledit.brush.options.tracemask` | What the view stops at; `#solid` looks through water and grass. | common |
 | `/smask [mask]` | none | `souledit.brush.options.mask` | Source mask: which blocks the brush may place. | rare |
+| `/transform [transform]` | none | `souledit.brush.options.transform` | Where and how the brush places its blocks (25). Without argument: removes it. | rare |
 | `/target [0-3]` | 0 | `souledit.brush.options.target` | 0: the target block. 1: a point straight ahead whose distance follows the pitch of the view, up to `range`. 2: the same, the distance follows the player's height above the ground. 3: the free place at the hit side. Without argument: the next one. | rare |
 | `/targetoffset [blocks]` | 0 | `souledit.brush.options.targetoffset` | Moves the target up by so many blocks, with a negative number down. Without argument: 0. | rare |
 | `/primary [brush …]`, `/secondary [brush …]` | | `souledit.brush.options.primary`, `souledit.brush.options.secondary` and that of the brush | Brush for right click, for left click, each with settings of its own. `/size`, `/mask` and the like are about the one bound or chosen last; without a brush these commands only choose. | rare |
@@ -1146,6 +1149,10 @@ Mask for all edits of this session (not for undo and redo): commands, brushes, t
 
 The same as source mask: which blocks edits may place. Details in section 4.4.
 
+> **`//gtransform [transform]`** · `souledit.global-transform` · rare · any · no undo
+
+A transform (25) for all edits of this session, kept and read as the masks above. Without argument: removes it.
+
 > **`/toggleplace`** · `souledit.placement` · common · player · no undo
 
 Switches the placement position between the player and the first position.
@@ -1191,8 +1198,10 @@ World in which commands work, instead of the player's own. Commands that need th
 Finds blocks and items whose id contains all words; `-b` only blocks, `-i` only items. A click copies the id.
 
 > **`/patterns [name|search] [-p <page>]`**, **`/masks [name|search] [-p <page>]`** · `souledit.help` · common · any · no undo
+>
+> **`/transforms [name|search] [-p <page>]`** · `souledit.help` · rare · any · no undo
 
-Lists the named patterns or masks with their arguments and what they do. A click on one, or a name that fits only one, shows an example as well, which a click copies.
+Lists the named patterns, masks or transforms with their arguments and what they do. A click on one, or a name that fits only one, shows an example as well, which a click copies.
 
 > **`/souledit <help|version|reload|status>`** (`/se`, `/worldedit`, `/we`, `/fawe`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
 
@@ -1342,6 +1351,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/brush scattercommand`: the points lie within the first radius and at least the command radius apart; FAWE's text calls the first one the distance between them, which leaves no room for a second point.
 - `/brush rock`, `shatter` and the hills of `height`: only what they are for is documented, their exact form is our own.
 - `//frb`: the edits of others on top of those taken back, and what a history can no longer tell, are not documented; ours never touches what somebody has changed since. A click with `/tool inspect` lists ten edits, the originals leave the number open.
+- Transforms: the documentation names them and their arguments, but not the center of `#rotate` and `#scale`, what wins where two blocks meet, what becomes of the data of a block that is there several times, or which masks look where. Section 25 has our choices.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
 
 ## 21. After the first version
@@ -1382,29 +1392,6 @@ Digs caves into the selection. Per chunk up to `frequency` starts, in one of `ra
 **W10 `//image <image> [randomize=true] [complexity=100] [width,height]`** · `souledit.generation.image` · rare · world · undo
 
 Lays an image from the folder of the brush images flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north, in the blocks of the colour patterns. `randomize` and `complexity` as with `#lighten`; `width,height` scales it. See-through pixels leave the block. Images from the web belong to 21.3.
-
-**W11 Transforms**
-
-> **`//gtransform [transform]`** · `souledit.global-transform` · rare · any · no undo
->
-> **`/transform [transform] [-h]`** · `souledit.brush.options.transform` · rare · player · no undo
->
-> **`/transforms [name|search] [-p <page>]`** · `souledit.help` · rare · any · no undo
-
-A transform changes where and how the blocks of an edit are placed: for all edits of the session, or for the held brush, whose own goes first. Without argument: removes it.
-
-| Form | Meaning |
-|---|---|
-| `#offset[dx][dy][dz]` | shifted, at most 128 blocks |
-| `#spread[dx][dy][dz]` | each block shifted at random within these distances |
-| `#rotate[x][y][z]` | turned around the clicked block or the placement position, in degrees (as `//rotate`) |
-| `#scale[x][y][z]` | larger or smaller from there, 0.1 to 16; a block becomes several |
-| `#pattern[p]` | always this pattern |
-| `#linear[t1,t2,…]`, `#linear3d[…]` | in turn, as the patterns of these names |
-| `t1,t2`, `30%t1,70%t2` | one of them at random for each block |
-| `t1&t2` | first the one, then the other |
-
-Each takes a further transform as its last argument, which comes after it. The mask and the pattern of the command look at the place the block comes from; `//gmask`, `/mask`, protection, limits and history at the place where it lands. Undo, redo, copies, entities and commands that only read are not transformed.
 
 **W12 Preview of a brush: `/visualize [0-2]`** (`/vis`) · `souledit.brush.visualize` · rare · player · no undo
 
@@ -1599,6 +1586,7 @@ All commands, from the entries above; what is built already is in the [reference
 | History | `//frb` | `souledit.history.rollback` | rare | any | undo |
 | General and session | `/gmask` | `souledit.global-mask` | core | any | no undo |
 | General and session | `/gsmask` | `souledit.global-mask` | rare | any | no undo |
+| General and session | `//gtransform` | `souledit.global-transform` | rare | any | no undo |
 | General and session | `/toggleplace` | `souledit.placement` | common | player | no undo |
 | General and session | `/placement` | `souledit.placement` | rare | any | no undo |
 | General and session | `//fast` | `souledit.fast` | common | any | no undo |
@@ -1611,6 +1599,7 @@ All commands, from the entries above; what is built already is in the [reference
 | General and session | `//world` | `souledit.world` | common | any | no undo |
 | General and session | `/searchitem` | `souledit.search` | common | any | no undo |
 | General and session | `/patterns`, `/masks` | `souledit.help` | common | any | no undo |
+| General and session | `/transforms` | `souledit.help` | rare | any | no undo |
 | General and session | `/souledit tz` | `souledit.timezone` | rare | any | no undo |
 | General and session | `/souledit` | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` | core | any | no undo |
 | Brushes | `/brush <type>` and settings | section 11 | section 11 | player | undo |
@@ -1677,3 +1666,28 @@ The same by the number in the list the player has seen last. A backup made in be
 > **`/snapshot before <date>`**, **`/snapshot after <date>`** · `souledit.snapshot.restore` · common · world · no undo
 
 Chooses the last one before, or the first one after a date: `2026-01-31`, `"2026-01-31 18:30"`, `31.1.2026`, `1/31/2026`, `january 31`, `yesterday 2am`, `last friday`, `3 days ago`, `noon`. A day without a time begins at midnight. Dates are in the zone of `/souledit tz`, else in that of `snapshots.time-zone`.
+
+## 25. Transforms
+
+A transform changes where and how the blocks of an edit are placed. `//gtransform` (18) sets one for all edits of the session: commands, brushes, tools and the super pickaxe. `/transform` (11.2) sets one for the held brush, which goes first.
+
+| Form | Meaning |
+|---|---|
+| `#offset[dx][dy][dz]` | Shifted, at most 128 blocks. |
+| `#spread[dx][dy][dz]` | Each block shifted at random within these distances, at most 128 each. Where two land on one block, the one from further up wins, then from further south, then from further east. |
+| `#rotate[x][y][z]` | Turned in degrees, as `//rotate`, which takes them in the order y, x, z. |
+| `#scale[x][y][z]` | Larger or smaller, 0.1 to 16 times; a block becomes several. |
+| `#pattern[p]` | This pattern in place of whatever block is placed. |
+| `#linear[t1,t2,…]` | The transforms in turn, `#linear3d[t1,t2,…][sx=1][sy=1][sz=1]` (`#l3d`) in diagonal stripes, as the patterns of these names (3.3). |
+| `t1,t2`, `30%t1,70%t2` | One of them at random for each block. |
+| `t1&t2` | First the one, then the other. |
+
+- Each named one takes a further transform as its last argument, which comes after it: `#offset[0][5][0][#rotate[0][90][0]]` is `#offset[0][5][0]&#rotate[0][90][0]`. A text has at most 16.
+- **Center:** `#rotate` and `#scale` turn and stretch around the block that was clicked, for commands around the placement position (2.4). The middle of that block stays where it is. The console needs a place chosen with `/placement`.
+- **What looks where:** the mask and the pattern of the command look at the place a block comes from. `/mask`, `/smask`, the global masks, protection, limits and history look at the place where it lands. So `//undo` restores exactly what has changed.
+- **Everything an edit places is moved**, also blocks that are already there: a `//paste` onto itself gives a second copy at the other place. The place a block comes from stays as it is.
+- **Several on one block:** of the transforms in a list the later one wins.
+- **Data** of blocks goes along. Where one block becomes several, only one of them keeps it; other containers would double their items, so they become air. Biomes go along too.
+- **Not transformed:** undo and redo, entities, commands that only read (`//copy`, `//count`), the glass below a player (4.4) and orders of other plugins.
+- **Limits:** `max-volume` counts what `#scale` makes of the region, `max-brush-radius` what it makes of a brush, and so does the question before large edits. An edit that would have to read more than 65,536 chunks at once is refused, and so is a formula with `gmegabuf`, which works in a fixed order.
+- A transform is read again for each edit, as the global masks (18); random choices are others each time.

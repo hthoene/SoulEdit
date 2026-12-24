@@ -31,6 +31,11 @@ pub struct Binding {
     /// What was there when that was set. As `captured`.
     #[serde(skip)]
     pub source_captured: Option<Captured>,
+    /// Where and how its blocks are placed.
+    pub transform: Option<String>,
+    /// What was there when that was set. As `captured`.
+    #[serde(skip)]
+    pub transform_captured: Option<Captured>,
     /// What the view stops at.
     pub trace_mask: Option<String>,
     /// What was there when that was set. As `captured`.
@@ -162,6 +167,7 @@ impl Binding {
             line: self.line.clone(),
             mask: self.mask.clone(),
             source_mask: self.source_mask.clone(),
+            transform: self.transform.clone(),
             trace_mask: self.trace_mask.clone(),
             range: self.range,
             target: self.target,

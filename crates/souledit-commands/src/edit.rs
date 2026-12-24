@@ -165,6 +165,7 @@ impl Call<'_> {
     /// Orders an edit, if not too many wait already.
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
         self.may_wait(self.sender)?;
+        let (region, operation) = self.transformed(region, operation)?;
         let (volume, asks_from) = (region.shape.bounds().volume(), self.settings.confirm.blocks);
         // Command blocks have nobody who could answer.
         if asks_from > 0
@@ -173,21 +174,49 @@ impl Call<'_> {
         {
             self.confirm(|| Message::new("common.edit.confirm").arg(grouped(volume)))?;
         }
-        Ok(Outcome::Edit(self.new_edit(region, operation)?))
+        Ok(Outcome::Edit(self.placed_edit(region, operation)?))
     }
 
     /// The edit of a click. It goes first if it is small, and says nothing when all is well.
     pub fn click_edit(&self, region: Region, operation: Operation) -> Result<NewEdit, Failure> {
+        let (region, operation) = self.transformed(region, operation)?;
+        self.placed_click_edit(region, operation)
+    }
+
+    /// The same for an edit that the transform of the session has moved already.
+    pub(crate) fn placed_click_edit(
+        &self,
+        region: Region,
+        operation: Operation,
+    ) -> Result<NewEdit, Failure> {
         Ok(NewEdit {
             urgency: urgency(region.shape.bounds(), &operation),
             is_quiet: true,
-            ..self.new_edit(region, operation)?
+            ..self.placed_edit(region, operation)?
         })
     }
 
-    /// An edit with the limits, the global masks and the history of the sender. Ask
+    /// An edit with the global transform and masks, the limits and the history of the sender. Ask
     /// [`may_wait`](Self::may_wait) before.
     pub fn new_edit(&self, region: Region, operation: Operation) -> Result<NewEdit, Failure> {
+        let (region, operation) = self.transformed(region, operation)?;
+        self.placed_edit(region, operation)
+    }
+
+    /// The region and the operation of an edit, moved by the transform of the session if it has one.
+    fn transformed(
+        &self,
+        region: Region,
+        operation: Operation,
+    ) -> Result<(Region, Operation), Failure> {
+        match self.global_transform()? {
+            Some(plan) => self.moved(region, operation, &plan),
+            None => Ok((region, operation)),
+        }
+    }
+
+    /// An edit whose blocks land where the operation says.
+    fn placed_edit(&self, region: Region, operation: Operation) -> Result<NewEdit, Failure> {
         let (operation, kept_out) = self.under_global_masks(operation)?;
         Ok(NewEdit {
             kept_out,
@@ -195,8 +224,8 @@ impl Call<'_> {
         })
     }
 
-    /// The same without the global masks, only for an edit that changes no blocks and for the block
-    /// a player is to stand on.
+    /// The same without the global masks and transform, only for an edit that changes no blocks, for
+    /// history and for the block a player is to stand on.
     pub fn unmasked_edit(&self, region: Region, operation: Operation) -> NewEdit {
         NewEdit {
             operation,

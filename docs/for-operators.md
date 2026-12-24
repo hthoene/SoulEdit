@@ -32,6 +32,7 @@ souledit.cancel
 souledit.confirm
 souledit.placement
 souledit.global-mask
+souledit.global-transform
 souledit.selection.*
 souledit.region.*
 souledit.clipboard.*

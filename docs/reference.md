@@ -47,6 +47,13 @@ Lets all of your edits place only matching blocks, without a mask all.
 - `mask` – a mask: stone, ##wool or #existing
 - Permission: `souledit.global-mask`
 
+### `//gtransform [transform]`
+
+Moves, turns, scales or scatters the blocks of all your edits, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- Permission: `souledit.global-transform`
+
 ### `//help [-s] [-p <page>] [command]`
 
 Lists the commands or explains one.
@@ -142,6 +149,14 @@ Switches between building where you stand and at the first position.
 
 - Permission: `souledit.placement`
 - Only for players in the game
+
+### `/transforms [-p <page>] [name]`
+
+Lists the transforms, or explains the one with this name.
+
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `name` – a text; put it in quotes if it contains spaces
+- Permission: `souledit.help`
 
 ### `/souledit tz <timezone>`
 
@@ -1591,6 +1606,24 @@ Sets the blocks your view stops at with the brush in your hand, without a mask a
 - Permission: `souledit.brush.options.tracemask`
 - Only for players in the game
 
+### `/transform [transform] [-h]`
+
+Moves, turns, scales or scatters what the brush in your hand places, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- `-h` – The brush in your off hand.
+- Permission: `souledit.brush.options.transform`
+- Only for players in the game
+
+### `/brush transform [transform] [-h]`
+
+Moves, turns, scales or scatters what the brush in your hand places, without a transform no more.
+
+- `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
+- `-h` – The brush in your off hand.
+- Permission: `souledit.brush.options.transform`
+- Only for players in the game
+
 ### `/deletebrush <name> [-g]`
 
 Forgets a saved brush.
@@ -2184,6 +2217,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.brush.options.target` | operators | `/target`, `/brush target` |
 | `souledit.brush.options.targetoffset` | operators | `/targetoffset`, `/brush targetoffset` |
 | `souledit.brush.options.tracemask` | operators | `/tracemask`, `/brush tracemask` |
+| `souledit.brush.options.transform` | operators | `/transform`, `/brush transform` |
 | `souledit.brush.paint` | operators | `/brush paint` |
 | `souledit.brush.populateschematic` | operators | `/brush populateschematic` |
 | `souledit.brush.preset` | operators | `/deletebrush`, `//listbrush`, `/loadbrush`, `/savebrush` |
@@ -2233,7 +2267,8 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.generation.shape` | operators | `//generate` |
 | `souledit.generation.sphere` | operators | `//hsphere`, `//sphere` |
 | `souledit.global-mask` | operators | `/gmask`, `/gsmask` |
-| `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help` |
+| `souledit.global-transform` | operators | `//gtransform` |
+| `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help`, `/transforms` |
 | `souledit.history.clear` | operators | `/clearhistory` |
 | `souledit.history.clear.others` | operators | Deleting the history of others. |
 | `souledit.history.list` | operators | `//history` |

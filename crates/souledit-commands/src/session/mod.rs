@@ -20,6 +20,7 @@ use soulkit::message::Message;
 
 use crate::Command;
 use crate::global_mask::GlobalMasks;
+use crate::global_transform::GlobalTransform;
 use crate::selection::Distribution;
 
 use clipboards::{StoredMore, StoredPose};
@@ -51,6 +52,8 @@ pub struct Session {
     pub change_limit: Option<u64>,
     /// The masks all edits have to match.
     pub global_masks: GlobalMasks,
+    /// The transform that all edits go through.
+    pub global_transform: Option<GlobalTransform>,
     /// The id of the world commands work in; `None` for the player's own.
     pub world: Option<String>,
     /// What is selected in each world.

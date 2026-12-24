@@ -11,7 +11,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::common::testing::Rng;
 use crate::expr::ExprErrorKind;
 use crate::sim::landscape;
-use crate::{mask, pattern};
+use crate::{mask, pattern, transform};
 
 fn context() -> Context {
     landscape(1).1
@@ -160,6 +160,64 @@ fn mistakes_in_patterns_are_named_with_their_place() {
             "{text}"
         );
     }
+}
+
+#[test]
+fn mistakes_in_transforms_are_named_with_their_place() {
+    use ParseErrorKind as K;
+    let mut context = context();
+    let cases = [
+        ("", 0, 0, K::NoTransform),
+        ("#offset[1][2][3],", 17, 17, K::NoTransform),
+        ("#offset[1][2][3]&", 17, 17, K::NoTransform),
+        ("stone", 0, 1, K::NoTransform),
+        ("#ofset[1]", 0, 6, K::UnknownTransform("#ofset".to_owned())),
+        ("#offset[1][2]", 13, 13, K::Expected('[')),
+        (
+            "#offset[1][200][0]",
+            11,
+            14,
+            K::OutOfRange {
+                min: -128.0,
+                max: 128.0,
+            },
+        ),
+        ("30%#spread[1][1][1]", 0, 3, K::LonelyTransform),
+        ("#pattern[ston]", 9, 13, K::UnknownBlock("ston".to_owned())),
+        (
+            "#pattern[stone][#nope]",
+            16,
+            21,
+            K::UnknownTransform("#nope".to_owned()),
+        ),
+        ("#scale[2][2][2]", 15, 15, K::NoPlacement),
+        (
+            "#linear[1.5%#offset[0][0][0],#offset[0][0][1]]",
+            8,
+            28,
+            K::NoWholeNumber,
+        ),
+    ];
+    for (text, start, end, kind) in cases {
+        let error = error(transform::parse(text, &context), text);
+        assert_eq!(error, (start, end, kind), "{text}");
+    }
+    context.origin = Some(BlockPos::new(0, 0, 0));
+    let many = ["#offset[0][1][0]"; 17].join("&");
+    assert_eq!(
+        error(transform::parse(&many, &context), &many).2,
+        K::TooComplex
+    );
+    for named in transform::named::ALL {
+        assert!(
+            transform::parse(named.example, &context).is_ok(),
+            "{}",
+            named.example
+        );
+    }
+    let offered = |text| transform::suggest(text, &context).texts;
+    assert!(offered("#offset[1][2][3][#ro").contains(&"#rotate[".to_owned()));
+    assert!(offered("#pattern[sto").contains(&"stone".to_owned()));
 }
 
 #[test]

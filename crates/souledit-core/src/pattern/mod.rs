@@ -2,14 +2,14 @@
 
 mod block;
 mod change;
-mod choices;
+pub(crate) mod choices;
 pub(crate) mod gather;
 mod grammar;
 pub mod named;
 mod noise;
 mod plan;
 mod recolor;
-mod scattered;
+pub(crate) mod scattered;
 mod single;
 
 use std::fmt::Debug;
@@ -22,7 +22,7 @@ use crate::world::OldWorld;
 
 pub use change::Change;
 pub use grammar::{parse, suggest};
-pub(crate) use grammar::{pattern, shares};
+pub(crate) use grammar::{pattern, share, shares};
 pub use plan::PatternPlan;
 pub use single::Single;
 
