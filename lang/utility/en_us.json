@@ -9,7 +9,7 @@
   "souledit.utility.butcher.flag-r": "Also armor stands.",
   "souledit.utility.butcher.flag-t": "Also mobs with a name.",
   "souledit.utility.butcher.flag-w": "Also what lives in water.",
-  "souledit.utility.butcher.help": "Removes hostile mobs around you, at every height; without a radius in all loaded chunks.",
+  "souledit.utility.butcher.help": "Removes hostile mobs around you, at every height; a radius of -1 means all loaded chunks.",
   "souledit.utility.calc.help": "Calculates a formula.",
   "souledit.utility.calc.result": "%s = %s",
   "souledit.utility.cut": "It stopped at your limit of %s blocks.",

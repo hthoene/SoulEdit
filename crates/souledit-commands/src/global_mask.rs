@@ -163,7 +163,7 @@ impl Call<'_> {
         };
         let mut caller = WithOwn {
             caller: self.host,
-            own: self.context()?.apart().into(),
+            own: self.host.own().within(self.context()?.apart()),
         };
         for which in [Which::Target, Which::Source] {
             let Some(GlobalMask { text, captured }) = masks.get(which) else {

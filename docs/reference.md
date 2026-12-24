@@ -1605,9 +1605,9 @@ Lets the super pickaxe break connected blocks of the same kind.
 
 ## Utility
 
-### `/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`
+### `/butcher [radius=-1] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`
 
-Removes hostile mobs around you, at every height; without a radius in all loaded chunks.
+Removes hostile mobs around you, at every height; a radius of -1 means all loaded chunks.
 
 - `radius` – a number from -1 to 30000000
 - `-p` – Also tamed animals.
@@ -2222,7 +2222,7 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 
 | Setting | Default | What it does |
 |---|---|---|
-| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower. Players switch it for themselves with //perf. |
+| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower. Players switch it for themselves with //perf. Has no effect yet: it waits for a function of Soulshale. |
 
 ### `[chunks]`
 

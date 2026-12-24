@@ -941,9 +941,9 @@ In the same cylinder: dirt with air, a layer of snow or another non-solid block 
 
 Removes fire and soul fire in the cube of `/removenear`.
 
-> **`/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
+> **`/butcher [radius=-1] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
 
-Removes hostile mobs in a cylinder over the full height; without a radius (or -1) in all loaded chunks of the world, unless `butcher.default-radius` says otherwise. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players stay, and so do NPCs that a plugin has spawned (nobody can take them away), and mobs a protection plugin does not let the player damage (2.6.9); the message gives the number of the latter. Something that carries a rider which is not meant stays as well. Undo restores the mobs with their data.
+Removes hostile mobs in a cylinder over the full height; with the radius -1 in all loaded chunks of the world. `butcher.default-radius` sets the default. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players stay, and so do NPCs that a plugin has spawned (nobody can take them away), and mobs a protection plugin does not let the player damage (2.6.9); the message gives the number of the latter. Something that carries a rider which is not meant stays as well. Undo restores the mobs with their data.
 
 For a player whose `max-radius` is limited, no radius and -1 mean that radius instead of all loaded chunks. A larger one is an error.
 
@@ -1077,7 +1077,7 @@ On: edits write no history. They are faster and cannot be undone; every result m
 
 > **`//perf [-h] [side effect] [on|off]`** · `souledit.perf` · common · any · no undo
 
-Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) runs neighbour updates after the blocks are written, as `//update` does.
+Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) runs neighbour updates after the blocks are written, as `//update` does. **So far** it can be switched but has no effect, which the command says when it is on: Soulshale cannot run these updates for blocks that are there already.
 
 > **`//limit [blocks|-1]`** · `souledit.limit` · common · any · no undo
 

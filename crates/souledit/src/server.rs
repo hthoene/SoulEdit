@@ -14,8 +14,8 @@ use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::settings::Spot;
 use souledit_commands::{
-    ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry, SoulEdit, State,
-    Tables, Task, Tell, edit,
+    Activity, ChunkFacts, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry,
+    RunningEdit, SoulEdit, State, Tables, Task, Tell, edit,
 };
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
@@ -130,6 +130,7 @@ struct Replaying {
     /// Who has typed it.
     sender: Sender,
     /// Whose edits.
+    whose: Sender,
     slot: Arc<Slot>,
     steps: Steps,
 }
@@ -219,6 +220,7 @@ impl Replaying {
         let replay = self.steps.prepare(history, &running.names(), is_loaded)?;
         let world = found.get()?;
         Some(Start {
+            whose: self.whose,
             world: world.0,
             urgency: Urgency::Bulk,
             operation: replay.operation,
@@ -400,6 +402,7 @@ impl<P: Place> Server<P> {
         };
         let is_recorded = edit.recording.is_some();
         let start = Start {
+            whose: self.sender,
             world: world.0,
             urgency: edit.urgency,
             operation: edit.operation,
@@ -482,6 +485,7 @@ impl<P: Place> Server<P> {
         let all = Arc::new(Replaying {
             shared: Arc::clone(&self.shared),
             sender: self.sender,
+            whose: replay.whose,
             slot: self.shared.state.sessions.get(replay.whose),
             steps: Steps::new(replay.direction, replay.times),
         });
@@ -692,6 +696,38 @@ impl<P: Place> Host for Server<P> {
 
     fn tick_ms(&self) -> Option<f64> {
         server::stats().ok().map(|stats| stats.mspt)
+    }
+
+    fn activity(&self) -> Activity {
+        let Some(running) = self.shared.running.get() else {
+            return Activity::default();
+        };
+        let (edits, worlds) = (&running.edits, running.edits.activity());
+        let mut all = Vec::new();
+        for at in &worlds {
+            let world = worlds::name(World(at.world)).map(|world| world.id);
+            all.extend(at.edits.iter().map(|(whose, progress)| RunningEdit {
+                whose: *whose,
+                name: match whose {
+                    Sender::Player(id) | Sender::Entity(id) => who::name(*id),
+                    Sender::Console | Sender::Block(..) => None,
+                },
+                world: world.clone().unwrap_or_default(),
+                is_reading: progress.is_reading,
+                percent: progress.done * 100 / progress.chunks.max(1),
+                changed: progress.changed,
+                seconds: progress.running_ns / 1_000_000_000,
+            }));
+        }
+        let busiest = worlds.iter().map(|at| at.rates.tick).max();
+        Activity {
+            waiting: edits.count().saturating_sub(all.len()),
+            running: all,
+            blocks_per_second: worlds.iter().map(|at| at.rates.blocks).sum(),
+            tick_ms: busiest.unwrap_or_default().as_secs_f64() * 1_000.0,
+            memory: edits.memory().used(),
+            memory_limit: edits.memory().limit(),
+        }
     }
 
     fn ids(&self, registry: Registry) -> Vec<String> {

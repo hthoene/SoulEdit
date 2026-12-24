@@ -49,6 +49,8 @@ pub(super) struct Tools<E> {
     pub memory: Arc<Memory>,
     pub cost: Cost,
     pub loading: Loading,
+    /// Blocks changed by all edits so far, also by those that are over.
+    pub changed: u64,
 }
 
 /// What an edit can do next on the world's thread.
@@ -1068,7 +1070,10 @@ impl Running {
         };
         tools.cost.learn(cost, tools.executor.now_ns() - before);
         match result {
-            Ok(_) => self.changed += u64::from(changed),
+            Ok(_) => {
+                self.changed += u64::from(changed);
+                tools.changed += u64::from(changed);
+            }
             Err(error) => return self.not_written(tools, world, column, error),
         }
         self.queued_units -= cost;
