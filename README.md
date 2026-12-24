@@ -3,7 +3,7 @@
 World editing for [Soulshale](https://soulshale.org) servers, as a native plugin written in Rust. It replaces WorldEdit and FastAsyncWorldEdit with the commands, patterns, masks and brushes builders know, and huge edits do not hold up the server's ticks. It is not connected to either of them.
 
 > [!WARNING]
-> **SoulEdit is still very untested, and its further development is not guaranteed.** It was made so that Soulshale servers have a replacement for an important plugin, WorldEdit. If somebody makes a better fork, that fork could become the new standard.
+> **SoulEdit is still very untested.** It is actively developed to give Soulshale servers a full replacement for WorldEdit. If something does not work as you expect, please [open an issue](https://github.com/hthoene/SoulEdit/issues).
 
 - **Selections** of eight shapes, with a wand, by coordinates or by view, and an outline that needs no client mod.
 - **Edits** of any size run beside the game: set, replace, walls, smooth, move, stack, shapes from formulas, trees, ores and more. A brush works at once, also in the middle of a huge edit.
