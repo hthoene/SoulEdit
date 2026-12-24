@@ -1061,7 +1061,8 @@ def older_files(server, _):
     old_files.of_1_16(folder / "old-116.schem", (320, -60, 320))
     old_files.of_1_13(folder / "old-113.schem", (320, -60, 328))
     old_files.structure_of_1_13(folder / "old-structure.nbt")
-    old_files.full_chests(folder / "old-chests.schem", (320, -60, 320), 40)
+    # The WASM build has memory for about ten layers.
+    old_files.full_chests(folder / "old-chests.schem", (320, -60, 320), 8 if server.wasm else 40)
     server.ask("forceload add 320 320 351 351", "force loaded")
     for line in ("//world overworld", "//pos1 320,-60,332", "//placement pos1"):
         server.say(line)
@@ -1070,7 +1071,7 @@ def older_files(server, _):
         x, y, z = at
         return server.ask(f"data get block {x} {y} {z} {path}", "block data|no block entity|No elements")
 
-    # The chests of the largest file take many seconds on one thread.
+    # The chests of the largest file take seconds.
     server.say("/schem load old-chests.schem")
     time.sleep(1.5)
     server.ask("//cancel", r"Cancelled\. Nothing was loaded", 5)
