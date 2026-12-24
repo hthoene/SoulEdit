@@ -24,6 +24,7 @@ pub struct Hull {
     planes: Vec<Plane>,
     /// For the outline.
     edges: Vec<[Vector; 2]>,
+    faces: Vec<[Vector; 3]>,
     volume: Volume,
 }
 
@@ -181,6 +182,7 @@ impl Hull {
             bounds,
             planes: Vec::new(),
             edges: Vec::new(),
+            faces: Vec::new(),
             volume: Volume::Exact(1),
         };
         let start = points[0];
@@ -197,6 +199,14 @@ impl Hull {
             return Some(block.with_area(&points, plane.normal));
         };
         Some(block.with_body(&points, [start, second, *third, fourth]))
+    }
+
+    /// The triangles of its surface, between the points it was made of. An area has one side, a line
+    /// and a single point have none.
+    pub fn faces(&self) -> impl Iterator<Item = [BlockPos; 3]> {
+        #[allow(clippy::cast_possible_truncation, reason = "at most 2^26")]
+        let block = |[x, y, z]: Vector| BlockPos::new(x as i32, y as i32, z as i32);
+        self.faces.iter().map(move |face| face.map(block))
     }
 
     /// `points` are sorted, so the first and the last are the ends.
@@ -241,6 +251,9 @@ impl Hull {
         };
         half(&mut sorted.iter());
         half(&mut sorted.iter().rev());
+        let start = self.edges[0][0];
+        let across = self.edges.iter().filter(|edge| !edge.contains(&start));
+        self.faces = across.map(|&[a, b]| [start, a, b]).collect();
         let (mut double_area, mut on_border) = (0, 0);
         for &[a, b] in &self.edges {
             let mut side = [0; 3];
@@ -287,6 +300,7 @@ impl Hull {
         }
 
         self.volume = Volume::About(estimate(&faces));
+        self.faces = faces.iter().map(|face| face.corners).collect();
         let mut edges: Vec<_> = faces
             .iter()
             .flat_map(|face| face.edges().map(|edge| (edge, face.plane)))

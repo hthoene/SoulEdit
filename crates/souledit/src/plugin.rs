@@ -17,6 +17,7 @@ use soulkit_server::sdk::{Concurrent, data_dir};
 use soulkit_server::target::{by_target, default_workers, workers};
 use soulkit_server::{Soon, Texts, Wait};
 
+use crate::cui::{self, Mods};
 use crate::foreign::{self, Interface};
 use crate::input::{self, Commands};
 use crate::outline::Drawn;
@@ -99,6 +100,7 @@ impl ConcurrentPlugin for SoulEdit {
             texts: Texts::new("souledit"),
             running: OnceLock::new(),
             drawn: Drawn::default(),
+            mods: Mods::default(),
             previews: Previews::default(),
             returns: Returns::default(),
             chunks: chunks::Work::default(),
@@ -115,6 +117,7 @@ impl ConcurrentPlugin for SoulEdit {
         }
         input::register(load)?;
         players::register(load)?;
+        cui::register(load)?;
         exchange::register(load, &shared)?;
         foreign::register(load, &shared.foreign)?;
         load.on::<event::WorldUnload>()

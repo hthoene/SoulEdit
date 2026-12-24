@@ -46,7 +46,7 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 
 | WorldEdit, FastAsyncWorldEdit | SoulEdit |
 |---|---|
-| none needed: `//sel`, `/tool none`, `/brush none`, `/toggleplace`, `/we version` | `souledit.selection.sel`, `souledit.tool.none`, `souledit.brush.none`, `souledit.placement`, `souledit.version` |
+| none needed: `//sel`, `/tool none`, `/brush none`, `/toggleplace`, `/we version`, `/we cui` | `souledit.selection.sel`, `souledit.tool.none`, `souledit.brush.none`, `souledit.placement`, `souledit.version`, `souledit.cui` |
 | `worldedit.wand`, `worldedit.wand.toggle` | `souledit.selection.wand`, `souledit.selection.wand.toggle` |
 | `worldedit.setwand` | `souledit.tool.selwand`, `souledit.tool.navwand` |
 | `worldedit.analysis.count`, `worldedit.analysis.distr` | `souledit.selection.count`, `souledit.selection.distr` |
@@ -156,7 +156,6 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
-| Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
 | `#fullcopy`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
 | `/schem share`, `/download`, loading from web addresses | open: players could make the server fetch any address |

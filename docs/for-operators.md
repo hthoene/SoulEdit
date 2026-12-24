@@ -27,6 +27,7 @@ What is harmless on a creative server. A single permission for it will come once
 ```
 souledit.help
 souledit.version
+souledit.cui
 souledit.search
 souledit.limits
 souledit.limit

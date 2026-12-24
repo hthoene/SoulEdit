@@ -22,7 +22,7 @@ use soulkit_server::sdk::{Concurrent, event, info, scheduler, server};
 
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Place, Server, Shared};
-use crate::{chunks, outline, players, preview};
+use crate::{chunks, cui, outline, players, preview};
 
 /// Runs our commands.
 #[derive(Debug)]
@@ -45,6 +45,7 @@ impl Runs<souledit_commands::SoulEdit, Handler> for Commands {
         carry_out(&server, outcome)?;
         let slot = shared.state.sessions.get(sender);
         outline::follow(shared, &slot)?;
+        cui::tell(shared, sender)?;
         preview::follow(shared, &slot)?;
         players::expect_clicks(shared, &slot)?;
         players::save_later(shared, &slot);
@@ -186,6 +187,7 @@ fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'
         return Ok(());
     }
     carry_out(&server, click(taker, &item, made, sender, state, &server))?;
+    cui::tell(&plugin.shared, sender)?;
     players::save_later(&plugin.shared, &slot);
     Ok(())
 }
@@ -265,6 +267,7 @@ fn run_all(shared: &Arc<Shared>, player: Uuid, ctx: &Ctx<'_>, all: Vec<CommandsA
         }
     }
     outline::follow(shared, &slot)?;
+    cui::tell(shared, sender)?;
     preview::follow(shared, &slot)?;
     players::expect_clicks(shared, &slot)?;
     players::save_later(shared, &slot);

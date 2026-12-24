@@ -724,7 +724,14 @@ Our own display with client-only entities (`client::fake_spawn`, block displays)
 
 - `souledit-commands/src/outline.rs` turns a selection into at most 400 marks (`MAX_MARKS`), cut around the 32-block cell the player is in, so walking changes them only now and then.
 - `souledit/src/outline.rs` runs one background task per player who has it switched on and looks every two ticks. Unless the selection, the world, the cell or the view distance changed, it does nothing more. Otherwise it only sends the marks that differ. Without such a player no task exists.
-- The channel of the client mod can be added next to it later as a second output of the same marks.
+
+**The client mod WorldEdit CUI** draws selections by itself. It is told them over its plugin channel, `worldedit:cui`, in the lines of text of its [public description](https://wikivg.booky.dev/User:Pokechu22/WorldEditCUI): `s|cuboid` begins a selection, then come points `p|…`, `e|…` for ellipsoids, `cyl|…` and `mm|…` for cylinders, `p2|…` for polygons, `poly|…` for the triangles of a `convex`.
+
+- **Greeting:** the client begins with `v|<version>`. Round shapes need version 1, `convex` 3; an older mod gets the box. The mod 26.4+01, watched on a test server with Minecraft 26.4.1, greets with `v|4` as soon as it joins and draws all shapes. The description still has the name of the channel from before Minecraft 1.13.
+- **`outline::told`** turns a selection into the lines, `Hull::faces` gives the triangles. **`souledit/src/cui.rs`** keeps the players who have greeted and sends them the lines after a command, a click, a background task or a change of world, unless world and version of the selection are the same as last time. It does so off the tick, since some volumes take a while to count.
+- **Players without the mod** cost one look into an empty map per command. They are sent nothing, not even that we listen on the channel: only a client whose mods name it (`minecraft:register`) is told that.
+- **Untrusted:** of what a client sends only `v|` and a number, at most 16 bytes, has an effect; the rest is dropped without a line in the log. The same greeting within a second is not answered again.
+- **WASM** needs no grant of the operator for it.
 
 ---
 
@@ -773,7 +780,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | Package | Seam | Folders and files of its own | After | Design |
 |---|---|---|---|---|
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
-| **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
 | **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | - | 14.3 |
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
@@ -1295,7 +1301,4 @@ It is built, see 2.11.
 
 ### 14.7 The client mod for outlines
 
-- **Protocol:** from its [public description](https://wikivg.booky.dev/User:Pokechu22/WorldEditCUI): lines of text on a plugin channel, `s|cuboid`, then points `p|…`, `e|…` for ellipsoids, `cyl|…` and `mm|…` for cylinders, `p2|…` for polygons, `poly|…` for the faces of `convex`. The client begins with `v|<version>`; below version 3 it gets the box around a shape it does not know. `fuzzy` always goes out as its box.
-- **The name of the channel** there is the one from before Minecraft 1.13. Today's mods must use one with a namespace, `worldedit:cui` **[A]**; to be confirmed by watching the mod with a test server, not by reading its source.
-- **Where:** `commands/outline` turns a selection into the lines, tested without a server; `souledit/cui.rs` sends them when the outline is told of a change. Players without the mod cost nothing.
-- **WASM:** the channel needs a grant of the operator **[A]**; without it the mod shows nothing.
+It is built, see 6.8.

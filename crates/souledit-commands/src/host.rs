@@ -115,6 +115,10 @@ pub trait Host: Caller<SoulEdit> {
     /// Lets the server know the first words of the commands that the settings ask for now. Takes
     /// effect with the next tick.
     fn change_names(&self);
+
+    /// Greets the player's client mod for outlines again and sends it the selection. Whether it has
+    /// said before that it is there.
+    fn greet_client_mod(&self) -> bool;
 }
 
 /// A hand of a player.
