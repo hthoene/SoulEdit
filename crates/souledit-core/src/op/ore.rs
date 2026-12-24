@@ -60,7 +60,7 @@ struct Vein {
 
 /// A number from 0 up to but not including 1 from 32 random bits.
 #[allow(clippy::cast_possible_truncation, reason = "the half that is meant")]
-fn share(bits: u64) -> f64 {
+pub(super) fn share(bits: u64) -> f64 {
     f64::from(bits as u32) / 4_294_967_296.0
 }
 

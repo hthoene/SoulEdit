@@ -79,6 +79,7 @@ settings! {
         navigation: Navigation,
         naturalize: Naturalizing,
         plants: Plants,
+        caves: Digging,
         defaults: Presets<SoulEdit>,
         ores: OreTable,
         limits: LimitGroups,
@@ -534,6 +535,14 @@ settings! {
     }
 }
 
+settings! {
+    pub struct Digging {
+        /// What //caves leaves where it is, besides water, lava and the blocks next to them: blocks, and
+        /// with # in front the tags of the game.
+        keep: Vec<String> = vec!["minecraft:bedrock".to_owned()] => List(BlockOrTag, 1_000),
+    }
+}
+
 /// The name of a time zone, or nothing.
 #[derive(Clone, Copy, Debug)]
 struct ZoneName;
@@ -619,8 +628,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // 104 settings, 54 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 190);
+        // 105 settings, 64 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 201);
     }
 
     #[test]
