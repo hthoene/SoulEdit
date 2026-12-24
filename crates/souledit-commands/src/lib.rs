@@ -45,10 +45,10 @@ mod selection;
 mod tool;
 mod utility;
 
-pub use click::{Click, Taker, click, taker};
+pub use click::{Click, Taker, click, scroll, taker};
 pub use host::{
-    Activity, Answer, ChunkFacts, ChunkState, Failure, Host, Job, Look, Move, NewEdit, NewReplay,
-    Outcome, Recording, Registry, RunningEdit, Tables, Task, Tell,
+    Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Host, Job, Look, Move, NewEdit,
+    NewReplay, Outcome, Recording, Registry, RunningEdit, Tables, Task, Tell,
 };
 pub use run::{Call, run};
 pub use schematic::Shelf;
@@ -78,6 +78,10 @@ pub struct Own {
     pub context: Option<Context>,
     /// The schematics of the sender.
     pub shelf: Option<Shelf>,
+    /// The images for brushes.
+    pub images: Option<Shelf>,
+    /// The names of the brushes that the sender has saved.
+    pub presets: Vec<String>,
 }
 
 impl From<Context> for Own {
@@ -85,6 +89,8 @@ impl From<Context> for Own {
         Self {
             context: Some(context),
             shelf: None,
+            images: None,
+            presets: Vec::new(),
         }
     }
 }

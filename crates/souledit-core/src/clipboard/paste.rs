@@ -52,7 +52,7 @@ impl BlockOperation for Paste {
 
 /// Puts the part of a tile into a section that comes to lie on the blocks of `set`, all of which
 /// are inside the tile when its lowest corner is at `corner`.
-pub(super) fn put(
+pub(crate) fn put(
     tile: &dyn Tile,
     corner: BlockPos,
     (at, set): (SectionPos, &BlockSet),

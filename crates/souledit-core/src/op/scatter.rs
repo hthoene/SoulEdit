@@ -36,51 +36,55 @@ pub struct Scatter {
     pub shared: Arc<Shared>,
 }
 
-impl Scatter {
-    /// The chosen places.
-    fn choose(&self, old: &dyn OldWorld) -> Vec<BlockPos> {
-        let bounds = self.shape.bounds();
-        let heights = bounds.section_heights();
-        let sections = bounds
-            .chunks()
-            .flat_map(|chunk| heights.clone().map(move |y| chunk.section(y)));
-        // By a random number of each place, so the order of the work does not matter.
-        let mut places = Vec::new();
-        for at in sections {
-            let mut set = self.shape.blocks_in(at);
-            if set.is_empty() {
-                continue;
-            }
-            self.mask.retain(at, old, &mut set);
-            for block in set.iter() {
-                let mut place = at.block(block);
-                let number = self.random.at(place);
-                if let Some(free) = &self.on_top {
-                    place.y += 1;
-                    if !old.state(place).is_some_and(|state| free.contains(state)) {
-                        continue;
-                    }
+/// Up to so many blocks of a shape that match a mask, chosen at random and at least so far apart.
+/// With `on_top` the blocks above them, where one of these states is.
+pub(crate) fn choose(
+    (shape, mask, random): (&dyn Shape, &dyn Mask, PositionRandom),
+    (points, distance): (usize, f64),
+    on_top: Option<&StateSet>,
+    old: &dyn OldWorld,
+) -> Vec<BlockPos> {
+    let bounds = shape.bounds();
+    let heights = bounds.section_heights();
+    let sections = bounds
+        .chunks()
+        .flat_map(|chunk| heights.clone().map(move |y| chunk.section(y)));
+    // By a random number of each place, so the order of the work does not matter.
+    let mut places = Vec::new();
+    for at in sections {
+        let mut set = shape.blocks_in(at);
+        if set.is_empty() {
+            continue;
+        }
+        mask.retain(at, old, &mut set);
+        for block in set.iter() {
+            let mut place = at.block(block);
+            let number = random.at(place);
+            if let Some(free) = on_top {
+                place.y += 1;
+                if !old.state(place).is_some_and(|state| free.contains(state)) {
+                    continue;
                 }
-                places.push((number, place));
             }
+            places.push((number, place));
         }
-        places.sort_unstable_by_key(|&(number, at)| (number, at.x, at.y, at.z));
-        let square = self.distance * self.distance;
-        let is_apart = |a: BlockPos, b: BlockPos| {
-            let ways = [a.x - b.x, a.y - b.y, a.z - b.z].map(f64::from);
-            ways.map(|way| way * way).iter().sum::<f64>() >= square
-        };
-        let mut chosen: Vec<BlockPos> = Vec::new();
-        for (_, place) in places {
-            if chosen.len() >= self.points {
-                break;
-            }
-            if chosen.iter().all(|&other| is_apart(place, other)) {
-                chosen.push(place);
-            }
-        }
-        chosen
     }
+    places.sort_unstable_by_key(|&(number, at)| (number, at.x, at.y, at.z));
+    let square = distance * distance;
+    let is_apart = |a: BlockPos, b: BlockPos| {
+        let ways = [a.x - b.x, a.y - b.y, a.z - b.z].map(f64::from);
+        ways.map(|way| way * way).iter().sum::<f64>() >= square
+    };
+    let mut chosen: Vec<BlockPos> = Vec::new();
+    for (_, place) in places {
+        if chosen.len() >= points {
+            break;
+        }
+        if chosen.iter().all(|&other| is_apart(place, other)) {
+            chosen.push(place);
+        }
+    }
+    chosen
 }
 
 impl BoxOperation for Scatter {
@@ -100,7 +104,9 @@ impl BoxOperation for Scatter {
 
     fn compute(&self, old: &dyn OldWorld, new: &mut NewSections) {
         let mut sets: HashMap<SectionPos, BlockSet> = HashMap::new();
-        for place in self.choose(old) {
+        let from = (&*self.shape, &*self.mask, self.random);
+        let on_top = self.on_top.as_ref();
+        for place in choose(from, (self.points, self.distance), on_top, old) {
             let set = sets.entry(place.section()).or_insert(BlockSet::EMPTY);
             set.insert(place.index());
         }

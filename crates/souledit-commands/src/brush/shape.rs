@@ -56,7 +56,17 @@ impl BrushShape {
         target: &Target<'_>,
         radius: f64,
     ) -> Result<Region, Failure> {
-        let radius = checked_size(call, radius, RADIUS)?;
+        self.region_of(call, target, (radius, RADIUS))
+    }
+
+    /// The same for a brush whose own radius is `own`, which is always allowed.
+    pub fn region_of(
+        self,
+        call: &Call<'_>,
+        target: &Target<'_>,
+        (radius, own): (f64, f64),
+    ) -> Result<Region, Failure> {
+        let radius = checked_size(call, radius, own)?;
         call.region_of(target.world.clone(), self.around(target.at, radius))
     }
 }

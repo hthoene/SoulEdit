@@ -156,6 +156,11 @@ impl State {
         Shelf::new(&self.folder, &self.settings().schematics, sender, may)
     }
 
+    /// The images for brushes.
+    pub fn images(&self) -> Shelf {
+        Shelf::of_images(&self.folder, &self.settings().brush)
+    }
+
     /// The folder with the texts an admin has changed.
     pub fn texts(&self) -> PathBuf {
         self.folder.join("lang")

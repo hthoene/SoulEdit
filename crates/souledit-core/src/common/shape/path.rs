@@ -143,6 +143,116 @@ impl Shape for Path {
     }
 }
 
+/// How a curve bends at its points (after Kochanek and Bartels). All 0 is an even curve, each goes
+/// from -1 to 1.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bend {
+    /// 1 is straight from point to point, -1 a wide bow.
+    pub tension: f64,
+    /// Whether it bends more before a point or after it.
+    pub bias: f64,
+    /// Whether it has corners, inwards or outwards.
+    pub continuity: f64,
+}
+
+/// The blocks along a curve through the points, close to each other.
+pub fn bent(points: &[BlockPos], bend: Bend) -> Vec<BlockPos> {
+    let mut points = points.to_vec();
+    points.dedup();
+    let place = |at: usize| [points[at].x, points[at].y, points[at].z].map(f64::from);
+    let last = points.len().saturating_sub(1);
+    let Bend {
+        tension,
+        bias,
+        continuity,
+    } = bend;
+    // How the curve leaves the point (`side` 1) or comes to it (-1).
+    let slope = |at: usize, side: f64| -> [f64; 3] {
+        let (before, own, after) = (at.saturating_sub(1), place(at), (at + 1).min(last));
+        let (before, after) = (place(before), place(after));
+        let turn = side * continuity;
+        std::array::from_fn(|axis| {
+            let (came, goes) = (own[axis] - before[axis], after[axis] - own[axis]);
+            (1.0 - tension) / 2.0
+                * ((1.0 + bias) * (1.0 + turn) * came + (1.0 - bias) * (1.0 - turn) * goes)
+        })
+    };
+    let mut curve: Vec<BlockPos> = points.first().copied().into_iter().collect();
+    for from in 0..last {
+        let (start, end) = (place(from), place(from + 1));
+        let (leaves, comes) = (slope(from, 1.0), slope(from + 1, -1.0));
+        let steps = whole(distance(start, end) * 2.0).max(1);
+        for step in 1..=steps {
+            let t = f64::from(step) / f64::from(steps);
+            let (square, cube) = (t * t, t * t * t);
+            let at = nearest(std::array::from_fn(|axis| {
+                (2.0 * cube - 3.0 * square + 1.0) * start[axis]
+                    + (cube - 2.0 * square + t) * leaves[axis]
+                    + (3.0 * square - 2.0 * cube) * end[axis]
+                    + (cube - square) * comes[axis]
+            }));
+            let from = curve.last().copied().unwrap_or(at);
+            curve.extend(line(from, at));
+        }
+    }
+    curve
+}
+
+/// The corners of a rope that hangs between two blocks and is `slack` times as long as the way from
+/// one to the other, but no shorter than that.
+pub fn hanging(from: BlockPos, to: BlockPos, slack: f64) -> Vec<BlockPos> {
+    let place = |at: BlockPos| [at.x, at.y, at.z].map(f64::from);
+    let (start, end) = (place(from), place(to));
+    let length = distance(start, end) * slack.max(1.0);
+    let rise = end[1] - start[1];
+    let (dx, dz) = (end[0] - start[0], end[2] - start[2]);
+    let wide = dx.hypot(dz);
+    if slack <= 1.0 {
+        return vec![from, to];
+    }
+    if wide < 0.5 {
+        // Straight down and up again.
+        let lowest = [start[0], (start[1] + end[1] - length) / 2.0, start[2]];
+        return vec![from, nearest(lowest), to];
+    }
+    // The curve is `a * cosh((x - middle) / a)`. `half` is `wide / 2a`, for which
+    // `sinh(half) / half` has to be this ratio.
+    let ratio = (length * length - rise * rise).max(0.0).sqrt() / wide;
+    let (mut low, mut high) = (1e-6_f64, 1.0_f64);
+    while high.sinh() / high < ratio && high < 700.0 {
+        high *= 2.0;
+    }
+    for _ in 0..60 {
+        let half = f64::midpoint(low, high);
+        if half.sinh() / half < ratio {
+            low = half;
+        } else {
+            high = half;
+        }
+    }
+    let half = f64::midpoint(low, high);
+    let a = wide / (2.0 * half);
+    let middle = wide / 2.0 - a * (rise / (2.0 * a * half.sinh())).asinh();
+    let first = (middle / a).cosh();
+    // Steep ropes need more steps than blocks lie below them.
+    let steps = whole(length * 2.0).max(1);
+    let mut corners: Vec<_> = (0..=steps)
+        .map(|step| {
+            // Closer together towards the ends, where it is steeper.
+            let turn = std::f64::consts::PI * f64::from(step) / f64::from(steps);
+            let along = f64::midpoint(1.0, -turn.cos());
+            let x = along * wide;
+            let y = start[1] + a * (((x - middle) / a).cosh() - first);
+            nearest([start[0] + dx * along, y, start[2] + dz * along])
+        })
+        .collect();
+    corners.dedup();
+    if let Some(end) = corners.last_mut() {
+        *end = to;
+    }
+    corners
+}
+
 /// The blocks a straight line passes most closely, one for each step along its longest axis,
 /// without the first.
 fn line(from: BlockPos, to: BlockPos) -> impl Iterator<Item = BlockPos> {
@@ -222,6 +332,68 @@ mod tests {
     use super::*;
     use crate::common::shape::Ellipsoid;
     use crate::common::testing::Rng;
+
+    #[test]
+    fn a_rope_hangs_and_is_as_long_as_told() {
+        let from = BlockPos::new(0, 80, 0);
+        for (to, slack) in [
+            (BlockPos::new(30, 80, 0), 1.2),
+            (BlockPos::new(20, 95, 10), 1.5),
+        ] {
+            let rope = hanging(from, to, slack);
+            assert_eq!((rope[0], rope[rope.len() - 1]), (from, to));
+            let place = |at: &BlockPos| [at.x, at.y, at.z].map(f64::from);
+            // Every tenth, so that the steps between blocks do not count.
+            let mut some: Vec<_> = rope.iter().step_by(10).collect();
+            some.push(&to);
+            let length: f64 = some
+                .windows(2)
+                .map(|pair| distance(place(pair[0]), place(pair[1])))
+                .sum();
+            let expected = distance(place(&from), place(&to)) * slack;
+            assert!(
+                (length / expected - 1.0).abs() < 0.08,
+                "{length} {expected}"
+            );
+            assert!(rope.iter().any(|at| at.y < from.y.min(to.y)));
+        }
+        // Narrow and steep: nearly straight down 40 blocks and up again 20.
+        let rope = hanging(from, BlockPos::new(2, 60, 1), 3.0);
+        let lowest = rope.iter().map(|at| at.y).min().unwrap();
+        assert!((39..=41).contains(&lowest), "{lowest}");
+        let to = BlockPos::new(0, 70, 0);
+        let lowest = BlockPos::new(0, 65, 0);
+        assert_eq!(hanging(from, to, 2.0), [from, lowest, to]);
+        assert_eq!(hanging(from, to, 1.0), [from, to]);
+    }
+
+    #[test]
+    fn a_bent_curve_meets_its_points_without_gaps() {
+        let points = [[0, 64, 0], [10, 70, 5], [20, 60, -5], [21, 60, -30]]
+            .map(|[x, y, z]| BlockPos::new(x, y, z));
+        let bend = |tension, bias, continuity| Bend {
+            tension,
+            bias,
+            continuity,
+        };
+        for bend in [
+            bend(0.0, 0.0, 0.0),
+            bend(-1.0, 0.5, 1.0),
+            bend(1.0, 0.0, 0.0),
+        ] {
+            let curve = bent(&points, bend);
+            assert!(points.iter().all(|point| curve.contains(point)));
+            assert!(curve.windows(2).all(|pair| {
+                let [a, b] = [pair[0], pair[1]];
+                (a.x.abs_diff(b.x))
+                    .max(a.y.abs_diff(b.y))
+                    .max(a.z.abs_diff(b.z))
+                    == 1
+            }));
+        }
+        assert_eq!(bent(&points[..1], Bend::default()), points[..1]);
+        assert_eq!(bent(&[], Bend::default()), []);
+    }
 
     fn blocks(shape: &dyn Shape) -> BTreeSet<(i32, i32, i32)> {
         let bounds = shape.bounds();

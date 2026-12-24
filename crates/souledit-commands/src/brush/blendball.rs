@@ -41,7 +41,7 @@ pub const BRUSH: Brush = Brush::new(
         };
         let mut operation = Operation::Block(Box::new(blend));
         if let Some(mask) = input.mask {
-            operation = operation.masked(mask.into_mask(states));
+            operation = operation.masked(mask.into_mask(states).into());
         }
         Ok((region, operation).into())
     },

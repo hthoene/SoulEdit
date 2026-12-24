@@ -6,10 +6,12 @@
 //! in the list below.
 
 mod cone;
+mod disc;
 mod hull;
 mod outline;
 mod path;
 mod pyramid;
+mod rock;
 mod round;
 mod rows;
 mod selection;
@@ -25,14 +27,16 @@ pub use cone::Cone;
 pub use convex::ConvexSelection;
 pub use cuboid::CuboidSelection;
 pub use cylinder::{Cylinder, CylinderSelection};
+pub use disc::Disc;
 pub use ellipsoid::{Ellipsoid, EllipsoidSelection};
 pub use extend::ExtendSelection;
 pub use fuzzy::{FoundBlocks, FuzzySelection};
 pub use hull::Hull;
 pub use outline::Line;
-pub use path::Path;
+pub use path::{Bend, Path, bent, hanging};
 pub use polygon::{Polygon, PolygonSelection};
 pub use pyramid::Pyramid;
+pub use rock::Rock;
 pub use selection::{Click, SelectionError};
 pub use shell::Shell;
 pub use sides::{Along, Sides};

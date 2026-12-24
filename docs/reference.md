@@ -727,6 +727,16 @@ Builds a sphere around you. Three radii make an ellipsoid: north-south, up-down,
 
 `/brush` can also be typed as `/br`.
 
+### `/brush apply <shape> [radius=5] <action>`
+
+Binds a brush that sets blocks or lets trees grow in a whole shape.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- `action` – set \<pattern> or forest \<type>
+- Permission: `souledit.brush.apply`
+- Only for players in the game
+
 ### `/brush biome <shape> [radius=5] <biome> [-c]`
 
 Binds a brush that sets the biome around the block you look at.
@@ -767,6 +777,41 @@ Binds a brush that removes hostile mobs around the block you look at, at every h
 - Permission: `souledit.brush.butcher`
 - Only for players in the game
 
+### `/brush catenary <pattern> [slack=1.2] [radius=0] [-h] [-s]`
+
+Binds a brush that hangs a rope between two clicks.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `slack` – a number from 1 to 100
+- `radius` – a number from 0 to 4294967295
+- `-h` – Only the outer layer.
+- `-s` – The next rope starts where this one ends.
+- Permission: `souledit.brush.catenary`
+- Only for players in the game
+
+### `/brush circle <pattern> [radius=5]`
+
+Binds a brush that puts a disc at right angles to your view.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.circle`
+- Only for players in the game
+
+### `/brush cliff [radius=5] [image] [rotation=0] [yscale=1] [-r] [-l] [-s]`
+
+Binds a brush that brings the terrain to the height of the block you look at, with a steep edge.
+
+- `radius` – a number from 0 to 4294967295
+- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `rotation` – a number from -360 to 360
+- `yscale` – a number from 0 to 1000
+- `-r` – Turns the image at random with every click.
+- `-l` – Shows the fraction of the heights with layers of snow.
+- `-s` – Does not smooth the terrain as well.
+- Permission: `souledit.brush.cliff`
+- Only for players in the game
+
 ### `/brush clipboard [-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]`
 
 Binds a brush that puts what you have copied on the block you look at.
@@ -782,6 +827,26 @@ Binds a brush that puts what you have copied on the block you look at.
 - Permission: `souledit.brush.clipboard`
 - Only for players in the game
 
+### `/brush command <radius> <commands>`
+
+Binds a brush that runs commands at the block you look at.
+
+- Also: `/brush cmd`
+- `radius` – a number from 0 to 4294967295
+- `commands` – a command with everything behind it
+- Permission: `souledit.brush.command`
+- Only for players in the game
+
+### `/brush copypaste [depth=5] [-r] [-a]`
+
+Binds a brush that copies an object with a left click and pastes it with a right click.
+
+- `depth` – a whole number from 0 to 1000
+- `-r` – Turns the object at random with every click.
+- `-a` – Turns the object with you.
+- Permission: `souledit.brush.copypaste`
+- Only for players in the game
+
 ### `/brush cylinder <pattern> [radius=2] [height=1] [-h]`
 
 Binds a brush that puts an upright cylinder on the block you look at.
@@ -792,6 +857,18 @@ Binds a brush that puts an upright cylinder on the block you look at.
 - `height` – a whole number from -10000 to 10000
 - `-h` – Only the wall, open above and below.
 - Permission: `souledit.brush.cylinder`
+- Only for players in the game
+
+### `/brush deform [-r] [-o] <shape> [radius=5] [expression=y-=1]`
+
+Binds a brush that moves the blocks around the one you look at by a formula.
+
+- `-r` – Uses the coordinates of the world.
+- `-o` – Counts the coordinates from your placement position.
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- `expression` – a formula, such as 2\*(3+4)^2 or sin(pi/4)
+- Permission: `souledit.brush.deform`
 - Only for players in the game
 
 ### `/brush dilate [radius=5]`
@@ -819,6 +896,20 @@ Binds a brush that puts out fires.
 - Permission: `souledit.brush.extinguish`
 - Only for players in the game
 
+### `/brush flatten [radius=5] [image] [rotation=0] [yscale=1] [-r] [-l] [-s]`
+
+Binds a brush that brings the terrain to the height of the block you look at, less towards the edge.
+
+- `radius` – a number from 0 to 4294967295
+- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `rotation` – a number from -360 to 360
+- `yscale` – a number from 0 to 1000
+- `-r` – Turns the image at random with every click.
+- `-l` – Shows the fraction of the heights with layers of snow.
+- `-s` – Does not smooth the terrain as well.
+- Permission: `souledit.brush.flatten`
+- Only for players in the game
+
 ### `/brush forest <shape> [radius=5] [density=20] <tree>`
 
 Binds a brush that lets trees grow on the ground around the block you look at.
@@ -838,6 +929,42 @@ Binds a brush that lets the blocks around the one you look at fall.
 - `radius` – a number from 0 to 4294967295
 - `-h` – So many blocks above and below, in place of the radius. (a whole number from 0 to 10000)
 - Permission: `souledit.brush.gravity`
+- Only for players in the game
+
+### `/brush height [radius=5] [yscale=1] [image] [rotation=0] [-l] [-r] [-s]`
+
+Binds a brush that raises a hill, or lowers the terrain with a negative yscale.
+
+- `radius` – a number from 0 to 4294967295
+- `yscale` – a number from -1000 to 1000
+- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `rotation` – a number from -360 to 360
+- `-l` – Shows the fraction of the heights with layers of snow.
+- `-r` – Turns the image at random with every click.
+- `-s` – Does not smooth the terrain as well.
+- Permission: `souledit.brush.height`
+- Only for players in the game
+
+### `/brush heightmap <image> [radius=5] [intensity=5] [-e] [-f] [-r]`
+
+Binds a brush that raises the terrain as high as an image is bright.
+
+- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `radius` – a number from 0 to 4294967295
+- `intensity` – a number from 0 to 1000
+- `-e` – Lowers the terrain instead.
+- `-f` – Counts from the block you click: only what is lower is raised, or with -e only what is higher lowered.
+- `-r` – Makes every click a little stronger or weaker.
+- Permission: `souledit.brush.heightmap`
+- Only for players in the game
+
+### `/brush layer <radius> <pattern>`
+
+Binds a brush that replaces the surface by layers, the first one on top.
+
+- `radius` – a number from 0 to 4294967295
+- `pattern` – a pattern for each layer: grass_block,dirt,stone
+- Permission: `souledit.brush.layer`
 - Only for players in the game
 
 ### `/brush line <pattern> [radius=0] [-h] [-s] [-f]`
@@ -873,6 +1000,38 @@ Binds a brush that wears terrain away and lets it grow again, with numbers of yo
 - Permission: `souledit.brush.morph`
 - Only for players in the game
 
+### `/brush paint <shape> [radius=5] [density=100] <action>`
+
+Binds a brush that sets blocks or lets trees grow where blocks touch air.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- `density` – a number from 0 to 100
+- `action` – set \<pattern> or forest \<type>
+- Permission: `souledit.brush.paint`
+- Only for players in the game
+
+### `/brush populateschematic <mask> <schematic> [radius=30] [points=5] [-r]`
+
+Binds a brush that puts schematics on random places of the surface.
+
+- Also: `/brush populateschem`, `/brush popschem`
+- `mask` – a mask: stone, ##wool or #existing
+- `schematic` – the name of a schematic, or of a folder with some
+- `radius` – a number from 0 to 4294967295
+- `points` – a whole number from 1 to 10000
+- `-r` – Turns each one at random.
+- Permission: `souledit.brush.populateschematic`
+- Only for players in the game
+
+### `/brush pull [radius=5]`
+
+Binds a brush that pulls the surface towards you.
+
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.pull`
+- Only for players in the game
+
 ### `/brush raise <shape> [radius=5]`
 
 Binds a brush that moves the blocks around the one you look at up by one.
@@ -880,6 +1039,28 @@ Binds a brush that moves the blocks around the one you look at up by one.
 - `shape` – one of: sphere, cylinder, cuboid
 - `radius` – a number from 0 to 4294967295
 - Permission: `souledit.brush.raise`
+- Only for players in the game
+
+### `/brush recursive <pattern> [radius=5]`
+
+Binds a brush that replaces the blocks connected to the one you look at and of its kind, or those its mask names.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- Permission: `souledit.brush.recursive`
+- Only for players in the game
+
+### `/brush rock <pattern> [radius=10] [roundness=100] [frequency=30] [amplitude=50] [-h]`
+
+Binds a brush that puts a ball with random dents around the block you look at.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `roundness` – a whole number from 0 to 100
+- `frequency` – a whole number from 0 to 100
+- `amplitude` – a whole number from 0 to 100
+- `-h` – Only the outer layer.
+- Permission: `souledit.brush.rock`
 - Only for players in the game
 
 ### `/brush scatter <pattern> [radius=5] [points=5] [distance=1] [-o]`
@@ -894,6 +1075,18 @@ Binds a brush that puts single blocks at random places of the surface.
 - Permission: `souledit.brush.scatter`
 - Only for players in the game
 
+### `/brush scattercommand <radius> <points> [command_radius=1] <commands>`
+
+Binds a brush that runs commands at random places of the surface.
+
+- Also: `/brush scmd`, `/brush scattercmd`
+- `radius` – a number from 0 to 4294967295
+- `points` – a whole number from 1 to 1000
+- `command_radius` – a number from 0 to 4294967295
+- `commands` – a command with everything behind it
+- Permission: `souledit.brush.scattercommand`
+- Only for players in the game
+
 ### `/brush set <shape> [radius=5] <pattern>`
 
 Binds a brush that fills a shape around the block you look at.
@@ -904,6 +1097,16 @@ Binds a brush that fills a shape around the block you look at.
 - Permission: `souledit.brush.set`
 - Only for players in the game
 
+### `/brush shatter <pattern> [radius=10] [count=10]`
+
+Binds a brush that draws cracks into the surface.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `count` – a whole number from 1 to 1000
+- Permission: `souledit.brush.shatter`
+- Only for players in the game
+
 ### `/brush smooth [radius=2] [iterations=4] [mask]`
 
 Binds a brush that evens out the terrain around the block you look at.
@@ -912,6 +1115,27 @@ Binds a brush that evens out the terrain around the block you look at.
 - `iterations` – a whole number from 1 to 1000
 - `mask` – a mask: stone, ##wool or #existing
 - Permission: `souledit.brush.smooth`
+- Only for players in the game
+
+### `/brush snow <shape> [radius=5] [-s]`
+
+Binds a brush that covers the ground around the block you look at with snow.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295
+- `-s` – Snow that lies there already gets another layer.
+- Permission: `souledit.brush.snow`
+- Only for players in the game
+
+### `/brush snowsmooth [radius=2] [iterations=4] [-l <blocks>] [-m <mask>]`
+
+Binds a brush that evens out the terrain and shows its heights with layers of snow.
+
+- `radius` – a number from 0 to 4294967295
+- `iterations` – a whole number from 1 to 1000
+- `-l` – So many blocks below the layers become snow as well. (a whole number from 0 to 1000)
+- `-m` – What counts as terrain. (a mask: stone, ##wool or #existing)
+- Permission: `souledit.brush.snowsmooth`
 - Only for players in the game
 
 ### `/brush sphere <pattern> [radius=2] [-h] [-f]`
@@ -947,6 +1171,20 @@ Binds a brush that puts blots on the surface, fewer towards the edge.
 - Permission: `souledit.brush.splatter`
 - Only for players in the game
 
+### `/brush stencil <pattern> [radius=5] [image] [rotation=360] [yscale=1] [-w] [-r]`
+
+Binds a brush that paints an image on the surface.
+
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `rotation` – a number from -360 to 360
+- `yscale` – a number from 0 to 1000
+- `-w` – Only paints where the image is white.
+- `-r` – Turns the image at random with every click.
+- Permission: `souledit.brush.stencil`
+- Only for players in the game
+
 ### `/brush surface <pattern> [radius=5]`
 
 Binds a brush that replaces the blocks that touch air.
@@ -954,6 +1192,28 @@ Binds a brush that replaces the blocks that touch air.
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - `radius` – a number from 0 to 4294967295
 - Permission: `souledit.brush.surface`
+- Only for players in the game
+
+### `/brush surfacespline <pattern> [radius=0] [tension=0] [bias=0] [continuity=0] [quality=10]`
+
+Binds a brush that draws a smooth curve through the points you click along the ground.
+
+- Also: `/brush sspl`
+- `pattern` – a pattern: stone or 70%stone,30%dirt
+- `radius` – a number from 0 to 4294967295
+- `tension` – a number from -1 to 1
+- `bias` – a number from -1 to 1
+- `continuity` – a number from -1 to 1
+- `quality` – a number from 0 to 4294967295
+- Permission: `souledit.brush.surfacespline`
+- Only for players in the game
+
+### `/brush sweep [copies=-1]`
+
+Binds a brush that pastes your clipboard along a curve through the points you click.
+
+- `copies` – a whole number from -1 to 10000
+- Permission: `souledit.brush.sweep`
 - Only for players in the game
 
 ### `/mask [mask]`
@@ -990,6 +1250,22 @@ Changes the pattern of the brush in your hand.
 - Permission: `souledit.brush.options.material`
 - Only for players in the game
 
+### `/primary [brush]`
+
+Binds a brush to the right button only. Without a brush, commands such as /size are about that button from now on.
+
+- `brush` – a brush with its arguments, as behind /brush
+- Permission: `souledit.brush.options.primary`
+- Only for players in the game
+
+### `/brush primary [brush]`
+
+Binds a brush to the right button only. Without a brush, commands such as /size are about that button from now on.
+
+- `brush` – a brush with its arguments, as behind /brush
+- Permission: `souledit.brush.options.primary`
+- Only for players in the game
+
 ### `/range [blocks]`
 
 Sets how far the brush in your hand reaches, without a number as far as possible.
@@ -1006,6 +1282,40 @@ Sets how far the brush in your hand reaches, without a number as far as possible
 - Permission: `souledit.brush.options.range`
 - Only for players in the game
 
+### `/scroll <what> [values…]`
+
+Chooses what the mouse wheel changes while the brush is in your hand.
+
+- `what` – one of: none, size, range, target, pattern, mask
+- `values` – patterns or masks one after the other, for pattern and mask
+- Permission: `souledit.brush.options.scroll`
+- Only for players in the game
+
+### `/brush scroll <what> [values…]`
+
+Chooses what the mouse wheel changes while the brush is in your hand.
+
+- `what` – one of: none, size, range, target, pattern, mask
+- `values` – patterns or masks one after the other, for pattern and mask
+- Permission: `souledit.brush.options.scroll`
+- Only for players in the game
+
+### `/secondary [brush]`
+
+Binds a brush to the left button only. Without a brush, commands such as /size are about that button from now on.
+
+- `brush` – a brush with its arguments, as behind /brush
+- Permission: `souledit.brush.options.secondary`
+- Only for players in the game
+
+### `/brush secondary [brush]`
+
+Binds a brush to the left button only. Without a brush, commands such as /size are about that button from now on.
+
+- `brush` – a brush with its arguments, as behind /brush
+- Permission: `souledit.brush.options.secondary`
+- Only for players in the game
+
 ### `/size <radius>`
 
 Changes the radius of the brush in your hand.
@@ -1020,6 +1330,38 @@ Changes the radius of the brush in your hand.
 
 - `radius` – a number from 0 to 4294967295
 - Permission: `souledit.brush.options.size`
+- Only for players in the game
+
+### `/smask [mask]`
+
+Lets the brush in your hand place only matching blocks, without a mask all.
+
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.brush.options.mask`
+- Only for players in the game
+
+### `/brush smask [mask]`
+
+Lets the brush in your hand place only matching blocks, without a mask all.
+
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.brush.options.mask`
+- Only for players in the game
+
+### `/target [mode]`
+
+Chooses which place the brush in your hand works at: 0 the block you look at, 1 a point ahead that is farther the higher you look, 2 a point ahead as far as you are above the ground, 3 the free place in front of the block. Without a number the next one.
+
+- `mode` – a whole number from 0 to 3
+- Permission: `souledit.brush.options.target`
+- Only for players in the game
+
+### `/brush target [mode]`
+
+Chooses which place the brush in your hand works at: 0 the block you look at, 1 a point ahead that is farther the higher you look, 2 a point ahead as far as you are above the ground, 3 the free place in front of the block. Without a number the next one.
+
+- `mode` – a whole number from 0 to 3
+- Permission: `souledit.brush.options.target`
 - Only for players in the game
 
 ### `/tracemask [mask]`
@@ -1040,12 +1382,45 @@ Sets the blocks your view stops at with the brush in your hand, without a mask a
 - Permission: `souledit.brush.options.tracemask`
 - Only for players in the game
 
+### `/deletebrush <name>`
+
+Forgets a saved brush.
+
+- `name` – the name of a saved brush
+- Permission: `souledit.brush.preset`
+- Only for players in the game
+
+### `//listbrush [part] [-p <page>]`
+
+Lists your saved brushes, or those with a part of their name.
+
+- `part` – a text; put it in quotes if it contains spaces
+- `-p` – The page. (a whole number from 1 to 100000)
+- Permission: `souledit.brush.preset`
+
+### `/loadbrush <name>`
+
+Binds a saved brush to the item in your hand.
+
+- `name` – the name of a saved brush
+- Permission: `souledit.brush.preset`
+- Only for players in the game
+
 ### `/brush none`
 
 Removes the brush from the item in your hand.
 
 - Also: `/brush unbind`
 - Permission: `souledit.brush.none`
+- Only for players in the game
+
+### `/savebrush <name> [-f]`
+
+Saves the brush in your hand with its settings.
+
+- `name` – the name of a saved brush
+- `-f` – Replaces a brush with the same name.
+- Permission: `souledit.brush.preset`
 - Only for players in the game
 
 ## Tools
@@ -1534,33 +1909,61 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.biome.list` | operators | `/biomelist` |
 | `souledit.biome.replace` | operators | `//replacebiome` |
 | `souledit.biome.set` | operators | `//setbiome` |
+| `souledit.brush.apply` | operators | `/brush apply` |
 | `souledit.brush.biome` | operators | `/brush biome` |
 | `souledit.brush.blendball` | operators | `/brush blendball` |
 | `souledit.brush.butcher` | operators | `/brush butcher` |
+| `souledit.brush.catenary` | operators | `/brush catenary` |
+| `souledit.brush.circle` | operators | `/brush circle` |
+| `souledit.brush.cliff` | operators | `/brush cliff` |
 | `souledit.brush.clipboard` | operators | `/brush clipboard` |
+| `souledit.brush.command` | operators | `/brush command` |
+| `souledit.brush.copypaste` | operators | `/brush copypaste` |
 | `souledit.brush.cylinder` | operators | `/brush cylinder` |
+| `souledit.brush.deform` | operators | `/brush deform` |
 | `souledit.brush.dilate` | operators | `/brush dilate` |
 | `souledit.brush.erode` | operators | `/brush erode` |
 | `souledit.brush.extinguish` | operators | `/brush extinguish` |
+| `souledit.brush.flatten` | operators | `/brush flatten` |
 | `souledit.brush.forest` | operators | `/brush forest` |
 | `souledit.brush.gravity` | operators | `/brush gravity` |
+| `souledit.brush.height` | operators | `/brush height` |
+| `souledit.brush.heightmap` | operators | `/brush heightmap` |
+| `souledit.brush.layer` | operators | `/brush layer` |
 | `souledit.brush.line` | operators | `/brush line` |
 | `souledit.brush.lower` | operators | `/brush lower` |
 | `souledit.brush.morph` | operators | `/brush morph` |
 | `souledit.brush.none` | operators | `/brush none` |
-| `souledit.brush.options.mask` | operators | `/mask`, `/brush mask` |
+| `souledit.brush.options.mask` | operators | `/mask`, `/brush mask`, `/smask`, `/brush smask` |
 | `souledit.brush.options.material` | operators | `/material`, `/brush material` |
+| `souledit.brush.options.primary` | operators | `/primary`, `/brush primary` |
 | `souledit.brush.options.range` | operators | `/range`, `/brush range` |
+| `souledit.brush.options.scroll` | operators | `/scroll`, `/brush scroll` |
+| `souledit.brush.options.secondary` | operators | `/secondary`, `/brush secondary` |
 | `souledit.brush.options.size` | operators | `/size`, `/brush size` |
+| `souledit.brush.options.target` | operators | `/target`, `/brush target` |
 | `souledit.brush.options.tracemask` | operators | `/tracemask`, `/brush tracemask` |
+| `souledit.brush.paint` | operators | `/brush paint` |
+| `souledit.brush.populateschematic` | operators | `/brush populateschematic` |
+| `souledit.brush.preset` | operators | `/deletebrush`, `//listbrush`, `/loadbrush`, `/savebrush` |
+| `souledit.brush.pull` | operators | `/brush pull` |
 | `souledit.brush.raise` | operators | `/brush raise` |
+| `souledit.brush.recursive` | operators | `/brush recursive` |
+| `souledit.brush.rock` | operators | `/brush rock` |
 | `souledit.brush.scatter` | operators | `/brush scatter` |
+| `souledit.brush.scattercommand` | operators | `/brush scattercommand` |
 | `souledit.brush.set` | operators | `/brush set` |
+| `souledit.brush.shatter` | operators | `/brush shatter` |
 | `souledit.brush.smooth` | operators | `/brush smooth` |
+| `souledit.brush.snow` | operators | `/brush snow` |
+| `souledit.brush.snowsmooth` | operators | `/brush snowsmooth` |
 | `souledit.brush.sphere` | operators | `/brush sphere` |
 | `souledit.brush.splatter` | operators | `/brush splatter` |
 | `souledit.brush.spline` | operators | `/brush spline` |
+| `souledit.brush.stencil` | operators | `/brush stencil` |
 | `souledit.brush.surface` | operators | `/brush surface` |
+| `souledit.brush.surfacespline` | operators | `/brush surfacespline` |
+| `souledit.brush.sweep` | operators | `/brush sweep` |
 | `souledit.bypass.regions` | operators | Edits, undo and redo outside the area a protection plugin allows. |
 | `souledit.cancel` | operators | `//cancel` |
 | `souledit.cancel.others` | operators | Cancelling the edits of others. |
@@ -1751,7 +2154,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 
 ### `[colors]`
 
-The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the message around it.
+The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the message around it. With " bold" behind it the text is bold, such as "gold bold".
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -1859,6 +2262,12 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 |---|---|---|
 | `allow-blocks` | `true` | Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush. |
 | `max-waiting` | `10` | How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do nothing. max-waiting of the limits holds too. |
+| `image-folder` | `"heightmaps"` | The folder of the images for brushes such as heightmap, from the folder of this file. The images are PNG files. |
+| `max-image-size` | `4096` | The most pixels such an image may have along each side. |
+| `max-schematics` | `100` | The most schematics that a brush reads from a folder. |
+| `copy-reach` | `32` | How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory it needs meanwhile grows with the cube of this. |
+| `max-commands` | `100` | The most commands that one click with the command brushes runs. |
+| `max-saved` | `50` | The most brushes that a player can save with /savebrush. |
 
 ### `[butcher]`
 

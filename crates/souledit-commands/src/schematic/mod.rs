@@ -22,7 +22,8 @@ use crate::edit::grouped;
 use crate::session::Sender;
 use crate::{Command, Failure, Group, SoulEdit};
 
-pub use name::SchematicName;
+pub use list::quoted;
+pub use name::{FileOrFolder, SchematicName};
 pub use shelf::Shelf;
 
 use name::{FolderName, is_format, writable};
@@ -48,7 +49,7 @@ pub struct Schematics {
 
 /// Somebody loads or saves a file as long as this exists.
 #[derive(Debug)]
-struct Running {
+pub(crate) struct Running {
     all: Arc<Schematics>,
     who: Sender,
 }
@@ -59,7 +60,7 @@ impl Schematics {
     }
 
     /// Everybody works on one file at a time, so that nobody fills memory and disk with many.
-    fn begin(self: &Arc<Self>, who: Sender) -> Result<Running, Message> {
+    pub(crate) fn begin(self: &Arc<Self>, who: Sender) -> Result<Running, Message> {
         let mut running = self.running();
         if running.contains_key(&who) {
             return Err(Message::new("schematic.busy"));
@@ -137,7 +138,7 @@ fn sorted(
 }
 
 /// What went wrong with a file.
-fn told(error: &FormatError) -> Message {
+pub(crate) fn told(error: &FormatError) -> Message {
     let what = match error {
         FormatError::Io(error) => return failed(error),
         FormatError::Damaged => Message::new("schematic.damaged"),
@@ -170,7 +171,7 @@ fn outdated(outdated: &Outdated) -> Message {
 }
 
 /// What the system says about a file.
-fn failed(error: &io::Error) -> Message {
+pub(crate) fn failed(error: &io::Error) -> Message {
     Message::new("schematic.failed")
         .arg(error.to_string())
         .tone(Tone::Error)

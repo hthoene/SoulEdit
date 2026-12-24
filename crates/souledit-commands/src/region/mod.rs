@@ -11,7 +11,9 @@ area! {
     naturalize, overlay, replace, revolve, set, smooth, snowsmooth, stack, walls
 }
 
+pub use deform::{VARIABLES, deforming};
 pub use smooth::{checked_iterations, smoothing};
+pub use snowsmooth::snow_smoothing;
 
 #[cfg(test)]
 mod tests;
