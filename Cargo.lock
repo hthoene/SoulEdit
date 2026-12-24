@@ -556,20 +556,30 @@ dependencies = [
 
 [[package]]
 name = "soulkit"
-version = "0.5.0"
-source = "git+https://github.com/hthoene/SoulKit?tag=v0.5.0#2d83744e37d5bf81f7de4fd6ef36aca7c938550e"
+version = "0.5.1"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.5.1#9ff1a2628132096e66b80e81df3c21ec35ad40be"
 dependencies = [
  "serde_json",
  "toml",
 ]
 
 [[package]]
+name = "soulkit-api"
+version = "0.5.1"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.5.1#9ff1a2628132096e66b80e81df3c21ec35ad40be"
+dependencies = [
+ "soulkit",
+ "soulshale-plugin",
+]
+
+[[package]]
 name = "soulkit-server"
-version = "0.5.0"
-source = "git+https://github.com/hthoene/SoulKit?tag=v0.5.0#2d83744e37d5bf81f7de4fd6ef36aca7c938550e"
+version = "0.5.1"
+source = "git+https://github.com/hthoene/SoulKit?tag=v0.5.1#9ff1a2628132096e66b80e81df3c21ec35ad40be"
 dependencies = [
  "serde_json",
  "soulkit",
+ "soulkit-api",
  "soulshale-plugin",
  "soulshale-wasm-guest",
 ]
