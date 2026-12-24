@@ -178,7 +178,7 @@ sequenceDiagram
 | Stage | Where | What |
 |---|---|---|
 | 1. Accept | world thread, in the command | Parse, check permission and volume, take copies of selection, pattern, mask and clipboard (shared, no block is copied). Put the edit into the session's queue. |
-| 2. Plan | background | Order of the chunk columns, reach, passes, areas asked from protection plugins. |
+| 2. Plan | background | Order of the chunk columns, reach, passes. |
 | 3. Fetch | world thread | Request missing chunks, read old sections with `chunks::read`. |
 | 4. Compute | background, in parallel | One job per chunk column: new sections, changed positions, the encoded history record. |
 | 5. Sequence | background | Results are put back into plan order. The change limit is counted here, so it always stops at the same block. |
@@ -621,8 +621,12 @@ SoulEdit asks Soulshale's standard contract for protection, not SoulGuard direct
 | Stage | Question | Cost |
 |---|---|---|
 | No provider | none | nothing |
-| Today | `may` per changed position, in the background, first "break", then "place"; per entity to be removed also "damage" | grows with the edit, never on the tick |
-| With `may_area` **[S2]** | once for the whole selection, then per column only where the answer is mixed, as a `BlockSet` | next to nothing |
+| Nothing changes in a section | none | nothing |
+| Every section with changes | `may_area` "edit", in the background, for the smallest box around the changes | about 7,000 instructions per section with SoulPlots, 2 µs |
+| The answer is mixed | the same with a mask of the refused blocks | at the borders of what is protected only |
+| An entity to be removed | also `may` "damage" | per entity |
+
+**Per section, not once for the whole selection:** a plugin without an answer for boxes is asked block by block, and without a mask Soulshale does that only up to 4,096 blocks. The box holds little more than what changes, so such a plugin is asked about as often as before. And what is protected while a long edit runs counts from the next section on. **Also a single block is asked for as a box:** plugins may refuse to tools what they permit with hands, and only `may_area` tells them that a tool asks.
 
 The engine asks, not the commands: an edit carries an `engine::Allowed`, which the jobs of stage 4 ask after comparing with the old blocks, so only about positions that would change. What it refuses is left out before recording and writing and counted in the summary. `Server::allowed` in the adapter gives it to every edit, brush, undo and redo; `protection.region-restrictions = false` or `souledit.bypass.regions` leaves it away.
 
@@ -726,7 +730,7 @@ No workarounds on our side: a command that waits is not registered.
 
 | | What | Waits for it | State | Until then |
 |---|---|---|---|---|
-| **S2** | `may_area`, event for bulk edits, `write_as`, `capture_read` | speed with protection plugins, logging, SoulGuard | reported to Soulshale | `may` per position; no reports |
+| **S2** | event for bulk edits, `write_as`, `capture_read` | logging, SoulGuard | reported to Soulshale | no reports |
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
 | **S4** | WASM layer and guest built against beta.37 | block entities in the WASM build | not reported | Native first |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |

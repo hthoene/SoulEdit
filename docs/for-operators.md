@@ -123,13 +123,13 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 
 ## Protected areas and SoulGuard
 
-SoulEdit asks Soulshale about every block it changes, and Soulshale asks whatever protection plugins there are. [SoulGuard](https://github.com/hthoene/SoulGuard) needs no setting for it, in either plugin.
+SoulEdit asks Soulshale before it changes anything, and Soulshale asks whatever protection plugins there are. [SoulGuard](https://github.com/hthoene/SoulGuard) needs no setting for it, in either plugin.
 
-- **Blocks the player may not break and place stay as they are,** with commands, brushes, tools, `/undo` and `/redo`. The message tells how many. Entities stay too if the player may not hurt them.
+- **Blocks the player may not break and place stay as they are.** Protection plugins can also refuse only editing tools, as [SoulPlots](https://github.com/hthoene/SoulPlots) does for players who are merely added to a plot. That holds with commands, brushes, tools, `/undo` and `/redo`. The message tells how many. Entities stay too if the player may not hurt them.
 - **Outside of regions everybody with the permission for a command may edit.** Keeping players inside their own regions is planned. Until then a region over the whole world does it: in SoulGuard `__global__` with the flag `passthrough` set to `deny`.
 - **Without a check** edit players with `souledit.bypass.regions`, the console and command blocks. `protection.region-restrictions = false` switches it off for all.
 - **Regions from a selection:** `/rg define` takes what is selected with `//wand`, `/rg select` makes a region the selection.
-- **It costs time** for each changed block as soon as a protection plugin protects anything, beside the ticks and not in them.
+- **It costs next to nothing** with a plugin that answers for whole boxes, as SoulPlots does. Others are asked about each changed block, which takes time beside the ticks and not in them.
 - **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
 
 Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
