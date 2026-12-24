@@ -57,8 +57,8 @@ pub trait Host: Caller<SoulEdit> {
     /// [`state`](Self::state). `with_data`: also what its block entity holds.
     fn look(&self, at: BlockPos, with_data: bool) -> Option<Look>;
 
-    /// The id of the item in the player's main hand; `None` if it is empty.
-    fn held(&self) -> Option<String>;
+    /// The id of the item in a hand of the player; `None` if it is empty.
+    fn held(&self, hand: Hand) -> Option<String>;
 
     /// The block that the item in a slot of the player places, in the state the item says. The slot
     /// is named as `/item` names it, `hotbar.0`.
@@ -108,6 +108,30 @@ pub trait Host: Caller<SoulEdit> {
     /// Lets the server know the first words of the commands that the settings ask for now. Takes
     /// effect with the next tick.
     fn change_names(&self);
+}
+
+/// A hand of a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    /// The one that clicks first.
+    Main,
+    /// The other one.
+    Off,
+}
+
+impl Hand {
+    /// The one a flag for the off hand means.
+    pub const fn of(is_off: bool) -> Self {
+        if is_off { Self::Off } else { Self::Main }
+    }
+
+    /// Its slot, as `/item` names it.
+    pub const fn slot(self) -> &'static str {
+        match self {
+            Self::Main => "weapon.mainhand",
+            Self::Off => "weapon.offhand",
+        }
+    }
 }
 
 /// Knows the players the server has seen. From any thread; does not wait for anybody.
