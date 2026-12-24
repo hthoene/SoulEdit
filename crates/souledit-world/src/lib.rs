@@ -7,6 +7,7 @@
 //! | [`read_tables`], [`Tagging`] | the server's blocks, biomes and kinds of entities, which patterns, masks and files need |
 //! | [`Edits`], [`Config`] | takes [`Order`]s and runs them, one after another for each session |
 //! | [`Order`], [`Work`], [`Start`], [`Listener`] | what to do, and who hears how it goes |
+//! | [`Edits::submit_as`], [`Handle`], [`Edits::cancel_one`] | cancels one order and leaves the others of its session alone |
 //! | [`Edits::activity`], [`WorldActivity`] | what runs now and what it costs |
 //! | [`Protection`], [`Trees`] | where a player may build, and how trees grow, as an edit asks for them |
 //! | [`LiveWorld`] | a world as the engine sees it, to read a few blocks on its thread |
@@ -38,7 +39,9 @@ mod runtime;
 mod tables;
 mod world;
 
-pub use runtime::{Config, Edits, Listener, Order, Prepare, Rates, Start, Work, WorldActivity};
+pub use runtime::{
+    Config, Edits, Handle, Listener, Order, Prepare, Rates, Start, Work, WorldActivity,
+};
 pub use souledit_core::common::tables::Tables;
 pub use tables::{Tagging, read_tables};
 pub use world::{
