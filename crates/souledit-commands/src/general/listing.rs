@@ -235,6 +235,7 @@ mod tests {
         server
             .state
             .change_others(|names| names.remove("my-terrain"));
+        let server = server.again();
         assert_eq!(
             server.type_line("/patterns #caves")[1],
             "#caverns:caves[size]"

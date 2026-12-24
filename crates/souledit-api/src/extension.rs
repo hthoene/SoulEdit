@@ -282,12 +282,12 @@ impl Extension {
         load: &mut Load<P, M>,
         plugin: &str,
     ) -> SdkResult<()> {
-        fn named<T>(terms: &[Term<T>]) -> Option<Vec<Named>> {
-            Some(terms.iter().map(|term| term.named.clone()).collect())
+        fn named<T>(terms: &[Term<T>]) -> Vec<Named> {
+            terms.iter().map(|term| term.named.clone()).collect()
         }
         let adds = Adds {
-            patterns: named(&self.patterns),
-            masks: named(&self.masks),
+            patterns: Some(named(&self.patterns)),
+            masks: Some(named(&self.masks)),
         };
         let checking = Arc::new(self);
         let (filling, matching) = (Arc::clone(&checking), Arc::clone(&checking));
@@ -371,7 +371,7 @@ mod tests {
             section: Section::unchanged(),
             wanted: Places::ALL,
         };
-        assert!(answer(&extension.patterns, &asked).unwrap() == asked.section);
+        assert_eq!(answer(&extension.patterns, &asked).unwrap(), asked.section);
         "broken".clone_into(&mut asked.name);
         let fault = answer(&extension.patterns, &asked).unwrap_err();
         assert!(fault.to_string().contains("It broke."), "{fault}");
