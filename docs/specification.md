@@ -491,6 +491,10 @@ Grows or shrinks on all six sides, with `-h` only the four horizontal ones, with
 
 Shrinks a box (`cuboid` or `extend`) to the smallest one that contains every matching block of it. No match: error, selection unchanged. Other shapes: error. If the selection has changed before the result is there, it stays as it is, and an error says so.
 
+> **`//wer`** · `souledit.selection.allowed` · common · player · no undo
+
+Selects the region at the player that a protection plugin lets them edit, as its box or polygon. SoulEdit asks each plugin that answers Soulshale's protection contract, the one that decides first before the others, for its placeholder `edit_region`; the first with a region counts. None: error, the selection stays.
+
 > **`//size [-c]`** · `souledit.selection.size` · core · any · no undo
 
 Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box; estimated closely for an ellipsoid more than 1,000 blocks and a polygon more than 16,000 blocks wide, and for a `convex` whose bounding box touches more than 16,384 sections). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
@@ -1075,6 +1079,10 @@ Chooses the placement position: the player, the first position, the place where 
 
 On: edits write no history. They are faster and cannot be undone; every result message says so. This is FAWE's meaning. With `fast.mode = "side-effects"` it has WorldEdit's instead: history stays, and all side effects of `//perf` are off while it is on. Without argument it switches. Off after a relog.
 
+> **`//wea [on|off]`** · `souledit.bypass.regions.switch` · common · player · no undo
+
+Switches whether protected areas hold up one's edits, with commands, brushes, tools, undo and redo. Without argument it switches. It begins as `souledit.bypass.regions` says, so whoever has that can also try how it is without. A protection plugin can still let the player pass by a permission of its own. After a relog it is as the permission says again.
+
 > **`//perf [-h] [side effect] [on|off]`** · `souledit.perf` · common · any · no undo
 
 Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) runs neighbour updates after the blocks are written, as `//update` does. **So far** it can be switched but has no effect, which the command says when it is on: Soulshale cannot run these updates for blocks that are there already.
@@ -1263,7 +1271,6 @@ Not in the first version. Everything here can come later, except for switches of
 | Paying blocks from the inventory (survival mode) | Turns every edit into a trade with the inventory and rules out bulk writes. |
 | `//registry`, `//nbtinfo`, `//tips`, `/transforms`, `/targetoffset` | Covered by suggestions, `/tool info`, `//help` and `/target`, or part of something named above. |
 | `/we tz` | Only needed for dates of snapshots (open question 1). |
-| `//wea`, `//wer` (allowed region, bypass) | Come with SoulGuard; the seam is planned (19.4). |
 | Angles other than multiples of 90 for `//rotate`, `//revolve` with other counts than 1 and 3 | Blocks have no such directions, so the result has gaps; WorldEdit itself advises against it. |
 | Patterns `#fullcopy`, `#anglecolor`, `#angledata`; masks `#opacity`, `#brightness`, `#surfaceangle` | `#fullcopy` picks from several clipboards, which there are not (see `/schem loadall`). `#anglecolor` and `#angledata` shade by the slope: `#mask` with `/[min][max]` and `#darken` does that. `#angledata` sets data values the game no longer has. For the masks `#light` and `/[min][max]` cover the common cases. |
 | Joining whole objects with `spline`; images for brushes from web addresses | Rare; `sweep` puts a clipboard along a curve. Players could make the server fetch any address. |
@@ -1318,6 +1325,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Selection | `//size` | `souledit.selection.size` | core | any | no undo |
 | Selection | `//count` | `souledit.selection.count` | common | world | no undo |
 | Selection | `//distr` | `souledit.selection.distr` | common | world | no undo |
+| Selection | `//wer` | `souledit.selection.allowed` | common | player | no undo |
 | Selection | `//drawsel` | `souledit.selection.draw` | common | player | no undo |
 | Region commands | `//set` | `souledit.region.set` | core | world | undo |
 | Region commands | `//replace` | `souledit.region.replace` | core | world | undo |
@@ -1404,6 +1412,7 @@ All commands, from the entries above; what is built already is in the [reference
 | General and session | `/toggleplace` | `souledit.placement` | common | player | no undo |
 | General and session | `/placement` | `souledit.placement` | rare | any | no undo |
 | General and session | `//fast` | `souledit.fast` | common | any | no undo |
+| General and session | `//wea` | `souledit.bypass.regions.switch` | common | player | no undo |
 | General and session | `//perf` | `souledit.perf` | common | any | no undo |
 | General and session | `//limit` | `souledit.limit` | common | any | no undo |
 | General and session | `//limits` | `souledit.limits` | common | any | no undo |

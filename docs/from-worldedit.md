@@ -72,7 +72,9 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `fawe.limit.<group>`, `fawe.limit.unlimited` | `souledit.limit.<group>`, `souledit.limit.unrestricted` |
 | `fawe.bypass` | `souledit.bypass.regions` with `souledit.limit.unrestricted` |
 | `fawe.permpack.basic` | none; [a list to copy](for-operators.md#a-set-for-builders) |
-| `fawe.worldguard`, `fawe.plotsquared` and the like, `fawe.admin` | none: protection counts for everybody who has no `souledit.bypass.regions` |
+| `fawe.admin` for `//wea` | `souledit.bypass.regions.switch` |
+| `fawe.worldeditregion` | `souledit.selection.allowed` |
+| `fawe.worldguard`, `fawe.plotsquared` and the like | none: protection counts for everybody who has no `souledit.bypass.regions` |
 | `worldedit.inventory.unrestricted`, `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*`, `worldedit.snapshots.*` | none: what they were for is not here |
 
 All permissions with what they allow: [reference](reference.md#permissions).
@@ -143,7 +145,6 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 |---|---|
 | Schematics of older versions of the game, `.schematic` | planned next |
 | `.litematic` | planned later |
-| Editing only inside one's own regions, `//wea`, `//wer` | planned together with SoulGuard |
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature`, `/delchunks` | wait for Soulshale |
 | Restoring from backups: `/restore`, `/snapshot` | planned later |

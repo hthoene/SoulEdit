@@ -34,6 +34,10 @@ pub struct Session {
     /// Whether `//fast` is on.
     #[serde(skip)]
     pub fast: bool,
+    /// Whether protected areas do not hold up edits, as `//wea` has switched it; `None` as the
+    /// permission says.
+    #[serde(skip)]
+    pub passes_regions: Option<bool>,
     /// Whether neighbours of edited blocks react; `None` as the settings say.
     pub neighbors: Option<bool>,
     /// The change limit the player has set; `None` for that of the groups.

@@ -149,6 +149,14 @@ Shows version, build and server.
 
 - Permission: `souledit.version`
 
+### `//wea [on]`
+
+Switches whether protected areas hold up your edits.
+
+- `on` – one of: on, off
+- Permission: `souledit.bypass.regions.switch`
+- Only for players in the game
+
 ### `//world [world]`
 
 Lets your commands work in another world.
@@ -308,6 +316,13 @@ Gives you the wand that selects.
 
 - `-n` – Gives the wand to move with.
 - Permission: `souledit.selection.wand`
+- Only for players in the game
+
+### `//wer`
+
+Selects the region you stand in and may edit.
+
+- Permission: `souledit.selection.allowed`
 - Only for players in the game
 
 ## Region
@@ -2003,6 +2018,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.brush.surfacespline` | operators | `/brush surfacespline` |
 | `souledit.brush.sweep` | operators | `/brush sweep` |
 | `souledit.bypass.regions` | operators | Edits, undo and redo outside the area a protection plugin allows. |
+| `souledit.bypass.regions.switch` | operators | `//wea` |
 | `souledit.cancel` | operators | `//cancel` |
 | `souledit.cancel.others` | operators | Cancelling the edits of others. |
 | `souledit.chunk.info` | operators | `/chunkinfo` |
@@ -2080,6 +2096,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.schematic.overwrite` | operators | Overwriting, moving and deleting the schematics of others. |
 | `souledit.schematic.save` | operators | `/schem save` |
 | `souledit.search` | operators | `/searchitem` |
+| `souledit.selection.allowed` | operators | `//wer` |
 | `souledit.selection.chunk` | operators | `//chunk` |
 | `souledit.selection.contract` | operators | `//contract` |
 | `souledit.selection.count` | operators | `//count` |

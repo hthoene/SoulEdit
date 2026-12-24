@@ -31,9 +31,11 @@ use souledit_world::{
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
 use soulkit::message::{Message, Tone};
+use soulkit::selection::Selection;
 use soulkit_server::register::Names;
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
+use soulkit_server::sdk::services::{self, Contract};
 use soulkit_server::sdk::{
     Concurrent, Owner, WorldHandle, error, registry_entries, scheduler, server, warn,
 };
@@ -400,7 +402,9 @@ impl<P: Place> Server<P> {
     fn allowed(&self, world: World) -> Option<Box<dyn Allowed>> {
         let protection = Protection::of(self.player()?.uuid(), world)?;
         let settings = self.shared.state.settings();
-        let is_restricted = edit::is_restricted(&settings, |node| self.may(node));
+        let session = self.shared.state.sessions.get(self.sender);
+        let chosen = session.with(|session| session.passes_regions);
+        let is_restricted = edit::is_restricted(&settings, chosen, |node| self.may(node));
         is_restricted.then(|| Box::new(protection) as _)
     }
 
@@ -877,6 +881,22 @@ impl<P: Place> Host for Server<P> {
         let data = has_data.then(|| world.block_entity(block_pos(at)).ok());
         let data = data.flatten().and_then(|text| block_data(&text));
         Some(BlockContent { state, data })
+    }
+
+    /// Asks all plugins that protect for the placeholder `edit_region`, the one that decides first
+    /// before the others.
+    fn allowed_region(&self) -> Option<Selection> {
+        let player = Some(self.player()?.uuid());
+        let mut plugins = services::providers(Contract::Protection).ok()?.into_iter();
+        plugins.find_map(|protects| {
+            let text = services::placeholder(&protects.plugin, "edit_region", player);
+            let selection = text.ok().flatten()?.parse().ok()?;
+            let Selection::Area { world, area } = selection else {
+                return None;
+            };
+            let world = worlds::find(&world).and_then(worlds::name)?.id;
+            Some(Selection::Area { world, area })
+        })
     }
 
     fn may_fly(&self) -> bool {

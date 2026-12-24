@@ -22,6 +22,9 @@ use crate::{Answer, Call, Failure, NewEdit, Outcome, Recording};
 /// The permission to change what a protection plugin does not allow.
 const BYPASS: &str = "souledit.bypass.regions";
 
+/// The permission to switch that with `//wea`.
+pub const BYPASS_SWITCH: &str = "souledit.bypass.regions.switch";
+
 /// The world ends this far from its middle along x and z.
 pub const WORLD_EDGE: i32 = 30_000_000;
 
@@ -262,8 +265,22 @@ fn urgency(bounds: BlockBox, operation: &Operation) -> Urgency {
 }
 
 /// Whether the edits of the one `may` asks about leave out what a protection plugin does not allow.
-pub fn is_restricted(settings: &Settings, may: impl FnOnce(&str) -> bool) -> bool {
-    settings.protection.region_restrictions && !may(BYPASS)
+/// `chosen` is what they have switched with `//wea`.
+pub fn is_restricted(
+    settings: &Settings,
+    chosen: Option<bool>,
+    may: impl Fn(&str) -> bool,
+) -> bool {
+    settings.protection.region_restrictions && !passes_regions(chosen, may)
+}
+
+/// Whether protected areas do not hold up the one `may` asks about.
+pub fn passes_regions(chosen: Option<bool>, may: impl Fn(&str) -> bool) -> bool {
+    match chosen {
+        Some(false) => false,
+        Some(true) => may(BYPASS_SWITCH) || may(BYPASS),
+        None => may(BYPASS),
+    }
 }
 
 /// What is told when an edit is over. `outside`: a part lay above or below the world.
@@ -409,10 +426,19 @@ mod tests {
     #[test]
     fn a_setting_and_a_permission_lift_the_restrictions() {
         let mut settings = Settings::default();
-        assert!(is_restricted(&settings, |_| false));
-        assert!(!is_restricted(&settings, |node| node == "souledit.bypass.regions"));
+        let (passes, switches) = (
+            |node: &str| node == BYPASS,
+            |node: &str| node == BYPASS_SWITCH,
+        );
+        for chosen in [None, Some(true), Some(false)] {
+            assert!(is_restricted(&settings, chosen, |_| false), "{chosen:?}");
+        }
+        assert!(!is_restricted(&settings, None, passes));
+        assert!(is_restricted(&settings, Some(false), passes));
+        assert!(is_restricted(&settings, None, switches));
+        assert!(!is_restricted(&settings, Some(true), switches));
         settings.protection.region_restrictions = false;
-        assert!(!is_restricted(&settings, |_| false));
+        assert!(!is_restricted(&settings, Some(false), |_| false));
     }
 
     #[test]

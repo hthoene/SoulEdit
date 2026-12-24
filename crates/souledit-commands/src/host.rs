@@ -13,6 +13,7 @@ use souledit_core::op::{EntityOperation, Operation, TreePlanner};
 use souledit_core::trace::Sight;
 use soulkit::command::{self, Caller, Fault, Sender};
 use soulkit::message::Message;
+use soulkit::selection::Selection;
 
 use crate::global_mask::KeptOut;
 use crate::mobs::MobKinds;
@@ -63,6 +64,9 @@ pub trait Host: Caller<SoulEdit> {
 
     /// A block of any world with its data; `None` where it cannot be read now.
     fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent>;
+
+    /// The region at the player that a protection plugin names as the one they may edit.
+    fn allowed_region(&self) -> Option<Selection>;
 
     /// Whether the player may fly.
     fn may_fly(&self) -> bool;

@@ -93,6 +93,9 @@
   "souledit.general.toggleplace.help": "Switches between building where you stand and at the first position.",
   "souledit.general.version": "SoulEdit %s (%s) on %s",
   "souledit.general.version.help": "Shows version, build and server.",
+  "souledit.general.wea.help": "Switches whether protected areas hold up your edits.",
+  "souledit.general.wea.off": "Protected areas count for your edits. A protection plugin can still let you pass.",
+  "souledit.general.wea.on": "Protected areas do not hold up your edits.",
   "souledit.general.world.help": "Lets your commands work in another world.",
   "souledit.general.world.own": "Commands work in the world you are in.",
   "souledit.general.world.set": "Commands now work in %s."

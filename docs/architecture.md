@@ -628,7 +628,7 @@ SoulEdit asks Soulshale's standard contract for protection, not SoulGuard direct
 
 **Per section, not once for the whole selection:** a plugin without an answer for boxes is asked block by block, and without a mask Soulshale does that only up to 4,096 blocks. The box holds little more than what changes, so such a plugin is asked about as often as before. And what is protected while a long edit runs counts from the next section on. **Also a single block is asked for as a box:** plugins may refuse to tools what they permit with hands, and only `may_area` tells them that a tool asks.
 
-The engine asks, not the commands: an edit carries an `engine::Allowed`, which the jobs of stage 4 ask after comparing with the old blocks, so only about positions that would change. What it refuses is left out before recording and writing and counted in the summary. `Server::allowed` in the adapter gives it to every edit, brush, undo and redo; `protection.region-restrictions = false` or `souledit.bypass.regions` leaves it away.
+The engine asks, not the commands: an edit carries an `engine::Allowed`, which the jobs of stage 4 ask after comparing with the old blocks, so only about positions that would change. What it refuses is left out before recording and writing and counted in the summary. `Server::allowed` in the adapter gives it to every edit, brush, undo and redo; `protection.region-restrictions = false`, `souledit.bypass.regions` or `//wea` leaves it away.
 
 **Telling others:** Soulshale is to report every bulk write as an event, with player, edit id and command **[S2]**. Each edit therefore has a UUID that is also stored in the history, and all writes go through one function in `world`, which attaches this information.
 
@@ -702,7 +702,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | Preview of a brush (`/visualize`) | `outline`, stages 1 to 4 | Compute without recording and writing, show it to one player | computing knows nothing of writing |
 | `//timeout`, time zone | configuration | One setting each | none |
 | `//registry`, `//nbtinfo`, `//tips` | command list | One file or alias each, switched on in the configuration | none |
-| `//wea`, `//wer` | protection | Commands of SoulGuard and a session setting | 6.7 |
 | Numbers for blocks | table of old numbers | Already part of 12b, then one case in the pattern parser | none |
 
 The last column is all we do for them. Nothing is built ahead of need.

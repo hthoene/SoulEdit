@@ -119,6 +119,8 @@ pub struct Server {
     pub sneaking: bool,
     /// Whether the player may fly.
     pub may_fly: bool,
+    /// The region a protection plugin names.
+    pub allowed_region: Option<&'static str>,
     /// Whether the player flew when they were put somewhere last.
     pub flies: Cell<bool>,
     /// The blocks of the world.
@@ -168,6 +170,7 @@ impl Server {
             sight: None,
             sneaking: false,
             may_fly: false,
+            allowed_region: None,
             flies: Cell::new(false),
             world: world::empty(),
             moved: RefCell::default(),
@@ -438,6 +441,10 @@ impl Host for Server {
         self.read.borrow_mut().push(world.to_owned());
         let state = self.world.state(at).filter(|_| world == world::WORLD)?;
         Some(BlockContent { state, data: None })
+    }
+
+    fn allowed_region(&self) -> Option<soulkit::selection::Selection> {
+        self.allowed_region?.parse().ok()
     }
 
     fn may_fly(&self) -> bool {

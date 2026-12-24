@@ -13,6 +13,7 @@ The first version: world editing for the first Soulshale after 0.1.0-beta.38, or
 
 - `/souledit version` shows version, build and server, `/souledit status` which edits run and wait, how fast they are and what they cost in time per tick, memory and disk, `/souledit reload` reads settings and texts again.
 - `//help` lists the commands and explains each one; `/searchitem` finds blocks and items.
+- `//wea` switches whether protected areas hold up your edits, for whoever has `souledit.bypass.regions.switch`.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
 - `/patterns` and `/masks` list all patterns and masks and explain each with an example.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.
@@ -21,6 +22,7 @@ The first version: world editing for the first Soulshale after 0.1.0-beta.38, or
 
 - `//wand` gives the selection wand; `//pos1`, `//pos2`, `//pos`, `//hpos1`, `//hpos2` and `//chunk` select without it. `/toggleeditwand` switches the wand off and on.
 - `//sel` switches between cuboid, extend, poly, ellipsoid, sphere, cyl, convex and fuzzy; `//expand`, `//contract`, `//shift`, `//outset` and `//inset` change the selection, `//size` describes it. The shape `fuzzy` selects all connected blocks of the clicked kind or, as `fuzzy=<mask>`, all that match.
+- `//wer` selects the region a protection plugin lets you edit, such as your own region of SoulGuard.
 - `//drawsel` shows the outline of your selection. Only you see it, and no client mod is needed.
 - `//count` counts the blocks of the selection that match a mask, `//distr` lists which blocks it is made of, with `-c` those of the clipboard, and `//trim` shrinks it to what is built there. They load the chunks they need, without generating new ones.
 
