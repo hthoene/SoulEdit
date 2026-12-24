@@ -13,6 +13,7 @@ use soulkit::message::{Message, Tone};
 use super::change::shown;
 use crate::blocks::BlockMask;
 use crate::edit::{self, WORLD_EDGE, grouped};
+use crate::global_mask::KeptOut;
 use crate::limits::Limit;
 use crate::session::Which;
 use crate::{Answer, Call, Failure, NewEdit, Outcome, Tell};
@@ -109,6 +110,7 @@ pub fn search(call: &Call<'_>, world: String, which: Which, at: BlockPos) -> Ans
         drops: false,
         recording: None,
         then: None,
+        kept_out: KeptOut::default(),
         tell: Some(tell),
     }))
 }

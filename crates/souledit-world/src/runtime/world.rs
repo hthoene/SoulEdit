@@ -11,8 +11,10 @@ use souledit_core::engine::{
     Summary, Urgency,
 };
 use souledit_core::world::WorldError;
+use soulkit::command::Sender;
 use soulkit_server::sdk::{Ctx, Result, WorldHandle, error, raw, server};
 
+use super::board::{Board, Meter};
 use super::{Listener, Start};
 use crate::world::{Arrivals, Buffers, LiveWorld};
 use soulkit_server::{Background, by_target};
@@ -25,6 +27,7 @@ const PROGRESS_TICKS: u32 = 20;
 pub struct WorldEdits {
     pub world: WorldHandle,
     arrivals: Arc<Arrivals>,
+    board: Arc<Board>,
     state: Mutex<State>,
 }
 
@@ -43,7 +46,9 @@ struct State {
 struct Home {
     engine: Engine<Worker>,
     buffers: Buffers,
-    listeners: HashMap<EditId, Box<dyn Listener>>,
+    /// Whose edit it is and who hears of it.
+    listeners: HashMap<EditId, (Sender, Box<dyn Listener>)>,
+    meter: Meter,
     slices: u32,
 }
 
@@ -123,10 +128,12 @@ impl WorldEdits {
         background: Background,
         memory: Arc<Memory>,
         settings: Settings,
+        board: Arc<Board>,
     ) -> Arc<Self> {
         Arc::new_cyclic(|edits| Self {
             world,
             arrivals: Arc::default(),
+            board,
             state: Mutex::new(State {
                 inbox: Vec::new(),
                 home: Some(Box::new(Home {
@@ -141,6 +148,7 @@ impl WorldEdits {
                     ),
                     buffers: Buffers::default(),
                     listeners: HashMap::new(),
+                    meter: Meter::new(0),
                     slices: 0,
                 })),
                 awake: false,
@@ -187,6 +195,8 @@ impl WorldEdits {
         let inbox = std::mem::take(&mut state.inbox);
         drop(state);
 
+        let start = Instant::now();
+        home.meter.begin(start, home.engine.changed());
         for message in inbox {
             home.take(message);
         }
@@ -205,10 +215,12 @@ impl WorldEdits {
         if idle {
             home.buffers = Buffers::default();
         }
+        let is_told = home.write_to(&self.board, self.world, start);
 
         let mut state = self.state();
         state.home = Some(home);
-        state.awake = !idle || !state.inbox.is_empty();
+        // The board must not keep edits that are over.
+        state.awake = !idle || !is_told || !state.inbox.is_empty();
         Slice {
             again: state.awake,
             over,
@@ -227,6 +239,7 @@ impl WorldEdits {
         let inbox = std::mem::take(&mut state.inbox);
         drop(state);
 
+        let start = Instant::now();
         for message in inbox {
             home.take(message);
         }
@@ -242,6 +255,7 @@ impl WorldEdits {
         }
         // What is computed by now found nobody to take it.
         home.engine.settle();
+        home.meter.add(start.elapsed());
         self.state().home = Some(home);
     }
 
@@ -264,6 +278,7 @@ impl Home {
     fn take(&mut self, message: Message) {
         match message {
             Message::Start(session, start, listener) => {
+                let whose = start.whose;
                 let id = self.engine.submit(Edit {
                     session,
                     urgency: start.urgency,
@@ -275,7 +290,7 @@ impl Home {
                     breaker: start.breaker,
                     recorder: start.recorder,
                 });
-                self.listeners.insert(id, listener);
+                self.listeners.insert(id, (whose, listener));
             }
             Message::Cancel(session) => self.engine.cancel(session),
             Message::End(end) => self.engine.end_all(&end),
@@ -295,6 +310,21 @@ impl Home {
         Ok(())
     }
 
+    /// Tells the board what the edits do after a slice that began at `start`. Answers whether it
+    /// could.
+    fn write_to(&mut self, board: &Board, world: WorldHandle, start: Instant) -> bool {
+        let rates = self.meter.end(start.elapsed());
+        let is_idle = self.engine.is_idle();
+        if is_idle {
+            self.meter = Meter::new(self.engine.changed());
+        }
+        let edits = self.engine.progress().filter_map(|progress| {
+            let (whose, _) = self.listeners.get(&progress.id)?;
+            Some((*whose, progress))
+        });
+        board.write(world, edits, (!is_idle).then_some(rates))
+    }
+
     fn report_progress(&mut self, waiting: impl Fn(SessionId) -> usize) {
         self.slices = self.slices.wrapping_add(1);
         if !self.slices.is_multiple_of(PROGRESS_TICKS) {
@@ -302,7 +332,7 @@ impl Home {
         }
         let running: Vec<Progress> = self.engine.progress().collect();
         for progress in running {
-            if let Some(listener) = self.listeners.get_mut(&progress.id) {
+            if let Some((_, listener)) = self.listeners.get_mut(&progress.id) {
                 listener.progress(&progress, waiting(progress.session));
             }
         }
@@ -312,7 +342,7 @@ impl Home {
         let finished = self.engine.take_finished().into_iter();
         finished
             .filter_map(|edit| {
-                let listener = self.listeners.remove(&edit.id)?;
+                let (_, listener) = self.listeners.remove(&edit.id)?;
                 Some((edit.session, listener, edit.summary))
             })
             .collect()

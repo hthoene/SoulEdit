@@ -173,7 +173,8 @@ impl Steps {
     }
 }
 
-fn unusable(error: &HistoryError) -> Message {
+/// Why the history cannot be used.
+pub fn unusable(error: &HistoryError) -> Message {
     match error {
         HistoryError::Io(error) => Message::new("history.unusable").arg(error.to_string()),
         HistoryError::Damaged => Message::new("history.damaged"),

@@ -7,6 +7,7 @@
 //! | [`read_tables`], [`Tagging`] | the server's blocks, biomes and kinds of entities, which patterns, masks and files need |
 //! | [`Edits`], [`Config`] | takes [`Order`]s and runs them, one after another for each session |
 //! | [`Order`], [`Work`], [`Start`], [`Listener`] | what to do, and who hears how it goes |
+//! | [`Edits::activity`], [`WorldActivity`] | what runs now and what it costs |
 //! | [`Protection`], [`Trees`] | where a player may build, and how trees grow, as an edit asks for them |
 //! | [`LiveWorld`] | a world as the engine sees it, to read a few blocks on its thread |
 //! | [`count_entities`], [`count_block_entities`], [`block_data`] | what else there is to know about chunks and blocks |
@@ -18,7 +19,7 @@
 //! | When | Call |
 //! |---|---|
 //! | a world is about to be unloaded (`WorldUnload`) | [`Edits::leave_world`] |
-//! | the entities of a chunk have come (`EntitiesLoad`) | [`Edits::entities_came`]; without it, edits of entities in chunks they load themselves wait for ever |
+//! | the entities of a chunk have come (`EntitiesLoad`) | [`Edits::entities_came`]; without it, edits of entities in chunks they load themselves do not go on |
 //! | data packs were reloaded (`ResourcesReloaded`) | [`Tagging::again`], if tags matter |
 //! | the plugin is disabled | [`Edits::stop`] |
 //!
@@ -37,7 +38,7 @@ mod runtime;
 mod tables;
 mod world;
 
-pub use runtime::{Config, Edits, Listener, Order, Prepare, Start, Work};
+pub use runtime::{Config, Edits, Listener, Order, Prepare, Rates, Start, Work, WorldActivity};
 pub use souledit_core::common::tables::Tables;
 pub use tables::{Tagging, read_tables};
 pub use world::{

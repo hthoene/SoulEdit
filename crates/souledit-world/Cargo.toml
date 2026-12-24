@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 souledit-core.workspace = true
+soulkit = { workspace = true, features = ["commands"] }
 soulkit-server.workspace = true
 
 [[example]]

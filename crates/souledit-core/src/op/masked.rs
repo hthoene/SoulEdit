@@ -126,7 +126,7 @@ impl BlockOperation for Masked<dyn BlockOperation> {
     }
 
     fn failure(&self) -> Option<&Failure> {
-        self.operation.failure()
+        self.operation.failure().or_else(|| self.mask.failure())
     }
 
     fn compute(&self, at: SectionPos, old: &dyn OldWorld, new: &mut SectionContent) {
@@ -164,7 +164,7 @@ impl ColumnOperation for Masked<dyn ColumnOperation> {
     }
 
     fn failure(&self) -> Option<&Failure> {
-        self.operation.failure()
+        self.operation.failure().or_else(|| self.mask.failure())
     }
 
     fn prepare(&self, at: ChunkPos, old: &dyn OldWorld) -> bool {
@@ -204,7 +204,7 @@ impl SearchOperation for Masked<dyn SearchOperation> {
     }
 
     fn failure(&self) -> Option<&Failure> {
-        self.operation.failure()
+        self.operation.failure().or_else(|| self.mask.failure())
     }
 
     fn bytes(&self) -> usize {

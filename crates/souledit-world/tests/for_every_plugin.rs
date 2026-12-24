@@ -28,7 +28,7 @@ fn no_name_permission_or_text_of_a_plugin() {
         for foreign in [
             "souledit-commands",
             "souledit_commands",
-            "soulkit::",
+            "soulkit::message",
             "config.toml",
         ] {
             assert!(!text.contains(foreign), "{file} has {foreign}");

@@ -12,6 +12,7 @@ use std::fmt::Debug;
 
 use crate::common::pos::SectionPos;
 use crate::common::section::BlockSet;
+use crate::common::shared::Failure;
 use crate::op::Reach;
 use crate::world::OldWorld;
 
@@ -29,4 +30,10 @@ pub trait Mask: Debug + Send + Sync {
 
     /// Takes the blocks out of `set` that do not match. Only blocks in `set` need a look.
     fn retain(&self, at: SectionPos, old: &dyn OldWorld, set: &mut BlockSet);
+
+    /// What went wrong in it, for a mask that limits any operation: one that has no formulas of its
+    /// own does not look for that.
+    fn failure(&self) -> Option<&Failure> {
+        None
+    }
 }

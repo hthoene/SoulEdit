@@ -202,7 +202,7 @@ impl Tree {
         let operation = Operation::placement(forest);
         region.shape = Arc::new(operation.bounds());
         call.may_wait(call.sender)?;
-        let mut edit = call.new_edit(region, operation);
+        let mut edit = call.new_edit(region, operation)?;
         let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
         edit.tell = Some(Tell::new(move |summary| {
             let mut lines = finished(summary, outside, is_recorded);

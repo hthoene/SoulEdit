@@ -19,6 +19,7 @@ use souledit_core::op::{ColumnOperation, Fill, Operation, Reach};
 use souledit_core::pattern::Single;
 use souledit_core::world::OldWorld;
 use souledit_world::{Config, Edits, Listener, Order, Start, Tables, Work, read_tables};
+use soulkit::command::Sender;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{self, Concurrent, data_dir, info};
 use soulkit_server::{target, worlds};
@@ -195,6 +196,7 @@ fn fill(bounds: BlockBox, state: StateId) -> Operation {
 /// A large edit without limits that nobody can refuse.
 fn start(world: World, operation: Operation) -> Start {
     Start {
+        whose: Sender::Console,
         world: world.0,
         urgency: Urgency::Bulk,
         operation,

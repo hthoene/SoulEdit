@@ -208,6 +208,15 @@ impl Context {
         }
     }
 
+    /// The same for texts that are read apart from the others of the edit, whose random choices they
+    /// do not repeat.
+    #[must_use]
+    pub fn apart(&self) -> Self {
+        let apart = self.clone();
+        apart.branches.set(1 << 32);
+        apart
+    }
+
     /// Random numbers for one place in the texts of the edit, independent of all others.
     pub fn random(&self) -> PositionRandom {
         let branch = self.branches.get();

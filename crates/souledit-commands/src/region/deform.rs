@@ -75,7 +75,7 @@ pub const COMMAND: Command = Command::with(&["/deform"], "souledit.region.deform
     let space = coordinates.space(&held.bounds_at(origin), || Ok(origin))?;
     let operation = deform.from_clipboard(&held, space, &context.states);
     call.may_wait(call.sender)?;
-    let mut edit = call.new_edit(region, operation);
+    let mut edit = call.new_edit(region, operation)?;
     let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
     edit.tell = Some(Tell::new(move |summary| {
         finished(&held, summary, outside, is_recorded)

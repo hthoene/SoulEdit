@@ -18,6 +18,7 @@ use super::name::{FileName, SchematicName, with_extension};
 use super::{
     FormatName, GROUP, Running, Schematics, Shelf, failed, owners, sorted, told, writable,
 };
+use crate::edit::file_size;
 use crate::clipboard::held;
 use crate::edit::grouped;
 use crate::limits::{Limit, UNLIMITED};
@@ -267,7 +268,7 @@ impl Save {
                 .arg(shown)
                 .arg(grouped(blocks))
                 .arg(what.format.name())
-                .arg(super::list::size(bytes)),
+                .arg(file_size(bytes)),
         ];
         let has = content.map_or((false, 0), |c| (c.has_biomes(), c.entity_count()));
         if has.0 && !what.format.keeps_biomes {

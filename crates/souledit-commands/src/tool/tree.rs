@@ -46,7 +46,7 @@ pub const TOOL: Tool = Tool::new(
         clicked.context,
         call.host.trees(),
     )?;
-    let mut outcome = edit(call, region, Operation::placement(forest));
+    let mut outcome = edit(call, region, Operation::placement(forest))?;
     if let Outcome::Edit(edit) = &mut outcome {
         edit.tell = Some(Tell::new(|summary| {
             let no_room = || Message::new("tool.tree.no-room").tone(Tone::Error);

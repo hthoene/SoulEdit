@@ -14,7 +14,7 @@ use crate::{Answer, Call, Command, NewReplay, Outcome, Reader, SoulEdit};
 
 pub use steps::{Steps, cleared};
 
-area! { Command: clearhistory, redo, undo }
+area! { Command: clearhistory, edits, redo, undo }
 
 /// Each edit is an order of its own, so there has to be an end.
 const MOST: u32 = 10_000;

@@ -1,16 +1,44 @@
 //! `/butcher`: removes mobs.
 
+use std::borrow::Cow;
+
 use soulkit::arguments;
-use soulkit::command::{Ignored, Optional, Switch};
+use soulkit::command::{Caller, Fault, Ignored, Kind, Offers, Or, Switch};
 use soulkit::message::Message;
 
 use super::removing::{RADIUS, remove};
 use crate::mobs::Mobs;
+use crate::sizes::within_radius;
 use crate::{Command, SoulEdit};
+
+/// A radius that is `butcher.default-radius` when nobody types one, cut to the limit of the sender.
+#[derive(Debug)]
+struct Reach;
+
+impl Kind<SoulEdit> for Reach {
+    type Value = f64;
+
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<f64, Fault> {
+        RADIUS.parse(text, caller)
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
+        Kind::suggest(&RADIUS, caller, offers);
+    }
+
+    fn explain(&self) -> Message {
+        Kind::<SoulEdit>::explain(&RADIUS)
+    }
+
+    fn left_out(&self, _: Cow<'static, str>, caller: &dyn Caller<SoulEdit>) -> Cow<'static, str> {
+        let radius = caller.own().settings.butcher.default_radius;
+        within_radius(RADIUS).left_out(radius.to_string().into(), caller)
+    }
+}
 
 arguments! {
     struct Input for SoulEdit {
-        radius: Option<f64> = Optional(RADIUS),
+        radius: f64 = Or(Reach, "-1"),
         pets: bool = Switch('p'),
         traders: bool = Switch('n'),
         golems: bool = Switch('g'),
@@ -38,9 +66,7 @@ pub const COMMAND: Command = Command::with(&["butcher"], "souledit.utility.butch
             named: input.named,
             armor_stands: input.armor_stands,
         };
-        let default = call.settings.butcher.default_radius;
-        let radius = input.radius.unwrap_or(default.into());
-        remove(call, radius, mobs.with_friendly(input.friendly), "utility.butcher.done")
+        remove(call, input.radius, mobs.with_friendly(input.friendly), "utility.butcher.done")
     })
 .text("utility.butcher")
 .takes(Input::PARAMS);

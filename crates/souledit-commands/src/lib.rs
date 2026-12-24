@@ -12,6 +12,7 @@ mod click;
 mod colors;
 pub mod edit;
 pub mod exchange;
+pub mod global_mask;
 mod host;
 pub mod limits;
 pub mod mobs;
@@ -48,8 +49,8 @@ mod utility;
 
 pub use click::{Click, Taker, click, scroll, taker};
 pub use host::{
-    Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Host, Job, Look, Move, NewEdit, NewReplay,
-    Outcome, Recording, Registry, Task, Tell,
+    Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Host, Job, Look, Move, NewEdit,
+    NewReplay, Outcome, Recording, Registry, RunningEdit, Task, Tell,
 };
 pub use run::{Call, run};
 pub use schematic::Shelf;
