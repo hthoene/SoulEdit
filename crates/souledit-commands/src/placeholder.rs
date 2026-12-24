@@ -283,7 +283,8 @@ impl Asked<'_> {
             (self.later)(Box::new(move || {
                 let volume = shape.volume();
                 let mut now = slot.measured();
-                if let Some(now) = now.as_mut().filter(|now| now.version == version) {
+                let is_same = |now: &&mut Measured| now.version == version && now.bounds == bounds;
+                if let Some(now) = now.as_mut().filter(is_same) {
                     now.volume = Some(volume);
                 }
             }));
