@@ -658,6 +658,56 @@ def other_plugins(server, tester):
     player.leave()
 
 
+def placeholders(server, tester):
+    """The probe asks for our values and has one itself, which a changed text names."""
+    config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+    texts = config.parent / "lang/en_us.json"
+    texts.parent.mkdir(exist_ok=True)
+    texts.write_text(json.dumps({"souledit.common.unknown-biome": "{probe_rank} no %s, {nobody_knows}, {souledit_selection_volume}"}))
+    server.ask("souledit reload", "up to date|again|read")
+    player = builder(server, tester, name="Watcher")
+
+    def asked(names):
+        text = "|".join(f"%souledit_{name}%" for name in names.split())
+        return server.ask(f"probe ask {player.name} {text}", "asked: ").split("asked: ")[1]
+
+    def reads(names, expected):
+        assert re.fullmatch(expected, found := asked(names)), f"{names}: {found!r}, not {expected!r}"
+
+    server.say("forceload add 512 512 767 767")
+    player.slowly("//pos1 512,-60,512", "//pos2 521,-56,519")
+    reads("selection_size selection_volume edit_progress edits_waiting limit_changes colour", r"10x5x8\|400\|\|0\|-1\|%souledit_colour%")
+    # What the player types and what a placeholder answers stay as they are.
+    start = len(player.heard)
+    player.do("//setbiome {probe_rank}")
+    told = " ".join(player.wait_for("chat", start))
+    # The WASM layer skips a plugin that asks itself, and answers with nothing.
+    volume = "" if server.folder.name == "wasm" else " 400"
+    expected = "[Watcher {probe_rank} %s] no {probe_rank}, {nobody_knows}," + volume
+    assert told == expected, f"{told!r}, not {expected!r}"
+    server.say("//setbiome {probe_rank}")
+    server.wait_for(re.escape("[nobody {probe_rank} %s] no {probe_rank}, {nobody_knows}"), 10)
+
+    player.slowly("//set stone")
+    expect(server, (521, -56, 519), "stone")
+    time.sleep(0.2)
+    reads("last_changed edit_progress server_running", r"400\|\|0")
+    player.slowly("//pos1 512,-60,512", "//pos2 767,250,767", "//set 50%stone,50%dirt", "//set stone")
+    until = time.monotonic() + 30
+    running = r"\d+\|[1-9]\d*\|1\|1\|1"
+    while not re.fullmatch(running, found := asked("edit_progress edit_changed edits_waiting server_running server_waiting")):
+        assert time.monotonic() < until, f"{found!r} while an edit runs"
+    player.slowly("//cancel")
+    while asked("server_running edit_progress") != "0|":
+        assert time.monotonic() < until, "the edit does not end"
+    player.slowly("/undo 2")
+    while server.is_block((521, -56, 519), "stone"):
+        assert time.monotonic() < until + 30, "no undo"
+    player.leave()
+    texts.unlink()
+    server.ask("souledit reload", "up to date|again|read")
+
+
 def generation(server, _):
     """Each command that builds, and its undo, high above the ground or on the grass."""
     server.ask("forceload add 64 64 111 111", "force loaded")
@@ -935,6 +985,7 @@ CHECKS = [
     ("/thru and /jumpto", walls),
     ("/up, /ceil, /ascend, /descend and /unstuck", heights),
     ("selections read and set by another plugin", other_plugins),
+    ("placeholders, ours and those of another plugin", placeholders),
     ("shapes, formulas, plants and ores", generation),
 ]
 

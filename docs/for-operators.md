@@ -6,6 +6,7 @@
 - [Memory](#memory)
 - [What is on the disk](#what-is-on-the-disk)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
+- [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
 - [Switching things off, keeping an eye on it](#switching-things-off-keeping-an-eye-on-it)
 
@@ -132,6 +133,30 @@ SoulEdit asks Soulshale about every block it changes, and Soulshale asks whateve
 - **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
 
 Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
+
+## Placeholders
+
+**Values of SoulEdit** for scoreboards, tab lists and other plugins that show placeholders. They come through Soulshale's placeholder service, so nothing has to be installed or switched on for SoulEdit:
+
+```
+Selection: %souledit_selection_size% (%souledit_selection_volume% blocks)
+Edit: %souledit_edit_progress% %, %souledit_edits_waiting% waiting
+```
+
+Each is about the player who sees it: selection, running edit, clipboard, limits. `server_running`, `server_waiting` and `server_speed` are about all. The list: [reference](reference.md#placeholders). They read what is known anyway and cost edits nothing.
+
+**Values of other plugins in SoulEdit's texts:** in your own texts in `plugins/souledit/lang/<language>.json` they stand in braces, since `%` marks what SoulEdit itself puts in:
+
+```json
+{ "souledit.common.edit.done": "{luckperms_prefix} %s blocks changed in %s s" }
+```
+
+- They are filled in for the player who gets the message; the console gets what they are without a player.
+- One that nobody knows stays as it is written, so you see what is missing.
+- What a player types, such as the name of a schematic, is never read as a placeholder. A placeholder cannot contain a `%s` either.
+- A value is shown as plain text: colour codes in it do not become colours.
+
+The WASM build answers only when a player is asked about, and its own values are empty in its own texts. Both lie in the WebAssembly layer 0.1.3.
 
 ## The WASM build
 

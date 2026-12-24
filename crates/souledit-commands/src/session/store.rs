@@ -17,6 +17,7 @@ use souledit_core::history::{self, Folder, HistoryError, Tables, WeakHistory};
 use soulkit::files;
 
 use super::{Pickaxe, Sender, Session};
+use crate::placeholder::Measured;
 
 /// The history of a session on disk.
 pub type History = history::History<Folder>;
@@ -78,6 +79,10 @@ pub struct Slot {
     vault: Arc<Vault>,
     /// The tick of the last click with a brush or tool.
     clicked: AtomicU64,
+    /// The blocks that the last edit has changed.
+    changed: AtomicU64,
+    /// How large the selection is, if a placeholder has asked for it.
+    measured: Mutex<Option<Measured>>,
 }
 
 #[derive(Debug)]
@@ -117,6 +122,8 @@ impl Slot {
             file: Mutex::new(()),
             history: OnceLock::new(),
             clicked: AtomicU64::new(0),
+            changed: AtomicU64::new(0),
+            measured: Mutex::default(),
         })
     }
 
@@ -162,6 +169,22 @@ impl Slot {
             self.clicked.store(tick, Relaxed);
         }
         is_new
+    }
+
+    /// An edit has changed so many blocks. Those that change nothing, such as copying, do not count.
+    pub fn has_changed(&self, blocks: u64) {
+        if blocks > 0 {
+            self.changed.store(blocks, Relaxed);
+        }
+    }
+
+    /// The blocks changed by the last edit that has changed any.
+    pub fn last_changed(&self) -> u64 {
+        self.changed.load(Relaxed)
+    }
+
+    pub(crate) fn measured(&self) -> MutexGuard<'_, Option<Measured>> {
+        self.measured.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The history if it is open; [`Sessions::history`] opens it.

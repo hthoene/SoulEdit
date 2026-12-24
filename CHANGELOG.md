@@ -88,6 +88,8 @@ The first version: world editing for Soulshale 0.1.0-beta.38 or newer, with the 
 ### Other plugins and the WASM build
 
 - Edits, undo and redo leave protected areas untouched when a protection plugin is installed, and tell you how many blocks were skipped. `region-restrictions` in `config.toml` switches this off, `souledit.bypass.regions` skips it for a player.
+- Placeholders for scoreboards, tab lists and other plugins: size and volume of the selection, progress and speed of the running edit, waiting edits, blocks changed last, clipboard, limits and more, such as `%souledit_selection_volume%`. [All of them](docs/reference.md#placeholders).
+- Your own texts in `lang/` can have placeholders of other plugins, in braces: `{luckperms_prefix}`. What players type is never read as one.
 - Other plugins can read a player's selection with the placeholders `souledit_selection` and `souledit_world` and set it with the event `souledit:select`, also in the WASM build.
 - Plugins can use the engine as a library, without SoulEdit on the server: the crate `souledit-world` runs edits, and a history file also serves as a backup whose old content is read by section. `crates/souledit-world/examples/clearing.rs` is a whole plugin with it.
 - The WASM build works in pieces of 2 ms: a brush appears within one or two ticks, also in the middle of a huge edit, and forests, formulas and floods no longer hold up the server for long. It asks for 128 MiB of memory.
