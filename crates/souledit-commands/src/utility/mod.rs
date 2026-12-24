@@ -1,7 +1,7 @@
 //! Commands that help while building. Most of them work around the place `/placement` has chosen.
 
 mod connected;
-mod nearby;
+pub mod nearby;
 mod removing;
 
 use soulkit::area;
