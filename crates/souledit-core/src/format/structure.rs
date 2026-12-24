@@ -2,6 +2,7 @@
 //! its place. Positions that are not in the list are left alone when it is placed.
 
 use super::load::Source;
+use super::palette::state_text;
 use super::parts::{Header, Parts};
 use super::save::Out;
 use super::view::{Numbering, View};
@@ -145,27 +146,7 @@ impl Reads for Reading {
 
 impl Reading {
     fn name(&mut self, state: &Compound, parts: &mut Parts) -> Result<(), FormatError> {
-        let Some(Tag::String(name)) = state.get("Name") else {
-            return Err(FormatError::Damaged);
-        };
-        let mut text = name.clone();
-        if let Some(Tag::Compound(properties)) = state.get("Properties") {
-            let mut open = '[';
-            for (key, value) in properties.iter() {
-                let Tag::String(value) = value else {
-                    return Err(FormatError::Damaged);
-                };
-                text.push(open);
-                text.push_str(key);
-                text.push('=');
-                text.push_str(value);
-                open = ',';
-            }
-            if open == ',' {
-                text.push(']');
-            }
-        }
-        parts.name_block(self.states, &text)?;
+        parts.name_block(self.states, &state_text(state)?)?;
         self.states += 1;
         Ok(())
     }

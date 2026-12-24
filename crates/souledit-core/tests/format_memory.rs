@@ -5,6 +5,8 @@ use std::io::{Cursor, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use souledit_core::clipboard::{Clipboard, ContentBuilder, HeldClipboard, Room};
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::pos::{BlockBox, BlockIndex, BlockPos};
@@ -65,6 +67,101 @@ fn hills(bounds: BlockBox, memory: &Arc<Memory>) -> HeldClipboard {
     HeldClipboard::new(Arc::new(clipboard))
 }
 
+/// Loads a file whose clipboard takes so many bytes.
+#[allow(clippy::unwrap_used, reason = "a failure fails the test")]
+fn load(name: &str, bytes: Vec<u8>, content: usize) {
+    let order = LoadOrder {
+        file: Box::new(Cursor::new(bytes)),
+        format: None,
+        states: Arc::new(states()),
+        biomes: Arc::new(BiomeTable::new(["minecraft:plains"])),
+        room: Room::of(Arc::new(Memory::new(64 << 20))),
+        max_volume: u64::MAX,
+        max_block_entities: 0,
+        max_entities: 0,
+        upgraders: None,
+    };
+    let start = Instant::now();
+    let mut longest = std::time::Duration::ZERO;
+    let (loaded, usage) = alloc_counter::measure(|| {
+        let mut loading = Loading::new(order).unwrap();
+        loop {
+            let step = Instant::now();
+            let loaded = loading.step().unwrap();
+            longest = longest.max(step.elapsed());
+            if let Some(loaded) = loaded {
+                return loaded;
+            }
+        }
+    });
+    println!(
+        "{name}: loaded in {:?}, longest step {longest:?}, {usage:?}",
+        start.elapsed()
+    );
+    let loaded = loaded.clipboard.content().unwrap().bytes();
+    // For a moment a section exists twice, and lists of sections do.
+    assert!(
+        usage.peak_bytes < loaded.max(content) * 5 / 4 + MOST,
+        "{name}: {usage:?}, {loaded}"
+    );
+}
+
+/// A file of Litematica with two regions far from each other, the second one from its highest
+/// corner on. The lower third of each is mixed blocks, the rest air.
+#[allow(clippy::unwrap_used, reason = "a failure fails the test")]
+fn regions() -> Vec<u8> {
+    fn name(kind: u8, name: &str, into: &mut Vec<u8>) {
+        into.push(kind);
+        into.extend(u16::try_from(name.len()).unwrap().to_be_bytes());
+        into.extend(name.as_bytes());
+    }
+    let mut rng = Rng::new(1);
+    let mut file = Vec::new();
+    name(10, "", &mut file);
+    name(3, "MinecraftDataVersion", &mut file);
+    file.extend(4000_i32.to_be_bytes());
+    name(10, "Regions", &mut file);
+    for (region, corner, sign) in [("a", 5, 1), ("b", 755, -1)] {
+        name(10, region, &mut file);
+        for (what, three) in [
+            ("Position", [corner, 1, 7]),
+            ("Size", [250 * sign, 40, 250]),
+        ] {
+            name(10, what, &mut file);
+            for (axis, number) in ["x", "y", "z"].into_iter().zip(three) {
+                name(3, axis, &mut file);
+                file.extend(i32::to_be_bytes(number));
+            }
+            file.push(0);
+        }
+        // 3 bits for each block.
+        let longs = (250_u32 * 250 * 40 * 3).div_ceil(64);
+        name(12, "BlockStates", &mut file);
+        file.extend(longs.to_be_bytes());
+        for long in 0..longs {
+            let random = rng.next_u64() & rng.next_u64() & rng.next_u64();
+            let is_ground = long < longs / 3;
+            file.extend(if is_ground { random } else { 0 }.to_be_bytes());
+        }
+        name(9, "BlockStatePalette", &mut file);
+        file.extend([10, 0, 0, 0, 8]);
+        let blocks = [
+            "air", "stone", "dirt", "sand", "glass", "red_wool", "stone", "dirt",
+        ];
+        for block in blocks {
+            name(8, "Name", &mut file);
+            file.extend(u16::try_from(block.len()).unwrap().to_be_bytes());
+            file.extend(block.as_bytes());
+            file.push(0);
+        }
+        file.push(0);
+    }
+    file.extend([0, 0]);
+    let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+    packed.write_all(&file).unwrap();
+    packed.finish().unwrap()
+}
+
 #[test]
 #[allow(clippy::unwrap_used, reason = "a failure fails the test")]
 fn a_large_file_streams() {
@@ -98,39 +195,7 @@ fn a_large_file_streams() {
         );
         assert!(usage.peak_bytes < MOST, "{name}: {usage:?}");
 
-        let order = LoadOrder {
-            file: Box::new(Cursor::new(bytes)),
-            format: None,
-            states: Arc::clone(&states),
-            biomes: Arc::clone(&biomes),
-            room: Room::of(Arc::clone(&memory)),
-            max_volume: u64::MAX,
-            max_block_entities: 0,
-            max_entities: 0,
-            upgraders: None,
-        };
-        let start = Instant::now();
-        let mut longest = std::time::Duration::ZERO;
-        let (loaded, usage) = alloc_counter::measure(|| {
-            let mut loading = Loading::new(order).unwrap();
-            loop {
-                let step = Instant::now();
-                let loaded = loading.step().unwrap();
-                longest = longest.max(step.elapsed());
-                if let Some(loaded) = loaded {
-                    return loaded;
-                }
-            }
-        });
-        println!(
-            "{name}: loaded in {:?}, longest step {longest:?}, {usage:?}",
-            start.elapsed()
-        );
-        let loaded = loaded.clipboard.content().unwrap().bytes();
-        // For a moment a section exists twice, and lists of sections do.
-        assert!(
-            usage.peak_bytes < loaded.max(content) * 5 / 4 + MOST,
-            "{name}: {usage:?}, {loaded}"
-        );
+        load(name, bytes, content);
     }
+    load("litematic", regions(), 0);
 }

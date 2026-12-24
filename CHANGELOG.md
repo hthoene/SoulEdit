@@ -4,6 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- `/schem load` reads `.litematic` files of the client mod Litematica from Minecraft 1.13 on: all regions with chests, signs and entities, upgraded if they are of an older version. Saving stays with the other formats.
 - Finer colours for `#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate` and `#averagecolor`: with `scripts/block-colors.py` you make a table of block colours from your own copy of the game, and `max-complexity` works with it. [How to do it](docs/for-operators.md#finer-colours-for-colour-patterns). Without a table the colours of maps stay.
 - Colour patterns no longer put mangrove roots, waxed copper grates, pistons, budding amethyst and reinforced deepslate.
 
