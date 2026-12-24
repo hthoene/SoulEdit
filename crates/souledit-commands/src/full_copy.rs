@@ -19,6 +19,7 @@ use crate::clipboard::picking::Picked;
 use crate::edit::{Region, grouped};
 use crate::limits::Limit;
 use crate::schematic::{Reading, SchematicName, Several, Source, Unread};
+use crate::web::Incoming;
 use crate::{Call, Failure, SoulEdit};
 
 /// The most blocks a build may have along each axis.
@@ -173,7 +174,8 @@ impl Call<'_> {
             return Err(Message::new("clipboard.full-copy.no-files").into());
         }
         let name = named.name.strip_suffix('/').unwrap_or(&named.name);
-        let several = Several::new(self, SchematicName::parse(name)?)?;
+        let from = Incoming::Here(self.shelf(), SchematicName::parse(name)?);
+        let several = Several::new(self, from)?;
         Ok(Wanted::Files(Arc::clone(named), Box::new(several)))
     }
 }

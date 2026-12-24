@@ -587,6 +587,62 @@ def previews(server, tester):
         who.leave()
 
 
+def client_mod(server, tester):
+    """A client with the mod for outlines is told each selection, one without it nothing."""
+    channel = "worldedit:cui"
+    player = builder(server, tester, name="Drawer")
+    other = builder(server, tester, name="Plain")
+
+    def told(who, start=0):
+        return [w[1:] for _, w in who.heard[start:] if w[0] == "message" and w[1] != "minecraft:brand"]
+
+    def tells(line, *lines):
+        """What the mod hears after a command, and that nothing more comes."""
+        start = len(player.heard)
+        player.do(line)
+        until = time.monotonic() + 5
+        while len(told(player, start)) < len(lines) and time.monotonic() < until:
+            time.sleep(0.02)
+        time.sleep(0.3)
+        heard = told(player, start)
+        assert heard == [[channel, one] for one in lines], f"{line}: {heard}"
+
+    for who in (player, other):
+        who.slowly("//sel cuboid", "//pos1 0,-61,0", "//pos2 3,-60,1")
+    time.sleep(0.3)
+    assert not told(player), told(player)
+    # Only a client whose mods listen is told that we do.
+    player.do("message minecraft:register some:mod")
+    start = len(player.heard)
+    player.do(f"message minecraft:register some:mod\0{channel}")
+    assert player.wait_for("message", start) == ["minecraft:register", channel]
+    for nonsense in ("x", "v|", "v|-1", "v|" + "9" * 20_000, "s|cuboid"):
+        player.do(f"message {channel} {nonsense}")
+    tells("//size")
+    box = ("s|cuboid", "p|0|0|-61|0|16", "p|1|3|-60|1|16")
+    # A client that greets again and again is answered once.
+    player.do(*[f"message {channel} v|3"] * 200)
+    tells("//size", *box)
+    tells("/souledit cui", *box)
+    tells("//expand 1 up", "s|cuboid", "p|0|0|-61|0|24", "p|1|3|-59|1|24")
+    tells("//sel cyl", "s|cylinder", "cyl|1|-60|0|2|1", "mm|-61|-59")
+    # These two change the selection in the background.
+    tells("//sel cuboid", "s|cuboid", "p|0|0|-61|0|24", "p|1|3|-59|1|24")
+    tells("//trim grass_block", "s|cuboid", "p|0|0|-61|0|8", "p|1|3|-61|1|8")
+    tells("//sel fuzzy=bedrock", "s|cuboid")
+    server.say("fill 0 -40 0 2 -40 0 minecraft:gold_block")
+    tells("//sel fuzzy=gold_block", "s|cuboid")
+    tells("//pos1 0,-40,0", "s|cuboid", "p|0|0|-40|0|3", "p|1|2|-40|0|3")
+    # Each world has its own selection.
+    start = len(player.heard)
+    server.say(f"execute in the_nether run tp {player.name} 0 100 0")
+    player.wait_for("message", start)
+    assert told(player, start) == [[channel, "s|cuboid"]], told(player, start)
+    player.leave()
+    assert not told(other), told(other)
+    other.leave()
+
+
 def blocks_of_the_player(server, tester):
     player = builder(server, tester, name="Holder")
 
@@ -1717,6 +1773,7 @@ CHECKS = [
     ("limits of two groups", limit_groups),
     ("defaults of commands from the settings", defaults),
     ("tools", tools),
+    ("the client mod for outlines", client_mod),
     ("the super pickaxe", pickaxe),
     ("/thru and /jumpto", walls),
     ("/up, /ceil, /ascend, /descend and /unstuck", heights),

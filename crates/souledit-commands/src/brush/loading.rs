@@ -9,18 +9,19 @@ use soulkit::message::{Message, Tone};
 
 use super::choosing;
 use super::image::{open, wrong};
-use crate::schematic::{Running, SchematicName, Several, Shelf};
+use crate::schematic::{Running, Several};
 use crate::session::{Binding, Grip, Loaded, Scroll, Slot};
+use crate::web::{Incoming, Origin};
 use crate::{Answer, Call, Failure, Outcome, Task};
 
 /// What a brush needs.
 pub enum Wanted {
     /// An image from a file.
-    Image(SchematicName),
+    Image(Origin),
     /// The heights of these blocks as an image.
     Heights(Box<dyn Tile>),
     /// A schematic, or all in a folder.
-    Schematics(SchematicName),
+    Schematics(Origin),
 }
 
 /// What it is for.
@@ -50,7 +51,7 @@ pub struct Loading {
 }
 
 enum Stage {
-    Image(Shelf, SchematicName, u32),
+    Image(Incoming, u32),
     Relief(ReliefReading),
     Schematics(Box<Several>),
     Over,
@@ -66,13 +67,15 @@ impl Loading {
     ) -> Result<Self, Failure> {
         let running = call.state.schematics.begin(call.sender)?;
         let stage = match wanted {
-            Wanted::Image(name) => Stage::Image(
-                call.state.images(),
-                name,
+            Wanted::Image(from) => Stage::Image(
+                Incoming::new(call, from, call.state.images(), &running)?,
                 call.settings.brush.max_image_size,
             ),
             Wanted::Heights(tile) => Stage::Relief(ReliefReading::tile(tile)),
-            Wanted::Schematics(name) => Stage::Schematics(Box::new(Several::new(call, name)?)),
+            Wanted::Schematics(from) => {
+                let from = Incoming::new(call, from, call.shelf(), &running)?;
+                Stage::Schematics(Box::new(Several::new(call, from)?))
+            }
         };
         Ok(Self {
             slot: Arc::clone(&call.session),
@@ -88,8 +91,8 @@ impl Loading {
     fn go_on(&mut self) -> Result<Option<Loaded>, Message> {
         self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
-            Stage::Image(shelf, name, most) => {
-                self.stage = Stage::Relief(ReliefReading::png(open(&shelf, &name, most)?));
+            Stage::Image(from, most) => {
+                self.stage = Stage::Relief(ReliefReading::png(open(from, most)?));
             }
             Stage::Relief(mut reading) => {
                 if let Some(relief) = reading.step().map_err(|error| no_relief(&error))? {
@@ -150,6 +153,22 @@ impl Loading {
 }
 
 impl Task for Loading {
+    fn waits(&self) -> bool {
+        match &self.stage {
+            Stage::Image(from, _) => from.is_away(),
+            Stage::Schematics(several) => several.is_away(),
+            _ => false,
+        }
+    }
+
+    fn wait(&mut self, show: &mut dyn FnMut(Message)) {
+        match &mut self.stage {
+            Stage::Image(from, _) => from.wait(show),
+            Stage::Schematics(several) => several.wait(show),
+            _ => {}
+        }
+    }
+
     fn step(&mut self) -> Option<Vec<Message>> {
         let result = self.go_on().transpose()?;
         Some(self.finish(result))

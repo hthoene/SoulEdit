@@ -80,9 +80,9 @@ impl Drop for Part {
 }
 
 /// Writes no more than the player may.
-struct Limited {
-    file: Arc<File>,
-    left: u64,
+pub(super) struct Limited {
+    pub file: Arc<File>,
+    pub left: u64,
 }
 
 /// The player's files would take too much of the disk.
@@ -97,7 +97,7 @@ impl std::fmt::Display for Full {
 
 impl std::error::Error for Full {}
 
-fn is_full(error: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
+pub(super) fn is_full(error: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
     error.is::<Full>()
 }
 
@@ -119,7 +119,12 @@ impl Write for Limited {
 
 pub const COMMAND: Command = Command::with(&["save"], "souledit.schematic.save", |given, call| {
         let input = Input::read(given)?;
-        let (name, format) = sorted(input.name, Some(input.format))?;
+        let (name, format) = sorted(
+            input.name,
+            Some(input.format),
+            SchematicName::text,
+            SchematicName::parse,
+        )?;
         let format = format.filter(|format| format.is_written());
         let format = format.ok_or_else(|| Message::new("schematic.save.only-read").arg(writable()))?;
         let held = held(call)?;

@@ -21,6 +21,7 @@ pub mod global_mask;
 pub mod global_transform;
 mod host;
 pub mod limits;
+pub mod log;
 pub mod mobs;
 mod ores;
 pub mod outline;
@@ -55,6 +56,7 @@ mod selection;
 mod snapshot;
 mod tool;
 mod utility;
+pub mod web;
 
 pub use click::{Click, Taker, click, is_off_hand_brush, scroll, taker};
 pub use host::{

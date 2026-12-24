@@ -14,7 +14,7 @@ use souledit_core::common::section::{BlockSet, Section};
 use souledit_core::common::state::StateId;
 use souledit_core::common::testing::Rng;
 use souledit_core::engine::Memory;
-use souledit_core::format::{Format, LoadOrder, Loading, SaveOrder, Saving};
+use souledit_core::format::{Format, LoadOrder, Loading, MOST_UNPACKED, SaveOrder, Saving};
 use souledit_core::sim::states;
 
 #[global_allocator]
@@ -76,6 +76,7 @@ fn load(name: &str, bytes: Vec<u8>, content: usize) {
         states: Arc::new(states()),
         biomes: Arc::new(BiomeTable::new(["minecraft:plains"])),
         room: Room::of(Arc::new(Memory::new(64 << 20))),
+        max_unpacked: MOST_UNPACKED,
         max_volume: u64::MAX,
         max_block_entities: 0,
         max_entities: 0,

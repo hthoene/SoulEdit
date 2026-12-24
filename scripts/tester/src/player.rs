@@ -7,6 +7,7 @@
 //! - `click main|off <dx> <dy> <dz>`: a right click on the block so far from the feet
 //! - `break <dx> <dy> <dz>`: a left click on it
 //! - `seen <state>`: how many blocks the client shows with this state, of those it was told one by one
+//! - `message <channel> <text>`: a plugin message of a mod
 //! - `bytes`: how many bytes came from the server so far
 
 use std::collections::HashMap;
@@ -18,9 +19,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use soulshale_protocol::client::{ClientError, TestClient};
 use soulshale_protocol::packets::handshake::Intent;
+use soulshale_protocol::packets::play::clientbound::CustomPayload;
 use soulshale_protocol::packets::play::serverbound::{self as to, DigAction, Hand, MoveFlags};
 use soulshale_protocol::sets::ClientboundPlay as From;
-use soulshale_protocol::types::BlockPos;
+use soulshale_protocol::types::{BlockPos, Identifier, RawBytes};
+use soulshale_protocol::{Decode as _, Packet as _, Reader};
 
 /// So long a line may wait while the server sends nothing.
 const PATIENCE: Duration = Duration::from_millis(2);
@@ -138,6 +141,10 @@ impl Player {
                 say(&format!("seen {count}"));
                 Ok(())
             }
+            ["message", channel, text] => self.client.send(&to::CustomPayload {
+                channel: Identifier::new(channel).expect("a channel"),
+                data: RawBytes(text.as_bytes().to_vec()),
+            }),
             ["bytes"] => {
                 say(&format!("bytes {}", self.client.stream_mut().bytes));
                 Ok(())
@@ -153,6 +160,15 @@ impl Player {
     }
 
     fn hear(&mut self, packet: &[u8]) -> std::result::Result<(), ClientError> {
+        // Not among the packets the client knows by itself.
+        let mut reader = Reader::new(packet);
+        if reader.varint().is_ok_and(|id| id == CustomPayload::ID)
+            && let Ok(message) = CustomPayload::decode(&mut reader)
+        {
+            let text = String::from_utf8_lossy(&message.data.0);
+            say(&format!("message {} {text}", message.channel));
+            return Ok(());
+        }
         match From::decode(packet) {
             // The server sends the next chunks only after this answer.
             Ok(From::ChunkBatchFinished(_)) => self.client.send(&to::ChunkBatchReceived {

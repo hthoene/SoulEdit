@@ -17,6 +17,14 @@ impl Task for Mentioning {
         Some(lines)
     }
 
+    fn waits(&self) -> bool {
+        self.task.waits()
+    }
+
+    fn wait(&mut self, show: &mut dyn FnMut(Message)) {
+        self.task.wait(show);
+    }
+
     fn progress(&self) -> Option<Message> {
         self.task.progress()
     }

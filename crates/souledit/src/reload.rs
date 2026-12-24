@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use souledit_world::Tagging;
 use soulkit_server::sdk::{Result, warn};
+use soulkit_server::trouble;
 
 use crate::server::{Running, Shared};
 
@@ -59,6 +60,7 @@ impl Reading {
         let is_done = self.go_on(running).unwrap_or_else(|error| {
             // A reload in the middle of it may have taken a tag away.
             if running.is_latest(self.reload) {
+                trouble::note("reading the tags again", &error);
                 warn!(
                     "The tags of the reloaded data packs cannot be read, the old ones stay: {error}"
                 );

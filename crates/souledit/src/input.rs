@@ -18,11 +18,11 @@ use soulkit::selection::Area;
 use soulkit_server::register::{Runs, Source};
 use soulkit_server::sdk::abi::{events::interact, face, hand};
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{Concurrent, event, info, scheduler, server};
+use soulkit_server::sdk::{Concurrent, event, scheduler, server};
 
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Place, Server, Shared};
-use crate::{chunks, outline, players, preview};
+use crate::{chunks, cui, outline, players, preview};
 
 /// Runs our commands.
 #[derive(Debug)]
@@ -38,13 +38,12 @@ impl Runs<souledit_commands::SoulEdit, Handler> for Commands {
     ) -> Result<()> {
         let (shared, sender) = (&self.0, source.sender);
         let server = Server::new(Arc::clone(shared), sender, ctx);
-        if shared.state.settings().log.commands {
-            info!("{}: {} {line}", server.sender_name(), command.typed());
-        }
+        server.log(command, line);
         let outcome = run(command, line, sender, &shared.state, &server);
         carry_out(&server, outcome)?;
         let slot = shared.state.sessions.get(sender);
         outline::follow(shared, &slot)?;
+        cui::tell(shared, sender)?;
         preview::follow(shared, &slot)?;
         players::expect_clicks(shared, &slot)?;
         players::save_later(shared, &slot);
@@ -186,6 +185,7 @@ fn interact(plugin: &SoulEdit, ctx: &Ctx<'_>, event: &mut event::InteractEvent<'
         return Ok(());
     }
     carry_out(&server, click(taker, &item, made, sender, state, &server))?;
+    cui::tell(&plugin.shared, sender)?;
     players::save_later(&plugin.shared, &slot);
     Ok(())
 }
@@ -250,9 +250,7 @@ fn run_all(shared: &Arc<Shared>, player: Uuid, ctx: &Ctx<'_>, all: Vec<CommandsA
                 (_, Some((command, start))) => {
                     let line = rest.get(start..).unwrap_or_default();
                     let state = &shared.state;
-                    if state.settings().log.commands {
-                        info!("{}: {} {line}", server.sender_name(), command.typed());
-                    }
+                    server.log(command, line);
                     let mut outcome = run(command, line, sender, state, &server);
                     if let Outcome::Edit(edit) = &mut outcome {
                         hurry(edit);
@@ -265,6 +263,7 @@ fn run_all(shared: &Arc<Shared>, player: Uuid, ctx: &Ctx<'_>, all: Vec<CommandsA
         }
     }
     outline::follow(shared, &slot)?;
+    cui::tell(shared, sender)?;
     preview::follow(shared, &slot)?;
     players::expect_clicks(shared, &slot)?;
     players::save_later(shared, &slot);

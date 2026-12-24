@@ -1,0 +1,22 @@
+{
+  "souledit.web.address.host": "The address needs the full name of a server, such as https://example.com/house.schem. Numbers in its place are not taken.",
+  "souledit.web.address.long": "An address has at most %s characters.",
+  "souledit.web.address.not-https": "Only addresses that begin with https:// are taken.",
+  "souledit.web.address.odd": "The character %s cannot be in an address. Copy the address from your browser.",
+  "souledit.web.address.user": "An address with a user name (@) is not taken.",
+  "souledit.web.busy": "Too many files are on their way right now. Try it again in a moment.",
+  "souledit.web.certificate": "%s does not prove that it is the right server: its certificate is not trusted. Nothing was loaded or sent.",
+  "souledit.web.config.not-host": "This is no name of a server. Right are \"example.com\", \"*.example.com\" for all names below it, and \"example.com:8443\" with a port.",
+  "souledit.web.cut": "What %s has answered is damaged, cut off or something else than expected.",
+  "souledit.web.fetching": "Loading from the web: %s. //cancel ends it.",
+  "souledit.web.kind": "%s; or a web address that begins with https://",
+  "souledit.web.native-only": "The WASM build of SoulEdit has no access to the web. It takes the native build, souledit.soul.",
+  "souledit.web.not-allowed": "You may not load files from web addresses.",
+  "souledit.web.off": "This server loads no files from web addresses. An operator can allow servers with web.allowed-hosts in config.toml.",
+  "souledit.web.other-host": "This server loads no files from %s. An operator can allow it with web.allowed-hosts in config.toml.",
+  "souledit.web.redirect": "%s sends on to another place, which is not followed.",
+  "souledit.web.status": "%s has no such file, or does not hand it out: it answers with the number %s.",
+  "souledit.web.timed-out": "%s took longer than %s seconds. Nothing was loaded or sent.",
+  "souledit.web.too-large": "The file is larger than the %s MB that this server allows on the way.",
+  "souledit.web.unreachable": "%s cannot be reached. The log of the server says more."
+}

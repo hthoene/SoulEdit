@@ -11,7 +11,6 @@ mod tests;
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use souledit_core::format::{Format, FormatError, Loading};
@@ -25,12 +24,13 @@ use soulkit::message::{Message, Tone};
 
 use crate::edit::grouped;
 use crate::session::Sender;
+use crate::web::Stop;
 use crate::{Command, Failure, Group, Host, SoulEdit, settings};
 
 pub use list::quoted;
 pub(crate) use name::with_extension;
 pub use name::{FileOrFolder, SchematicName};
-pub(crate) use reading::{Asker, Order, Reading, Source, Unread, order, remarks};
+pub(crate) use reading::{Asker, Opened, Order, Reading, Source, Unread, order, remarks};
 pub(crate) use save::{Save, Saved};
 pub(crate) use several::Several;
 pub use shelf::Shelf;
@@ -39,7 +39,7 @@ use name::{FolderName, is_format, writable};
 use owners::Owners;
 use reading::InMemory;
 
-area! { Command: clear, delete, formats, list, load, loadall, r#move, save, unload }
+area! { Command: clear, delete, download, formats, list, load, loadall, r#move, save, share, unload }
 
 /// `/schem …`
 static GROUP: Group = Group::new(&["schem", "schematic"]);
@@ -64,7 +64,7 @@ pub struct Schematics {
 struct Work {
     /// The file that is written.
     written: Option<PathBuf>,
-    is_cancelled: Arc<AtomicBool>,
+    stop: Arc<Stop>,
 }
 
 /// Somebody loads or saves a file as long as this exists.
@@ -72,7 +72,7 @@ struct Work {
 pub(crate) struct Running {
     all: Arc<Schematics>,
     who: Sender,
-    is_cancelled: Arc<AtomicBool>,
+    stop: Arc<Stop>,
 }
 
 impl Schematics {
@@ -87,23 +87,32 @@ impl Schematics {
             return Err(Message::new("schematic.busy"));
         }
         let work = Work::default();
-        let is_cancelled = Arc::clone(&work.is_cancelled);
+        let stop = Arc::clone(&work.stop);
         running.insert(who, work);
         drop(running);
         Ok(Running {
             all: Arc::clone(self),
             who,
-            is_cancelled,
+            stop,
         })
     }
 
     /// Ends the loading or saving of somebody, who is told that by the task. `false` if there is
     /// none.
     pub(crate) fn cancel(&self, whose: Sender) -> bool {
-        let running = self.running();
-        let work = running.get(&whose);
-        work.inspect(|work| work.is_cancelled.store(true, Relaxed))
-            .is_some()
+        let stop = self
+            .running()
+            .get(&whose)
+            .map(|work| Arc::clone(&work.stop));
+        stop.inspect(|stop| stop.stop()).is_some()
+    }
+
+    /// Ends all of them.
+    pub(crate) fn cancel_all(&self) {
+        let all: Vec<_> = self.running().keys().copied().collect();
+        for whose in all {
+            self.cancel(whose);
+        }
     }
 
     /// Who upgrades files of older versions; `None` if they are not wanted.
@@ -130,10 +139,15 @@ impl Schematics {
 impl Running {
     /// Fails once the work is cancelled.
     pub(crate) fn check(&self) -> Result<(), Message> {
-        if self.is_cancelled.load(Relaxed) {
+        if self.stop.is_stopped() {
             return Err(Message::new("schematic.cancelled").tone(Tone::Error));
         }
         Ok(())
+    }
+
+    /// Says that the work is to end.
+    pub(crate) fn stop(&self) -> Arc<Stop> {
+        Arc::clone(&self.stop)
     }
 
     /// Keeps others from writing the same file. `false` if somebody does.
@@ -196,20 +210,22 @@ impl Rule for FormatName {
     }
 }
 
-/// The two arguments of loading and saving, which may also be typed the other way round.
-fn sorted(
-    name: SchematicName,
+/// The two arguments of loading and saving, which may also be typed the other way round. `text`
+/// and `parse` tell how a name is typed.
+fn sorted<N>(
+    name: N,
     format: Option<String>,
-) -> Result<(SchematicName, Option<&'static Format>), Failure> {
+    text: fn(&N) -> String,
+    parse: fn(&str) -> Result<N, Message>,
+) -> Result<(N, Option<&'static Format>), Failure> {
     let Some(format) = format else {
         return Ok((name, None));
     };
     if let Some(format) = Format::named(&format) {
         return Ok((name, Some(format)));
     }
-    let first = Format::named(&name.text()).ok_or_else(|| no_format(&format))?;
-    let name = SchematicName::parse(&format)?;
-    Ok((name, Some(first)))
+    let first = Format::named(&text(&name)).ok_or_else(|| no_format(&format))?;
+    Ok((parse(&format)?, Some(first)))
 }
 
 /// There is no format with this name.

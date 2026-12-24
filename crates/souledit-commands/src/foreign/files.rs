@@ -7,14 +7,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use souledit_core::clipboard::HeldClipboard;
-use souledit_core::format::{Format, LoadOrder, Loaded, Loading, SchematicFile};
+use souledit_core::format::{Format, LoadOrder, Loaded, Loading, MOST_UNPACKED, SchematicFile};
 use soulkit::message::{Message, Tone};
 
 use super::{About, Around, Plugin, Refused};
 use crate::limits::{Limit, UNLIMITED};
 use crate::schematic::{
-    Asker, Running, Save, Saved, SchematicName, Schematics, Shelf, failed, order, remarks, told,
-    with_extension,
+    Asker, Opened, Running, Save, Saved, SchematicName, Schematics, Shelf, failed, order, remarks,
+    told, with_extension,
 };
 use crate::session::Sender;
 
@@ -153,7 +153,13 @@ impl Around<'_> {
         let tables = (&self.tables.states, &self.tables.biomes);
         let room = self.state.room_for_copies();
         let order = order(asker, tables, room, limits.get(Limit::Entities));
-        let open: Open = Box::new(move |file| order(file, limits.get(Limit::Clipboard)));
+        let open: Open = Box::new(move |file| {
+            let opened = Opened {
+                file,
+                max_unpacked: MOST_UNPACKED,
+            };
+            order(opened, limits.get(Limit::Clipboard))
+        });
         let mut named = Named {
             clipboard: name,
             before: "",

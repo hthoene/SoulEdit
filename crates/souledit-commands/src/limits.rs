@@ -209,6 +209,11 @@ impl LimitGroups {
             .unwrap_or(UNLIMITED)
     }
 
+    /// How many groups an admin has added.
+    pub const fn count(&self) -> usize {
+        self.groups.len()
+    }
+
     /// The names of the groups [`of`](Self::of) goes by.
     pub fn names(&self, may: impl Fn(&str) -> bool) -> Vec<&str> {
         let own = self.groups.iter().filter(|(node, _)| may(node));

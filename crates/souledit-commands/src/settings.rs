@@ -1,9 +1,11 @@
 //! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
 //! and the defaults come from that.
 
+use std::collections::BTreeMap;
+
 use souledit_core::snapshot::Zone;
 use soulkit::command::preset::Presets;
-use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Text, Value, Whole};
+use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Table, Text, Value, Whole};
 use soulkit::message::Message;
 use soulkit::{api_settings, settings};
 
@@ -11,6 +13,7 @@ use crate::SoulEdit;
 use crate::colors::Colors;
 use crate::limits::LimitGroups;
 use crate::ores::OreTable;
+use crate::web::{Address, AddressRule, AllowedHost, HostRule};
 
 /// The name of the file.
 pub const FILE: &str = "config.toml";
@@ -67,6 +70,7 @@ settings! {
         api: Api,
         clipboard: Clipboard,
         schematics: Schematics,
+        web: Web,
         snapshots: Snapshots,
         wand: Wand,
         selection: Selecting,
@@ -148,6 +152,9 @@ settings! {
     pub struct Log {
         /// Whether the server's log names every command of SoulEdit with who typed it.
         commands: bool = false => Switch,
+        /// A file that gets the same lines, each with its time, such as "commands.log". It counts from the
+        /// folder of this file and only grows. Empty means the server's log alone.
+        file: String = String::new() => Text,
     }
 }
 
@@ -328,6 +335,33 @@ settings! {
 }
 
 settings! {
+    pub struct Web {
+        /// The servers from which players with the permission souledit.web may load schematics and images,
+        /// as in /schem load https://example.com/house.schem. Each name means only itself, "*.example.com"
+        /// all names below it, and "example.com:8443" a port other than 443. With an empty list nobody
+        /// loads anything. Name only servers you trust with what lies on them. Servers in your own network
+        /// are never asked. The WASM build has no access to the web at all.
+        allowed_hosts: Vec<AllowedHost> = Vec::new() => List(HostRule, 1_000),
+        /// Where /schem share and /download send a clipboard, by the name players choose it with:
+        /// { site = "https://example.com/upload/secret" }. The first one in the order of the names counts
+        /// when none is named. A program of yours has to answer there; docs/for-operators.md says how. Only
+        /// the operator sees the address, so it can hold a secret. With none nobody can share.
+        destinations: BTreeMap<String, Address> = BTreeMap::new() => Table(AddressRule, 100),
+        /// The most megabytes of a file that is loaded or shared.
+        max_file_mb: u32 = 50 => Whole(1, 1_000),
+        /// The most megabytes of a loaded schematic once it is unpacked.
+        max_unpacked_mb: u32 = 1_024 => Whole(1, 8_192),
+        /// Seconds that a file may take on its way.
+        timeout_seconds: u32 = 60 => Whole(1, 600),
+        /// How many files may be on their way at once, for all players together. Everybody has one at a time.
+        max_transfers: u32 = 4 => Whole(1, 64),
+        /// A PEM file with certificates of authorities to trust besides those of the system, from the
+        /// folder of this file. "" means only those of the system.
+        certificates: String = String::new() => Text,
+    }
+}
+
+settings! {
     pub struct Snapshots {
         /// The folder with the backups of the worlds, out of which /restore brings back a selection. It is
         /// only read. From the folder of the server, for the WASM build from the folder of this file; the
@@ -378,6 +412,9 @@ settings! {
         point_block: String = "minecraft:light_blue_stained_glass".to_owned() => Id,
         /// How thick the lines are, in blocks.
         line_width: f64 = 0.06 => Decimal(0.01, 1.0),
+        /// Whether players with the client mod WorldEdit CUI see their selection through it, without typing
+        /// //drawsel. Nothing is sent to players without it.
+        client_mod: bool = true => Switch,
     }
 }
 
@@ -472,6 +509,9 @@ settings! {
     pub struct Butcher {
         /// The radius of /butcher when none is typed. -1 means all loaded chunks of the world.
         default_radius: i32 = -1 => Whole(-1, 30_000_000),
+        /// How far /butcher and /brush butcher reach at most, for everybody. -1 means no limit but
+        /// max-radius and max-brush-radius of the player.
+        max_radius: i32 = -1 => Whole(-1, 30_000_000),
     }
 }
 
@@ -637,8 +677,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // 109 settings, 64 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 205);
+        // 119 settings, 66 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 217);
     }
 
     #[test]

@@ -51,6 +51,7 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 ```mermaid
 flowchart TD
     plugin["souledit (cdylib)<br/>commands and events of the server"]
+    web["souledit-web (rlib, native only)<br/>files from the web and to it"]
     api["souledit-api (rlib)<br/>what other plugins call"]
     world["souledit-world (rlib)<br/>world access, executor, order of edits"]
     commands["souledit-commands (rlib)<br/>commands, sessions, brushes, texts"]
@@ -61,6 +62,7 @@ flowchart TD
     plugin --> commands --> core --> kit
     plugin --> world --> core
     plugin --> core
+    plugin --> web --> commands
     world --> server
     commands --> kit
     plugin --> server --> kit
@@ -73,8 +75,10 @@ flowchart TD
 | `souledit-core` | Block data, shapes, masks, patterns, expressions, operations, the edit engine as a state machine, history, clipboard, schematic formats, NBT | small permissive crates: `soulkit` without its features; `lz4_flex`, `flate2` (pure Rust backend), `crc32fast`, `rustc-hash`, `png` | Soulshale, clocks, threads, global state; `unsafe` (`forbid`) |
 | `souledit-commands` | Commands and their logic, argument types of our own, sessions, brushes and tools, limits, settings, message keys | `souledit-core`, `soulkit`, `serde`, `serde_json` | Soulshale; `unsafe` (`forbid`) |
 | `souledit-world` | Implements the ports of the core with the SDK, for any plugin: world access, running edits, block tables, protection | `souledit-core`, `soulkit-server`, which hands on the SDK | `souledit-commands`; names, permissions, settings and texts of a plugin; game logic, parsing, algorithms |
+| `souledit-web` | Implements the port `web::Web` of the commands: resolves names, checks where they lead, fetches and sends files | `souledit-commands`, `ureq`, `rustls`, `rustls-native-certs` | Soulshale; deciding who may ask for what; `unsafe` (`forbid`) |
+| `souledit-no-web` | Takes its place in the WASM build: the same function, which answers that there is nobody | `souledit-commands` | everything else |
 | `souledit-api` | For authors of other plugins: requests and answers of section 13, and the calls that send them. Its version is that of the interface, not that of SoulEdit | `soulkit-api`, the SDK | every other crate of this repository: whoever calls SoulEdit does not build its engine |
-| `souledit` | Implements the ports of the commands: commands, clicks, placeholders, outline, orders for edits, functions for other plugins | the other four, `soulkit`, `soulkit-server` | game logic, parsing, algorithms |
+| `souledit` | Implements the ports of the commands: commands, clicks, placeholders, outline, orders for edits, functions for other plugins | the others, `soulkit`, `soulkit-server` | game logic, parsing, algorithms |
 
 Files are read and written with `std::fs` in all crates; it works natively and in the WASM folder `/data`. Paths come from the plugin crate.
 
@@ -105,6 +109,7 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `permissions`, `reference` | permissions that belong to no command; the test that writes `docs/reference.md` from the descriptions and compares it |
 | `session` | session, bindings, persistence |
 | `deletion` | what `/delchunks` and `/restorechunks` do, on whatever deletes chunks (`Ground`); the records of what is gone |
+| `web` | which addresses may be asked, the bounds of a transfer, files from the web and to it as part of a task |
 | `region`, `selection`, `clipboard`, `schematic`, `snapshot`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
 | `souledit-world` | Holds |
@@ -650,6 +655,7 @@ Both come from the same crates. The seam is one file of `soulkit-server`, `targe
 - **One instance, not one per world:** with one instance per world, selection, clipboard and queue of a player would exist several times and would have to be exchanged through files. The price is that worlds wait for each other for the length of a slice.
 - **What stays long:** a chunk of an operation on whole columns (`//smooth`, `//fall`) is one piece, about 3 ms. A section is one piece too for a formula in the mask of a command that only reads, such as `//count`, and for formulas that share memory (`gmegabuf`), which have to see the blocks in order. With a formula of thousands of steps these hold the ticks up for as long, but end far below the 10 s of the layer.
 - **What the layer adds (S18):** when a task ends, the layer calls the plugin once more to free it. That call waits for the plugin like any other, also on the world's thread, and the lock lets the next background turn overtake those that wait. So under a steady stream of computing, such as a formula with loops, ticks wait for many turns of 2 ms instead of one: p95 42 to 384 ms, at most 592 ms, of which the plugin itself uses 9 ms. With a trial change of the layer the same edits gave p95 14 ms, at most 33 ms **[M]**. Simple edits show little of it. Waits of 250 ms and more count towards the 15 s after which the layer stops a plugin that keeps the server waiting.
+- **The web is there on native only.** Threads, sockets and TLS do not exist in the sandbox, and the WASM package should not carry the code for them. `crates/souledit/Cargo.toml` therefore names `souledit-web` for native and `souledit-no-web` for WASM. Both are the library `souledit_web` with one function, so no line of code asks for the target.
 - **Behaviour** is the same, checked by running the same tests against both builds (9.1).
 - **Differences the user sees:** speed, smaller defaults, the shared 1 GiB for history and schematics, and that block entities with commands need the operator's grant `commands.run`. If it is missing, Soulshale refuses the whole write; the engine then drops these block entities and says so.
 - **Packages:** one `.soul` with a library per platform; the `.wasm` separately. Only one of the two may be installed; the documentation says so.
@@ -724,7 +730,14 @@ Our own display with client-only entities (`client::fake_spawn`, block displays)
 
 - `souledit-commands/src/outline.rs` turns a selection into at most 400 marks (`MAX_MARKS`), cut around the 32-block cell the player is in, so walking changes them only now and then.
 - `souledit/src/outline.rs` runs one background task per player who has it switched on and looks every two ticks. Unless the selection, the world, the cell or the view distance changed, it does nothing more. Otherwise it only sends the marks that differ. Without such a player no task exists.
-- The channel of the client mod can be added next to it later as a second output of the same marks.
+
+**The client mod WorldEdit CUI** draws selections by itself. It is told them over its plugin channel, `worldedit:cui`, in the lines of text of its [public description](https://wikivg.booky.dev/User:Pokechu22/WorldEditCUI): `s|cuboid` begins a selection, then come points `p|…`, `e|…` for ellipsoids, `cyl|…` and `mm|…` for cylinders, `p2|…` for polygons, `poly|…` for the triangles of a `convex`.
+
+- **Greeting:** the client begins with `v|<version>`. Round shapes need version 1, `convex` 3; an older mod gets the box. The mod 26.4+01, watched on a test server with Minecraft 26.4.1, greets with `v|4` as soon as it joins and draws all shapes. The description still has the name of the channel from before Minecraft 1.13.
+- **`outline::told`** turns a selection into the lines, `Hull::faces` gives the triangles. **`souledit/src/cui.rs`** keeps the players who have greeted and sends them the lines after a command, a click, a background task or a change of world, unless world and version of the selection are the same as last time. It does so off the tick, since some volumes take a while to count.
+- **Players without the mod** cost one look into an empty map per command. They are sent nothing, not even that we listen on the channel: only a client whose mods name it (`minecraft:register`) is told that.
+- **Untrusted:** of what a client sends only `v|` and a number, at most 16 bytes, has an effect; the rest is dropped without a line in the log. The same greeting within a second is not answered again.
+- **WASM** needs no grant of the operator for it.
 
 ---
 
@@ -768,16 +781,16 @@ So the author writes the logic and the tests of its meaning.
 
 ### 7.3 What comes after the first version, and where it fits
 
-In the long run SoulEdit is to replace other editors completely. Section 21 of the specification lists what is missing, with the behaviour of each entry. None of it needs a rebuild. The packages, in the order builders gain most from them:
+In the long run SoulEdit is to replace other editors completely. Section 21 of the specification lists what is missing, with the behaviour of each entry. None of it needs a rebuild. Shared between what is built at the same time are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
-| Package | Seam | Folders and files of its own | After | Design |
-|---|---|---|---|---|
-| **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
-| **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
+Restoring from backups is built, as a column operation whose new content comes from a file; the engine needed no change for it. Beside it stands the interface for other plugins (13). Loading from the web is a download into a file without a name, then the way of a file on the disk: formats know no files, only streams.
 
-Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
-
-Restoring from backups is built, as a column operation whose new content comes from a file; the engine needed no change for it. Beside it stands the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
+**Files from the web** (`web` of `souledit-commands`, and `souledit-web`):
+- **One way for all commands:** an argument whose kind is `OrWeb` answers an `Origin`, a name here or an address. `Incoming::new` checks permission, server and the number of transfers. The task that would read the file says with `Task::waits` that something has to be fetched first, `Task::wait` fetches it, and `step` goes on with an open file. A new command or pattern that takes addresses needs only these.
+- **A thread for each transfer,** at most `web.max-transfers` and gone afterwards. The jobs in the background take a millisecond a step and share their threads with the edits; whoever waits for a server would hold them up. If there is no thread, the task goes on without the file and says so.
+- **Who checks what:** `souledit-commands` decides about the text of an address and the servers, without a network and in all tests. `souledit-web` decides about the addresses a name leads to, in the resolver that the connection takes them from, so nothing can lie between check and use. It holds nothing between two transfers.
+- **The end from outside** (`Stop`) closes the socket, so nobody waits for a server that says nothing. `disable` does that for all.
+- **Why `ureq`:** it waits on its thread instead of bringing an async runtime along, takes a resolver of our own, can be ended from another thread, and is under MIT or Apache-2.0. TLS comes from `rustls` with `ring`, which builds for all our systems with a C compiler alone. The authorities come from the system, so that none grow old in the plugin.
 
 ### 7.4 An interface for other plugins
 
@@ -1311,7 +1324,4 @@ It is built, see 2.11.
 
 ### 14.7 The client mod for outlines
 
-- **Protocol:** from its [public description](https://wikivg.booky.dev/User:Pokechu22/WorldEditCUI): lines of text on a plugin channel, `s|cuboid`, then points `p|…`, `e|…` for ellipsoids, `cyl|…` and `mm|…` for cylinders, `p2|…` for polygons, `poly|…` for the faces of `convex`. The client begins with `v|<version>`; below version 3 it gets the box around a shape it does not know. `fuzzy` always goes out as its box.
-- **The name of the channel** there is the one from before Minecraft 1.13. Today's mods must use one with a namespace, `worldedit:cui` **[A]**; to be confirmed by watching the mod with a test server, not by reading its source.
-- **Where:** `commands/outline` turns a selection into the lines, tested without a server; `souledit/cui.rs` sends them when the outline is told of a change. Players without the mod cost nothing.
-- **WASM:** the channel needs a grant of the operator **[A]**; without it the mod shows nothing.
+It is built, see 6.8.
