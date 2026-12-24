@@ -95,8 +95,8 @@ pub fn join(chunk: ChunkPos, sections: &[SectionContent]) -> Vec<u8> {
     data
 }
 
-/// Only for the short names above.
-fn put_name(data: &mut Vec<u8>, name: &str) {
+/// Only for short names.
+pub(super) fn put_name(data: &mut Vec<u8>, name: &str) {
     data.extend(u16::try_from(name.len()).unwrap_or(0).to_be_bytes());
     data.extend(name.as_bytes());
 }

@@ -241,21 +241,27 @@ impl WorldAccess for SimWorld {
         Ok(here.cloned().collect())
     }
 
-    fn remove_entity(&mut self, entity: &Entity) -> Result<Option<Entity>, WorldError> {
-        let place = self.entities.iter().position(|e| e.uuid == entity.uuid);
-        match place.filter(|&place| self.is_loaded(self.entities[place].chunk())) {
-            Some(place) => Ok(Some(self.entities.remove(place))),
-            None => self.check(entity.chunk(), &[]).map(|()| None),
-        }
+    fn remove_entities(&mut self, entities: &[Entity]) -> Vec<Result<Option<Entity>, WorldError>> {
+        let remove = |entity: &Entity| {
+            let place = self.entities.iter().position(|e| e.uuid == entity.uuid);
+            match place.filter(|&place| self.is_loaded(self.entities[place].chunk())) {
+                Some(place) => Ok(Some(self.entities.remove(place))),
+                None => self.check(entity.chunk(), &[]).map(|()| None),
+            }
+        };
+        entities.iter().map(remove).collect()
     }
 
-    fn add_entity(&mut self, entity: &Entity) -> Result<bool, WorldError> {
-        self.check(entity.chunk(), &[])?;
-        let is_new = self.entities.iter().all(|e| e.uuid != entity.uuid);
-        if is_new {
-            self.entities.push(entity.clone());
-        }
-        Ok(is_new)
+    fn add_entities(&mut self, entities: &[Entity]) -> Vec<Result<bool, WorldError>> {
+        let add = |entity: &Entity| {
+            self.check(entity.chunk(), &[])?;
+            let is_new = self.entities.iter().all(|e| e.uuid != entity.uuid);
+            if is_new {
+                self.entities.push(entity.clone());
+            }
+            Ok(is_new)
+        };
+        entities.iter().map(add).collect()
     }
 
     fn request(&mut self, chunk: ChunkPos, generate: bool) {
@@ -280,6 +286,7 @@ impl WorldAccess for SimWorld {
     }
 
     fn release(&mut self, chunk: ChunkPos) {
+        self.requests.retain(|&(requested, _)| requested != chunk);
         self.kept.remove(&chunk);
         self.unloaded.insert(chunk);
     }

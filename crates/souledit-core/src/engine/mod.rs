@@ -30,6 +30,7 @@ pub use edit::{Edit, EditId, End, Failure, Finished, Progress, SessionId, Summar
 pub use executor::{Executor, Piece, Urgency};
 pub use memory::Memory;
 pub(crate) use memory::Permit;
+pub use plan::retain_unused;
 pub use recorder::{Change, EntityChange, EntityTruth, RecordError, Recorder};
 pub use sessions::Sessions;
 pub use slice::Engine;

@@ -253,7 +253,9 @@ impl Around<'_> {
 
         let protects = request.protect.unwrap_or(player.is_some());
         let protected_for = player.as_ref().filter(|slot| {
-            protects && is_restricted(&settings, |node| self.host.has(slot.sender(), node))
+            let chosen = slot.with(|session| session.passes_regions);
+            let has = |node: &str| self.host.has(slot.sender(), node);
+            protects && is_restricted(&settings, chosen, has)
         });
         Ok(ForeignEdit {
             edit: NewEdit {

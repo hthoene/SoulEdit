@@ -32,8 +32,8 @@ ONE_PLUGINS = re.compile(r"region|plot", re.IGNORECASE)
 HANDLERS = "soulkit-protect-server"
 SUBSCRIBES = re.compile(r"\.on::<(?:\w+::)*(\w+)>")
 BESIDE = """
-    E BorderCenterChange BorderSizeChange BorderSizeFinish EntityPotionEffect EntityToggle
-    InventoryClick InventoryClose InventoryDrag PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
+    E BorderCenterChange BorderSizeChange BorderSizeFinish EntityPotionEffect EntityToggle HandlersChanged
+    InventoryClick InventoryClose InventoryDrag PermissionsChanged PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
     PlayerLeave PlayerMove PlayerRespawn PlayerRespawnLocation PlayerTeleport PlayersMoved
     ResourcesReloaded VehicleEnter VehicleMove WorldLoad WorldUnload
 """.split()
@@ -49,6 +49,8 @@ SHARED = [
     "scripts/lint.py",
     "scripts/package.sh",
     "scripts/project.py",
+    "scripts/release.py",
+    "scripts/release.sh",
 ]
 CONVENTIONS = "docs/CONVENTIONS.md"
 NATIVE_TARGETS = [

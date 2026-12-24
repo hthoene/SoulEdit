@@ -5,20 +5,26 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::filling::Filling;
-use super::palette::{Age, Palette, Strange};
+use super::palette::{Palette, Strange};
 use super::{FormatError, LeftOut, Reads};
 use crate::clipboard::{Clipboard, ContentBuilder, Grid, Missing, Room};
 use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos};
 use crate::common::section::{BlockEntity, Section};
-use crate::common::state::{DataVersion, Fact, StateId, StateTable};
+use crate::common::state::{Block, DataVersion, Fact, StateId, StateTable};
 use crate::engine::Permit;
-use crate::entity::{place, riders_mut, set_place, uuid};
+use crate::entity::{LIMITS, place, riders_mut, set_place, uuid};
+use crate::upgrade::{Origin, Upgraders};
 use crate::world::Entity;
 
 /// Farther away no block lies, whatever a file says. Leaves room to calculate.
 const FARTHEST: u32 = 1 << 30;
+
+/// Since this version blocks have names; before it their numbers have to be known.
+const OLDEST: DataVersion = DataVersion(1451);
+/// Before this version the data of trapped chests had the type of the others.
+const TRAPPED_CHESTS: DataVersion = DataVersion(1624);
 
 /// What the outline of a file says about the whole.
 #[derive(Debug)]
@@ -54,6 +60,15 @@ pub struct Bounds {
     pub max_block_entities: u64,
     /// The most entities. If a file has more, all of them are left out.
     pub max_entities: u64,
+    /// Who upgrades files of older versions.
+    pub upgraders: Option<Upgraders>,
+}
+
+/// An entity as an older version has written it.
+#[derive(Debug)]
+pub struct OldEntity {
+    pub pos: [f64; 3],
+    pub data: EncodedCompound,
 }
 
 /// The content of a file as far as it was read.
@@ -66,19 +81,20 @@ pub struct Parts {
     bounds: Bounds,
     /// The box and what lies where it is pasted.
     place: (BlockBox, BlockPos),
-    age: Age,
+    origin: Origin,
     block_names: Palette<StateId>,
     biome_names: Palette<BiomeId>,
-    block_entities: Vec<(BlockPos, EncodedCompound)>,
-    /// Those with data of an older version.
-    outdated: u64,
+    /// Without data if it could not be upgraded.
+    pub block_entities: Vec<(BlockPos, EncodedCompound)>,
+    /// Those still to be upgraded.
+    pub old_entities: Vec<OldEntity>,
     entities: Vec<Entity>,
     /// Their ids.
     ids: HashSet<u128>,
     /// A number for one without an id; all lower ones are taken.
     next_id: u128,
-    /// Why there are none although the file has some.
-    pub left_out: Option<LeftOut>,
+    /// What does not come along.
+    pub left_out: LeftOut,
     is_relative: bool,
     permit: Permit,
 }
@@ -98,6 +114,12 @@ pub struct Packing {
     numbers: Section<u16>,
     blocks: Section,
     biomes: Section<BiomeId>,
+}
+
+impl OldEntity {
+    fn bytes(&self) -> usize {
+        size_of::<Self>() + self.data.as_bytes().len()
+    }
 }
 
 impl Header {
@@ -123,27 +145,28 @@ impl Parts {
         if volume > most {
             return Err(FormatError::TooLarge { volume, most });
         }
-        let age = Age {
-            file: header.version,
-            server: bounds.states.data_version(),
-        };
-        let left_out = if header.entities == 0 {
-            None
-        } else if age.is_older() {
-            Some(LeftOut::Outdated)
-        } else {
-            let most = bounds.max_entities;
-            (header.entities > most).then_some(LeftOut::TooMany { most })
+        let upgraders = bounds.upgraders.as_ref();
+        let now = bounds.states.data_version();
+        if header.version < OLDEST {
+            return Err(FormatError::TooOld(header.version));
+        }
+        if header.version < now && upgraders.is_none() {
+            return Err(FormatError::NotUpgraded);
+        }
+        let most = bounds.max_entities;
+        let left_out = LeftOut {
+            too_many: (header.entities > most).then_some([header.entities, most]),
+            ..LeftOut::default()
         };
         Ok(Self {
             blocks: Filling::new(place.0, bounds.room.clone())?,
             biomes: None,
             place,
-            age,
+            origin: Origin::new(header.version, now, upgraders.map(|by| &by.by)),
             block_names: Palette::default(),
             biome_names: Palette::default(),
             block_entities: Vec::new(),
-            outdated: 0,
+            old_entities: Vec::new(),
             entities: Vec::new(),
             ids: HashSet::new(),
             next_id: 1,
@@ -156,19 +179,26 @@ impl Parts {
 
     /// Whether the file is of a newer version than the server.
     pub fn is_newer(&self) -> bool {
-        self.age.file > self.age.server
+        self.origin.version() > self.bounds.states.data_version()
+    }
+
+    /// The version it comes from and who upgrades it, if that has to be done.
+    pub fn upgrade(&self) -> Option<(Origin, Upgraders)> {
+        let upgraders = self.bounds.upgraders.as_ref();
+        let is_old = self.origin.is_old();
+        is_old.then(|| Some((self.origin.clone(), upgraders?.clone())))?
     }
 
     /// Names the number of a block state.
     pub fn name_block(&mut self, number: i64, text: &str) -> Result<(), FormatError> {
         let states = &self.bounds.states;
-        self.block_names.name(number, text, self.age, states)
+        self.block_names.name(number, text, &self.origin, states)
     }
 
     /// Names the number of a biome.
     pub fn name_biome(&mut self, number: i64, text: &str) -> Result<(), FormatError> {
         let biomes = &self.bounds.biomes;
-        self.biome_names.name(number, text, self.age, biomes)
+        self.biome_names.name(number, text, &self.origin, biomes)
     }
 
     /// Where the numbers of the biomes go: one for each block, or `flat` one for each column.
@@ -204,11 +234,7 @@ impl Parts {
         for place in ["x", "y", "z"] {
             data.remove(place);
         }
-        let id = data.remove("id").or(id);
-        if self.age.is_older() && data.iter().any(|(_, value)| !is_empty(value)) {
-            self.outdated += 1;
-        }
-        if let Some(id) = id {
+        if let Some(id) = data.remove("id").or(id) {
             data.insert("id", id);
         }
         let most = self.bounds.max_block_entities;
@@ -220,6 +246,57 @@ impl Parts {
         self.reserve(bytes)?;
         self.block_entities.push((at, data));
         Ok(())
+    }
+
+    /// Puts the upgraded data of a block entity in place of the old.
+    pub fn renew(
+        &mut self,
+        number: usize,
+        data: Option<EncodedCompound>,
+    ) -> Result<(), FormatError> {
+        self.left_out.block_entities += u64::from(data.is_none());
+        let data = data.unwrap_or_else(EncodedCompound::empty);
+        let Some((_, old)) = self.block_entities.get_mut(number) else {
+            return Ok(());
+        };
+        let bytes = [old.as_bytes().len(), data.as_bytes().len()];
+        *old = data;
+        self.exchange(bytes)
+    }
+
+    /// The same for an entity.
+    pub fn renew_entity(
+        &mut self,
+        number: usize,
+        data: Option<EncodedCompound>,
+    ) -> Result<(), FormatError> {
+        self.left_out.entities += u64::from(data.is_none());
+        let data = data.unwrap_or_else(EncodedCompound::empty);
+        let Some(entity) = self.old_entities.get_mut(number) else {
+            return Ok(());
+        };
+        let bytes = [entity.data.as_bytes().len(), data.as_bytes().len()];
+        entity.data = data;
+        self.exchange(bytes)
+    }
+
+    fn exchange(&mut self, [old, new]: [usize; 2]) -> Result<(), FormatError> {
+        self.permit.shrink(old);
+        self.reserve(new)
+    }
+
+    /// Takes one of the old entities, which is upgraded now.
+    pub fn take_upgraded(&mut self, number: usize) -> Result<(), FormatError> {
+        let Some(entity) = self.old_entities.get_mut(number) else {
+            return Ok(());
+        };
+        let data = std::mem::replace(&mut entity.data, EncodedCompound::empty());
+        let pos = entity.pos;
+        self.permit.shrink(data.as_bytes().len());
+        if data.is_empty() {
+            return Ok(());
+        }
+        self.add_entity(pos, data.decode(LIMITS)?)
     }
 
     /// Takes memory for what is no section; these can wait on disk.
@@ -243,7 +320,8 @@ impl Parts {
         mut data: Compound,
     ) -> Result<(), FormatError> {
         // More than the outline has promised are none.
-        if self.left_out.is_some() || self.entities.len() as u64 >= self.bounds.max_entities {
+        let count = self.entities.len() + self.old_entities.len();
+        if self.left_out.too_many.is_some() || count as u64 >= self.bounds.max_entities {
             return Ok(());
         }
         let pos = pos.filter(|pos| pos.iter().all(|at| at.is_finite()));
@@ -266,6 +344,18 @@ impl Parts {
             data.insert("id", id);
         }
         data.remove("Pos");
+        if self.origin.is_old() {
+            let data = EncodedCompound::new(&data)?;
+            let entity = OldEntity { pos, data };
+            self.reserve(entity.bytes())?;
+            self.old_entities.push(entity);
+            return Ok(());
+        }
+        self.add_entity(pos, data)
+    }
+
+    /// Takes the data of an entity as this server has it.
+    fn add_entity(&mut self, pos: [f64; 3], mut data: Compound) -> Result<(), FormatError> {
         let known = data.remove("UUID").as_ref().and_then(uuid);
         // Copies get ids of their own. This one is only to tell it from the others here.
         let own = known.filter(|&id| self.ids.insert(id));
@@ -406,25 +496,36 @@ impl Packing {
 
         let with_data = parts.bounds.states.with_fact(Fact::BlockEntity);
         let entities = parts.block_entities[from..self.entity].iter();
+        let entities = entities.filter(|(_, data)| !data.is_empty());
         let entities = entities.map(|(at, data)| BlockEntity {
             block: at.index(),
             data: data.clone(),
         });
         let blocks = &self.blocks;
         let entities = entities.filter(|entity| with_data.contains(blocks.get(entity.block)));
-        let entities = entities.collect();
+        let mut entities: Vec<_> = entities.collect();
+        if parts.origin.version() < TRAPPED_CHESTS {
+            let states = &parts.bounds.states;
+            let is_trapped = |state| {
+                let block = states.block_of(state).map(Block::name);
+                block == Some("minecraft:trapped_chest")
+            };
+            for entity in entities
+                .iter_mut()
+                .filter(|e| is_trapped(blocks.get(e.block)))
+            {
+                let mut data = entity.data.decode(LIMITS)?;
+                data.insert("id", Tag::String("minecraft:trapped_chest".to_owned()));
+                entity.data = EncodedCompound::new(&data)?;
+            }
+        }
         let biomes = has_biomes.then_some(&mut self.biomes);
         let put = self.builder.put(at, &mut self.blocks, entities, biomes);
         put.map_err(full)
     }
 
-    /// The clipboard, and what is not as it was in the file. Fails if something has to be
-    /// upgraded.
+    /// The clipboard, and what is not as it was in the file.
     pub fn finish(self) -> Result<(Clipboard, Strange), FormatError> {
-        let version = self.parts.age.file;
-        if let Some(outdated) = self.strange.outdated(version, self.parts.outdated) {
-            return Err(FormatError::Outdated(outdated));
-        }
         let (area, origin) = self.parts.place;
         let clipboard = Clipboard::new(area, origin);
         let content = self.builder.finish(self.parts.entities);
@@ -453,14 +554,5 @@ fn gather_riders(data: &mut Compound, pos: [f64; 3]) {
             set_place(rider, pos);
         }
         gather_riders(rider, own.filter(|&own| !is_far(own)).unwrap_or(pos));
-    }
-}
-
-/// Whether a value says nothing, as the empty list of items of an empty chest.
-fn is_empty(value: &Tag) -> bool {
-    match value {
-        Tag::List(values) => values.is_empty(),
-        Tag::Compound(values) => values.is_empty(),
-        _ => false,
     }
 }

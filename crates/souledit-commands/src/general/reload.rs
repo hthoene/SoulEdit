@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use soulkit::config::reloaded;
 use soulkit::files::Problem;
-use soulkit::message::{Message, Tone};
 
 use crate::{Command, Outcome, blocks};
 
@@ -19,7 +18,7 @@ pub const COMMAND: Command = Command::with(&["reload"], "souledit.reload", |_, c
                 lines.extend(unknown.iter().map(Problem::message));
             }
             if state.settings().commands.familiar_names != names {
-                lines.push(Message::new("general.reload.restart").tone(Tone::Quiet));
+                host.change_names();
             }
             lines
         })))
@@ -46,7 +45,9 @@ mod tests {
         );
         assert_eq!(server.state.settings().session.keep_days, 14);
         server.write("config.toml", "session.keep-days = 3\ncommands.familiar-names = false");
-        assert_eq!(server.type_line("/souledit reload").len(), 2);
+        assert!(!server.has_new_names.get());
+        assert_eq!(server.type_line("/souledit reload").len(), 1);
+        assert!(server.has_new_names.get());
         assert_eq!(server.state.settings().session.keep_days, 3);
     }
 

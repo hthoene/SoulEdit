@@ -10,6 +10,7 @@
 pub mod blocks;
 mod click;
 mod colors;
+pub mod deletion;
 pub mod edit;
 pub mod exchange;
 pub mod foreign;
@@ -51,8 +52,9 @@ mod utility;
 
 pub use click::{Click, Taker, click, scroll, taker};
 pub use host::{
-    Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Host, Job, Look, Move, NewEdit,
-    NewReplay, Outcome, Recording, Registry, RunningEdit, Task, Tell,
+    Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Host, Job, Look, Move,
+    NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Recording, Registry, RunningEdit, Task,
+    Tell,
 };
 pub use run::{Call, run};
 pub use schematic::Shelf;

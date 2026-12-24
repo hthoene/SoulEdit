@@ -1,10 +1,12 @@
 //! An undo or redo that a plugin has ordered: always one edit of its own history, whichever.
 
+use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 
 use souledit_core::history::{Direction, History, HistoryError, Replay, Storage, Tables};
 use soulkit::message::Message;
 
+use crate::deletion::Records;
 use crate::history::unusable;
 
 /// An edit to take back or to repeat.
@@ -32,11 +34,12 @@ impl Replaying {
         &self,
         history: Result<History<S>, HistoryError>,
         tables: &Tables,
+        deleted: &Records,
         is_loaded: impl FnOnce(&str) -> bool,
     ) -> Option<Replay> {
         let found = history
             .map_err(|error| unusable(&error))
-            .and_then(|history| self.find(&history, tables, is_loaded));
+            .and_then(|history| self.find(&history, tables, deleted, is_loaded));
         found.unwrap_or_else(|problem| {
             *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = Some(problem);
             None
@@ -47,6 +50,7 @@ impl Replaying {
         &self,
         history: &History<S>,
         tables: &Tables,
+        deleted: &Records,
         is_loaded: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Replay>, Message> {
         let found = history.find(self.edit).map_err(|error| unusable(&error))?;
@@ -55,12 +59,15 @@ impl Replaying {
             return Ok(None);
         }
         // From `replay_one` on the edit counts as begun, so the world has to be there before.
-        if let Ok(info) = history.info(entry.number)
-            && !is_loaded(&info.world)
-        {
-            return Err(Message::new("history.world-gone").arg(info.world));
+        let mut gone = HashSet::new();
+        if let Ok(info) = history.info(entry.number) {
+            if !is_loaded(&info.world) {
+                return Err(Message::new("history.world-gone").arg(info.world));
+            }
+            let known = deleted.gone(&info.world, info.time_ms);
+            gone = known.map_err(|error| unusable(&error.into()))?;
         }
-        let replay = history.replay_one(entry.number, self.direction, tables);
+        let replay = history.replay_one(entry.number, self.direction, tables, gone);
         replay.map_err(|error| unusable(&error))
     }
 

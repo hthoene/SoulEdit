@@ -7,5 +7,5 @@ mod order;
 mod world;
 
 pub use board::{Rates, WorldActivity};
-pub use edits::{Config, Edits};
+pub use edits::{Config, Edits, Reservation};
 pub use order::{Handle, Listener, Order, Prepare, Start, Work};

@@ -16,8 +16,9 @@ use souledit_core::common::state::StateId;
 use souledit_core::common::tables::Tables;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Reach, TreePlanner, TreeSite};
-use souledit_core::sim::{SimWorld, states};
+use souledit_core::sim::{Renaming, SimWorld, states};
 use souledit_core::trace::Sight;
+use souledit_core::upgrade::Upgrade;
 use souledit_core::world::OldWorld as _;
 use soulkit::command::caller::{About, Caller, OnlinePlayer, Sender, View, WorldName};
 use soulkit::command::help;
@@ -32,8 +33,8 @@ use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
     Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Host,
-    Look, NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, RunningEdit, SoulEdit,
-    State, click, run, taker,
+    Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, RENAMED_TEXTS, Reader,
+    Registry, RunningEdit, SoulEdit, State, click, run, taker,
 };
 
 pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -103,6 +104,8 @@ pub struct Server {
     pub waiting: usize,
     /// What the edits of all do.
     pub activity: Activity,
+    /// Whether the server got new first words.
+    pub has_new_names: Cell<bool>,
     /// Whose edits were cancelled.
     pub cancelled: Cell<Option<Sender>>,
     /// The item in the hand.
@@ -117,6 +120,8 @@ pub struct Server {
     pub sneaking: bool,
     /// Whether the player may fly.
     pub may_fly: bool,
+    /// The region a protection plugin names.
+    pub allowed_region: Option<&'static str>,
     /// Whether the player flew when they were put somewhere last.
     pub flies: Cell<bool>,
     /// The blocks of the world.
@@ -133,6 +138,12 @@ pub struct Server {
     pub commands: RefCell<Vec<CommandsAt>>,
     /// Whose history was deleted.
     pub cleared: Cell<Option<Sender>>,
+    /// The chunks that were to be deleted.
+    pub deletions: RefCell<Vec<NewDeletion>>,
+    /// Which were to be brought back.
+    pub restorings: RefCell<Vec<NewRestoring>>,
+    /// Whether the server can delete chunks.
+    pub deletes_chunks: Option<bool>,
     /// Whether the last task had to wait for edits.
     pub waited: Cell<bool>,
     own: OnceCell<Own>,
@@ -159,12 +170,14 @@ impl Server {
             waiting: 0,
             activity: Activity::default(),
             cancelled: Cell::new(None),
+            has_new_names: Cell::new(false),
             held: None,
             items: Vec::new(),
             read: RefCell::default(),
             sight: None,
             sneaking: false,
             may_fly: false,
+            allowed_region: None,
             flies: Cell::new(false),
             world: world::empty(),
             moved: RefCell::default(),
@@ -173,6 +186,9 @@ impl Server {
             replays: RefCell::default(),
             commands: RefCell::default(),
             cleared: Cell::new(None),
+            deletions: RefCell::default(),
+            restorings: RefCell::default(),
+            deletes_chunks: Some(true),
             waited: Cell::new(false),
             own: OnceCell::new(),
             folder,
@@ -277,6 +293,14 @@ impl Server {
                 self.commands.borrow_mut().extend(all);
                 Vec::new()
             }
+            Outcome::DeleteChunks(chunks) => {
+                self.deletions.borrow_mut().push(chunks);
+                Vec::new()
+            }
+            Outcome::RestoreChunks(chunks) => {
+                self.restorings.borrow_mut().push(chunks);
+                Vec::new()
+            }
             Outcome::ClearHistory(whose) => {
                 self.cleared.set(Some(whose));
                 Vec::new()
@@ -361,6 +385,10 @@ impl Host for Server {
         self.others_have.contains(&node)
     }
 
+    fn change_names(&self) {
+        self.has_new_names.set(true);
+    }
+
     fn now_ms(&self) -> u64 {
         self.now_ms
     }
@@ -412,6 +440,10 @@ impl Host for Server {
         })
     }
 
+    fn can_delete_chunks(&self) -> Option<bool> {
+        self.deletes_chunks
+    }
+
     fn held(&self) -> Option<String> {
         self.held.map(str::to_owned)
     }
@@ -433,6 +465,10 @@ impl Host for Server {
         Some(BlockContent { state, data: None })
     }
 
+    fn allowed_region(&self) -> Option<soulkit::selection::Selection> {
+        self.allowed_region?.parse().ok()
+    }
+
     fn may_fly(&self) -> bool {
         self.may_fly
     }
@@ -447,6 +483,10 @@ impl Host for Server {
 
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {
         Some(Arc::new(Farm))
+    }
+
+    fn upgrade(&self) -> Option<Arc<dyn Upgrade>> {
+        Some(Arc::new(Renaming::new(1)))
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {

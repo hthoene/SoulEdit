@@ -96,5 +96,8 @@
   "souledit.selection.wand.flag-n": "Gives the wand to move with.",
   "souledit.selection.wand.full": "Your inventory is full. Make room for the wand first.",
   "souledit.selection.wand.help": "Gives you the wand that selects.",
-  "souledit.selection.wand.navigation": "This is the wand to move with."
+  "souledit.selection.wand.navigation": "This is the wand to move with.",
+  "souledit.selection.wer.done": "The region you may edit is selected.",
+  "souledit.selection.wer.help": "Selects the region you stand in and may edit.",
+  "souledit.selection.wer.nothing": "No region you may edit is where you stand."
 }

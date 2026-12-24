@@ -1,6 +1,7 @@
 //! The edits of one world.
 
 use std::collections::HashMap;
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
@@ -12,7 +13,7 @@ use souledit_core::engine::{
 };
 use souledit_core::world::WorldError;
 use soulkit::command::Sender;
-use soulkit_server::sdk::{Ctx, Result, WorldHandle, error, raw, server};
+use soulkit_server::sdk::{Ctx, Result, WorldHandle, error};
 
 use super::board::{Board, Meter};
 use super::{Handle, Listener, Start};
@@ -48,6 +49,8 @@ struct Home {
     buffers: Buffers,
     /// Whose edit it is and who hears of it.
     listeners: HashMap<EditId, (Sender, Box<dyn Listener>)>,
+    /// Who wants to reserve chunks and has no answer yet.
+    reserving: Vec<(Vec<ChunkPos>, mpsc::Sender<Vec<ChunkPos>>)>,
     /// The edits that can be cancelled alone.
     handles: Vec<(EditId, Handle)>,
     meter: Meter,
@@ -60,6 +63,10 @@ pub enum Message {
     Cancel(SessionId),
     CancelOne(Handle),
     End(End),
+    /// Answers which of the chunks no edit needs, and keeps new edits away from those.
+    Reserve(Vec<ChunkPos>, mpsc::Sender<Vec<ChunkPos>>),
+    /// Ends that.
+    Release,
 }
 
 /// An edit that is over, with its listener.
@@ -151,6 +158,7 @@ impl WorldEdits {
                     ),
                     buffers: Buffers::default(),
                     listeners: HashMap::new(),
+                    reserving: Vec::new(),
                     handles: Vec::new(),
                     meter: Meter::new(0),
                     slices: 0,
@@ -171,11 +179,6 @@ impl WorldEdits {
     /// The world is unloaded: what follows runs without it.
     pub fn leave(&self) {
         self.state().gone = true;
-    }
-
-    /// The server has added the entities of a chunk.
-    pub fn entities_came(&self, chunk: ChunkPos) {
-        self.arrivals.entities_came(chunk);
     }
 
     pub fn is_gone(&self) -> bool {
@@ -310,11 +313,13 @@ impl Home {
                 }
             }
             Message::End(end) => self.engine.end_all(&end),
+            Message::Reserve(chunks, answer) => self.reserving.push((chunks, answer)),
+            Message::Release => self.engine.release(),
         }
     }
 
     fn work(&mut self, ctx: &Ctx<'_>, edits: &WorldEdits, with_data: &StateSet) -> Result<()> {
-        let last_tick_ns = last_tick_ns()?;
+        let left = ctx.world(edits.world).tick_time_left()?;
         let mut world = LiveWorld::new(
             ctx,
             edits.world,
@@ -322,7 +327,17 @@ impl Home {
             &mut self.buffers,
             &edits.arrivals,
         )?;
-        self.engine.slice(&mut world, last_tick_ns);
+        for (chunks, answer) in self.reserving.drain(..) {
+            // Whoever has asked may have given up.
+            if answer
+                .send(self.engine.reserve(&mut world, chunks))
+                .is_err()
+            {
+                self.engine.release();
+            }
+        }
+        self.engine
+            .slice(&mut world, u64::try_from(left.as_nanos()).unwrap_or(0));
         Ok(())
     }
 
@@ -366,19 +381,6 @@ impl Home {
             })
             .collect()
     }
-}
-
-/// How long the last complete tick took.
-fn last_tick_ns() -> Result<u64> {
-    let last = (server::stats()?.tick + 99) % 100;
-    let (mut place, mut ns) = (0, 0);
-    raw::server::tick_times(&mut |&tick| {
-        if place == last {
-            ns = tick;
-        }
-        place += 1;
-    })?;
-    Ok(u64::try_from(ns).unwrap_or(0))
 }
 
 #[cfg(test)]

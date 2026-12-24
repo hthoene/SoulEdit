@@ -10,11 +10,16 @@ type SimBlock<'a> = (&'a str, &'a [Fact], &'a [(&'a str, &'a [&'a str])]);
 
 /// A few blocks of each kind that matters to edits: air (state 0), full blocks, one with a block
 /// entity, a liquid, and some that turn. The first state of each is its default.
+pub fn states() -> StateTable {
+    states_of(DataVersion(4000))
+}
+
+/// The same as another version of the game had them.
 #[allow(
     clippy::expect_used,
     reason = "the blocks are fixed; a mistake here fails every test"
 )]
-pub fn states() -> StateTable {
+pub fn states_of(version: DataVersion) -> StateTable {
     use Fact::{Air, BlockEntity, FullCube, Liquid, Solid};
     let blocks: &[SimBlock] = &[
         ("minecraft:air", &[Air], &[]),
@@ -129,8 +134,9 @@ pub fn states() -> StateTable {
         ("minecraft:ice", &[Solid, FullCube], &[]),
         ("minecraft:coarse_dirt", &[Solid, FullCube], &[]),
         ("minecraft:mud", &[Solid], &[]),
+        ("minecraft:trapped_chest", &[BlockEntity], &[]),
     ];
-    let mut builder = StateTableBuilder::new(DataVersion(4000));
+    let mut builder = StateTableBuilder::new(version);
     let mut first = 0;
     for (name, facts, properties) in blocks {
         let mut states = block_states(name, facts, properties);

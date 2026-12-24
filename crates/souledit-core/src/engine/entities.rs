@@ -12,8 +12,8 @@ use crate::common::section::BlockSet;
 use crate::op::{EntityOperation, Within};
 use crate::world::{Entity, WorldAccess, WorldError};
 
-/// Entities per step. Each one is a few calls into the server.
-const AT_ONCE: usize = 16;
+/// Entities that a step adds at most: the server takes some 15 µs for a full one.
+const ADDED_AT_ONCE: usize = 64;
 
 /// What an edit does with entities, and how far it is.
 #[derive(Debug)]
@@ -298,27 +298,42 @@ impl EntityWork {
                 truths,
                 went,
             } => {
-                for _ in 0..AT_ONCE {
-                    let Some(entity) = left.front() else {
-                        break;
-                    };
-                    let truth = match change_one(*change, world, entity) {
+                let chunk = left.front().map(Entity::chunk);
+                let of_chunk = left.iter().take_while(|e| Some(e.chunk()) == chunk);
+                let count = match change {
+                    // Each step reads the whole chunk again.
+                    EntityChange::Removed => of_chunk.count(),
+                    EntityChange::Added => of_chunk.take(ADDED_AT_ONCE).count(),
+                };
+                let entities: Vec<_> = left.drain(..count).collect();
+                let answers = change_some(*change, world, &entities);
+                let (mut again, mut result) = (Vec::new(), Ok(()));
+                for (planned, answer) in entities.into_iter().zip(answers) {
+                    let truth = match answer {
                         Err(WorldError::NotLoaded(chunk)) if missing.contains(&chunk) => {
-                            Some(EntityTruth::Untouched(entity.uuid))
+                            Some(EntityTruth::Untouched(planned.uuid))
                         }
-                        truth => truth?,
+                        Err(error) => {
+                            again.push(planned);
+                            result = Err(error);
+                            continue;
+                        }
+                        Ok(truth) => truth,
                     };
                     self.changed += u64::from(matches!(truth, None | Some(EntityTruth::Was(_))));
-                    let planned = left.pop_front();
                     if self.waits_for_search && *change == EntityChange::Removed {
                         went.extend(match &truth {
-                            None => planned,
+                            None => Some(planned),
                             Some(EntityTruth::Was(was)) => Some(was.clone()),
                             Some(_) => None,
                         });
                     }
                     truths.extend(truth);
                 }
+                for entity in again.into_iter().rev() {
+                    left.push_front(entity);
+                }
+                result?;
                 if left.is_empty() {
                     self.phase = Phase::Correct {
                         change: *change,
@@ -409,22 +424,31 @@ impl EntityWork {
     }
 }
 
-/// Removes or adds an entity and answers what the recorder does not know yet.
-fn change_one(
+/// Removes or adds entities and answers for each what the recorder does not know yet.
+fn change_some(
     change: EntityChange,
     world: &mut impl WorldAccess,
-    entity: &Entity,
-) -> Result<Option<EntityTruth>, WorldError> {
-    Ok(match change {
-        EntityChange::Removed => match world.remove_entity(entity)? {
-            Some(was) => (was != *entity).then_some(EntityTruth::Was(was)),
-            None => Some(EntityTruth::Gone(entity.uuid)),
-        },
-        EntityChange::Added => {
-            let is_added = world.add_entity(entity)?;
-            (!is_added).then_some(EntityTruth::Untouched(entity.uuid))
+    entities: &[Entity],
+) -> Vec<Result<Option<EntityTruth>, WorldError>> {
+    match change {
+        EntityChange::Removed => {
+            let truth = |(entity, was): (&Entity, Result<Option<Entity>, _>)| {
+                Ok(match was? {
+                    Some(was) => (was != *entity).then_some(EntityTruth::Was(was)),
+                    None => Some(EntityTruth::Gone(entity.uuid)),
+                })
+            };
+            let answers = world.remove_entities(entities);
+            entities.iter().zip(answers).map(truth).collect()
         }
-    })
+        EntityChange::Added => {
+            let truth = |(entity, is_added): (&Entity, Result<bool, _>)| {
+                Ok((!is_added?).then_some(EntityTruth::Untouched(entity.uuid)))
+            };
+            let answers = world.add_entities(entities);
+            entities.iter().zip(answers).map(truth).collect()
+        }
+    }
 }
 
 fn within(entities: Vec<Entity>, bounds: &BlockBox) -> impl Iterator<Item = Entity> {

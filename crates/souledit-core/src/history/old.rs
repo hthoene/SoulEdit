@@ -124,7 +124,7 @@ impl<F: StoredFile> OldContent<F> {
             while !bytes.is_empty() {
                 self.contents
                     .meaning
-                    .read_change(&mut bytes, old, new)
+                    .read_change(place, &mut bytes, old, new)
                     .ok_or(HistoryError::Damaged)?;
                 if !heights.contains(&old.y) {
                     continue;

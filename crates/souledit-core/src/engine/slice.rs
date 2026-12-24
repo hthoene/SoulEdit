@@ -6,11 +6,13 @@ use std::sync::mpsc::{Receiver, channel};
 use super::budget::{Budget, Cost};
 use super::compute::{Content, Report};
 use super::loading::{AHEAD, Loading};
+use super::plan::retain_unused;
 use super::running::{Running, Step, Tools};
 use super::{
     Edit, EditId, End, Executor, Failure, Finished, Memory, Piece, Progress, SessionId, Settings,
     Summary, Urgency,
 };
+use crate::common::pos::ChunkPos;
 use crate::common::section::SectionPool;
 use crate::world::WorldAccess;
 
@@ -28,6 +30,8 @@ pub struct Engine<E> {
     /// The earlier one goes first where two of them need the same chunk. So an edit only ever
     /// waits for those before it, and never two for each other.
     running: Vec<Running>,
+    /// Chunks that somebody else works on. New edits that need one of them wait.
+    reserved: Vec<ChunkPos>,
     finished: Vec<Finished>,
     next_id: u64,
 }
@@ -50,6 +54,7 @@ impl<E: Executor> Engine<E> {
             budget: Budget::new(settings),
             new: Vec::new(),
             running: Vec::new(),
+            reserved: Vec::new(),
             finished: Vec::new(),
             next_id: 0,
         }
@@ -61,6 +66,41 @@ impl<E: Executor> Engine<E> {
         self.next_id += 1;
         self.new.push((id, edit));
         id
+    }
+
+    /// Keeps the chunks that no edit needs for somebody else and answers which these are. Edits that
+    /// come later and need one of them wait for [`release`](Self::release). Only one reservation
+    /// at a time.
+    pub fn reserve(
+        &mut self,
+        world: &mut impl WorldAccess,
+        mut chunks: Vec<ChunkPos>,
+    ) -> Vec<ChunkPos> {
+        chunks.retain(|&chunk| !self.running.iter().any(|edit| edit.uses(chunk)));
+        for (_, edit) in &self.new {
+            retain_unused(&edit.operation, &mut chunks);
+        }
+        // An edit that is over may have left them loaded.
+        for &chunk in &chunks {
+            self.tools.loading.give_up(world, chunk);
+        }
+        self.reserved.clone_from(&chunks);
+        chunks
+    }
+
+    /// The reserved chunks are free again.
+    pub fn release(&mut self) {
+        self.reserved = Vec::new();
+    }
+
+    /// Whether an edit has to wait for the reserved chunks.
+    fn has_to_wait(&self, edit: &Edit) -> bool {
+        if self.reserved.is_empty() {
+            return false;
+        }
+        let mut free = self.reserved.clone();
+        retain_unused(&edit.operation, &mut free);
+        free.len() < self.reserved.len()
     }
 
     /// Ends the edits of a session.
@@ -123,9 +163,9 @@ impl<E: Executor> Engine<E> {
         self.tools.changed
     }
 
-    /// The work of a tick. `last_tick_ns` is the length of the tick before.
-    pub fn slice(&mut self, world: &mut impl WorldAccess, last_tick_ns: u64) {
-        let budget = self.budget.after_tick(last_tick_ns);
+    /// The work of a tick, of which the server has `left_ns` to give away.
+    pub fn slice(&mut self, world: &mut impl WorldAccess, left_ns: u64) {
+        let budget = self.budget.for_tick(left_ns);
         self.start_new(world);
         let missing = self.tools.loading.collect(world);
         for edit in &mut self.running {
@@ -194,6 +234,10 @@ impl<E: Executor> Engine<E> {
 
     fn start_new(&mut self, world: &impl WorldAccess) {
         for (id, edit) in std::mem::take(&mut self.new) {
+            if self.has_to_wait(&edit) {
+                self.new.push((id, edit));
+                continue;
+            }
             self.start(Running::new(
                 id,
                 edit,

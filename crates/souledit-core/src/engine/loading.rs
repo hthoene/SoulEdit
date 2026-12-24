@@ -1,9 +1,9 @@
 //! Chunks that have to be loaded before an edit can read or write them.
 //!
 //! An edit tries to read first and asks only for what is not there, so loaded chunks cost
-//! nothing. Nobody keeps a chunk that was loaded: the world does so for a while after a request,
-//! if only for a few ticks, and those that are gone again before their turn are asked for once
-//! more, all together.
+//! nothing. The world keeps a requested chunk until it is let go of. Those that are gone before
+//! their turn all the same, such as chunks that somebody else had loaded, are asked for once more,
+//! all together.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -15,8 +15,9 @@ use crate::world::WorldAccess;
 pub(super) const AHEAD: usize = 64;
 /// So often a chunk is asked for that cannot be loaded.
 const TRIES: u8 = 3;
-/// Loaded chunks the world may keep for its own time. Beyond that the oldest has to go.
-const MOST_KEPT: usize = 512;
+/// Loaded chunks the world keeps at most, beyond that the oldest has to go. With those under way
+/// they are 512, as many as the server keeps for a plugin.
+const MOST_KEPT: usize = 448;
 
 /// The requests of all edits of a world.
 #[derive(Debug)]
@@ -123,9 +124,18 @@ impl Loading {
         }
     }
 
-    /// No edit is left: everything may go.
+    /// No edit needs a chunk, whether it is there or under way.
+    pub fn give_up(&mut self, world: &mut impl WorldAccess, chunk: ChunkPos) {
+        if self.under_way.remove(&chunk).is_some() {
+            world.release(chunk);
+        }
+        self.release(world, chunk);
+    }
+
+    /// No edit is left: everything may go, also what is still under way.
     pub fn release_all(&mut self, world: &mut impl WorldAccess) {
-        for chunk in self.keeping.drain() {
+        let under_way = self.under_way.drain().map(|(chunk, _)| chunk);
+        for chunk in self.keeping.drain().chain(under_way) {
             world.release(chunk);
         }
         self.kept = VecDeque::new();

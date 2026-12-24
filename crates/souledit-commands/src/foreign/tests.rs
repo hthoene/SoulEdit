@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
 use souledit_core::common::state::StateId;
 use souledit_core::engine::{
     Edit, EditId, End, Engine, Memory, Recorder, SessionId, Sessions as Queue, Settings, Summary,
@@ -184,7 +184,10 @@ impl Running {
             Work::Replay(replaying) => {
                 let slot = sessions.join(self.plugin.sender());
                 let history = sessions.history(&slot);
-                let replay = replaying.prepare(history, &names(), |world| world == WORLD)?;
+                let replay =
+                    replaying.prepare(history, &names(), &self.server.state.deleted, |world| {
+                        world == WORLD
+                    })?;
                 Some((
                     replay.operation,
                     replay.entities,
@@ -590,6 +593,19 @@ fn a_plugin_takes_back_any_edit_of_its_own_also_after_a_restart() {
     assert_eq!(sim.finish()[0].changed, 1_000);
     assert!(sim.is_all(SMALL, "dirt"));
     assert_eq!(sim.undo(13, 1).changed, 1_000);
+}
+
+#[test]
+fn an_undo_leaves_out_chunks_that_were_deleted_after_the_edit() {
+    let mut sim = Running::new("foreign-deleted");
+    let [here, beside] = [[[8, 0, 0], [15, 0, 0]], [[16, 0, 0], [23, 0, 0]]];
+    sim.run(set(1, [here[0], beside[1]], "sand"));
+    let deleted = &sim.server.state.deleted;
+    deleted
+        .begin("one", WORLD, u64::MAX, &[ChunkPos::new(1, 0)])
+        .unwrap();
+    assert_eq!(sim.undo(2, 1).changed, 8);
+    assert!(sim.is_all(here, "stone") && sim.is_all(beside, "sand"));
 }
 
 #[test]

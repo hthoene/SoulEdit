@@ -5,6 +5,7 @@
 - [Tick time](#tick-time)
 - [Memory](#memory)
 - [What is on the disk](#what-is-on-the-disk)
+- [Deleting chunks](#deleting-chunks)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
@@ -58,6 +59,7 @@ souledit.schematic.delete
 |---|---|
 | `souledit.limit.unrestricted` | no limits but those of the history |
 | `souledit.bypass.regions` | edits in protected areas |
+| `souledit.bypass.regions.switch` | the same, switched on with `//wea` |
 | `souledit.nbt` | data in patterns: chests with any items, command blocks with commands |
 | `souledit.fast` | edits that cannot be undone |
 | `souledit.history.*.others`, `souledit.cancel.others` | taking back and stopping what others do |
@@ -87,7 +89,7 @@ All limits and their defaults: [reference](reference.md#limitsdefault). `confirm
 
 ## Tick time
 
-Edits are computed beside the ticks and written in slices, at most `engine.tick-budget-ms` (8 ms) per tick and world. When a tick takes longer than `engine.target-tick-ms` (40 ms), they get less. The server needs about as much time again on other threads, for light and for sending the blocks.
+Edits are computed beside the ticks and written in slices, at most `engine.tick-budget-ms` (8 ms) per tick and world. They take at most half of what is left of the tick up to `engine.target-tick-ms` (40 ms). The server needs about as much time again on other threads, for light and for sending the blocks.
 
 - **The server stutters while somebody edits:** lower `tick-budget-ms`. Edits take longer then.
 - **Edits are too slow, and there is time left in the ticks:** raise it.
@@ -113,6 +115,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `config.toml`, `lang/` | settings and your own texts | never by itself |
 | `schematics/` | saved builds | never by itself; `max-schematics` and `max-schematic-mb` limit what a player saves |
 | `sessions/<uuid>/` | selection, brushes, clipboard and history of a player | `session.keep-days` (14) after the last visit |
+| `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
 | `temp/` | what running edits do not keep in memory | with the edit, or at the next start |
 
 - **History:** each player keeps edits for `max-history-days` (7) and up to `max-history-mb` (1,024 MB), operators and the console too; the oldest go first. An edit of 10 million blocks takes about 2 to 14 MB. If the disk is full, an edit stops instead of going on without a history.
@@ -121,15 +124,28 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 - **After a crash** a player can still take back what an edit had written: the history reaches the disk before the world changes.
 - **Moving to another server:** copy the whole folder while the server is stopped.
 
+## Deleting chunks
+
+`/delchunks` deletes the chunks of the selection with everything in them, and the server generates them anew. It needs the native build, and works in no world whose chunks a plugin generates. The permission `souledit.chunk.delete` should go to few.
+
+- **Bringing them back:** `/restorechunks`, not `//undo`. The server keeps what was deleted in the folder `trim/` beside the worlds, for `chunks.restore-days` (14) and up to `chunks.restore-mb` (4,096 MB); the last deletion stays whatever its size. Chunks somebody has visited since exist again and are not replaced.
+- **The disk gets no freer at first:** until then the chunks take as much as before. `restore-days = 0` frees it at once, and nothing brings them back. Below `chunks.min-free-mb` (1,024 MB) nothing more is deleted.
+- **What stays:** chunks near players, chunks something keeps loaded, chunks with a running edit, protected ones, and those near the spawn (`chunks.keep-spawn`). The answer tells how many for each reason.
+- **What is not looked after:** beds, respawn anchors, portals and lodestones. `chunks.keep-homes = 2` keeps the surroundings of beds and of places where players have died or left the game; portals and lodestones go in any case.
+- **New terrain fits the old** only where neither the seed nor the generator has changed since; otherwise there are edges.
+- **`//undo` and `//redo`** leave out chunks that were deleted after the edit, and say so.
+- **After a crash or a stop in the middle** Soulshale puts the files in order when the world opens, so no chunk is lost and none is both in the world and in the store. Which of the last region are gone shows only there; `/restorechunks` brings them back like the others.
+- **How many at once:** `max-delete-chunks` (1,000) in `[limits.default]`, no limit for operators. `confirm.delete-chunks = false` stops asking for `//confirm`.
+
 ## Protected areas and SoulGuard
 
-SoulEdit asks Soulshale about every block it changes, and Soulshale asks whatever protection plugins there are. [SoulGuard](https://github.com/hthoene/SoulGuard) needs no setting for it, in either plugin.
+SoulEdit asks Soulshale before it changes anything, and Soulshale asks whatever protection plugins there are. [SoulGuard](https://github.com/hthoene/SoulGuard) needs no setting for it, in either plugin.
 
-- **Blocks the player may not break and place stay as they are,** with commands, brushes, tools, `/undo` and `/redo`. The message tells how many. Entities stay too if the player may not hurt them.
-- **Outside of regions everybody with the permission for a command may edit.** Keeping players inside their own regions is planned. Until then a region over the whole world does it: in SoulGuard `__global__` with the flag `passthrough` set to `deny`.
-- **Without a check** edit players with `souledit.bypass.regions`, the console and command blocks. `protection.region-restrictions = false` switches it off for all.
+- **Blocks the player may not break and place stay as they are.** Protection plugins can also refuse only editing tools, as [SoulPlots](https://github.com/hthoene/SoulPlots) does for players who are merely added to a plot. That holds with commands, brushes, tools, `/undo` and `/redo`. The message tells how many. Entities stay too if the player may not hurt them.
+- **Outside of regions everybody with the permission for a command may edit.** SoulGuard keeps them inside their own regions with `regions.edits-only-inside-regions = "member"` or `"owner"`. `//wer` selects the region one may edit.
+- **Without a check** edit players with `souledit.bypass.regions` or after `//wea`, the console and command blocks. `protection.region-restrictions = false` switches it off for all.
 - **Regions from a selection:** `/rg define` takes what is selected with `//wand`, `/rg select` makes a region the selection.
-- **It costs time** for each changed block as soon as a protection plugin protects anything, beside the ticks and not in them.
+- **It costs next to nothing** with a plugin that answers for whole boxes, as SoulPlots does. Others are asked about each changed block, which takes time beside the ticks and not in them.
 - **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
 
 Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
@@ -164,8 +180,9 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
 - lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer 0.1.3 and is reported,
+- **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
-- stays off after a crash until somebody types `/wasm reload souledit`, with layer 0.1.3. With the native build it takes a restart of the server.
+- needs version 0.1.4 of the WebAssembly layer. After a crash that starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 
 Install only one of the two builds. They keep their files in different folders: when you change from one to the other, move `config.toml`, `lang`, `schematics` and `sessions` along.
 
@@ -173,7 +190,7 @@ Install only one of the two builds. They keep their files in different folders: 
 
 - **Commands nobody shall use:** `permissions.off = ["souledit.brush.butcher", "souledit.superpickaxe.*"]` takes them from everybody, operators and the console included.
 - **Blocks nobody shall use:** `blocks.disallowed = ["bedrock", "#minecraft:beds"]`; `souledit.anyblock` is the exception.
-- **Names another plugin needs:** `commands.familiar-names = false` gives up `/we`, `/worldedit`, `/fawe` and tools without `/tool`, such as `/tree`, after a restart.
+- **Names another plugin needs:** `commands.familiar-names = false` gives up `/we`, `/worldedit`, `/fawe` and tools without `/tool`, such as `/tree`, with the next `/souledit reload`.
 - **Who types what:** `log.commands = true` writes every command into the server's log.
 - **Command blocks and functions** may use SoulEdit only with `senders.command-blocks = true`. They do so without any check of permissions.
 - **What runs now:** `/souledit status` lists the running edits, the longest first, with whose they are and how far, and says how many wait. Below stand their speed, their time per tick on the thread of the world where they take the most (`engine.tick-budget-ms` is the limit), their memory with its limit (`engine.memory-mb`), and the disk space of all sessions. The line `Server` is the server's whole tick, everything else in it included. `//cancel <player>` stops the edit of a player.

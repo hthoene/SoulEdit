@@ -85,7 +85,6 @@ settings! {
     pub struct Commands {
         /// Whether SoulEdit also answers to names builders know from elsewhere: /worldedit, /we, /fawe and
         /// the tools without /tool, such as /tree. A name another plugin has already taken stays with it.
-        /// Takes effect after a restart.
         familiar_names: bool = true => Switch,
     }
 }
@@ -141,6 +140,8 @@ settings! {
         seconds: u32 = 30 => Whole(1, 3_600),
         /// Edits that cover more blocks than this ask for it. 0 means that none does.
         blocks: u64 = 0 => Whole(0, 1_000_000_000_000),
+        /// Whether /delchunks asks for it.
+        delete_chunks: bool = true => Switch,
     }
 }
 
@@ -199,6 +200,18 @@ settings! {
         /// Whether edits generate chunks that nobody has ever been to. With false they leave them out and
         /// tell their number. Commands that only read never generate any.
         generate_missing: bool = true => Switch,
+        /// Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as
+        /// much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back.
+        restore_days: u32 = 14 => Whole(0, 36_500),
+        /// Megabytes of disk for that. The oldest deletions go first; the last one stays whatever its size.
+        restore_mb: u32 = 4_096 => Whole(0, 100_000_000),
+        /// /delchunks stops when fewer megabytes than this are free on the disk.
+        min_free_mb: u32 = 1_024 => Whole(0, 100_000_000),
+        /// Chunks around the spawn of the world that /delchunks leaves alone, in each direction. In the End it
+        /// is the exit portal, which does not come back. -1 means that it leaves none alone.
+        keep_spawn: i32 = 2 => Whole(-1, 64),
+        /// The same around beds, respawn anchors and the places where players have died or left the game.
+        keep_homes: i32 = -1 => Whole(-1, 64),
     }
 }
 
@@ -225,7 +238,8 @@ settings! {
         /// as much again on other threads, to compute light and to send the blocks.
         /// All settings of this section take effect after a restart.
         tick_budget_ms: u32 = 8 => Whole(1, 40),
-        /// When a tick takes longer than this many milliseconds, edits get less time until it is shorter.
+        /// Ticks shall not take longer than this many milliseconds: the closer they are, the less time edits
+        /// get.
         target_tick_ms: u32 = 40 => Whole(10, 1000),
         /// Milliseconds per tick that edits always get, so that they end on an overloaded server too.
         min_budget_ms: u32 = 1 => Whole(1, 40),
@@ -260,6 +274,16 @@ settings! {
         per_player: bool = false => Switch,
         /// Whether links in the folder are followed, wherever they lead.
         allow_symlinks: bool = false => Switch,
+        /// Whether files of older versions of the game are loaded, from Minecraft 1.13 on. Their blocks,
+        /// chests, signs, entities and biomes are upgraded. Many full chests take a while.
+        load_older: bool = true => Switch,
+        /// How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0
+        /// means as many as there are. The WASM build always has one.
+        upgrade_workers: u32 = 0 => Whole(0, 64),
+        /// Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for
+        /// the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones
+        /// lose their data.
+        upgrade_memory_mb: u32 = 200 => Whole(1, 65_536),
     }
 }
 
@@ -466,8 +490,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Seventy-five settings, 54 defaults of commands, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 159);
+        // Eighty-four settings, 54 defaults of commands, sixteen ores and fifteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 169);
     }
 
     #[test]

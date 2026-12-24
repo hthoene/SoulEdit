@@ -9,18 +9,19 @@
 //! | [`Order`], [`Work`], [`Start`], [`Listener`] | what to do, and who hears how it goes |
 //! | [`Edits::submit_as`], [`Handle`], [`Edits::cancel_one`] | cancels one order and leaves the others of its session alone |
 //! | [`Edits::activity`], [`WorldActivity`] | what runs now and what it costs |
+//! | [`Edits::reserve`], [`Reservation`] | keeps edits out of chunks while somebody else works on them |
+//! | [`Upgrader`] | what content of older versions of the game is now |
 //! | [`Protection`], [`Trees`] | where a player may build, and how trees grow, as an edit asks for them |
 //! | [`LiveWorld`] | a world as the engine sees it, to read a few blocks on its thread |
 //! | [`count_entities`], [`count_block_entities`], [`block_data`] | what else there is to know about chunks and blocks |
 //!
 //! A plugin makes one [`Edits`] when it is enabled and keeps it until it is disabled. The budget
 //! and the memory are its own: two plugins with this crate do not know of each other, but both use
-//! less while ticks are slow. Four calls come from the plugin:
+//! less while ticks are slow. Three calls come from the plugin:
 //!
 //! | When | Call |
 //! |---|---|
 //! | a world is about to be unloaded (`WorldUnload`) | [`Edits::leave_world`] |
-//! | the entities of a chunk have come (`EntitiesLoad`) | [`Edits::entities_came`]; without it, edits of entities in chunks they load themselves do not go on |
 //! | data packs were reloaded (`ResourcesReloaded`) | [`Tagging::again`], if tags matter |
 //! | the plugin is disabled | [`Edits::stop`] |
 //!
@@ -40,11 +41,11 @@ mod tables;
 mod world;
 
 pub use runtime::{
-    Config, Edits, Handle, Listener, Order, Prepare, Rates, Start, Work, WorldActivity,
+    Config, Edits, Handle, Listener, Order, Prepare, Rates, Reservation, Start, Work, WorldActivity,
 };
 pub use souledit_core::common::tables::Tables;
 pub use tables::{Tagging, read_tables};
 pub use world::{
-    Arrivals, Buffers, LiveWorld, Protection, Trees, block_data, count_block_entities,
+    Arrivals, Buffers, LiveWorld, Protection, Trees, Upgrader, block_data, count_block_entities,
     count_entities,
 };

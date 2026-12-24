@@ -7,8 +7,7 @@ use std::time::{Duration, Instant};
 use souledit_commands::blocks::unknown;
 use souledit_commands::permissions::EXTRA;
 use souledit_commands::settings::Engine;
-use souledit_commands::{ClipboardRoom, Handler, RENAMED_TEXTS, State};
-use souledit_core::common::pos::ChunkPos;
+use souledit_commands::{ClipboardRoom, RENAMED_TEXTS, State};
 use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
 use souledit_world::{Config, Edits, read_tables};
@@ -21,7 +20,7 @@ use soulkit_server::{Soon, Texts, Wait};
 use crate::input::{self, Commands};
 use crate::outline::Drawn;
 use crate::server::{Running, Shared};
-use crate::{exchange, players, reload};
+use crate::{chunks, exchange, players, reload};
 
 /// The memory for all running edits together, in bytes, unless configured.
 const DEFAULT_MEMORY: usize = by_target(256 << 20, 32 << 20);
@@ -39,7 +38,6 @@ const SAVE_DELAY: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub struct SoulEdit {
     pub shared: Arc<Shared>,
-    names: Arc<Names<souledit_commands::SoulEdit, Handler>>,
 }
 
 fn config(engine: &Engine) -> Config {
@@ -80,18 +78,20 @@ impl ConcurrentPlugin for SoulEdit {
                     Ok::<_, Infallible>(())
                 })
             },
+            names: Arc::new(Names::new(state.roots())),
             state,
             texts: Texts::new("souledit"),
             running: OnceLock::new(),
             drawn: Drawn::default(),
+            chunks: chunks::Work::default(),
             started: Instant::now(),
         });
         shared.texts.register_own()?;
         shared.texts.rename(RENAMED_TEXTS);
         shared.texts.log(&problems);
         shared.texts.log(&shared.read_texts());
-        let names = Arc::new(Names::new(shared.state.roots()));
-        names.register(load, &Arc::new(Commands(Arc::clone(&shared))))?;
+        let commands = Arc::new(Commands(Arc::clone(&shared)));
+        shared.names.register(load, &commands)?;
         for (node, _) in EXTRA {
             load.permission(node, PermissionDefault::Op)?;
         }
@@ -106,21 +106,12 @@ impl ConcurrentPlugin for SoulEdit {
                 }
                 Ok(())
             })?;
-        load.on::<event::EntitiesLoad>()
-            .priority(Priority::MONITOR)
-            .handle(|plugin, _, event| {
-                if let Some(running) = plugin.shared.running.get() {
-                    let chunk = ChunkPos::new(event.x(), event.z());
-                    running.edits.entities_came(event.world(), chunk);
-                }
-                Ok(())
-            })?;
         load.on::<event::ResourcesReloaded>()
             .handle(|plugin, _, _| {
                 reload::read_tags(&plugin.shared);
                 Ok(())
             })?;
-        Ok(SoulEdit { shared, names })
+        Ok(SoulEdit { shared })
     }
 
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
@@ -136,11 +127,12 @@ impl ConcurrentPlugin for SoulEdit {
         if let Some(running) = self.shared.running.get() {
             self.shared.state.sessions.know(running.names());
         }
-        self.names.keep_ours()?;
+        chunks::start(&self.shared);
         players::start(&self.shared)
     }
 
     fn disable(&self, _ctx: &Ctx<'_>) -> Result<()> {
+        self.shared.chunks.stop();
         if let Some(running) = self.shared.running.get() {
             running.edits.stop();
         }

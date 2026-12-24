@@ -5,10 +5,12 @@ mod disk;
 mod executor;
 mod landscape;
 mod states;
+mod upgrade;
 mod world;
 
 pub use disk::{SimDisk, SimFile};
 pub use executor::{SimClock, SimExecutor};
 pub use landscape::landscape;
-pub use states::states;
+pub use states::{states, states_of};
+pub use upgrade::Renaming;
 pub use world::SimWorld;

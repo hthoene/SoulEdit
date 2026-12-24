@@ -1,5 +1,6 @@
 //! Undo and redo through the engine, with the history on a disk that fails when a test wants it.
 
+use std::collections::HashSet;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use crate::history::{
 };
 use crate::op::{BlockOperation, EntityOperation, Operation, Reach};
 use crate::pattern::Single;
-use crate::sim::{SimClock, SimDisk, SimExecutor, SimWorld, states};
+use crate::sim::{Renaming, SimClock, SimDisk, SimExecutor, SimWorld, states, states_of};
 use crate::world::{Entity, OldWorld};
 
 mod entities;
@@ -210,6 +211,7 @@ fn tables(states: StateTable) -> Tables {
     Tables {
         states: Arc::new(states),
         biomes: Arc::new(biomes),
+        upgrade: None,
     }
 }
 
@@ -645,6 +647,35 @@ fn protected_positions_are_left_out_counted_and_not_forgotten() {
 }
 
 #[test]
+fn chunks_that_are_gone_stay_as_they_are_until_they_are_back() {
+    let mut sim = Sim::new(7);
+    let start = cells(&sim.world);
+    sim.edit(area([0, 0, 0], [31, 31, 31]), 3);
+    let edited = cells(&sim.world);
+    let is_gone = |at: BlockPos| at.section().chunk() == ChunkPos::new(1, 0);
+    let mixed = |inside: &Cells, outside: &Cells| {
+        let mut all = outside.clone();
+        for at in all_blocks().filter(|&at| is_gone(at)).map(number) {
+            all.blocks[at] = inside.blocks[at].clone();
+            all.biomes[at] = inside.biomes[at];
+        }
+        all
+    };
+    for (direction, expected) in [(Undo, mixed(&edited, &start)), (Redo, edited.clone())] {
+        // One that the edit has not changed does not count.
+        let gone = [(1, 0), (9, 9)].map(|(x, z)| ChunkPos::new(x, z)).into();
+        let replay = sim.history.replay_without(direction, &sim.tables, gone);
+        let replay = replay.unwrap().unwrap();
+        assert_eq!(replay.gone, 1);
+        sim.submit_with(replay.operation, replay.entities, replay.recorder, None);
+        assert_eq!(sim.finish().left_out, 0);
+        assert_world(&sim, &expected, "without a chunk");
+    }
+    assert!(sim.done(Undo));
+    assert_world(&sim, &start, "with all chunks again");
+}
+
+#[test]
 fn a_cancelled_undo_goes_on_with_the_next_one() {
     for direction in [Undo, Redo] {
         let mut sim = Sim::new(6);
@@ -691,7 +722,7 @@ fn a_chosen_edit_is_taken_back_wherever_it_stands() {
     let replay = |sim: &mut Sim, id: u128, direction| {
         let entry = sim.history.find(id).unwrap()?;
         let (history, tables) = (sim.history.clone(), sim.tables.clone());
-        let replay = history.replay_one(entry.number, direction, &tables);
+        let replay = history.replay_one(entry.number, direction, &tables, HashSet::new());
         let replay = replay.unwrap()?;
         assert_eq!(replay.info.id, id);
         sim.submit_with(replay.operation, replay.entities, replay.recorder, None);
@@ -892,6 +923,49 @@ fn files_hold_names_so_other_numbers_after_an_update_do_not_matter() {
     let result = after.history.replay(Undo, &removed);
     assert!(matches!(result, Err(HistoryError::UnknownName(name)) if name == "minecraft:sand"));
     assert!(after.history.next(Undo).is_some());
+}
+
+#[test]
+fn what_an_older_version_of_the_game_has_written_is_upgraded_once() {
+    let mut sim = Sim::new(13);
+    sim.tables = tables(states_of(DataVersion(3000)));
+    let bounds = area([1, 1, 1], [1, 1, 1]);
+    let (at, chest) = (bounds.min(), sim.id("chest"));
+    sim.put(at, (chest, Some(data(7))));
+    let recorder = sim
+        .history
+        .recorder(info(1, bounds), sim.tables.clone(), ALL);
+    let fill = Operation::Block(Box::new(crate::op::Fill {
+        shape: Arc::new(bounds),
+        mask: None,
+        pattern: Box::new(Single(sim.id("stone"))),
+        shared: Arc::default(),
+    }));
+    sim.submit(fill, Box::new(recorder));
+    sim.finish();
+    assert_eq!(
+        cells(&sim.world).blocks[number(at)],
+        (sim.id("stone"), None)
+    );
+
+    sim.restart(false);
+    sim.tables = Tables {
+        upgrade: Some(Arc::new(Renaming::new(0))),
+        ..tables(states())
+    };
+    let now = |sim: &Sim| {
+        let (_, data) = cells(&sim.world).blocks.swap_remove(number(at));
+        data.map(|data| data.decode(Limits::of_bytes(1 << 16)).unwrap())
+    };
+    assert!(sim.done(Undo));
+    assert_eq!(now(&sim).unwrap().get("From"), Some(&Tag::Int(3000)));
+    // What comes into the file now is of the new version already.
+    sim.put(at, (chest, Some(data(8))));
+    assert!(sim.done(Redo) && now(&sim).is_none() && sim.done(Undo));
+    assert_eq!(EncodedCompound::new(&now(&sim).unwrap()).unwrap(), data(8));
+    sim.restart(false);
+    assert!(sim.done(Redo) && sim.done(Undo));
+    assert_eq!(EncodedCompound::new(&now(&sim).unwrap()).unwrap(), data(8));
 }
 
 #[test]

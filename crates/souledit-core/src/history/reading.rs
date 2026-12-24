@@ -44,7 +44,7 @@ impl Correcting {
             load(record, place)?;
             contents
                 .meaning
-                .read_content(&mut Bytes(&record.raw), truth)
+                .read_content(place, &mut Bytes(&record.raw), truth)
                 .ok_or(HistoryError::Damaged)?;
             let side = if kind == Kind::TrueOld {
                 &mut *old
@@ -78,7 +78,9 @@ impl Contents {
         let mut record = Record::default();
         for &place in &self.entities {
             load(&mut record, place)?;
-            let read = read_entities(Bytes(&record.raw)).ok_or(HistoryError::Damaged)?;
+            let origin = self.meaning.origin(place.start);
+            let read = origin.and_then(|origin| read_entities(Bytes(&record.raw), origin));
+            let read = read.ok_or(HistoryError::Damaged)?;
             for ((list, places), read) in lists.iter_mut().zip(&mut places).zip(read) {
                 for entity in read {
                     let place = *places.entry(entity.uuid).or_insert(list.len());

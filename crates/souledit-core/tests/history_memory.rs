@@ -30,6 +30,7 @@ fn peaks(chunks: i32) -> [usize; 2] {
     let tables = Tables {
         states: Arc::new(states()),
         biomes: Arc::new(BiomeTable::new(["minecraft:plains"])),
+        upgrade: None,
     };
     let info = EditInfo {
         id: 1,

@@ -51,7 +51,7 @@ Each command starts with a line like this:
 
 - A command shown as `//name` is typed with two slashes: its registered name is `/name`. A command shown as `/name` also answers to `//name`. Commands shown with `//` do not answer to one slash, so they do not collide with Vanilla (`/fill`) or other plugins.
 - Short names made of symbols (`//`, `/;`, `/,`, `/!`) are ordinary aliases. The foundation has to confirm that Soulshale and the client accept them as root names; if not, that is a Soulshale report and only the alias waits.
-- `/worldedit`, `/we` and `/fawe` are aliases of `/souledit`, and the tools also answer to their bare names (section 12.1). `commands.familiar-names = false` switches both off from the next start on.
+- `/worldedit`, `/we` and `/fawe` are aliases of `/souledit`, and the tools also answer to their bare names (section 12.1). `commands.familiar-names = false` switches both off, with `/souledit reload` at once.
 - If another plugin already owns a single-slash name, it keeps it; the `//` form, for tools `/tool …`, still works.
 
 ### 2.2 Arguments
@@ -108,7 +108,7 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 6. A position whose new block equals the old one (state and block entity data) and whose biome stays the same is **not a change**: it does not count for limits, history or the result message. A position where only the biome changes is one.
 7. Players inside newly placed blocks are not moved; `/unstuck` helps.
 8. The global masks, the tool's mask, the allowed area of protection plugins and the world height apply to every edit, on top of the command's own mask. If a global mask is the reason why an edit has changed nothing, the result names it.
-9. **Protected areas:** positions the player may not break and place blocks at stay as they are, in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about. For an entity the question is whether the player may damage it, besides the block it stands in. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
+9. **Protected areas:** positions the player may not edit stay as they are: where they may not break and place blocks, and where a plugin refuses that only to editing tools. That holds in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about, at once for the smallest box around those of a section. For an entity the question is whether the player may damage it, besides the block it stands in. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
 
 ### 2.7 Running, waiting, cancelling
 
@@ -158,6 +158,7 @@ Limits come from named groups in the configuration (`limits.default`, `limits.<n
 | `max-entities` | 1,000 | entities an edit creates |
 | `max-block-entities` | 50,000 | block entities an edit creates |
 | `max-points` | 20 | points of polygon, convex and curve selections |
+| `max-delete-chunks` | 1,000 | chunks that `/delchunks` deletes at once |
 | `max-history-days`, `max-history-mb` | 7, 1024 | history kept per player; the oldest entries go first |
 | `max-schematics`, `max-schematic-mb` | 200, 200 | stored files per player and their total size |
 
@@ -491,6 +492,10 @@ Grows or shrinks on all six sides, with `-h` only the four horizontal ones, with
 
 Shrinks a box (`cuboid` or `extend`) to the smallest one that contains every matching block of it. No match: error, selection unchanged. Other shapes: error. If the selection has changed before the result is there, it stays as it is, and an error says so.
 
+> **`//wer`** · `souledit.selection.allowed` · common · player · no undo
+
+Selects the region at the player that a protection plugin lets them edit, as its box or polygon. SoulEdit asks each plugin that answers Soulshale's protection contract, the one that decides first before the others, for its placeholder `edit_region`; the first with a region counts. None: error, the selection stays.
+
 > **`//size [-c]`** · `souledit.selection.size` · core · any · no undo
 
 Shows the shape, its points, the size on each axis, the distance between the first two points and the number of blocks (counted exactly, not as a bounding box; estimated closely for an ellipsoid more than 1,000 blocks and a polygon more than 16,000 blocks wide, and for a `convex` whose bounding box touches more than 16,384 sections). `-c` shows size, origin offset, blocks, block entities and entities of the clipboard.
@@ -677,7 +682,9 @@ A file belongs to the player who has saved it; `owners.json` in the same folder 
 
 > **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
 
-Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Blocks of older versions are upgraded; unknown ones become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; those of an older version of the game and more than `max-entities` are left out, which the message says.
+Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Unknown blocks become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; more than `max-entities` are left out, which the message says.
+
+**Files of older versions of the game**, from 1.13 on (data version 1451), are upgraded while they are read: block states, block entities, entities and biomes. A file of Sponge version 1 does not name its version and counts as 1.13.2; one of an older version of the game, or a structure without a version, is refused. A chest, sign or entity the server cannot upgrade, because it is damaged or too large (2 MiB), is left out, and the message says how many: the block stays, without its data. A block or biome nobody knows is treated as in a new file. The upgrade runs beside the tick on the threads that compute edits, behind the edits. Many full chests take a while (50,000 about 25 s on one thread): the progress is shown like that of an edit, and `//cancel` ends loading and saving. Settings: `schematics.load-older` (true), `schematics.upgrade-workers` (0: as many as there are) and `schematics.upgrade-memory-mb` (200), the memory all upgrades may take at the same time.
 
 > **`/schem save <name> [format=sponge.3] [-f]`** · `souledit.schematic.save` · core · any · no undo
 
@@ -699,9 +706,9 @@ Lists the formats of the table above with their names and what each keeps (entit
 
 Moves the file the clipboard was loaded from to another subfolder, `.` being the outermost one. Never overwrites. A clipboard that does not come from a file: error.
 
-**So far:** files of an older version of the game are loaded only if nothing in them has changed since, otherwise refused with what has changed; `.schematic` and `.litematic` files are recognised and refused.
+**So far:** `.schematic` and `.litematic` files are recognised and refused.
 
-**The engine provides:** upgrading block states, block entities and entities of older data versions; states as text, since numeric ids are only valid for one run of the server.
+**The engine provides:** upgrading block states, block entities, entities and biomes of older data versions; states as text, since numeric ids are only valid for one run of the server.
 
 ## 10. Generation
 
@@ -993,9 +1000,24 @@ Chunk coordinates, region file without its ending (`r.0.-1`), load state, block 
 
 The chunks the selection touches, each with its region file as in `/chunkinfo`; at most 1,048,576.
 
-> **`/delchunks [-o <time>]`** · `souledit.chunk.delete` · rare · world · not undoable
+> **`/delchunks [-o <time>]`** · `souledit.chunk.delete` · rare · world · not undoable, but see `/restorechunks`
 
-Deletes the chunks the selection touches from the world, so that they are generated anew when next needed. Needs `//confirm`, unless `confirm.delete-chunks = false`. `-o 30d` only those not saved for that long. Chunks with players in them, forced ones and those near the spawn stay; the message names their number. *Waits for a Soulshale function: the present one only removes barely visited chunks by its own rules.*
+Deletes the chunks the selection touches, whatever is in them, so that the server generates them anew when somebody goes there. It happens at once, one region file after another, beside the ticks.
+
+- **It asks for `//confirm`** with the number of chunks, and says what brings them back and what is not looked after. `confirm.delete-chunks = false` switches that off.
+- **`-o 30d`** takes only chunks that were not saved for so long; `w`, `d`, `h`, `m` and `s` can be combined, such as `1w3d`. The time is the one the world has run since: what a server was switched off for does not count, so rather too few chunks go.
+- **What stays** is told with its number for each reason: a player is there or near (the view distance and two chunks); something keeps the chunk loaded, such as `/forceload`, a portal or a plugin; an edit runs or waits there; whoever asks may not edit all of its blocks (2.6); it is near the spawn (`chunks.keep-spawn`, 2 chunks; in the End the exit portal, which does not come back) or near beds and places where players have died or left the game (`chunks.keep-homes`, off); it was saved too recently for `-o`; it was saved meanwhile, also at a second try; it cannot be read; it was never generated.
+- **Edits keep out:** while a region is being deleted, new edits of its chunks wait. They find the new chunks.
+- **It ends early** if less than `chunks.min-free-mb` (1,024) are free on the disk, if the world goes, and with `//cancel` of whoever began it. The remaining chunks stay. Only one deletion runs at a time on the server.
+- **Limits:** `max-delete-chunks` (2.9), and 1,048,576 chunks for everybody.
+- **Not possible** in worlds whose chunks a plugin generates, with the WASM build, which has no threads for it, and on servers without the function: the command says so and changes nothing.
+
+> **`/restorechunks [number=1]`** · `souledit.chunk.restore` · rare · world · not undoable
+
+Brings back the chunks of the last deletion in this world, or of an earlier one with its number counted backwards, whoever has made it. Our own addition. Soulshale keeps deleted chunks in an undo store; `chunks.restore-days` (14) and `chunks.restore-mb` (4,096) say for how long and how much of it.
+
+- **Chunks that exist again stay as they are** and are told with their number: somebody has been there and may have built. `/delchunks` takes them away first, and then `/restorechunks 2` brings the old ones back.
+- **Each chunk comes back once.** Whoever asks has to be allowed to edit all of the chunks, or nothing comes back.
 
 ## 16. Navigation
 
@@ -1033,7 +1055,7 @@ History holds for each edit: time, command, world, box, the old and new content 
 
 > **`/undo [times=1] [player]`** · `souledit.history.undo`, for others `souledit.history.undo.others` · core · any · no undo
 
-Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back (2.6). Fewer edits than asked: all there are, with the number. `times` is at most 10,000; all of them have one result message, and the first error ends them. Edits in other worlds are undone there; while that world is not loaded, the command says so and changes nothing. An undo can be cancelled and continued with a further `//undo`.
+Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back (2.6). Fewer edits than asked: all there are, with the number. `times` is at most 10,000; all of them have one result message, and the first error ends them. Edits in other worlds are undone there; while that world is not loaded, the command says so and changes nothing. An undo can be cancelled and continued with a further `//undo`. Chunks that were deleted after the edit (15) are left out with their number, since the edit is no longer in them; so does `//redo`. Once `/restorechunks` has brought them back, they count again.
 
 > **`/redo [times=1] [player]`** · `souledit.history.redo`, `souledit.history.redo.others` · core · any · no undo
 
@@ -1074,6 +1096,10 @@ Chooses the placement position: the player, the first position, the place where 
 > **`//fast [on|off]`** · `souledit.fast` · common · any · no undo
 
 On: edits write no history. They are faster and cannot be undone; every result message says so. This is FAWE's meaning. With `fast.mode = "side-effects"` it has WorldEdit's instead: history stays, and all side effects of `//perf` are off while it is on. Without argument it switches. Off after a relog.
+
+> **`//wea [on|off]`** · `souledit.bypass.regions.switch` · common · player · no undo
+
+Switches whether protected areas hold up one's edits, with commands, brushes, tools, undo and redo. Without argument it switches. It begins as `souledit.bypass.regions` says, so whoever has that can also try how it is without. A protection plugin can still let the player pass by a permission of its own. After a relog it is as the permission says again.
 
 > **`//perf [-h] [side effect] [on|off]`** · `souledit.perf` · common · any · no undo
 
@@ -1144,7 +1170,7 @@ The requirements that shape the architecture, collected from the areas above.
 
 1. The old content is taken on the owner of the world directly before writing, in the same step; what a snapshot showed earlier may be out of date.
 2. The entry reaches the disk before the chunk is changed. Entries are streamed; their size never depends on free memory.
-3. States are stored as text in a palette, block entities and entities as binary data, with the data version of the game, so that a history survives an update of the server or is refused with a clear message.
+3. States are stored as text in a palette, block entities and entities as binary data, with the data version of the game, so that a history and a saved clipboard survive an update of the server: they are upgraded when they are read.
 4. Undo and redo are edits of their own through the same path, without masks and limits, but with the allowed area.
 
 ### 19.4 Around the engine
@@ -1164,9 +1190,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | `//regen` | Generating a chunk apart from the world (blocks, biomes, block entities) for a given seed | `//regen` |
 | `//feature`, `/brush feature` | Placing or planning any configured or placed feature; today only tree-like ones | features other than trees |
 | `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
-| `/delchunks` | Deleting chosen chunks; the trim function keeps chunks by its own rules | `/delchunks` |
-| `//schem load` of older files | Upgrading block states, block entities and entities of an older data version (possible today only for whole structure files) | schematics of older game versions |
-| `//paste -e`, undo of `/butcher` | Entities in bulk; today one call each | speed only |
+| `.schematic` files | Upgrading a chunk of a version before 1.13, whose blocks are numbers and need their neighbours and block entities (single block states, block entities, entities and biomes can be upgraded with the server beta after beta.38) | `.schematic` |
 | Tags after `/reload` | `registry_tags` and `tag_entries` keep answering with the tags of the start (tried with beta.38) | new tags without a restart |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
@@ -1199,7 +1223,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.vwr`. |
-| **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
+| **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: `//undo` does not bring the chunks back, only `/restorechunks`, for some days and only where nobody has been since. |
+| **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
 | **Mistakes show the typed line with the faulty place marked** (2.10), in the colours the game uses for that. WorldEdit names the argument in yellow and gold instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
@@ -1378,7 +1403,7 @@ A pattern that puts the whole clipboard, or a schematic, or a random one of a fo
 
 ### 21.2 Waits for Soulshale
 
-Built already, and part of the version for the next beta of the server: `//wea`, `//wer`, `/delchunks`, `/restorechunks` and schematics of older versions of the game from 1.13 on. The rest:
+Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks` and schematics of older versions of the game from 1.13 on. The rest:
 
 | Entry | What is missing |
 |---|---|
@@ -1426,7 +1451,7 @@ The recommendations hold for the first version.
 
 - By default all permissions are for operators only.
 - `souledit.<area>.*` and `souledit.*` give everything below them. Whether the server resolves `*` itself or SoulEdit registers these nodes has to be checked with the permission work.
-- `souledit.preset.builder` (comes once the server can tell a denied permission from one that is not set) bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading and saving schematics. Not included: `//fast`, `//regen`, `/delchunks`, others' history, `souledit.nbt`, `souledit.anyblock`, `souledit.limit.*`, deleting others' files.
+- `souledit.preset.builder` (comes once a plugin can grant many permissions at once) bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading and saving schematics. Not included: `//fast`, `//regen`, `/delchunks`, `/restorechunks`, others' history, `souledit.nbt`, `souledit.anyblock`, `souledit.limit.*`, deleting others' files.
 
 | Extra permission | Allows |
 |---|---|
@@ -1459,6 +1484,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Selection | `//size` | `souledit.selection.size` | core | any | no undo |
 | Selection | `//count` | `souledit.selection.count` | common | world | no undo |
 | Selection | `//distr` | `souledit.selection.distr` | common | world | no undo |
+| Selection | `//wer` | `souledit.selection.allowed` | common | player | no undo |
 | Selection | `//drawsel` | `souledit.selection.draw` | common | player | no undo |
 | Region commands | `//set` | `souledit.region.set` | core | world | undo |
 | Region commands | `//replace` | `souledit.region.replace` | core | world | undo |
@@ -1529,7 +1555,8 @@ All commands, from the entries above; what is built already is in the [reference
 | Biomes | `/biomelist` | `souledit.biome.list` | common | any | no undo |
 | Chunks | `/chunkinfo` | `souledit.chunk.info` | rare | player | no undo |
 | Chunks | `/listchunks` | `souledit.chunk.list` | rare | any | no undo |
-| Chunks | `/delchunks` | `souledit.chunk.delete` | rare | world | not undoable |
+| Chunks | `/delchunks` | `souledit.chunk.delete` | rare | world | `/restorechunks` |
+| Chunks | `/restorechunks` | `souledit.chunk.restore` | rare | world | not undoable |
 | Navigation | `/unstuck` | `souledit.navigation.unstuck` | core | player | no undo |
 | Navigation | `/ascend`, `/descend` | `souledit.navigation.ascend`, `souledit.navigation.descend` | common | player | no undo |
 | Navigation | `/ceil` | `souledit.navigation.ceil` | common | player | no undo |
@@ -1545,6 +1572,7 @@ All commands, from the entries above; what is built already is in the [reference
 | General and session | `/toggleplace` | `souledit.placement` | common | player | no undo |
 | General and session | `/placement` | `souledit.placement` | rare | any | no undo |
 | General and session | `//fast` | `souledit.fast` | common | any | no undo |
+| General and session | `//wea` | `souledit.bypass.regions.switch` | common | player | no undo |
 | General and session | `//perf` | `souledit.perf` | common | any | no undo |
 | General and session | `//limit` | `souledit.limit` | common | any | no undo |
 | General and session | `//limits` | `souledit.limits` | common | any | no undo |

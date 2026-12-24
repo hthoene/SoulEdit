@@ -13,12 +13,13 @@ use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{EncodedCompound, Limits, Tag, parse, read_named, write_named};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos};
 use crate::common::section::{BlockEntity, BlockSet, Section};
-use crate::common::state::{Axis, Fact, StateId, StateTable, Turn};
+use crate::common::state::{Axis, DataVersion, Fact, StateId, StateTable, Turn};
 use crate::common::storage::Storage as _;
 use crate::common::testing::{Rng, side_by_side};
 use crate::engine::Memory;
 use crate::entity::Way;
-use crate::sim::{SimDisk, states};
+use crate::sim::{Renaming, SimDisk, states, states_of};
+use crate::upgrade::{UpgradeRoom, Upgraders};
 use crate::world::Entity;
 
 const LIMITS: Limits = Limits::of_bytes(1 << 26);
@@ -31,6 +32,7 @@ struct Server {
     memory: Arc<Memory>,
     max_volume: u64,
     max_block_entities: u64,
+    upgraders: Option<Upgraders>,
 }
 
 impl Server {
@@ -43,6 +45,11 @@ impl Server {
             memory,
             max_volume: 1 << 20,
             max_block_entities: 1 << 12,
+            upgraders: Some(Upgraders {
+                by: Arc::new(Renaming::new(3)),
+                workers: usize::MAX,
+                room: upgrade_room(1 << 30),
+            }),
         }
     }
 
@@ -64,6 +71,7 @@ impl Server {
             max_volume: self.max_volume,
             max_block_entities: self.max_block_entities,
             max_entities: 5,
+            upgraders: self.upgraders.clone(),
         })?;
         loop {
             if let Some(loaded) = loading.step()? {
@@ -94,6 +102,12 @@ impl Server {
     fn state(&self, text: &str) -> StateId {
         self.states.parse(text).unwrap()
     }
+}
+
+fn upgrade_room(memory: usize) -> Arc<UpgradeRoom> {
+    let room = Arc::new(UpgradeRoom::default());
+    room.limit(memory);
+    room
 }
 
 #[derive(Clone, Default)]
@@ -257,7 +271,10 @@ fn what_is_saved_is_loaded_as_it_was_turned() {
             let name = format.name();
             let loaded = server.load(server.save(&held, format).unwrap()).unwrap();
             assert_eq!(loaded.format, *format);
-            assert_eq!((loaded.left_out, loaded.is_newer), (None, false));
+            assert_eq!(
+                (loaded.left_out, loaded.is_newer),
+                (LeftOut::default(), false)
+            );
             assert_eq!(loaded.unknown, [""; 0]);
             let loaded = HeldClipboard::new(Arc::new(loaded.clipboard));
             let mut expected = cells(&held, &server.states);
@@ -364,8 +381,10 @@ fn entities_of_other_editors_stand_where_they_were() {
         assert_eq!(data.get("id"), Some(&Tag::String("cow".into())));
         assert_eq!(data.get("Health"), Some(&Tag::Float(3.0)));
     }
-    let old = load(3999, "[0d,0d,0d]");
-    assert_eq!(old.left_out, Some((1, LeftOut::Outdated)));
+    // Upgrading changes nothing about that.
+    let old = load(3999, "[100.5d,5d,-39.5d]");
+    let entities = old.clipboard.content().unwrap().entities().unwrap();
+    assert_eq!(entities[0].pos, [100.5, 5.0, -39.5]);
 }
 
 #[test]
@@ -416,46 +435,120 @@ fn a_file_of_version_1_has_its_own_names() {
     let expected = ["stone", "chest[facing=east,type=left]"].map(|s| server.state(s));
     assert_eq!(states, expected);
     let data = found[1].1.1.as_ref().unwrap().decode(LIMITS).unwrap();
-    let expected = parse("{id:'minecraft:chest',Items:[]}", LIMITS).unwrap();
+    let expected = parse("{id:'minecraft:chest',Items:[],From:1631}", LIMITS).unwrap();
     assert_eq!(Tag::Compound(data), expected);
 
     let wrong = server.load_as(file("Schematic", text), Format::named("structure"));
     assert!(matches!(wrong, Err(FormatError::Other(f)) if f.name() == "sponge.1"));
 }
 
-#[test]
-fn files_of_older_versions_are_loaded_only_if_nothing_has_changed() {
-    let server = Server::new();
-    let load = |version, one: &str, more: &str| {
-        server.load_text("", &two_blocks(version, one, "stone", more))
-    };
-    assert!(load(3000, "minecraft:oak_log[axis=x]", "").is_ok());
-    assert!(!load(3000, "dirt", "").unwrap().is_newer);
-    let Err(FormatError::Outdated(outdated)) = load(3000, "minecraft:grass_path", "") else {
-        panic!()
-    };
-    assert_eq!(outdated.names, ["minecraft:grass_path"]);
-    assert_eq!((outdated.version.0, outdated.block_entities), (3000, 0));
-    // A name nobody has used does not matter, nor one of a mod.
-    let unused = two_blocks(3000, "stone", "grass_path", "").replace("0b,1b", "0b,0b");
-    assert!(server.load_text("", &unused).is_ok());
-    let loaded = load(3000, "mod:lamp", "").unwrap();
-    assert_eq!(
-        (&loaded.unknown[..], loaded.unknown_count),
-        (&["mod:lamp".to_owned()][..], 1)
-    );
+/// What stands at the first block and its data as text.
+fn first(server: &Server, loaded: Loaded) -> (StateId, Option<Tag>) {
+    let held = HeldClipboard::new(Arc::new(loaded.clipboard));
+    let (state, data, _) = cells(&held, &server.states).swap_remove(0).1;
+    let data = data.map(|data| Tag::Compound(data.decode(LIMITS).unwrap()));
+    (state, data)
+}
 
-    let data = |version, items: &str| {
-        let entity =
-            format!("BlockEntities:[{{Pos:[I;0,0,0],Id:'chest',Data:{{Items:[{items}]}}}}]");
-        let text = two_blocks(version, "chest", "stone", "");
+#[test]
+fn files_of_older_versions_are_upgraded() {
+    let mut server = Server::new();
+    let load = |server: &Server, version, one: &str, data: &str, more: &str| {
+        let entity = format!("BlockEntities:[{{Pos:[I;0,0,0],Id:'chest',Data:{{{data}}}}}]");
+        let text = two_blocks(version, one, "stone", more);
         server.load_text("", &text.replace("BlockEntities:[]", &entity))
     };
-    assert!(data(3000, "").is_ok());
-    let full = data(3000, "{id:'stone'}");
-    assert!(matches!(full, Err(FormatError::Outdated(o)) if o.block_entities == 1));
-    assert!(data(4000, "{id:'stone'}").is_ok());
-    assert!(data(4001, "{id:'stone'}").unwrap().is_newer);
+    let loaded = load(&server, 1519, "minecraft:grass_path", "", "").unwrap();
+    assert!(!loaded.is_newer && loaded.unknown.is_empty());
+    assert_eq!(first(&server, loaded), (server.state("dirt"), None));
+    // One of a mod is nobody's old name.
+    let loaded = load(&server, 3000, "mod:lamp", "", "").unwrap();
+    assert_eq!(loaded.unknown, ["mod:lamp"]);
+
+    let data = |text: &str| Some(parse(text, LIMITS).unwrap());
+    for (version, state, expected) in [
+        (1623, "chest", "{id:'chest',a:1,From:1623}"),
+        (
+            1623,
+            "trapped_chest",
+            "{id:'minecraft:trapped_chest',a:1,From:1623}",
+        ),
+        (1624, "trapped_chest", "{id:'chest',a:1,From:1624}"),
+        (4000, "chest", "{id:'chest',a:1}"),
+        (4001, "chest", "{id:'chest',a:1}"),
+    ] {
+        let loaded = load(&server, version, state, "a:1", "").unwrap();
+        assert_eq!(first(&server, loaded).1, data(expected));
+    }
+    // What the server refuses is left out, and all else is there.
+    let cow = |more: &str| format!("{{Pos:[0.5d,0d,0.5d],Id:'cow',Data:{{{more}}}}}");
+    let cows = format!(
+        "Entities:[{},{}],",
+        cow("Broken:1b"),
+        cow("UUID:[I;0,0,0,9]")
+    );
+    let loaded = load(&server, 3000, "chest", "Broken:1b", &cows).unwrap();
+    let left_out = loaded.left_out;
+    assert_eq!((left_out.block_entities, left_out.entities), (1, 1));
+    let entities = loaded.clipboard.content().unwrap().entities().unwrap();
+    assert_eq!(entities.iter().map(|e| e.uuid).collect::<Vec<_>>(), [9]);
+    let cow = entities[0].data.decode(LIMITS).unwrap();
+    assert_eq!(cow.get("From"), Some(&Tag::Int(3000)));
+    drop((cow, entities));
+    assert_eq!(first(&server, loaded), (server.state("chest"), None));
+
+    let result = load(&server, 1450, "chest", "", "");
+    assert!(matches!(result, Err(FormatError::TooOld(version)) if version.0 == 1450));
+    server.upgraders = None;
+    let result = load(&server, 3999, "chest", "", "");
+    assert!(matches!(result, Err(FormatError::NotUpgraded)));
+    assert!(load(&server, 4000, "chest", "", "").is_ok());
+}
+
+#[test]
+fn many_records_are_upgraded_side_by_side() {
+    let mut server = Server::new();
+    let held = building(&server, 5);
+    let mut old = Server::new();
+    old.states = Arc::new(states_of(DataVersion(3000)));
+    let all = cells(&held, &server.states);
+    let count = all.iter().filter(|(_, cell)| cell.1.is_some()).count();
+    assert!(count > 100);
+    let void = server.state("structure_void");
+    for (helpers, memory, lost) in [
+        (0, 1 << 30, 0),
+        (3, 1 << 30, 0),
+        // Room for one or two at a time, then for none.
+        (3, 200 * 100, 0),
+        (3, 100, count),
+    ] {
+        server.upgraders = Some(Upgraders {
+            by: Arc::new(Renaming::new(helpers)),
+            workers: usize::MAX,
+            room: upgrade_room(memory),
+        });
+        for format in FORMATS.iter().filter(|format| format.is_written()) {
+            let loaded = server.load(old.save(&held, format).unwrap()).unwrap();
+            assert_eq!(loaded.left_out.block_entities, lost as u64);
+            let content = loaded.clipboard.content().unwrap();
+            assert_eq!(
+                content.entities().unwrap().len(),
+                if lost > 0 { 0 } else { 5 }
+            );
+            let upgraded = cells(
+                &HeldClipboard::new(Arc::new(loaded.clipboard)),
+                &server.states,
+            );
+            let data = upgraded.iter().filter_map(|(_, cell)| cell.1.as_ref());
+            let mut data = data.map(|data| data.decode(LIMITS).unwrap());
+            assert!(data.all(|data| data.get("From") == Some(&Tag::Int(3000))));
+            for ((at, known), (_, now)) in all.iter().zip(&upgraded) {
+                let is_nothing = known.0 == StateId::KEEP && now.0 == void;
+                assert!(is_nothing || known.0 == now.0, "{at:?}");
+                assert!(lost > 0 || known.1.is_some() == now.1.is_some(), "{at:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -470,7 +563,7 @@ fn names_nobody_knows_become_air_and_too_many_entities_stay_out() {
     let loaded = server.load_text("", &text).unwrap();
     assert_eq!(loaded.unknown_count, 2);
     assert_eq!(loaded.unknown, ["minecraft:new_thing", "stone[x=1]"]);
-    assert_eq!(loaded.left_out, Some((6, LeftOut::TooMany { most: 5 })));
+    assert_eq!(loaded.left_out.too_many, Some([6, 5]));
     let found = cells(
         &HeldClipboard::new(Arc::new(loaded.clipboard)),
         &server.states,

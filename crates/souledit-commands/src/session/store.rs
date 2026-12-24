@@ -753,6 +753,7 @@ mod tests {
         let tables = history::Tables {
             states: tables.states,
             biomes: tables.biomes,
+            upgrade: None,
         };
         let history = sessions.history(slot).unwrap();
         let mut recorder = history.recorder(info, tables, keep);

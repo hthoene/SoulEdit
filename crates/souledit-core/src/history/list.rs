@@ -4,6 +4,7 @@
 //! It saves looking through all files at the start. What it does not know, because the server
 //! stopped before, is found out from the files.
 
+use std::collections::HashSet;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -13,6 +14,7 @@ use super::recorder::EditRecorder;
 use super::replay::Replay;
 use super::{Direction, EditInfo, HistoryError, KeepLimits, Tables};
 use crate::common::bytes::Bytes;
+use crate::common::pos::ChunkPos;
 use crate::common::storage::{Storage, StoredFile};
 use crate::engine::RecordError;
 
@@ -254,8 +256,19 @@ impl<S: Storage> History<S> {
         direction: Direction,
         tables: &Tables,
     ) -> Result<Option<Replay>, HistoryError> {
+        self.replay_without(direction, tables, HashSet::new())
+    }
+
+    /// The same without the chunks in `gone`: what the edit has changed there is no longer in the
+    /// world. They are neither loaded nor changed. Touches files.
+    pub fn replay_without(
+        &self,
+        direction: Direction,
+        tables: &Tables,
+        gone: HashSet<ChunkPos>,
+    ) -> Result<Option<Replay>, HistoryError> {
         let next = self.next(direction);
-        next.map(|entry| self.replay_entry(entry, direction, tables))
+        next.map(|entry| self.replay_entry(entry, direction, tables, gone))
             .transpose()
     }
 
@@ -276,12 +289,14 @@ impl<S: Storage> History<S> {
 
     /// As [`replay`](Self::replay) for a chosen edit, wherever it stands; `None` if it is in that
     /// state already or no longer there. Where later edits have changed the same blocks, what they
-    /// have left there is replaced as well. Touches files.
+    /// have left there is replaced as well. The chunks in `gone` are left out, as with
+    /// [`replay_without`](Self::replay_without). Touches files.
     pub fn replay_one(
         &self,
         number: u32,
         direction: Direction,
         tables: &Tables,
+        gone: HashSet<ChunkPos>,
     ) -> Result<Option<Replay>, HistoryError> {
         let is_undone = direction == Direction::Redo;
         let mut entries = self.entries().into_iter();
@@ -291,7 +306,7 @@ impl<S: Storage> History<S> {
                 if entry.is_damaged {
                     return Err(HistoryError::Damaged);
                 }
-                self.replay_entry(entry, direction, tables)
+                self.replay_entry(entry, direction, tables, gone)
             })
             .transpose()
     }
@@ -301,6 +316,7 @@ impl<S: Storage> History<S> {
         entry: Entry,
         direction: Direction,
         tables: &Tables,
+        gone: HashSet<ChunkPos>,
     ) -> Result<Replay, HistoryError> {
         let mut file = match self.0.storage.open(&file_name(entry.number)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -327,7 +343,7 @@ impl<S: Storage> History<S> {
             entry.is_undone = false;
         })?;
         self.0.storage.open(INDEX)?.sync()?;
-        let journal = Journal::resume(file, &contents);
+        let journal = Journal::resume(file, &contents, tables)?;
         Ok(Replay::new(
             self.clone(),
             entry,
@@ -335,6 +351,7 @@ impl<S: Storage> History<S> {
             journal,
             contents,
             tables.clone(),
+            gone,
         ))
     }
 

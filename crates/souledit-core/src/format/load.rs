@@ -7,11 +7,13 @@ use std::sync::Arc;
 use flate2::read::GzDecoder;
 
 use super::parts::{Bounds, Header, Packing, Parts};
+use super::upgrading::Upgrading;
 use super::{FORMATS, Format, FormatError, Outline};
 use crate::clipboard::{Clipboard, Room};
 use crate::common::biome::BiomeTable;
 use crate::common::nbt::Stream;
 use crate::common::state::StateTable;
+use crate::upgrade::Upgraders;
 
 /// No file is larger once it is unpacked. Bounds the time that a hostile one takes.
 const MOST_UNPACKED: u64 = 1 << 33;
@@ -44,18 +46,19 @@ pub struct LoadOrder {
     pub max_block_entities: u64,
     /// The most entities. If a file has more, all of them are left out.
     pub max_entities: u64,
+    /// Who upgrades files of older versions of the game. Without anybody they are not loaded.
+    pub upgraders: Option<Upgraders>,
 }
 
-/// Why the entities of a file were left out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LeftOut {
-    /// There are more than allowed.
-    TooMany {
-        /// The limit.
-        most: u64,
-    },
-    /// The file is of an older version of the game, and their data would have to be upgraded.
-    Outdated,
+/// How much of a file did not come along.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    /// The number of its entities and the limit, if there are more than allowed.
+    pub too_many: Option<[u64; 2]>,
+    /// How many entities the server could not upgrade.
+    pub entities: u64,
+    /// The same for block entities. Their blocks are there, without data.
+    pub block_entities: u64,
 }
 
 /// A file that was loaded.
@@ -69,8 +72,8 @@ pub struct Loaded {
     pub unknown: Vec<String>,
     /// How many of them there are.
     pub unknown_count: u32,
-    /// How many entities of the file were left out, and why.
-    pub left_out: Option<(u64, LeftOut)>,
+    /// What was left out.
+    pub left_out: LeftOut,
     /// Whether the file is of a newer version of the game.
     pub is_newer: bool,
 }
@@ -88,10 +91,11 @@ pub struct Loading {
 enum Stage {
     Outline(Box<(Source, Outline)>),
     Content(Box<Reading>),
+    Upgrading(&'static Format, Box<Upgrading>),
     Packing {
         packing: Box<Packing>,
         /// The rest of the answer.
-        loaded: (&'static Format, Option<(u64, LeftOut)>, bool),
+        loaded: (&'static Format, LeftOut, bool),
     },
 }
 
@@ -116,6 +120,7 @@ impl Loading {
                 max_volume: order.max_volume,
                 max_block_entities: order.max_block_entities,
                 max_entities: order.max_entities,
+                upgraders: order.upgraders,
             },
             stage: Some(Stage::Outline(Box::new((
                 open(order.file)?,
@@ -124,7 +129,7 @@ impl Loading {
         })
     }
 
-    /// Goes on for a millisecond or less. Answers the clipboard once it is there. After that, and
+    /// Goes on for a millisecond or less, longer with large records of older versions. Answers the clipboard once it is there. After that, and
     /// after an error, there is nothing more to do.
     pub fn step(&mut self) -> Result<Option<Loaded>, FormatError> {
         let Some(stage) = self.stage.take() else {
@@ -148,13 +153,20 @@ impl Loading {
                     ..
                 } = &mut *reading;
                 if header.content.step(source, parts)? {
-                    let entities = reading.header.entities;
-                    let left_out = reading.parts.left_out.map(|why| (entities, why));
-                    let loaded = (reading.format, left_out, reading.parts.is_newer());
-                    let packing = Box::new(reading.parts.pack()?);
-                    Stage::Packing { packing, loaded }
+                    let Reading { format, parts, .. } = *reading;
+                    match Upgrading::new(parts) {
+                        Ok(upgrading) => Stage::Upgrading(format, Box::new(upgrading)),
+                        Err(parts) => pack(format, *parts)?,
+                    }
                 } else {
                     Stage::Content(reading)
+                }
+            }
+            Stage::Upgrading(format, mut upgrading) => {
+                if upgrading.step()? {
+                    pack(format, upgrading.finish())?
+                } else {
+                    Stage::Upgrading(format, upgrading)
                 }
             }
             Stage::Packing {
@@ -180,6 +192,15 @@ impl Loading {
         Ok(None)
     }
 
+    /// How many chests, signs, entities and the like have been upgraded, and how many there are,
+    /// while that is what it is at.
+    pub fn upgraded(&self) -> Option<[usize; 2]> {
+        match &self.stage {
+            Some(Stage::Upgrading(_, upgrading)) => Some(upgrading.progress()),
+            _ => None,
+        }
+    }
+
     /// Begins with the content of a file whose outline is known.
     fn content(&self, source: Source, outline: &Outline) -> Result<Stage, FormatError> {
         let format = FORMATS.iter().find(|format| (format.recognises)(outline));
@@ -198,6 +219,12 @@ impl Loading {
             parts,
         })))
     }
+}
+
+fn pack(format: &'static Format, parts: Parts) -> Result<Stage, FormatError> {
+    let loaded = (format, parts.left_out, parts.is_newer());
+    let packing = Box::new(parts.pack()?);
+    Ok(Stage::Packing { packing, loaded })
 }
 
 fn open(file: Box<dyn SchematicFile>) -> Result<Source, FormatError> {

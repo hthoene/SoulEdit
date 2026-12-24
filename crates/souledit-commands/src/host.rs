@@ -5,14 +5,17 @@ use std::sync::Arc;
 
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
+use souledit_core::common::shape::Shape;
 use souledit_core::common::state::StateId;
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
 use souledit_core::op::{EntityOperation, Operation, TreePlanner};
 use souledit_core::trace::Sight;
+use souledit_core::upgrade::Upgrade;
 use soulkit::command::{self, Caller, Fault, Sender};
 use soulkit::message::Message;
+use soulkit::selection::Selection;
 
 use crate::global_mask::KeptOut;
 use crate::mobs::MobKinds;
@@ -64,6 +67,9 @@ pub trait Host: Caller<SoulEdit> {
     /// A block of any world with its data; `None` where it cannot be read now.
     fn block_in(&self, world: &str, at: BlockPos) -> Option<BlockContent>;
 
+    /// The region at the player that a protection plugin names as the one they may edit.
+    fn allowed_region(&self) -> Option<Selection>;
+
     /// Whether the player may fly.
     fn may_fly(&self) -> bool;
 
@@ -76,6 +82,9 @@ pub trait Host: Caller<SoulEdit> {
     /// Who knows which entities are what kind of mob; `None` while the server starts.
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>>;
 
+    /// Who upgrades content of older versions of the game.
+    fn upgrade(&self) -> Option<Arc<dyn Upgrade>>;
+
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
 
@@ -83,12 +92,19 @@ pub trait Host: Caller<SoulEdit> {
     /// not loaded.
     fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts>;
 
+    /// Whether the server can delete chosen chunks; `None` while it starts.
+    fn can_delete_chunks(&self) -> Option<bool>;
+
     /// How many edits of a sender wait behind the running one.
     fn waiting(&self, whose: Sender) -> usize;
 
-    /// Ends the running edit of a sender and drops those that wait behind it. Answers how many
-    /// it dropped, `None` if nothing was running.
+    /// Ends the running edit of a sender, or the deletion of chunks, and drops those that wait
+    /// behind it. Answers how many it dropped, `None` if nothing was running.
     fn cancel(&self, whose: Sender) -> Option<usize>;
+
+    /// Lets the server know the first words of the commands that the settings ask for now. Takes
+    /// effect with the next tick.
+    fn change_names(&self);
 }
 
 /// What all edits do now and what that costs.
@@ -201,6 +217,10 @@ pub enum Outcome {
     Edit(NewEdit),
     /// Take edits back or repeat them. The result is told when the last one is over.
     Replay(NewReplay),
+    /// Delete chunks. The result is told when they are gone.
+    DeleteChunks(NewDeletion),
+    /// Bring deleted chunks back. The result is told then.
+    RestoreChunks(NewRestoring),
     /// Delete the history of a sender when their edits before this are over.
     ClearHistory(Sender),
     /// Give the player an item.
@@ -337,6 +357,26 @@ pub struct NewReplay {
     pub times: u32,
 }
 
+/// Chunks to delete.
+#[derive(Clone, Debug)]
+pub struct NewDeletion {
+    /// The id of the world.
+    pub world: String,
+    /// All chunks in which it has blocks.
+    pub shape: Arc<dyn Shape>,
+    /// Only those that were not saved for so many milliseconds.
+    pub unsaved_ms: Option<u64>,
+}
+
+/// Deleted chunks to bring back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewRestoring {
+    /// The id of the world.
+    pub world: String,
+    /// Those of which deletion: 1 for the last one of the world.
+    pub number: usize,
+}
+
 /// Work in the background: files, long computing.
 pub type Job = Box<dyn FnOnce(&dyn Host) -> Vec<Message> + Send>;
 
@@ -344,6 +384,11 @@ pub type Job = Box<dyn FnOnce(&dyn Host) -> Vec<Message> + Send>;
 pub trait Task: Send {
     /// Goes on for some milliseconds at most. Answers what the sender is told once all is done.
     fn step(&mut self) -> Option<Vec<Message>>;
+
+    /// What a player may be shown meanwhile, if it takes long.
+    fn progress(&self) -> Option<Message> {
+        None
+    }
 }
 
 impl Outcome {
@@ -378,6 +423,8 @@ impl std::fmt::Debug for Outcome {
             Self::Commands(all) => f.debug_tuple("Commands").field(all).finish(),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
             Self::Replay(replay) => f.debug_tuple("Replay").field(replay).finish(),
+            Self::DeleteChunks(chunks) => f.debug_tuple("DeleteChunks").field(chunks).finish(),
+            Self::RestoreChunks(chunks) => f.debug_tuple("RestoreChunks").field(chunks).finish(),
             Self::ClearHistory(whose) => f.debug_tuple("ClearHistory").field(whose).finish(),
         }
     }

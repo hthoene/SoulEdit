@@ -278,7 +278,7 @@ fn move_all(sim: &mut Sim, watched: u128, steps: usize) -> EncodedCompound {
         if number as usize == steps {
             sim.engine.cancel(SessionId(1));
         }
-        sim.engine.slice(&mut sim.world, 1_000_000);
+        sim.engine.slice(&mut sim.world, 30_000_000);
         sim.executor.run_one();
         if sim.engine.take_finished().pop().is_some() {
             break;

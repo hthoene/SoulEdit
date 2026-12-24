@@ -11,13 +11,13 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 - **Clipboard and schematics** with rotating and mirroring, in the formats other editors read.
 - **Limits** for each permission group, and other players' protected areas stay as they are.
 
-**State:** ready for a first release, 0.1.0; there is none yet. **Not there yet:** many schematics of older versions of the game, `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, `/delchunks` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
+**State:** ready for a first release, 0.1.0; there is none yet. **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
 
 **Java plugins that need WorldEdit** do not find it with SoulEdit. More in [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md).
 
 ## Install
 
-SoulEdit needs Soulshale 0.1.0-beta.38 or newer. Install **one** of the two builds and restart the server:
+SoulEdit needs a build of Soulshale's `dev` branch from commit `7a8447e8f` on; 0.1.0-beta.38 is too old, and the next beta will do. Soulshale publishes [such builds](https://github.com/hthoene/soulshale/releases) twice a day as `dev-<date>`: they are unstable, so back up your worlds. The WASM build also needs version 0.1.4 of the WebAssembly layer, which is not released yet. Install **one** of the two builds and restart the server:
 
 | File | Copy it into | Runs on |
 |---|---|---|
@@ -65,6 +65,8 @@ scripts/package.sh            # dist/souledit.soul for this system and dist/soul
 scripts/release.sh            # dist/release/: both for all systems, licences, checksums, notes (Linux)
 scripts/server.py run         # a test server with the plugin; add --wasm for the other build
 ```
+
+The test server is the newest `dev` build of Soulshale. `SERVER=<program>` takes another one, `LAYER=<folder>` another WebAssembly layer.
 
 ## Develop
 

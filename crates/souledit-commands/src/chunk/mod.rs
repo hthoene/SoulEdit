@@ -5,7 +5,7 @@ use soulkit::area;
 
 use crate::Command;
 
-area! { Command: chunkinfo, listchunks }
+area! { Command: chunkinfo, delchunks, listchunks, restorechunks }
 
 /// The name of the file a chunk is stored in, without its ending: that is `.vwr` or `.mca`, as the
 /// world's format says.
