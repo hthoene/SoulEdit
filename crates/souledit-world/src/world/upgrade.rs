@@ -7,9 +7,9 @@ use soulkit_server::target::by_target;
 
 use crate::Edits;
 
-/// Asks the server, with the workers of the edits.
+/// Asks the server, with the workers of the edits, or without help on the thread that loads.
 #[derive(Clone, Debug)]
-pub struct Upgrader(pub Edits);
+pub struct Upgrader(pub Option<Edits>);
 
 impl Upgrade for Upgrader {
     fn state(&self, from: DataVersion, text: &str) -> Option<StateId> {
@@ -33,11 +33,14 @@ impl Upgrade for Upgrader {
 
     fn helpers(&self) -> usize {
         // One worker asks for help, and one is always free for what is urgent.
-        self.0.workers().saturating_sub(2)
+        let workers = self.0.as_ref().map_or(0, Edits::workers);
+        workers.saturating_sub(2)
     }
 
     fn help(&self, mut job: Box<dyn FnMut() -> bool + Send>) {
-        self.0.work_through(move || (!job()).then_some(()), drop);
+        if let Some(edits) = &self.0 {
+            edits.work_through(move || (!job()).then_some(()), drop);
+        }
     }
 
     fn rest(&self) {
