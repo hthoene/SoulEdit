@@ -1,32 +1,29 @@
 //! `//rotate`: turns the clipboard.
 
-use souledit_core::common::state::{Axis, Turn};
+use souledit_core::common::slant::Pose;
+use souledit_core::common::state::Axis;
 use soulkit::arguments;
 use soulkit::command::{Caller, Fault, Kind, Offers, Or, Required};
-use soulkit::command::kind::Whole;
+use soulkit::command::kind::Decimal;
 use soulkit::message::Message;
 
 use super::turn;
 use crate::{Command, Outcome, SoulEdit};
 
-/// Degrees that are quarter turns; the value is their number.
+/// Any angle in degrees.
 #[derive(Clone, Copy, Debug)]
-struct Quarters;
+struct Degrees;
 
-impl Kind<SoulEdit> for Quarters {
-    type Value = i32;
+impl Kind<SoulEdit> for Degrees {
+    type Value = f64;
 
-    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<i32, Fault> {
-        let degrees = Whole(i32::MIN, i32::MAX).parse(text, caller)?;
-        if degrees % 90 == 0 {
-            Ok(degrees / 90)
-        } else {
-            Err(Fault::all(text, Message::new("clipboard.rotate.only-90")))
-        }
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<f64, Fault> {
+        // Beyond that nobody means an angle.
+        Decimal(-1e6, 1e6).parse(text, caller)
     }
 
     fn suggest(&self, _: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
-        for degrees in ["0", "90", "180", "270"] {
+        for degrees in ["0", "45", "90", "180", "270"] {
             offers.add(degrees);
         }
     }
@@ -38,17 +35,17 @@ impl Kind<SoulEdit> for Quarters {
 
 arguments! {
     struct Input for SoulEdit {
-        y: i32 = Required(Quarters),
-        x: i32 = Or(Quarters, "0"),
-        z: i32 = Or(Quarters, "0"),
+        y: f64 = Required(Degrees),
+        x: f64 = Or(Degrees, "0"),
+        z: f64 = Or(Degrees, "0"),
     }
 }
 
 pub const COMMAND: Command = Command::with(&["/rotate"], "souledit.clipboard.rotate", |given, call| {
         let input = Input::read(given)?;
-        let all = Turn::around(Axis::Y, input.y)
-            .then(Turn::around(Axis::X, input.x))
-            .then(Turn::around(Axis::Z, input.z));
+        let all = Pose::around(Axis::Y, input.y)
+            .then(Pose::around(Axis::X, input.x))
+            .then(Pose::around(Axis::Z, input.z));
         turn(call, all)?;
         Ok(Outcome::reply(Message::new("clipboard.rotate.done")))
     })

@@ -639,7 +639,7 @@ Runs neighbour and shape updates for every block of the region: water flows, san
 
 > **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
 
-Repeats the region around the vertical axis through the placement position, `count` copies at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Angles must be multiples of 90, so `count` is 1 or 3. Copies turn as with `//rotate`. Air is not copied, so that copies which meet at the axis do not cut into each other; where they overlap, the later wins. `-m` copies only matching blocks; `-e` and `-b` as for `//move`. Other counts come later (section 21).
+Repeats the region around the vertical axis through the placement position, `count` copies (1 to 360) at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Copies turn as with `//rotate`: those at quarter turns are exact, the others take the nearest blocks. Air is not copied, so that copies which meet at the axis do not cut into each other; where they overlap, the later wins. `-m` copies only matching blocks; `-e` and `-b` as for `//move`.
 
 **The engine provides:** the state of the world before the edit for neighbours and overlapping sources across chunk borders; column access from top to bottom over the full height (smooth, overlay, naturalize, fall); a flood fill over any number of sections (hollow); several passes on an intermediate result (smooth); block entities, entities and biomes in the same history entry; planned trees as a list of blocks; neighbour updates as a separate pass (`//update`); generation apart from the world (`//regen`).
 
@@ -669,7 +669,9 @@ As `//copy` and `//cut`, except that `-e` leaves the entities **out**. In FAWE t
 
 > **`//rotate <y> [x=0] [z=0]`** · `souledit.clipboard.rotate` · core · any · no undo
 
-Turns the clipboard around its origin, clockwise seen from above, from east, from south. First around the vertical axis, then around x, then around z. Only multiples of 90; other angles come later (section 21). Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
+Turns the clipboard around its origin, clockwise seen from above, from east, from south. First around the vertical axis, then around x, then around z. Any number of degrees, also with a point; several turns add up, so four times 45 is exactly 180. Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
+
+Multiples of 90 are exact. At any other angle every block of the turned box takes the block that lies nearest to it, so there are no gaps. Edges get steps, thin walls become uneven, and here and there a single block comes twice or not at all. Blocks face the nearest quarter turn, signs, banners and heads the nearest sixteenth; entities turn exactly, item frames and paintings go to the nearest block and quarter. The data of a chest or sign goes to one block only: where it would come twice, the second has none, and a block with items in it becomes air there. The clipboard itself keeps all blocks, so turning on or back loses nothing. `max-volume` counts the box around the turned box, and `/schem save` writes the blocks as they would be pasted.
 
 > **`//flip [direction=me]`** (`//mirror`) · `souledit.clipboard.flip` · core · any (console with a direction) · no undo
 
@@ -1258,6 +1260,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
 | **A default above the player's limit is cut to it** (18), such as the 50 of `/removenear` with `max-radius = 30`. WorldEdit refuses the command. | Defaults are settings here and limits differ by group; nobody has typed the number that would be refused. |
+| **No gaps at angles between quarter turns** (7, 8). WorldEdit takes such angles for `//rotate` but advises against them, since blocks are missing in the result. | The gaps are a flaw nobody wants. It costs nothing at quarter turns. |
 | **`/butcher` without a radius reaches as far as `max-radius` for players with that limit** (13), and so does -1 there and in `/remove`. Without the limit, as for operators, it is all loaded chunks, as in the originals. | The limit would mean nothing if leaving out the radius lifted it. |
 | **`/butcher` and `/remove` leave out what the player may not damage** (13), and NPCs of plugins. | Loss of data: animals in protected areas, shopkeepers and the like. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
@@ -1312,7 +1315,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/unstuck`: the nearest free place above, not the highest of the column.
 - `/up` and `/ceil` where the glass may not be placed: the player stays, instead of falling from up there.
 - `//hollow 0`: the same as 1.
-- `//revolve` leaves out air, and the later copy wins where two overlap.
+- `//revolve` leaves out air, and the later copy wins where two overlap. At most 360 copies.
 - `//fall`: the pattern goes where a block left and none came to lie, not into all air.
 - `//snowsmooth`: snow does not lie under water and takes the place of plants.
 - `//forest`: the ground has to be inside the selection, not the trunk, so that a selection up to the surface gets trees, as with `//overlay`.
@@ -1329,11 +1332,6 @@ Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](ht
 The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
 
 ### 21.1 To be built
-
-**W2 Any angle**
-
-- **`//rotate <y> [x] [z]`** takes any number of degrees. WorldEdit allows them but advises against it, since it leaves gaps. Here every block of the turned box takes the block that lies nearest to it, so there are none; edges get steps and thin walls uneven. Blocks face the nearest quarter turn, signs, banners and heads the nearest sixteenth. Entities turn exactly.
-- **`//revolve <count>`** takes any count up to 360. Copies at quarter turns are exact, the others as above.
 
 **W3 Who has changed what, and taking it back**
 
@@ -1412,7 +1410,7 @@ A transform changes where and how the blocks of an edit are placed: for all edit
 |---|---|
 | `#offset[dx][dy][dz]` | shifted, at most 128 blocks |
 | `#spread[dx][dy][dz]` | each block shifted at random within these distances |
-| `#rotate[x][y][z]` | turned around the clicked block or the placement position, in degrees (as W2) |
+| `#rotate[x][y][z]` | turned around the clicked block or the placement position, in degrees (as `//rotate`) |
 | `#scale[x][y][z]` | larger or smaller from there, 0.1 to 16; a block becomes several |
 | `#pattern[p]` | always this pattern |
 | `#linear[t1,t2,…]`, `#linear3d[…]` | in turn, as the patterns of these names |

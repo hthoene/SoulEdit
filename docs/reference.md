@@ -455,9 +455,9 @@ Replaces the blocks of the selection that match a mask, without one all but air.
 
 ### `//revolve <count> [-r] [-e] [-b] [-m <mask>]`
 
-Repeats the selection around you or your /placement: 1 copy opposite or 3 in all directions. Air is not copied.
+Repeats the selection around you or your /placement in as many copies as you like, evenly spread over the circle. Air is not copied.
 
-- `count` – a whole number from 1 to 1000
+- `count` – a whole number from 1 to 360
 - `-r` – Goes counter-clockwise.
 - `-e` – Also copies entities.
 - `-b` – Also copies the biomes.
@@ -589,9 +589,9 @@ Pastes the clipboard as it was copied, whatever //rotate and //flip have done.
 
 Turns the clipboard around the place you copied it from: clockwise seen from above, then from the east, then from the south.
 
-- `y` – degrees in steps of 90, clockwise
-- `x` – degrees in steps of 90, clockwise
-- `z` – degrees in steps of 90, clockwise
+- `y` – degrees, clockwise; multiples of 90 are exact
+- `x` – degrees, clockwise; multiples of 90 are exact
+- `z` – degrees, clockwise; multiples of 90 are exact
 - Permission: `souledit.clipboard.rotate`
 
 ## Schematics

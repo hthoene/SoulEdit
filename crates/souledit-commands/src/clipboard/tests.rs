@@ -227,7 +227,7 @@ fn what_cannot_be_done_is_explained() {
     }
     select(&server, [0, 0, 0], [1, 0, 0]);
     run(&server, &mut world, "//copy");
-    assert!(server.type_line("//rotate 45")[0].contains("90"));
+    assert!(server.type_line("//rotate north")[1].contains("north"));
     assert!(server.type_line("//flip ne")[1].contains("ne"));
     assert_eq!(server.type_line("//paste -n").len(), 1);
     assert!(server.edits.borrow().is_empty());
@@ -291,11 +291,13 @@ fn a_player_who_comes_back_finds_the_clipboard_as_it_was() {
     };
     let slot = come();
     assert!(!slot.is_unsaved());
-    server.type_line("//rotate 90");
+    // Two halves of a quarter turn; the one between them is stored too.
+    server.type_line("//rotate 45");
     sessions.quit(server.sender);
     drop(slot);
     save(&server);
     come();
+    server.type_line("//rotate 45");
     run(&server, &mut world, "//paste -a");
     // Ten blocks west and five south of the player: after the turn ten north and five west.
     assert_eq!(at(&world, [5, 0, -15]), "stone");

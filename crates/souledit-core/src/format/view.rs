@@ -56,7 +56,7 @@ pub struct Numbering {
 }
 
 impl View {
-    /// The blocks of a clipboard that is filled.
+    /// The blocks of a clipboard that is filled and has only quarter turns.
     pub fn new(
         held: HeldClipboard,
         states: Arc<StateTable>,
@@ -131,7 +131,7 @@ impl View {
 
     /// The turned state of a block of the clipboard.
     pub fn turned(&self, state: StateId) -> StateId {
-        self.states.turned(state, self.held.turn)
+        self.states.turned(state, self.held.pose.turn())
     }
 
     /// Numbers for the turned states that occur. `nothing` stands for positions without a block;
@@ -210,7 +210,7 @@ impl View {
     pub fn entities(&self) -> Result<Vec<Entity>, FormatError> {
         let origin = self.origin();
         let way = Way {
-            turn: self.held.turn,
+            pose: self.held.pose,
             from: origin,
             to: origin,
             area: self.held.clipboard.bounds(),
@@ -245,7 +245,7 @@ impl View {
     pub fn place(&self, block: BlockPos) -> [i32; 3] {
         let origin = self.origin();
         let from = [block.x - origin.x, block.y - origin.y, block.z - origin.z];
-        let turned = self.held.turn.offset(from);
+        let turned = self.held.pose.offset(from);
         std::array::from_fn(|axis| turned[axis] - self.offset[axis])
     }
 
