@@ -277,6 +277,51 @@ def clipboard_brush(server, tester):
     player.leave()
 
 
+def global_masks(server, tester):
+    """`//gmask` for commands, brushes and `//paste`, but not for `/undo`; `//gsmask` and `//history`."""
+    player = builder(server, tester, name="Masker")
+    grass, dirt = AIM, (0, -62, 3)
+
+    def tells(line, *parts):
+        start = len(player.heard)
+        player.slowly(line)
+        until = time.monotonic() + 5
+        while True:
+            told = " ".join(" ".join(words) for _, words in player.heard[start:])
+            if all(part in told for part in parts):
+                return
+            assert time.monotonic() < until, f"{line}: {told}"
+            time.sleep(0.05)
+
+    player.slowly("//pos1 0,-62,3", "//pos2 0,-61,3", "//gmask dirt", "//set gold_block")
+    expect(server, dirt, "gold_block")
+    stays(server, grass, "grass_block")
+    # Nothing there is dirt now, and undo needs none.
+    tells("//set stone", "global mask dirt", "//gmask")
+    tells("//history", "//set gold_block")
+    player.slowly("/undo")
+    expect(server, dirt, "dirt")
+
+    player.slowly("/brush sphere glass 1", "use main")
+    expect(server, dirt, "glass")
+    stays(server, grass, "grass_block")
+    player.slowly("/undo", "/none")
+    expect(server, dirt, "dirt")
+
+    server.ask("fill 4 -60 0 4 -59 0 gold_block", "filled")
+    server.ask("setblock 0 -60 4 dirt", "Changed")
+    player.slowly("//pos1 4,-60,0", "//pos2 4,-59,0", "//copy", "//rotate 90", "//paste")
+    expect(server, (0, -60, 4), "gold_block")
+    stays(server, (0, -59, 4), "air")
+    player.slowly("//gmask", "//gsmask gold_block", "//set gold_block,air", "//set air")
+    stays(server, (4, -60, 0), "gold_block")
+    player.slowly("//gsmask")
+    tells("/patterns voronoi", "#voronoi[10][stone,dirt]")
+    server.ask("fill 4 -60 0 4 -59 0 air", "filled")
+    server.ask("setblock 0 -60 4 air", "Changed")
+    player.leave()
+
+
 def blocks_of_the_player(server, tester):
     player = builder(server, tester, name="Holder")
 
@@ -875,6 +920,7 @@ CHECKS = [
     ("cut, paste, move and undo of full chest and hopper minecarts and chest boats", container_vehicles),
     ("the clipboard brush", clipboard_brush),
     ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
+    ("//gmask with a command, a brush and //paste, //gsmask, //history and /patterns", global_masks),
     ("noise, colours, light, slope and other rare patterns and masks", rare_patterns),
     ("biomes and chunks from the console", biomes),
     ("removing mobs and things, and bringing them back", entities),

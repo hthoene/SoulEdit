@@ -147,7 +147,8 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature`, `/delchunks` | wait for Soulshale |
 | Restoring from backups: `/restore`, `/snapshot` | planned later |
-| Some brushes and settings of brushes | the [reference](reference.md#brushes) lists those that are there |
+| The action `item` of `/brush paint` and `/brush apply` | waits for Soulshale |
+| `/scroll clipboard`, `/scroll visual`, `/visualize`, `/savebrush -g`, `-h` of the brush settings for the off hand | planned later |
 | Several clipboards at once, `//lazycopy`, `//lazycut`, `//place`, transforms, `//caves` | planned later |
 | Angles between multiples of 90 for `//rotate`, other counts than 1 and 3 for `//revolve` | planned later |
 | Editing with blocks from the inventory | planned later |

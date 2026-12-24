@@ -218,11 +218,11 @@ pub fn apply(call: &Call<'_>, tool: &Tool, binding: &Binding, item: &str, click:
 }
 
 /// Orders the edit of a click, unless too many wait already.
-fn edit(call: &Call<'_>, region: Region, operation: Operation) -> Outcome {
+fn edit(call: &Call<'_>, region: Region, operation: Operation) -> Answer {
     if brush::is_busy(call) {
-        return Outcome::nothing();
+        return Ok(Outcome::nothing());
     }
-    Outcome::Edit(call.click_edit(region, operation))
+    Ok(Outcome::Edit(call.click_edit(region, operation)?))
 }
 
 /// Changes what a tool remembers.

@@ -12,7 +12,7 @@ use super::{air, refused};
 use crate::edit::{self, Region, grouped};
 use crate::limits::Limit;
 use crate::session::Slot;
-use crate::{Answer, Call, Outcome, Tell};
+use crate::{Answer, Call, NewEdit, Outcome, Tell};
 
 /// What to copy and what to leave.
 #[derive(Debug)]
@@ -89,12 +89,16 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
         shared: Arc::clone(&context.shared),
     };
     let (operation, entities) = copy.into_operation();
-    let mut edit = call.new_edit(region, operation);
+    let mut edit = if is_cut {
+        call.new_edit(region, operation)?
+    } else {
+        NewEdit {
+            recording: None,
+            generate: false,
+            ..call.unmasked_edit(region, operation)
+        }
+    };
     edit.entities = entities;
-    if !is_cut {
-        edit.recording = None;
-        edit.generate = false;
-    }
     let replaced = Replaced {
         slot: Arc::clone(&call.session),
         new: Arc::clone(&new),

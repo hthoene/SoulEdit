@@ -62,6 +62,6 @@ pub fn go(call: &Call<'_>, room: Room<'_>, to: BlockPos, hold: Hold) -> Answer {
         then: Some(there),
         urgency: Urgency::Interactive,
         is_quiet: true,
-        ..call.new_edit(region, Operation::Block(Box::new(fill)))
+        ..call.unmasked_edit(region, Operation::Block(Box::new(fill)))
     }))
 }

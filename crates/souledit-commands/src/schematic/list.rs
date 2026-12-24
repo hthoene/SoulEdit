@@ -14,6 +14,7 @@ use soulkit::message::{Click, Message, Tone};
 
 use super::name::{SchematicName, format_of, offer};
 use super::{GROUP, Shelf, failed};
+use crate::edit::file_size;
 use crate::{Command, Outcome, SoulEdit, Task};
 
 /// Names kept at most: some 100 bytes each.
@@ -249,7 +250,7 @@ impl List {
         let bytes = data.map_or(0, |data| data.len());
         Message::new("schematic.list.line")
             .arg(Message::text(name).tone(Tone::Saved))
-            .arg(size(bytes))
+            .arg(file_size(bytes))
             .arg(format_of(name).unwrap_or_default())
             .click(Click::Suggest(load))
     }
@@ -264,16 +265,6 @@ pub fn quoted(text: &str) -> String {
         let text = text.replace('\\', "\\\\").replace('"', "\\\"");
         format!("\"{text}\"")
     }
-}
-
-/// A number of bytes, rounded up.
-pub fn size(bytes: u64) -> String {
-    const MB: u64 = 1 << 20;
-    if bytes < MB {
-        return format!("{} KB", bytes.div_ceil(1024));
-    }
-    let tenths = (bytes * 10).div_ceil(MB);
-    format!("{}.{} MB", tenths / 10, tenths % 10)
 }
 
 impl Task for List {
@@ -291,8 +282,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_and_quotes() {
-        assert_eq!([0, 1, 1025, 1 << 20, 1_600_000].map(size), ["0 KB", "1 KB", "2 KB", "1.0 MB", "1.6 MB"]);
+    fn names_with_spaces_are_quoted() {
         assert_eq!(["a/b.schem", "my house", "a[1]", "-x"].map(quoted), ["a/b.schem", "\"my house\"", "\"a[1]\"", "\"-x\""]);
     }
 }

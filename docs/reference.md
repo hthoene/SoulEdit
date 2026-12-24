@@ -33,6 +33,20 @@ Switches fast mode for your edits.
 - `on` – one of: on, off
 - Permission: `souledit.fast`
 
+### `/gmask [mask]`
+
+Lets all of your edits change only matching blocks, without a mask all.
+
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.global-mask`
+
+### `/gsmask [mask]`
+
+Lets all of your edits place only matching blocks, without a mask all.
+
+- `mask` – a mask: stone, ##wool or #existing
+- Permission: `souledit.global-mask`
+
 ### `//help [-s] [-p <page>] [command]`
 
 Lists the commands or explains one.
@@ -55,6 +69,22 @@ Shows how large your edits may be, or those of another player.
 
 - `player` – the name of a player in the game
 - Permission: `souledit.limits`
+
+### `/masks [-p <page>] [name]`
+
+Lists the masks, or explains the one with this name.
+
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `name` – a text; put it in quotes if it contains spaces
+- Permission: `souledit.help`
+
+### `/patterns [-p <page>] [name]`
+
+Lists the patterns, or explains the one with this name.
+
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `name` – a text; put it in quotes if it contains spaces
+- Permission: `souledit.help`
 
 ### `//perf [-h] [effect] [on]`
 
@@ -577,6 +607,14 @@ Deletes the history: no edit before this can be undone or redone.
 
 - `player` – the name of a player in the game
 - Permission: `souledit.history.clear`
+
+### `//history [-p <page>] [player]`
+
+Lists your edits that can be undone, the newest first.
+
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `player` – the name of a player in the game
+- Permission: `souledit.history.list`
 
 ### `/redo [times=1] [player]`
 
@@ -1567,9 +1605,9 @@ Lets the super pickaxe break connected blocks of the same kind.
 
 ## Utility
 
-### `/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`
+### `/butcher [radius=-1] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`
 
-Removes hostile mobs around you, at every height; without a radius in all loaded chunks.
+Removes hostile mobs around you, at every height; a radius of -1 means all loaded chunks.
 
 - `radius` – a number from -1 to 30000000
 - `-p` – Also tamed animals.
@@ -1986,9 +2024,12 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.generation.pyramid` | operators | `//hpyramid`, `//pyramid` |
 | `souledit.generation.shape` | operators | `//generate` |
 | `souledit.generation.sphere` | operators | `//hsphere`, `//sphere` |
-| `souledit.help` | operators | `//help`, `/souledit help` |
+| `souledit.global-mask` | operators | `/gmask`, `/gsmask` |
+| `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help` |
 | `souledit.history.clear` | operators | `/clearhistory` |
 | `souledit.history.clear.others` | operators | Deleting the history of others. |
+| `souledit.history.list` | operators | `//history` |
+| `souledit.history.list.others` | operators | Seeing the edits of others. |
 | `souledit.history.redo` | operators | `/redo` |
 | `souledit.history.redo.others` | operators | Repeating the edits of others. |
 | `souledit.history.undo` | operators | `/undo` |

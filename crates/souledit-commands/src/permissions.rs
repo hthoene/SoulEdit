@@ -17,6 +17,10 @@ pub const EXTRA: &[(&str, &str)] = &[
         "Deleting the history of others.",
     ),
     (
+        "souledit.history.list.others",
+        "Seeing the edits of others.",
+    ),
+    (
         "souledit.history.redo.others",
         "Repeating the edits of others.",
     ),

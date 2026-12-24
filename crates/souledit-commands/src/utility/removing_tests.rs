@@ -34,7 +34,7 @@ fn gone(server: &Server, line: &str, entities: &[(&str, f64)]) -> Vec<u128> {
 
 #[test]
 fn butcher_reaches_as_far_as_told() {
-    let mut server = Server::new("butcher");
+    let server = Server::new("butcher");
     // The player is at x = 10.
     let mobs = [
         ("zombie", 12.5),
@@ -46,7 +46,11 @@ fn butcher_reaches_as_far_as_told() {
     assert_eq!(gone(&server, "/butcher -1 -f", &mobs), [0, 1, 2]);
     assert_eq!(gone(&server, "/butcher 2 -a", &mobs), [0, 2]);
     assert_eq!(gone(&server, "/butcher 1", &mobs), [0; 0]);
+    let usage = |server: &Server| server.type_line("//help butcher")[0].clone();
+    assert!(usage(&server).contains("[radius=-1]"));
     server.configure("butcher.default-radius = 1");
+    let mut server = server.again();
+    assert!(usage(&server).contains("[radius=1]"));
     assert_eq!(gone(&server, "/butcher", &mobs), [0; 0]);
     assert_eq!(gone(&server, "/butcher -1", &mobs), [0, 1]);
 
@@ -60,6 +64,10 @@ fn butcher_reaches_as_far_as_told() {
         server.type_line("/butcher 300")[0],
         "The radius 300 is too large; at most 256 is allowed for you."
     );
+    server.configure("butcher.default-radius = 300");
+    let server = server.again();
+    assert!(usage(&server).contains("[radius=256]"));
+    assert_eq!(gone(&server, "/butcher", &mobs), [0]);
 }
 
 #[test]

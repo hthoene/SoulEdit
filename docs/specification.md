@@ -107,7 +107,7 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 5. **Block entities:** a new block gets fresh data, or the data of the pattern or clipboard. The data of the replaced block goes to history; containers do not drop their contents. If only the state changes and the block stays the same kind (`^[facing=east]`), its data is kept.
 6. A position whose new block equals the old one (state and block entity data) and whose biome stays the same is **not a change**: it does not count for limits, history or the result message. A position where only the biome changes is one.
 7. Players inside newly placed blocks are not moved; `/unstuck` helps.
-8. The global mask, the tool's mask, the allowed area of protection plugins and the world height apply to every edit, on top of the command's own mask.
+8. The global masks, the tool's mask, the allowed area of protection plugins and the world height apply to every edit, on top of the command's own mask. If a global mask is the reason why an edit has changed nothing, the result names it.
 9. **Protected areas:** positions the player may not break and place blocks at stay as they are, in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about. For an entity the question is whether the player may damage it, besides the block it stands in. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
 
 ### 2.7 Running, waiting, cancelling
@@ -338,6 +338,8 @@ group   = "[" , mask , "]" ;
 - **Target** masks (`//gmask`, `/mask`, `//replace`) look at the world before the edit.
 - **Source** masks (`-m` of `//copy`, `//paste`, `//stack` …, `//gsmask`, `/smask`) look at the block that is about to be moved or placed. Neighbour masks then look at the neighbours inside the source, coordinates are those of the source for copying and those of the target for pasting.
 - All masks that apply are joined with "and".
+- The global masks do not limit undo and redo, commands that only read (`//copy`, `//count`), entities, and the glass that `/up` and `/ceil` put below the player, who would fall without it.
+- A source mask that applies to a whole edit (`//gsmask`, `/smask`) sees each section of 16 × 16 × 16 blocks with its new blocks and the sections around it as they were. For a position whose biome alone changes it looks at the block there.
 - `#dregion` without a selection matches nothing; `#region` without a selection is an error when the mask is set.
 - Masks that need a clicked block are errors in commands without one.
 - A mask that reads neighbours may look into chunks outside the selection. The engine loads them; beyond the world's height counts as `void_air`.
@@ -939,9 +941,9 @@ In the same cylinder: dirt with air, a layer of snow or another non-solid block 
 
 Removes fire and soul fire in the cube of `/removenear`.
 
-> **`/butcher [radius] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
+> **`/butcher [radius=-1] [-p] [-n] [-g] [-a] [-b] [-w] [-t] [-f] [-r]`** · `souledit.utility.butcher` · common · world · undo
 
-Removes hostile mobs in a cylinder over the full height; without a radius (or -1) in all loaded chunks of the world, unless `butcher.default-radius` says otherwise. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players stay, and so do NPCs that a plugin has spawned (nobody can take them away), and mobs a protection plugin does not let the player damage (2.6.9); the message gives the number of the latter. Something that carries a rider which is not meant stays as well. Undo restores the mobs with their data.
+Removes hostile mobs in a cylinder over the full height; with the radius -1 in all loaded chunks of the world. `butcher.default-radius` sets the default. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players stay, and so do NPCs that a plugin has spawned (nobody can take them away), and mobs a protection plugin does not let the player damage (2.6.9); the message gives the number of the latter. Something that carries a rider which is not meant stays as well. Undo restores the mobs with their data.
 
 For a player whose `max-radius` is limited, no radius and -1 mean that radius instead of all loaded chunks. A larger one is an error.
 
@@ -1045,7 +1047,7 @@ With a player's name, all three wait among the edits of that player, who has to 
 
 > **`//history [player] [-p <page>]`** · `souledit.history.list`, `souledit.history.list.others` · rare · any · no undo
 
-Lists the edits that can be undone: number, age, command, blocks, size on disk. Our own addition.
+Lists the edits that can be undone, the newest first: number, command, age, blocks, size on disk. A click on one puts the `//undo` that goes back to before it into the chat field. Our own addition.
 
 If the disk is full or the entry would exceed `max-history-mb`, the edit is refused or stops, instead of going on without history; `//fast on` is the deliberate way to work without it.
 
@@ -1055,11 +1057,11 @@ If the disk is full or the entry would exceed `max-history-mb`, the edit is refu
 
 > **`/gmask [mask]`** · `souledit.global-mask` · core · any · no undo
 
-Mask for all edits of this session (not for undo and redo). Without argument: removes it.
+Mask for all edits of this session (not for undo and redo): commands, brushes, tools and the super pickaxe, on top of their own masks. An edit takes the mask that is set when it is ordered, a brush the one at the click. Without argument: removes it. Kept with the session; `//limits` shows it. The mask is read again for each edit: `%` chooses other blocks each time, distances count from the placement position. What it takes from the player when it is set (the selection for `#region`, the clipboard, the blocks of `hand`, `offhand`, `slot5` and `pos1`) does not outlast a restart, as with brushes (11.1): after that, what is there at the edit counts. If the mask cannot be used then, the edit is refused with the reason.
 
 > **`/gsmask [mask]`** · `souledit.global-mask` · rare · any · no undo
 
-The same as source mask: which blocks edits may place.
+The same as source mask: which blocks edits may place. Details in section 4.4.
 
 > **`/toggleplace`** · `souledit.placement` · common · player · no undo
 
@@ -1103,7 +1105,7 @@ Finds blocks and items whose id contains all words; `-b` only blocks, `-i` only 
 
 > **`/patterns [name|search] [-p <page>]`**, **`/masks [name|search] [-p <page>]`** · `souledit.help` · common · any · no undo
 
-Lists the named patterns or masks with arguments and an example.
+Lists the named patterns or masks with their arguments and what they do. A click on one, or a name that fits only one, shows an example as well, which a click copies.
 
 > **`/souledit <help|version|reload|status>`** (`/se`, `/worldedit`, `/we`, `/fawe`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
 

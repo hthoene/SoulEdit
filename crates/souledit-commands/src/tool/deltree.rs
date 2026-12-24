@@ -77,7 +77,7 @@ pub const TOOL: Tool = Tool::new(
             let _ = found.set("tool.deltree.held");
         }))
     });
-    let mut outcome = edit(call, region, operation);
+    let mut outcome = edit(call, region, operation)?;
     if let Outcome::Edit(edit) = &mut outcome {
         // The box around it is large, the tree is not.
         edit.urgency = Urgency::Interactive;

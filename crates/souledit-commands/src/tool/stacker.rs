@@ -71,5 +71,5 @@ pub const TOOL: Tool = Tool::new(
         };
         Some(Operation::Block(Box::new(fill)))
     });
-    Ok(edit(call, region, operation))
+    edit(call, region, operation)
 }));

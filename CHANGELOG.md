@@ -14,6 +14,7 @@ The first version: world editing for Soulshale 0.1.0-beta.38 or newer, with the 
 - `/souledit version` shows version, build and server, `/souledit status` which edits run and wait, how fast they are and what they cost in time per tick, memory and disk, `/souledit reload` reads settings and texts again.
 - `//help` lists the commands and explains each one; `/searchitem` finds blocks and items.
 - `//fast`, `//limit`, `//perf`, `//world`, `/placement` and `/toggleplace` change how your edits work, `//confirm` runs a command that asked first.
+- `/patterns` and `/masks` list all patterns and masks and explain each with an example.
 - `//calc` calculates a formula with variables, loops and functions. Masks and patterns take formulas too: `=y<64`, `=(x+z)%2<1?1:3`.
 
 ### Selection
@@ -28,6 +29,8 @@ The first version: world editing for Soulshale 0.1.0-beta.38 or newer, with the 
 - Edits load the chunks they need by themselves, without holding up ticks, and generate those that never were; `chunks.generate-missing = false` leaves them out.
 - `/undo` and `/redo` take edits back and repeat them, several at once with `/undo 5`, also after a restart of the server. The contents of chests are kept. `/clearhistory` deletes the history. With `//fast on` edits cannot be undone. `max-history-days` and `max-history-mb` hold for operators and the console too.
 - `/undo` also takes back biomes set with the pattern `$<biome>`.
+- `//history` lists the edits you can undo.
+- `//gmask <mask>` limits all of your edits to matching blocks: commands, brushes, tools and the super pickaxe; `//gsmask <mask>` limits which blocks they place. Without a mask they are off again. Both last over a restart, `//limits` shows them, and an edit that changes nothing because of them says so.
 - Limits per group: the limits of `[limits.<name>]` replace those of `[limits.default]` for players with `souledit.limit.<name>`, so a group can also be stricter; with several groups the most generous value counts. `//limits` shows a player what holds, `//limits <player>` an operator that of others.
 - `/undo`, `/redo`, `/clearhistory` and `//cancel` suggest the players in the game and mark a name that is not among them.
 

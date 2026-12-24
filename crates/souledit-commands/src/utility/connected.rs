@@ -94,7 +94,7 @@ impl Connected {
             Some(further.then(move |reached| end(reached, was_cut)))
         });
 
-        let new = call.new_edit(region, operation);
+        let new = call.new_edit(region, operation)?;
         let (is_recorded, nothing) = (new.recording.is_some(), self.nothing);
         let tell = Tell::new(move |summary| {
             let is_cut = found.get();

@@ -149,6 +149,6 @@ pub fn strike(call: &Call<'_>, mode: PickaxeMode, at: BlockPos) -> Answer {
     };
     Ok(Outcome::Edit(NewEdit {
         drops,
-        ..call.click_edit(region, operation)
+        ..call.click_edit(region, operation)?
     }))
 }

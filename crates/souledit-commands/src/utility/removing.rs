@@ -49,7 +49,7 @@ pub fn remove(
     let region = call.inside(world, shape)?;
     call.may_wait(call.sender)?;
     let removal = Removal::new(Arc::clone(&region.shape), Arc::new(filter));
-    let edit = call.new_edit(region, Operation::nothing());
+    let edit = call.unmasked_edit(region, Operation::nothing());
     let is_recorded = edit.recording.is_some();
     let tell = Tell::new(move |summary| {
         let mut lines = Vec::new();

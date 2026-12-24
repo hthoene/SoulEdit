@@ -42,7 +42,7 @@ pub const TOOL: Tool = Tool::new(
         pattern,
         shared: Arc::clone(&clicked.context.shared),
     };
-    Ok(edit(call, region, Operation::Block(Box::new(fill))))
+    edit(call, region, Operation::Block(Box::new(fill)))
 }))
 .left(Use::Near(|_, call, clicked| {
     let block = clicked.context.states.text(clicked.state).to_string();
