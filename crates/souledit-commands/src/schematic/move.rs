@@ -21,6 +21,7 @@ arguments! {
 pub const COMMAND: Command = Command::with(&["move"], "souledit.schematic.move", |given, call| {
         let folder = Input::read(given)?.folder;
         let key = call.session.with(|session| session.schematic().map(str::to_owned));
+        call.takes_first();
         let key = key.ok_or_else(|| Message::new("schematic.move.no-file"))?;
         let shelf = call.shelf();
         let folder = match folder {

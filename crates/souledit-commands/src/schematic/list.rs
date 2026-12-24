@@ -1,7 +1,8 @@
-//! `/schem list`: shows folders and files.
+//! `/schem list`: shows folders and files, all or those the player has saved.
 
 use std::fs::{self, ReadDir};
 use std::io::ErrorKind;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use soulkit::arguments;
@@ -12,8 +13,9 @@ use soulkit::command::suggest::Offers;
 use soulkit::command::{Fault, Kind, Optional, Setting, Switch};
 use soulkit::message::{Click, Message, Tone};
 
-use super::name::{SchematicName, format_of, offer};
-use super::{GROUP, Shelf, failed};
+use super::name::{SchematicName, extension_of, format_of, has_extension, offer};
+use super::owners::{self, Known};
+use super::{FormatName, GROUP, Schematics, Shelf, failed, no_format};
 use crate::edit::file_size;
 use crate::{Command, Outcome, SoulEdit, Task};
 
@@ -24,7 +26,12 @@ const MOST_SEEN: usize = 200_000;
 /// Entries looked at in a step.
 const AT_ONCE: usize = 64;
 
-/// A folder, or a part of the names.
+/// Stands for the files that the player has saved.
+const MINE: &str = "mine";
+/// Stands for all files, those in subfolders too.
+const GLOBAL: &str = "global";
+
+/// A folder, a part of the names, or one of the words above.
 #[derive(Debug)]
 struct FolderOrPart;
 
@@ -36,6 +43,8 @@ impl Kind<SoulEdit> for FolderOrPart {
     }
 
     fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
+        offers.add(MINE);
+        offers.add(GLOBAL);
         offer(caller, offers, true);
     }
 
@@ -50,6 +59,7 @@ arguments! {
         oldest: bool = Switch('d'),
         newest: bool = Switch('n'),
         page: Option<usize> = Setting('p', PAGE),
+        format: Option<String> = Setting('f', FormatName),
     }
 }
 
@@ -60,9 +70,24 @@ enum Order {
     Newest,
 }
 
+/// What the list is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum About {
+    /// A folder, or names with a part.
+    Typed,
+    /// What the player has saved.
+    Mine,
+    /// All files.
+    Global,
+}
+
 /// A search on its way.
 struct List {
     shelf: Shelf,
+    all: Arc<Schematics>,
+    about: About,
+    /// The format that was typed, and the extension of its files.
+    format: Option<(String, &'static str)>,
     typed: Option<String>,
     order: Order,
     page: Option<usize>,
@@ -84,15 +109,31 @@ struct Found {
     changed: Option<SystemTime>,
 }
 
-pub const COMMAND: Command = Command::with(&["list", "all", "ls"], "souledit.schematic.list", |given, call| {
+pub const COMMAND: Command = Command::with(&["list", "all", "ls", "show"], "souledit.schematic.list", |given, call| {
         let input = Input::read(given)?;
         let order = match input {
             Input { newest: true, .. } => Order::Newest,
             Input { oldest: true, .. } => Order::Oldest,
             _ => Order::Name,
         };
+        let format = input.format.map(|format| match extension_of(&format) {
+            Some(extension) => Ok((format, extension)),
+            None => Err(no_format(&format)),
+        });
+        let about = match input.folder.as_deref() {
+            Some(word) if word.eq_ignore_ascii_case(MINE) => About::Mine,
+            Some(word) if word.eq_ignore_ascii_case(GLOBAL) => About::Global,
+            _ => About::Typed,
+        };
+        let shelf = call.shelf();
+        if about == About::Mine && shelf.owner.is_none() {
+            return Err(Message::new("common.players-only").into());
+        }
         Ok(Outcome::now(List {
-            shelf: call.shelf(),
+            shelf,
+            all: Arc::clone(&call.state.schematics),
+            about,
+            format: format.transpose()?,
             typed: input.folder,
             order,
             page: input.page,
@@ -112,8 +153,17 @@ pub const COMMAND: Command = Command::with(&["list", "all", "ls"], "souledit.sch
 impl List {
     /// Finds out whether a folder was typed or a part of names.
     fn begin(&mut self) -> Result<(), Message> {
-        self.shelf.top().clone_into(&mut self.from);
-        if let Some(typed) = &self.typed {
+        if self.about == About::Mine {
+            return self.find_mine();
+        }
+        if self.about == About::Global {
+            // Any name has this part.
+            self.part = Some(String::new());
+        }
+        if self.about == About::Typed || !self.shelf.sees_others() {
+            self.shelf.top().clone_into(&mut self.from);
+        }
+        if let Some(typed) = self.typed.as_ref().filter(|_| self.about == About::Typed) {
             let name = SchematicName::parse(typed.strip_suffix('/').unwrap_or(typed));
             let folder = name.ok().map(|name| self.shelf.key(&name)).transpose()?;
             match folder {
@@ -128,6 +178,32 @@ impl List {
             Err(error) => return Err(failed(&error)),
         }
         Ok(())
+    }
+
+    /// Looks up what the player has saved.
+    fn find_mine(&mut self) -> Result<(), Message> {
+        let owner = self.shelf.owner.clone().unwrap_or_default();
+        let list = |known: &mut Known| owners::of(known, &owner).cloned().collect::<Vec<_>>();
+        let keys = self.all.owners.with(&self.shelf.folder, list);
+        self.shelf.top().clone_into(&mut self.from);
+        for key in keys.map_err(|error| failed(&error))? {
+            let path = self.shelf.path(&key).ok().filter(|path| path.is_file());
+            if let Some(path) = path.filter(|_| self.has_format(&key)) {
+                let changed = fs::metadata(path).and_then(|data| data.modified()).ok();
+                self.found.push(Found {
+                    key,
+                    is_folder: false,
+                    changed: changed.filter(|_| self.order != Order::Name),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a file has the format that was asked for.
+    fn has_format(&self, key: &str) -> bool {
+        let format = self.format.as_ref();
+        format.is_none_or(|(_, extension)| has_extension(key, extension))
     }
 
     /// Looks at a few entries; `true` when there are no more.
@@ -170,7 +246,7 @@ impl List {
                     _ => continue,
                 }
             }
-            let is_file = kind.is_file() && format_of(&name).is_some();
+            let is_file = kind.is_file() && format_of(&name).is_some() && self.has_format(&name);
             let is_wanted = match &self.part {
                 None => is_file || kind.is_dir(),
                 Some(part) => {
@@ -208,6 +284,8 @@ impl List {
         });
         let folder = self.shelf.shown(&self.from).trim_end_matches('/');
         let title = match (&self.typed, &self.part) {
+            _ if self.about == About::Mine => Message::new("schematic.list.mine"),
+            _ if self.about == About::Global => Message::new("schematic.list.global"),
             (Some(typed), Some(_)) => Message::new("schematic.list.matching").arg(typed.as_str()),
             (Some(_), None) => Message::new("schematic.list.folder").arg(folder),
             (None, _) => Message::new("schematic.list.title"),
@@ -215,6 +293,9 @@ impl List {
         let mut again = COMMAND.typed();
         if let Some(typed) = &self.typed {
             again = format!("{again} {}", quoted(typed));
+        }
+        if let Some((format, _)) = &self.format {
+            again = format!("{again} -f {format}");
         }
         match self.order {
             Order::Name => {}

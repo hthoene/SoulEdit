@@ -13,6 +13,7 @@ use soulkit::files::Problem;
 use soulkit::message::Message;
 
 use crate::SoulEdit;
+use crate::State;
 use crate::run::context_of;
 use crate::settings::{FILE, Settings};
 
@@ -21,8 +22,10 @@ const DATA: &str = "souledit.nbt";
 /// Lets a player use the blocks the settings forbid.
 const ANY_BLOCK: &str = "souledit.anyblock";
 
-/// Narrows a context to what a sender may use in patterns.
-pub fn narrow(context: &mut Context, settings: &Settings, may: impl Fn(&str) -> bool) {
+/// Narrows a context to what a sender may use in patterns, and takes the colours for them.
+pub fn narrow(context: &mut Context, state: &State, may: impl Fn(&str) -> bool) {
+    let settings = state.settings();
+    context.colors = state.colors();
     context.allows_data = may(DATA);
     context.has_fixed_noise = settings.patterns.fixed_noise;
     let names = &settings.blocks.disallowed;
@@ -64,7 +67,7 @@ fn named(settings: &Settings) -> impl Iterator<Item = (&'static str, &str)> {
 }
 
 /// The blocks and tags an admin has set that the server does not have.
-pub fn unknown(settings: &Settings, table: &StateTable) -> Vec<Problem> {
+pub(crate) fn unknown(settings: &Settings, table: &StateTable) -> Vec<Problem> {
     let defaults = Settings::default();
     let is_unknown = |&(key, name): &(&str, &str)| {
         named_states(table, name).is_none() && !named(&defaults).any(|usual| usual == (key, name))

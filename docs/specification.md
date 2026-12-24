@@ -156,6 +156,7 @@ Limits come from named groups in the configuration (`limits.default`, `limits.<n
 | `max-brush-radius` | 6 | brush size; larger where a brush's own default is larger |
 | `max-iterations` | 20 | smoothing and morph passes |
 | `max-clipboard` | 50,000,000 | volume of a clipboard or a loaded schematic |
+| `max-clipboards` | 100 | clipboards that `/schem loadall` fills at once; at most 10,000 without a limit |
 | `max-entities` | 1,000 | entities an edit creates |
 | `max-block-entities` | 50,000 | block entities an edit creates |
 | `max-points` | 20 | points of polygon, convex and curve selections |
@@ -263,7 +264,16 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#saturate`, `#averagecolor` | `[r][g][b]` or `[#hex]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. | rare |
 | `#desaturate` | `[percent]` | Swaps the existing block for one with so much less colour. | rare |
 
-An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20). Block colours are those of maps: the server tells the number of each block's map colour, and what colour a number stands for is part of the publicly documented format of map files. A block that is as near to the wanted colour as the best one stays. Blocks that fall, melt, wither or weather, that are see-through, or that hold data are never put; full blocks that hold data, and blocks that are no full cube, stay as they are.
+An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20).
+
+**Block colours** come from two places:
+
+- **The table of the operator,** `block-colors.txt` in the plugin's folder: the mean colour of each full, opaque block and how uneven it looks, from 0 for the plainest to 100. `scripts/block-colors.py` makes it from a client the operator has; it is not delivered (section 20). `/souledit reload` reads it again. Faulty lines, a table that is cut off and one from another version of the game are named, at the start and at each reload, and what is right in the table counts.
+- **The colours of maps** for all blocks the table does not have, or for all without a table: the server tells the number of each block's map colour, and what colour a number stands for is part of the publicly documented format of map files.
+
+`max-complexity` leaves out blocks that look more uneven than this number. A block that is not in the table counts as 100. Without a table it changes nothing.
+
+A block that is as near to the wanted colour as the best one stays. Blocks that fall, melt, wither or weather, that are see-through, or that hold data are never put; full blocks that hold data, and blocks that are no full cube, stay as they are.
 
 ## 4. Masks
 
@@ -647,6 +657,14 @@ As `//copy`, then sets the copied positions to the pattern. With `-m` only match
 
 Pastes so that the placement position takes the role of the origin. `-o` pastes at the original place instead (in the current world). `-a` leaves out air, `-m` pastes only matching blocks of the clipboard. `-e` and `-b` add entities and biomes, if the clipboard has them; if not, the message says so. `structure_void` is left out unless `-v` is given. `-s` selects the pasted box, `-n` only selects it and pastes nothing. Pasted entities get new ids; hanging ones (item frames, paintings) keep their block, rotated along.
 
+> **`//place [-a] [-o] [-s]`** · `souledit.clipboard.place` · rare · world · undo
+
+As `//paste`, but as the blocks were copied, without what `//rotate` and `//flip` have done.
+
+> **`//lazycopy [-e] [-b] [-m <mask>]`**, **`//lazycut [-e] [-b] [-m <mask>]`** · `souledit.clipboard.copy`, `souledit.clipboard.cut` · rare · world · no undo, undo
+
+As `//copy` and `//cut`, except that `-e` leaves the entities **out**. In FAWE they read the blocks only when they are pasted, which saves time there. Here the copy is taken at once, so a later change of the world does not change it.
+
 > **`//rotate <y> [x=0] [z=0]`** · `souledit.clipboard.rotate` · core · any · no undo
 
 Turns the clipboard around its origin, clockwise seen from above, from east, from south. First around the vertical axis, then around x, then around z. Only multiples of 90; other angles come later (section 21). Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
@@ -660,6 +678,8 @@ Mirrors through the origin across the plane at right angles to the direction; st
 Empties the clipboard and frees its memory and file.
 
 Without a clipboard, `//paste`, `//rotate` and `//flip` are errors. The clipboard has the limits `max-clipboard`, `max-entities` and `max-block-entities`; too large a volume is refused before the copy starts, too many entities or block entities end it. Copies made while an earlier edit runs wait for it. `//paste`, `//rotate` and `//flip` can be typed at once after a copy; if the copy does not come to its end, the old clipboard is back and nothing is pasted.
+
+**Several clipboards:** `/schem loadall` (9) fills up to `max-clipboards` at once. Each `//paste`, each `//place` and each click of `/brush clipboard` then takes one of them at random and says which. `//rotate` and `//flip` turn all of them. What needs one certain clipboard (`#clipboard` as pattern, mask or image, `//deform -l`, `/schem save`, `/schem move`, `//size -c`, `//distr -c`, `/brush sweep`) takes the first in the order of their names and says so. `//copy`, `//cut` and `/schem load` replace them all.
 
 **Memory and disk:** the clipboards of all players share `clipboard.memory-mb` (64 MB, WASM 16). What does not fit there lies on disk, up to `clipboard.max-file-mb` for each clipboard (1024, WASM 256); beyond that the copy stops and the old one stays. The same holds for the blocks of `//move`, `//stack` and `//revolve`; then nothing changes. A few seconds after a copy the clipboard of a player or the console is on disk as a whole, so it is there again after a relog or restart, turned as it was. A clipboard too large for that lasts until its player leaves, and the server's log says so.
 
@@ -697,17 +717,29 @@ Loads a file as the clipboard. The format is recognised from the content, not th
 - Where regions overlap, the later one in the file counts, but its number 0, which is always air, removes nothing. What lies between regions is left alone when pasting, as in a structure.
 - A file may have 1,024 regions, whose palettes name fewer than 65,536 blocks together. The box around all regions counts for `max-clipboard`, and so do the blocks of all regions together.
 
+> **`/schem loadall <file|folder> [-r]`** · `souledit.schematic.load` · rare · any · no undo
+
+Makes all schematics of the folder, without its subfolders, the clipboards of the player (8); `-r` turns each paste by a random quarter turn. More than `max-clipboards` are an error. Files that cannot be loaded are left out and named; if none can, the old clipboard stays. The blocks of the first one are read at once, those of the others when a paste takes them. If a file has changed or is gone by then, nothing is pasted, the message says so, and that clipboard is gone.
+
+> **`/schem unload [name] [-p <page>]`** · `souledit.clipboard.clear` · rare · any · no undo
+
+Takes one of several clipboards out. Without a name it lists them, and a click takes one out; a single clipboard is cleared.
+
+> **`/schem clear`** · `souledit.clipboard.clear` · rare · any · no undo
+
+The same as `/clearclipboard`.
+
 > **`/schem save <name> [format=sponge.3] [-f]`** · `souledit.schematic.save` · core · any · no undo
 
 Saves the clipboard with its rotation applied. An existing file is an error unless `-f` is given, which needs `souledit.schematic.overwrite` for files of others. Written to a temporary file first, so that no half file remains. A `//copy` that still waits or runs is saved once it is over. Blocks outside the copied shape are `structure_void` in the Sponge formats and missing in structures; a structure keeps no origin, so it is pasted from its lowest corner, and no biomes, which the message says. Entities go into the file if the clipboard has them.
 
-> **`/schem list [folder|filter] [-d] [-n] [-p <page>]`** (`all`, `ls`) · `souledit.schematic.list` · core · any · no undo
+> **`/schem list [folder|filter|mine|global] [-d] [-n] [-p <page>] [-f <format>]`** (`all`, `ls`, `show`) · `souledit.schematic.list` · core · any · no undo
 
-Names, sizes and formats, folders first, by name; `-d` oldest first, `-n` newest first. A text that is no folder lists all files, also in subfolders, with it in their name. The format is that of the extension. A click on a line fills in the load command.
+Names, sizes and formats, folders first, by name; `-d` oldest first, `-n` newest first. A text that is no folder lists all files, also in subfolders, with it in their name. The format is that of the extension. `mine` lists what the player has saved, wherever it lies now, `global` all files with those in subfolders; a folder with such a name is meant with a slash behind it. `-f` leaves only files with the extension of a format. FAWE's documentation describes `show` like `list`, so it is another name of it. A click on a line fills in the load command.
 
-> **`/schem delete <name>`** (`d`) · `souledit.schematic.delete` · common · any · not undoable
+> **`/schem delete <name|*>`** (`d`) · `souledit.schematic.delete` · common · any · not undoable
 
-Deletes the file and names it.
+Deletes the file and names it. `*` deletes all files the player has saved, wherever they lie, after `//confirm` with their number; `confirm.delete-schematics = false` switches that off. Files of others stay, whatever permission the player has.
 
 > **`/schem formats`** (`listformats`, `f`) · `souledit.schematic.formats` · common · any · no undo
 
@@ -829,7 +861,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `sphere` (`s`) | `<pattern> [radius=2] [-h] [-f]` | Sphere as `//sphere` around the target. `-h` hollow, `-f` lets its blocks fall onto the ground: each comes to rest on the highest solid block below it or on the one that fell before. | core |
 | `cylinder` (`cyl`, `c`) | `<pattern> [radius=2] [height=1] [-h]` | As `//cyl`, from the target upwards, with a negative height downwards. `-h` only the wall. The height counts as brush size too. | core |
 | `set` | `<shape> [radius=5] <pattern>` | Fills the shape. | common |
-| `clipboard` (`copy`) | `[-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]` | Pastes the clipboard as it was when binding, centred on the target and standing on it; `-o` relative to its origin instead; `-r` random quarter turn per click. Other flags as `//paste`. No size setting; half of the longest side counts as its radius for `max-brush-radius`. After a restart it pastes what is in the clipboard at the click. | core |
+| `clipboard` (`copy`) | `[-a] [-e] [-b] [-o] [-v] [-r] [-m <mask>]` | Pastes the clipboard as it was when binding, of several one at random (8), centred on the target and standing on it; `-o` relative to its origin instead; `-r` random quarter turn per click. Other flags as `//paste`. No size setting; half of the longest side counts as its radius for `max-brush-radius`. After a restart it pastes what is in the clipboard at the click. | core |
 | `smooth` | `[radius=2] [iterations=4] [mask] [-n]` | `//smooth` in a cube around the target. `-n` takes only blocks of natural ground into account, `brush.natural-blocks`, so that buildings stay. | core |
 | `snowsmooth` | `[radius=2] [iterations=4] [-l <blocks=1>] [-m <mask>]` | `//snowsmooth` in a cube. | rare |
 | `gravity` (`grav`) | `[radius=5] [-h <height>]` | Lets blocks fall as `//fall`, from target + radius down to target - radius; `-h` takes that height above and below instead. | common |
@@ -1148,7 +1180,7 @@ Lists the named patterns or masks with their arguments and what they do. A click
 
 > **`/souledit <help|version|reload|status>`** (`/se`, `/worldedit`, `/we`, `/fawe`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
 
-`version` shows version, format (native or WASM) and server; `reload` reads configuration and language files again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+`version` shows version, format (native or WASM) and server; `reload` reads configuration, language files and the table of block colours (3.3) again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
 
 **`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is.
 
@@ -1232,7 +1264,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **The old numbers** in `query` and in the pattern `=` leave out the data values that only told how a block stood (5.3). | They come with the table for old schematics. |
 | **`perlin`, `voronoi` and `ridgedmulti` give other numbers**: similar shapes, not the same ones (5.3). The same holds for noise patterns and masks. | Licence: our own implementation. |
 | **The shares of noise patterns, and `min` and `max` of the mask `#simplex`, are shares of the blocks** (3.3, 4.3): `#simplex[10][0][30]` matches 30 % of them. The originals do not say what the numbers of the noise stand for. | Clarity: otherwise a list with equal shares would hardly ever show its first and last block. |
-| **Colour patterns know only the colours of maps** (3.3): 61 tones, so many blocks count as equal and results are coarser than in FAWE. `max-complexity` of `#lighten` and `#darken` is read but changes nothing. | Our rule not to commit data extracted from Minecraft: finer colours and how uneven a block looks could only come from its textures. |
+| **Colour patterns know only the colours of maps until the operator makes a table** (3.3): 61 tones, so many blocks count as equal and results are coarser than in FAWE, and `max-complexity` of `#lighten` and `#darken` changes nothing. With the table of `scripts/block-colors.py` both are as fine as the textures. | Our rule not to commit data extracted from Minecraft: finer colours and how uneven a block looks can only come from its textures, so whoever has the game makes the table. |
 | **`#buffer2d` takes the whole column at once** (3.3): the first click that changes a block of a column changes all blocks of the edit there. | Speed: sections are computed in any order and by several workers. |
 | **`#buffer` remembers the last 4,096 sections of a binding** (3.3), and nothing over a restart. | Memory: at most 4 MiB for a brush, nothing without the pattern. |
 | **Patterns and masks look at most 128 blocks away** and are limited in how deeply they are nested (3.3). The originals name no limit. | Memory and speed: all blocks within that distance have to be kept as they were before the edit. |
@@ -1240,7 +1272,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.vwr`. |
-| **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: `//undo` does not bring the chunks back, only `/restorechunks`, for some days and only where nobody has been since. |
+| **`/delchunks` asks for `//confirm`** (15). Can be switched off. Of the others only `/schem delete *` asks. | Loss of data: `//undo` does not bring the chunks back, only `/restorechunks`, for some days and only where nobody has been since. |
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
@@ -1299,27 +1331,6 @@ Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](ht
 The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
 
 ### 21.1 To be built
-
-**W1 Several clipboards, and the rest of the clipboard and schematic commands**
-
-> **`/schem loadall <file|folder> [-r]`** · `souledit.schematic.load` · rare · any · no undo
-
-Makes all schematics of the folder, without its subfolders, the clipboard of the player; `-r` turns each paste by a random quarter turn. At most `max-clipboards` (a new limit, 100). Each `//paste` and each click of `/brush clipboard` then takes one of them at random and says which. `//rotate` and `//flip` turn all of them. What needs one certain clipboard (`#clipboard` as pattern, mask or image, `//deform -l`, `/schem save`, `//size -c`, `//distr -c`) takes the first in the order of their names and says so. `//copy`, `//cut` and `/schem load` replace them all.
-
-> **`/schem unload [name]`** · `souledit.clipboard.clear` · rare · any · no undo
-
-Takes one of them out. Without a name it lists them, and a click takes one out; a single clipboard is cleared. **`/schem clear`** is the same as `/clearclipboard`. **`/schem show`** is another name of `/schem list`: the documentation describes both alike.
-
-> **`//place [-a] [-o] [-s]`** · `souledit.clipboard.place` · rare · world · undo
-
-As `//paste`, but as the blocks were copied, without what `//rotate` and `//flip` have done.
-
-> **`//lazycopy [-e] [-b] [-m <mask>]`**, **`//lazycut [-e] [-b] [-m <mask>]`** · `souledit.clipboard.copy`, `souledit.clipboard.cut` · rare · world · no undo, undo
-
-As `//copy` and `//cut`, except that `-e` leaves the entities **out**. In FAWE they read the blocks only when they are pasted, which saves time there. Here the copy is taken at once, so a later change of the world does not change it.
-
-- **`/schem list`** also takes `mine` (files the player has saved) and `global` (all), and `-f <format>`.
-- **`/schem delete *`** deletes all files the player has saved, after `//confirm` with their number (`confirm.delete-schematics`, on).
 
 **W2 Any angle**
 
@@ -1527,10 +1538,16 @@ All commands, from the entries above; what is built already is in the [reference
 | Clipboard | `//copy` | `souledit.clipboard.copy` | core | world | no undo |
 | Clipboard | `//cut` | `souledit.clipboard.cut` | core | world | undo |
 | Clipboard | `//paste` | `souledit.clipboard.paste` | core | world | undo |
+| Clipboard | `//place` | `souledit.clipboard.place` | rare | world | undo |
+| Clipboard | `//lazycopy` | `souledit.clipboard.copy` | rare | world | no undo |
+| Clipboard | `//lazycut` | `souledit.clipboard.cut` | rare | world | undo |
 | Clipboard | `//rotate` | `souledit.clipboard.rotate` | core | any | no undo |
 | Clipboard | `//flip` | `souledit.clipboard.flip` | core | any (console with a direction) | no undo |
 | Clipboard | `/clearclipboard` | `souledit.clipboard.clear` | common | any | no undo |
 | Schematics | `/schem load` | `souledit.schematic.load` | core | any | no undo |
+| Schematics | `/schem loadall` | `souledit.schematic.load` | rare | any | no undo |
+| Schematics | `/schem unload` | `souledit.clipboard.clear` | rare | any | no undo |
+| Schematics | `/schem clear` | `souledit.clipboard.clear` | rare | any | no undo |
 | Schematics | `/schem save` | `souledit.schematic.save` | core | any | no undo |
 | Schematics | `/schem list` | `souledit.schematic.list` | core | any | no undo |
 | Schematics | `/schem delete` | `souledit.schematic.delete` | common | any | not undoable |

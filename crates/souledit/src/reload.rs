@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use souledit_commands::blocks::unknown;
 use souledit_world::Tagging;
 use soulkit_server::sdk::{Result, warn};
 
@@ -40,7 +39,7 @@ impl Reading {
         }
         if let Some(tagging) = self.tagging.take() {
             let tables = tagging.finish()?;
-            let problems = unknown(&self.shared.state.settings(), &tables.states);
+            let problems = self.shared.state.unknown(&tables.states);
             running.replace_tables(tables, self.reload);
             self.shared.state.sessions.know(running.names());
             self.shared.texts.log(&problems);

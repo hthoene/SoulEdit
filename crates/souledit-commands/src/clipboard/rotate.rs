@@ -6,7 +6,7 @@ use soulkit::command::{Caller, Fault, Kind, Offers, Or, Required};
 use soulkit::command::kind::Whole;
 use soulkit::message::Message;
 
-use super::held;
+use super::turn;
 use crate::{Command, Outcome, SoulEdit};
 
 /// Degrees that are quarter turns; the value is their number.
@@ -46,12 +46,10 @@ arguments! {
 
 pub const COMMAND: Command = Command::with(&["/rotate"], "souledit.clipboard.rotate", |given, call| {
         let input = Input::read(given)?;
-        let turn = Turn::around(Axis::Y, input.y)
+        let all = Turn::around(Axis::Y, input.y)
             .then(Turn::around(Axis::X, input.x))
             .then(Turn::around(Axis::Z, input.z));
-        let turned = held(call)?.turned(turn);
-        call.session
-            .change(|session| session.set_clipboard(Some(turned)));
+        turn(call, all)?;
         Ok(Outcome::reply(Message::new("clipboard.rotate.done")))
     })
 .text("clipboard.rotate")

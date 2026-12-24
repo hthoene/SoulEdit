@@ -14,7 +14,7 @@ use crate::common::random::PositionRandom;
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::Shared;
-use crate::common::state::{OldNumbers, StateId, StateSet, StateTable};
+use crate::common::state::{BlockColors, OldNumbers, StateId, StateSet, StateTable};
 use crate::foreign::Others;
 
 /// What the texts of one edit refer to. All patterns and masks of an edit are read with the same
@@ -23,6 +23,8 @@ use crate::foreign::Others;
 pub struct Context {
     /// The block states.
     pub states: Arc<StateTable>,
+    /// The colours of the blocks.
+    pub colors: Arc<BlockColors>,
     /// The biomes.
     pub biomes: Arc<BiomeTable>,
     /// The ids of all kinds of entities, for spawners.
@@ -191,6 +193,7 @@ impl Context {
     ) -> Self {
         Self {
             states,
+            colors: Arc::default(),
             biomes,
             entity_types: Arc::new([]),
             area,

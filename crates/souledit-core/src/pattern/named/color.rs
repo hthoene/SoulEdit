@@ -17,9 +17,10 @@ pub const NAMED: Named<PatternPlan> = Named {
         let wanted = Wanted {
             color: color(reader)?,
             lightness: (f32::NEG_INFINITY, f32::INFINITY),
+            max_unevenness: 100,
             forbidden: &context.forbidden,
         };
-        let [nearest] = table.colors().nearest(table, &wanted);
+        let [nearest] = context.colors.nearest(table, &wanted);
         let block = nearest
             .ok_or_else(|| reader.error_since(start, ParseErrorKind::NoColoredBlock))?;
         Ok(PatternPlan::state(table.block(block).default_state()))

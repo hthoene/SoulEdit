@@ -10,6 +10,8 @@ use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::Direction;
 use souledit_core::relief::Relief;
 
+use super::Clipboards;
+
 /// A brush or tool on a kind of item. Its texts are read again at every click, so that each one has its
 /// own random choices and follows changed limits.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -46,9 +48,9 @@ pub struct Binding {
     /// click counts then.
     #[serde(skip)]
     pub captured: Option<Captured>,
-    /// What was in the clipboard when it was bound, for brushes that paste it. As `captured`.
+    /// What was in the clipboards when it was bound, for brushes that paste them. As `captured`.
     #[serde(skip)]
-    pub clipboard: Option<HeldClipboard>,
+    pub clipboards: Option<Clipboards>,
     /// What it has done so far, for `#buffer` in its arguments.
     #[serde(skip)]
     pub marks: Arc<Marks>,

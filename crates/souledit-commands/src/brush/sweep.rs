@@ -61,8 +61,9 @@ pub const BRUSH: Brush = Brush::new(
     binds(&["sweep"], "souledit.brush.sweep", "brush.sweep", Input::PARAMS),
     |given, call, target| {
         let input = Input::read(given)?;
-        let held = target.clipboard.as_ref();
-        let held = held.ok_or_else(|| Message::new("clipboard.empty"))?;
+        let all = target.clipboards.as_ref();
+        let held = all.ok_or_else(|| Message::new("clipboard.empty"))?.first();
+        call.takes_first();
         let points = match collect(call, target)? {
             ControlFlow::Break(stroked) => return Ok(stroked),
             ControlFlow::Continue(points) => points,

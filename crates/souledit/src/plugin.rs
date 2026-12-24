@@ -4,7 +4,6 @@ use std::convert::Infallible;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use souledit_commands::blocks::unknown;
 use souledit_commands::permissions::EXTRA;
 use souledit_commands::settings::Engine;
 use souledit_commands::{ClipboardRoom, RENAMED_TEXTS, State};
@@ -124,7 +123,9 @@ impl ConcurrentPlugin for SoulEdit {
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
         let tables = read_tables()?;
         let settings = self.shared.state.settings();
-        self.shared.texts.log(&unknown(&settings, &tables.states));
+        self.shared
+            .texts
+            .log(&self.shared.state.unknown(&tables.states));
         let folder = data_dir()?.join("temp/edits");
         let with_data = tables.states.with_fact(Fact::BlockEntity).clone();
         self.shared.running.get_or_init(|| {

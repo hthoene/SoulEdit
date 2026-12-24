@@ -2,6 +2,7 @@
 
 mod name;
 mod owners;
+mod reading;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -27,12 +28,14 @@ use crate::{Call, Command, Failure, Group, SoulEdit};
 
 pub use list::quoted;
 pub use name::{FileOrFolder, SchematicName};
+pub(crate) use reading::{Order, Reading, Source, Unread, order};
 pub use shelf::Shelf;
 
 use name::{FolderName, is_format, writable};
 use owners::Owners;
+use reading::InMemory;
 
-area! { Command: delete, formats, list, load, r#move, save }
+area! { Command: clear, delete, formats, list, load, loadall, r#move, save, unload }
 
 /// `/schem …`
 static GROUP: Group = Group::new(&["schem", "schematic"]);
@@ -49,6 +52,7 @@ pub struct Schematics {
     /// Who loads or saves a file.
     running: Mutex<HashMap<Sender, Work>>,
     upgrades: Arc<UpgradeRoom>,
+    in_memory: InMemory,
 }
 
 /// What somebody does with a file.
@@ -192,16 +196,18 @@ fn sorted(
     let Some(format) = format else {
         return Ok((name, None));
     };
-    let unknown = |text: &str| {
-        let known = name::formats().collect::<Vec<_>>().join(", ");
-        Message::new("schematic.no-format").arg(text).arg(known)
-    };
     if let Some(format) = Format::named(&format) {
         return Ok((name, Some(format)));
     }
-    let first = Format::named(&name.text()).ok_or_else(|| unknown(&format))?;
+    let first = Format::named(&name.text()).ok_or_else(|| no_format(&format))?;
     let name = SchematicName::parse(&format)?;
     Ok((name, Some(first)))
+}
+
+/// There is no format with this name.
+fn no_format(text: &str) -> Message {
+    let known = name::formats().collect::<Vec<_>>().join(", ");
+    Message::new("schematic.no-format").arg(text).arg(known)
 }
 
 /// What went wrong with a file.

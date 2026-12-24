@@ -1,5 +1,7 @@
 //! The commands for schematics, with files in a folder of the test.
 
+mod several;
+
 use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;

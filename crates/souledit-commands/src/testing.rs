@@ -96,6 +96,8 @@ pub struct Server {
     pub state: Arc<State>,
     pub sender: Sender,
     pub now_ms: u64,
+    /// What random choices are made of.
+    pub seed: u64,
     /// Permissions the sender does not have.
     pub denied: Vec<&'static str>,
     /// Permissions the other player has.
@@ -154,12 +156,17 @@ pub struct Server {
 
 impl Server {
     pub fn new(name: &str) -> Self {
+        Self::with_memory(name, 64 << 20)
+    }
+
+    /// The same with so many bytes for clipboards.
+    pub fn with_memory(name: &str, memory: usize) -> Self {
         let folder = folder(name);
         let (state, problems) = State::open(
             folder.clone(),
             folder.clone(),
             ClipboardRoom {
-                memory: 64 << 20,
+                memory,
                 file: 1 << 30,
             },
         );
@@ -168,6 +175,7 @@ impl Server {
             state: Arc::new(state),
             sender: Sender::Player(1),
             now_ms: 0,
+            seed: 1,
             denied: Vec::new(),
             others_have: Vec::new(),
             waiting: 0,
@@ -366,10 +374,10 @@ impl Caller<SoulEdit> for Server {
         self.own.get_or_init(|| {
             let session = self.state.sessions.get(self.sender);
             let context = |session: &Session| {
-                session.context(&tables(), "minecraft:overworld", self.position(), 1)
+                session.context(&tables(), "minecraft:overworld", self.position(), self.seed)
             };
             let mut context = session.with(context);
-            narrow(&mut context, &self.state.settings(), |node| self.may(node));
+            narrow(&mut context, &self.state, |node| self.may(node));
             Own {
                 settings: self.state.settings(),
                 context: Some(context),
@@ -379,6 +387,7 @@ impl Caller<SoulEdit> for Server {
                     .state
                     .presets
                     .with(|shared| session.with(|session| session.preset_names(shared))),
+                clipboards: session.with(|session| session.clipboards().cloned()),
                 snapshots: Some(self.state.snapshots("world/dimensions/minecraft/overworld")),
             }
         })
