@@ -6,7 +6,7 @@
 //! come) or the plugin goes, so whoever needs it for longer loads it again, or saves it first.
 //!
 //! ```no_run
-//! use souledit_api::sdk::{BlockPos, prelude::*};
+//! use souledit_api::sdk::{BlockPos, error, prelude::*};
 //! use souledit_api::{Edit, Outcome, clipboard};
 //!
 //! /// Loads a house and pastes it, turned by a quarter.

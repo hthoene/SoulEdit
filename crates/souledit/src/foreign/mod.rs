@@ -175,7 +175,7 @@ fn progress(shared: &Shared, by: &Plugin, id: Uuid) -> Result<api::Progress, Fau
 fn cancel(shared: &Arc<Shared>, by: &Plugin, id: Uuid) -> Result<api::Progress, Fault> {
     match shared.foreign.orders.cancel(by, id.to_u128()) {
         Some(Cancelled::Waiting(job)) => {
-            finished(shared, &job.name, &orders::CANCELLED, Ok(Found::default()))
+            finished(shared, &job.name, &orders::CANCELLED, Ok(Found::default()));
         }
         Some(Cancelled::HandedOn(_, Hold::File(is_cancelled))) => {
             is_cancelled.store(true, Relaxed);

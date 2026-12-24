@@ -194,6 +194,7 @@ Plugins can have SoulEdit edit, for themselves or for a player. `[api]` in `conf
 
 - **Switching it off:** `api.enabled = false` for all, `api.denied-plugins = ["some-plugin"]` for some.
 - **Limits:** `api.max-changed-blocks` holds for each edit a plugin makes for itself, `api.max-open-orders` for how many it may have at a time. If the edit is for a player, that player's limits and protected areas hold, unless the plugin asks to leave protection aside.
+- **Clipboards and files:** plugins load, copy and save schematics, in the folder for schematics of SoulEdit and, both being native, in their own (`plugins/<plugin>`), nowhere else. Their clipboards count within `clipboard.memory-mb` and go after `api.clipboard-minutes` without use.
 - **Who does what:** `api.log-changes = true` writes each order into the server's log. `/souledit status` lists the edits of plugins under the plugin's id.
 - **Plugins in the WASM build** need `/wasm grant <plugin> plugins.call.souledit` first.
 

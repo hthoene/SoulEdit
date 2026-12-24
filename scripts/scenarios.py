@@ -1302,7 +1302,7 @@ def switched_off(server, _):
 def rollback(server, tester):
     """Two players change the same blocks in turn. After a restart a click tells who it was, and what
     one of them has done is taken back, but nothing of the other one and nothing done by hand."""
-    server.ask("forceload add 560 560 575 575", "force loaded")
+    server.ask("forceload add 560 560 575 575", "force|marked")
     anna, ben = (server.join(tester, name=name) for name in ("Anna", "Ben"))
     for player, area, block, there in (
         (anna, ("560,-60,560", "575,-57,575"), "stone", (560, -57, 575)),

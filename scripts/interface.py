@@ -120,7 +120,8 @@ class Trial(Server):
 
     def ends(self, what, order, end, seconds=60):
         start, name = order
-        return self.expect(what, f"the end of {name}: {end}", start, seconds)
+        # Without an id the order was not taken, which counts already.
+        return name and self.expect(what, f"the end of {name}: {end}", start, seconds)
 
     def does(self, what, command, end):
         self.ends(what, self.order(what, command), end)
@@ -170,6 +171,8 @@ def trial(server, tester):
     try_it("a wrong field", "arena fill stone protect=true", "failed: .*the field protect")
     try_it("a word nobody knows", "arena fill stone history=diary", "failed: .*the field history")
 
+    clipboards(server)
+
     # An edit that takes a while: how far it is, and ending it early.
     long = order("a long edit", "fill 50%stone,50%dirt high=319")
     try_it("how far it is", "arena state", "State: (running|waiting), ")
@@ -210,6 +213,110 @@ def trial(server, tester):
         report("FAILED", f"{server.pair}:", *problems)
 
 
+def clipboards(server):
+    """Clipboards: copied, pasted with their chests, saved, loaded, put together by the section."""
+    try_it, does, failed = server.try_it, server.does, server.failed
+    ours = next((server.folder / "plugins").rglob("souledit/config.toml")).parent
+    is_native = ours.parent.name == "plugins"
+    here = server.folder / "plugins" / ("wasm/arena" if server.arena_wasm else "arena")
+    here.mkdir(exist_ok=True)
+
+    def holds(what, x, y, z, items):
+        """What a container has; None if there is none."""
+        answer = server.ask(f"data get block {x} {y} {z} Items", "has the following|no elements|not a block|Found no")
+        if (items or "zzz") in answer if items is not None else "not a block" in answer:
+            return report("ok ", f"{server.pair}: {what}")
+        failed.append(what)
+        return report("FAILED", f"{server.pair}: {what}: {answer}")
+
+    def chest(x, y, z, item, count):
+        server.ask(f'setblock {x} {y} {z} chest{{Items:[{{Slot:0b,id:"minecraft:{item}",count:{count}}}]}}', "Changed the block")
+
+    # Every block with its data, over another chest, turned, and back again.
+    does("an empty arena", "fill air", "set done")
+    chest(1, 71, 1, "diamond", 3)
+    chest(36, 71, 36, "emerald", 5)
+    does("a copy", "copy house", f"copy done, .*house 16x10x16, origin 0 0 0, {ALL} blocks, 0 entities, closed")
+    does("a paste", "paste house at=32,70,32", "paste done, 2 changed")
+    holds("with the chest", 33, 71, 33, "minecraft:diamond")
+    holds("over the other one", 36, 71, 36, None)
+    does("its undo", "undo", "undo done, 2 changed")
+    holds("the other one is back", 36, 71, 36, "minecraft:emerald")
+    holds("the pasted one is gone", 33, 71, 33, None)
+    does("without air", "paste house at=32,70,32 air=false", "paste done, 1 changed")
+    holds("beside the other one", 36, 71, 36, "minecraft:emerald")
+    does("a quarter turn", "paste house at=64,70,64 turn=90", "paste done, 1 changed")
+    holds("the turned chest", 63, 71, 65, "minecraft:diamond")
+    does("mirrored and at an angle", "paste house at=100,70,100 flip=x turn=22.5", "paste done, 1 changed")
+    server.ask("execute if entity @e[type=item]", "Test failed")
+    does("in a pattern", "fill #clipboard clipboard=house mask=air", "set done, ")
+
+    # Files, and what is none.
+    does("saving", "save house", r"save done, .*file house\.schem")
+    does("the file is there", "save house", "save failed, .*house")
+    does("replacing it", "save house overwrite", "save done")
+    does("another format", "save house file=old format=sponge.2", r"save done, .*file old\.schem")
+    does("loading", "load again file=house", f"load done, .*again 16x10x16, origin 0 0 0, {ALL} blocks")
+    own = "save house file=own:house"
+    if is_native and not server.arena_wasm:
+        does("into the own folder", own, r"save done, .*file own:house\.schem")
+        does("and out of it", "load again file=own:house", "load done, ")
+        (here / "house.schem").unlink()
+    else:
+        try_it("no own folder", f"arena {own}", "Save: failed: .*the field file|save failed, ")
+    schematics = ours / "schematics"
+    (schematics / "link.schem").symlink_to(schematics / "house.schem")
+    for file in ("../config", "/etc/passwd", "own:../souledit/config", "a/../../config", "link"):
+        start, answer = try_it(f"not {file}", f"arena load no file={file}", r"arena Load: (SoulEdit refuses, |failed: |taken as )")
+        if answer and "taken" in answer[1]:
+            server.expect("which fails", "load failed, ", start)
+    shutil.copy(schematics / "house.schem", here / "mine.schem")
+    does("as bytes", "load bytes bytes=mine.schem", "load done, .*bytes 16x10x16")
+    does("which has all", "paste bytes at=128,70,128", "paste done, 1 changed")
+    holds("also the chest", 129, 71, 129, "minecraft:diamond")
+    for size, end in ((1_000_000, "load failed, "), (1_000_001, None)):
+        (here / "big").write_bytes(bytes(size))
+        if end:
+            does(f"{size} bytes are read", "load big bytes=big", end)
+        else:
+            try_it("one more is too much", "arena load big bytes=big", "SoulEdit refuses, limit: ")
+
+    # By the section, in any order, with a part that nobody fills.
+    try_it("a new one", "arena make parts size=16,16,48 origin=0,0,16", "parts 16x16x48, origin 0 0 16, 0 blocks, .*open")
+    try_it("the last section", "arena put parts section=0,0,2 block=glass", "it is in")
+    try_it("the first", "arena put parts section=0,0,0 block=dirt", "it is in")
+    try_it("the first again", "arena put parts section=0,0,0 block=stone half", "it is in")
+    try_it("beyond", "arena put parts section=0,1,0", "failed: .*the field sections")
+    does("as it is", "paste parts at=160,80,176", "paste done, 6144 changed")
+    try_it("counted", "arena read parts", "2 sections, 6144 blocks, 6144 of them no air")
+    for at, block in (((160, 87, 160), "stone"), ((160, 88, 160), "air"), ((160, 80, 176), "air"), ((160, 95, 192), "glass")):
+        if not server.is_block(at, block):
+            failed.append(f"{block} at {at}")
+    try_it("it is closed", "arena put parts", "SoulEdit refuses, closed: ")
+    does("blocks", "blocks gold_block section=12,5,12 half", "blocks done, 2048 changed")
+    does("and back", "undo", "undo done, 2048 changed")
+    try_it("all of them", "arena list", "List: 4 clipboards: again .*; bytes .*; house .*; parts ")
+    try_it("one goes", "arena forget parts", "it is gone")
+    try_it("nobody knows it", "arena paste parts", "SoulEdit refuses, not-found: ")
+
+    # Ended early, neither a clipboard nor half a file is left.
+    does("much to copy", "fill 50%stone,50%dirt high=200", "set done")
+    long = server.order("a long copy", "copy big high=200")
+    try_it("cancelling it", "arena cancel", "Cancel: ")
+    ended = server.ends("the copy is over", long, "copy (cancelled|done)")
+    if ended and ended[1] == "cancelled":
+        try_it("it is not there", "arena paste big", "refuses, not-found: ")
+    does("all of it", "copy big high=200", "copy done")
+    long = server.order("a long save", "save big")
+    try_it("cancelling that", "arena cancel", "Cancel: ")
+    ended = server.ends("the save is over", long, "save (cancelled|done)")
+    left = [file.name for file in schematics.glob("big*")]
+    if left != ([] if ended and ended[1] == "cancelled" else ["big.schem"]):
+        failed.append(f"{left} is left")
+    try_it("that one goes too", "arena forget big", "it is gone")
+    does("cleared", "fill air high=200", "set done")
+
+
 def ask_until(server):
     """Asks for the status until the edit has changed something; where the lines begin."""
     start = len(server.lines)
@@ -241,6 +348,13 @@ def player(server, tester):
     builder.do("//undo")
     server.ask("execute if entity Builder", "Test")
     until(server, "the undo of the player", (0, 70, 0), "stone")
+    server.ask("fill 0 70 0 15 79 15 sandstone", "filled")
+    does("a copy for somebody", "copy gift", "copy done")
+    try_it("handed over", "arena give gift player=Builder", "it is theirs")
+    builder.go(200.5, -60, 200.5)
+    builder.slowly("//paste", "//rotate 90")
+    until(server, "they paste it", (200, -60, 200), "sandstone")
+    try_it("taken as it is turned", "arena take theirs player=Builder", r"theirs 16x10x16, origin 15 0 0, .*, one of 1")
     server.try_it("a selection", "arena select Builder", "Select: nothing before, done: true")
     try_it("it is set", "arena select Builder", "Select: cuboid minecraft:overworld 0,70,0 15,79,15 before")
     start, long = server.order("who leaves during the edit", "fill 50%stone,50%dirt high=100 player=Builder")
@@ -263,6 +377,9 @@ def reloads(server):
     server.turn("arena", False)
     until(server, "the edit goes on", (255, 140, 255), "stone")
     server.turn("arena", True)
+    if not server.arena_wasm:
+        # Soulshale does not say yet that a WASM plugin was switched off.
+        server.try_it("its clipboards went with it", "arena list", "List: 0 clipboards")
     server.does("an edit after that", "fill stone", "set done, ")
     long = server.order("an edit whose SoulEdit goes", "fill 50%stone,50%dirt high=319")
     behind = server.order("one that waits for it", "fill glass")
@@ -299,6 +416,10 @@ def java(server):
     try_it("Java looks", "visit state", r"visit state: \{.*state=ended")
     start, _ = try_it("Java takes it back", "visit undo", r"visit undo: \{\}")
     expect("the end of that", r"visit the end: \{.*end=done, .*kind=undo", start)
+    start, _ = try_it("Java loads", "visit load house", r"visit load: \{\}")
+    expect("what the clipboard is", r"visit the end: \{.*clipboard=.*end=done, .*kind=load", start)
+    start, _ = try_it("Java pastes", "visit paste", r"visit paste: \{\}")
+    expect("the end of the paste", r"visit the end: \{.*end=done, .*kind=paste", start)
     try_it("a field nobody knows", "visit wrong", "visit wrong: .*the field colour")
 
 

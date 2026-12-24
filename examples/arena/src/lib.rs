@@ -13,15 +13,22 @@
 //! | `check <pattern>` | says whether a pattern can be read |
 //! | `select <player>` | tells what a player has selected and selects the arena for them |
 //! | `cost <pattern>` | how long the call for an edit takes |
+//! | `copy`, `load`, `save`, `paste <name>` | copies the arena into a clipboard, loads one, saves it, pastes it: `file=own:house at=0,90,0 turn=45` |
+//! | `make`, `put`, `read <name>` | puts a clipboard together by the section, counts its blocks |
+//! | `give`, `take <name>` | hands a clipboard to `player=Kim`, takes over theirs |
+//! | `list`, `forget <name>` | tells of all clipboards, lets go of one |
+//! | `blocks <block>` | fills `section=0,5,0` with a block |
 
 #![deny(unsafe_code)]
+
+mod clipboards;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use souledit_api::{
-    CANCEL, CHECK, Done, EDITS, Edit, Fault, GET, Outcome, SOULEDIT, Shape, Text, TextKind, Which,
-    Whose, redo, select, selection, undo,
+    Axis, CANCEL, CHECK, Done, EDITS, Edit, Fault, GET, Outcome, SOULEDIT, Shape, Text, TextKind,
+    Which, Whose, redo, select, selection, undo,
 };
 use soulkit::arguments;
 use soulkit::command::kind::{Choice, Word, Words};
@@ -30,6 +37,8 @@ use soulkit::message::Message;
 use soulkit_server::sdk::{self, BlockPos, Ctx, info, prelude::*};
 use soulkit_server::{Act, Kit, act};
 
+/// Where the arena is.
+const OVERWORLD: &str = "minecraft:overworld";
 /// The corners of the arena.
 const ARENA: [BlockPos; 2] = [
     BlockPos { x: 0, y: 70, z: 0 },
@@ -42,6 +51,13 @@ const ARENA: [BlockPos; 2] = [
 
 /// What the last edit was, and the last order: the edit itself, or taking it back.
 static LAST: Mutex<Option<(Edit, Uuid)>> = Mutex::new(None);
+
+/// Remembers an order that is no edit, for `state` and `cancel`.
+fn order(id: Uuid) {
+    if let Some((_, order)) = last().as_mut() {
+        *order = id;
+    }
+}
 
 fn last() -> MutexGuard<'static, Option<(Edit, Uuid)>> {
     LAST.lock().unwrap_or_else(PoisonError::into_inner)
@@ -67,6 +83,18 @@ enum Deed {
     Check,
     Select,
     Cost,
+    Load,
+    Save,
+    Copy,
+    Paste,
+    Make,
+    Put,
+    Read,
+    Give,
+    Take,
+    List,
+    Forget,
+    Blocks,
 }
 
 const DEEDS: Choice<Deed> = Choice(&[
@@ -79,6 +107,18 @@ const DEEDS: Choice<Deed> = Choice(&[
     (&["check"], Deed::Check),
     (&["select"], Deed::Select),
     (&["cost"], Deed::Cost),
+    (&["load"], Deed::Load),
+    (&["save"], Deed::Save),
+    (&["copy"], Deed::Copy),
+    (&["paste"], Deed::Paste),
+    (&["make"], Deed::Make),
+    (&["put"], Deed::Put),
+    (&["read"], Deed::Read),
+    (&["give"], Deed::Give),
+    (&["take"], Deed::Take),
+    (&["list"], Deed::List),
+    (&["forget"], Deed::Forget),
+    (&["blocks"], Deed::Blocks),
 ]);
 
 arguments! {
@@ -151,11 +191,12 @@ fn run(ctx: &Ctx<'_>, deed: Deed, text: &str, fields: &str) -> Result<String, Fa
             Ok(format!("{before} before, done: {is_done}"))
         }
         Deed::Cost => cost(ctx, text),
+        _ => clipboards::run(ctx, deed, text, fields),
     }
 }
 
 fn arena(corners: [BlockPos; 2]) -> Shape {
-    let world = "minecraft:overworld".to_owned();
+    let world = OVERWORLD.to_owned();
     Shape::Cuboid { world, corners }
 }
 
@@ -185,7 +226,11 @@ fn told(done: &Done) -> String {
     let (kind, end) = (done.kind.word(), done.end.word());
     let why = done.text.as_ref().map(|why| format!(", {why}"));
     let numbers = format!("{} changed, {} left out", done.changed, done.left_out);
-    format!(": {kind} {end}, {numbers}{}", why.unwrap_or_default())
+    let clipboard = done.clipboard.as_ref();
+    let clipboard = clipboard.map(|it| format!(", {}", clipboards::about(it)));
+    let file = done.file.as_ref().map(|file| format!(", file {file}"));
+    let more: String = [clipboard, file, why].into_iter().flatten().collect();
+    format!(": {kind} {end}, {numbers}{more}")
 }
 
 /// Enough of an id to recognise it by.
@@ -207,6 +252,14 @@ fn with_fields(edit: Edit, fields: &str) -> Result<Edit, Fault> {
             "protect" => edit.protect(is_yes),
             "limit" => edit.limit(value.parse().unwrap_or(0)),
             "history" => edit.history(Whose::from(value)),
+            "clipboard" => edit.clipboard(value),
+            "turn" => edit.turned(value.parse().unwrap_or(0.0)),
+            "flip" => edit.flipped(Axis::from(value)),
+            "air" if !is_yes => edit.without_air(),
+            "entities" if is_yes => edit.with_entities(),
+            "biomes" if is_yes => edit.with_biomes(),
+            // Where, which is read elsewhere.
+            "at" | "section" | "half" => edit,
             "tell" if is_yes => edit.tell(),
             // So that an edit takes its time.
             "high" => {
