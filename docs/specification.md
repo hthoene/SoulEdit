@@ -987,11 +987,11 @@ All biomes of the server, those of data packs included.
 
 > **`/chunkinfo`** · `souledit.chunk.info` · rare · player · no undo
 
-Chunk coordinates, region file, load state, block entities, entities, and time players spent in it.
+Chunk coordinates, region file without its ending (`r.0.-1`), load state, block entities, entities, and time players spent in it.
 
 > **`/listchunks [-p <page>]`** · `souledit.chunk.list` · rare · any · no undo
 
-The chunks the selection touches, each with its region file; at most 1,048,576.
+The chunks the selection touches, each with its region file as in `/chunkinfo`; at most 1,048,576.
 
 > **`/delchunks [-o <time>]`** · `souledit.chunk.delete` · rare · world · not undoable
 
@@ -1198,6 +1198,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`pos1` needs a block that can be read at once** (3.2): in a loaded chunk that the player's surroundings reach. The originals load the chunk. | Tick time: loading a chunk for one word of a command would hold up the server. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
+| **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.vwr`. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. No other delete asks. | Loss of data: the chunks are gone without undo. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
