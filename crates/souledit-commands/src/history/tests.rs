@@ -35,6 +35,7 @@ const NOTHING: Summary = Summary {
     entities: 0,
     left_out: 0,
     not_loaded: 0,
+    unpaid: Vec::new(),
     took_ns: 0,
 };
 
@@ -108,6 +109,7 @@ impl Running {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: Some(recorder),
         });
         for _ in 0..1_000 {
@@ -279,6 +281,26 @@ fn several_edits_are_undone_and_redone_with_one_answer() {
     let told = running.replay("//undo 5");
     assert!(told[0].starts_with("Edits undone: 3. 3,000 blocks"));
     assert_eq!((told.len(), running.block()), (2, stone));
+}
+
+#[test]
+fn caves_are_undone() {
+    let mut running = Running::new("undone-caves");
+    // These blocks have no bedrock.
+    running.server.configure("caves.keep = []");
+    let whole = running.world.clone();
+    select(&running.server, [-20, 0, -20], [59, 60, 59]);
+    let summary = running.run("//caves 4 100 1");
+    assert_eq!(summary.end, End::Done);
+    assert!(summary.changed > 1_000, "{summary:?}");
+    let told = running.replay("//undo");
+    let blocks = crate::edit::grouped(summary.changed);
+    assert!(told[0].contains(&format!("{blocks} blocks")), "{told:?}");
+    for (x, z) in (-20..60).flat_map(|x| (-20..60).map(move |z| (x, z))) {
+        for at in (0..=60).map(|y| BlockPos::new(x, y, z)) {
+            assert_eq!(running.world.state(at), whole.state(at));
+        }
+    }
 }
 
 #[test]

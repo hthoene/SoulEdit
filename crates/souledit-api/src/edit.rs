@@ -90,6 +90,10 @@ record! {
         /// Whether to leave out what the player may not change, such as the region of somebody else.
         /// Missing: `true` with a player. Without one it cannot be `true`.
         protect: Option<bool>,
+        /// Whether the player pays for the blocks with items, as for their own edits. Missing: `true`
+        /// with a player. Without one it cannot be `true`. Nobody pays unless the settings of
+        /// `SoulEdit` have players pay.
+        pay: Option<bool>,
         /// The most blocks it may change; then it ends with `limit`. It only lowers the limit of the
         /// player, or without one that of the settings, and never lifts it.
         limit: Option<u64>,
@@ -119,6 +123,7 @@ impl Edit {
             sections: None,
             player: None,
             protect: None,
+            pay: None,
             limit: None,
             history: None,
             tell: false,
@@ -218,6 +223,13 @@ impl Edit {
     pub fn protect(self, protect: bool) -> Self {
         let protect = Some(protect);
         Self { protect, ..self }
+    }
+
+    /// Whether the player pays for the blocks where players pay for their own edits.
+    #[must_use]
+    pub fn pay(self, pay: bool) -> Self {
+        let pay = Some(pay);
+        Self { pay, ..self }
     }
 
     /// Ends after so many changed blocks.
@@ -415,6 +427,8 @@ record! {
         changed: u64,
         /// Blocks it has left out because the player may not change them.
         left_out: u64,
+        /// Items the player lacked, for blocks it has left out therefore.
+        unpaid: u64 = 0,
         /// Chunks it has left out because they were never generated and the settings forbid that, or
         /// could not be loaded.
         not_loaded: u64,
@@ -439,6 +453,7 @@ impl Done {
             text: None,
             changed: 0,
             left_out: 0,
+            unpaid: 0,
             not_loaded: 0,
             took_ms: 0,
             clipboard: None,

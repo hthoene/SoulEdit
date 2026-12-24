@@ -111,6 +111,7 @@ fn record(case: &Case, history: &History<Folder>, tables: &Tables) {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        unpaid: Vec::new(),
         took_ns: 0,
     };
     recorder.finish(&summary, &[]).expect("room on the disk");

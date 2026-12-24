@@ -76,7 +76,8 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `fawe.worldeditregion` | `souledit.selection.allowed` |
 | `fawe.worldguard`, `fawe.plotsquared` and the like | none: protection counts for everybody who has no `souledit.bypass.regions` |
 | `worldedit.snapshots.restore`, `worldedit.snapshots.list` | `souledit.snapshot.restore`, `souledit.snapshot.list` |
-| `worldedit.inventory.unrestricted`, `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*` | none: what they were for is not here |
+| `worldedit.inventory.unrestricted` | `souledit.inventory.unrestricted` |
+| `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*` | none: what they were for is not here |
 
 All permissions with what they allow: [reference](reference.md#permissions).
 
@@ -100,7 +101,10 @@ They stand in `plugins/souledit/config.toml`, each with its default and an expla
 | `defaultLocale` | none: every player reads the language of their client, if there is a file for it |
 | `calculationTimeout`, `maxCalculationTimeout` | none: formulas stop after a number of steps |
 | `snapshotRepo` | `snapshots.folder`, here `backups` instead of none |
-| `useInventory`, `scriptsDir`, `scriptTimeout` | none: what they were for is not here |
+| `useInventory` | `inventory.enable`; [what is different](for-operators.md#building-with-items-from-the-inventory) |
+| `useInventoryOverride` | the permission `souledit.inventory.unrestricted` |
+| `useInventoryCreativeOverride` | `inventory.free-in-creative` |
+| `scriptsDir`, `scriptTimeout` | none: what they were for is not here |
 
 | FastAsyncWorldEdit | SoulEdit |
 |---|---|
@@ -133,7 +137,7 @@ Everything else is meant to work as you know it. If something does not, please [
 | `perlin`, `voronoi`, `ridgedmulti` and the noise patterns give similar shapes, not the same ones | our own work |
 | Shares in noise patterns and in the mask `#simplex` are shares of the blocks | otherwise some blocks of a list would hardly show |
 | Colour patterns know the 61 tones of maps and are coarser, until you [make a table](for-operators.md#finer-colours-for-colour-patterns) | nothing extracted from Minecraft is in the plugin |
-| Patterns and masks look at most 128 blocks away, `//deform` fetches blocks from at most 65,536 chunks, veins of `//ore` have at most 1,000 blocks | memory and speed |
+| Patterns and masks look at most 128 blocks away, `//deform` fetches blocks from at most 65,536 chunks, veins of `//ore` have at most 1,000 blocks, caves of `//caves` lead at most 16 chunks away | memory and speed |
 | `pos1` in patterns needs a loaded chunk nearby | loading one for a single word would hold up the server |
 | Formulas stop after a number of steps, not after a time, so there is no `//timeout` | the same formula gives the same result on a busy server |
 | No blocks are forbidden by default | they are set silently, so they neither drop nor cause lag |
@@ -150,9 +154,8 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
-| Editing with blocks from the inventory | planned |
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
-| Transforms, `/visualize`, `//caves`, `//image`, `#fullcopy`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
+| Transforms, `/visualize`, `//image`, `#fullcopy`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
 | `/schem share`, `/download`, loading from web addresses | open: players could make the server fetch any address |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |

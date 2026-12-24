@@ -101,6 +101,7 @@ impl Many {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: Some(Box::new(recorder)),
         });
     }

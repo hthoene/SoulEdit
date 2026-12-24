@@ -42,6 +42,7 @@ Request:
 | `sections[].section.blocks` | bytes |  | 8192 bytes: for each block, x first, then z, then y, its place in the palette as two bytes, the lower one first. 65535 leaves a block as it is. Missing if the palette has at most one entry, which then holds for all blocks. |
 | `player` | a UUID as text |  | For whom the edit is. They have to be in the game. Their limits hold, and the next fields have other defaults. |
 | `protect` | `true` or `false` |  | Whether to leave out what the player may not change, such as the region of somebody else. Missing: `true` with a player. Without one it cannot be `true`. |
+| `pay` | `true` or `false` |  | Whether the player pays for the blocks with items, as for their own edits. Missing: `true` with a player. Without one it cannot be `true`. Nobody pays unless the settings of `SoulEdit` have players pay. |
 | `limit` | a whole number |  | The most blocks it may change; then it ends with `limit`. It only lowers the limit of the player, or without one that of the settings, and never lifts it. |
 | `history` | a word |  | Who can take it back. Missing: `player` with a player, otherwise `plugin`. |
 | `tell` | `true` or `false` | `false` | Whether the player reads how it went, as after a command. Needs a player. |
@@ -77,6 +78,7 @@ Answer:
 | `end.text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `end.changed` | a whole number | not allowed | Blocks it has changed. |
 | `end.left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `end.unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `end.not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `end.took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `end.clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |
@@ -134,6 +136,7 @@ Answer:
 | `end.text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `end.changed` | a whole number | not allowed | Blocks it has changed. |
 | `end.left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `end.unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `end.not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `end.took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `end.clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |
@@ -197,6 +200,7 @@ Answer:
 | `end.text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `end.changed` | a whole number | not allowed | Blocks it has changed. |
 | `end.left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `end.unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `end.not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `end.took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `end.clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |
@@ -257,6 +261,7 @@ Answer:
 | `end.text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `end.changed` | a whole number | not allowed | Blocks it has changed. |
 | `end.left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `end.unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `end.not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `end.took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `end.clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |
@@ -311,6 +316,7 @@ Answer:
 | `end.text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `end.changed` | a whole number | not allowed | Blocks it has changed. |
 | `end.left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `end.unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `end.not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `end.took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `end.clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |
@@ -393,6 +399,7 @@ Answer:
 | `end.text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `end.changed` | a whole number | not allowed | Blocks it has changed. |
 | `end.left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `end.unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `end.not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `end.took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `end.clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |
@@ -450,6 +457,7 @@ Answer:
 | `end.text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `end.changed` | a whole number | not allowed | Blocks it has changed. |
 | `end.left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `end.unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `end.not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `end.took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `end.clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |
@@ -509,6 +517,7 @@ Answer:
 | `end.text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `end.changed` | a whole number | not allowed | Blocks it has changed. |
 | `end.left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `end.unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `end.not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `end.took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `end.clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |
@@ -686,6 +695,7 @@ Fields:
 | `text` | a text |  | What went wrong, in English for a log. With `done`: what of a file did not come along. |
 | `changed` | a whole number | not allowed | Blocks it has changed. |
 | `left-out` | a whole number | not allowed | Blocks it has left out because the player may not change them. |
+| `unpaid` | a whole number | `0` | Items the player lacked, for blocks it has left out therefore. |
 | `not-loaded` | a whole number | not allowed | Chunks it has left out because they were never generated and the settings forbid that, or could not be loaded. |
 | `took-ms` | a whole number | not allowed | The time from its beginning, in milliseconds. |
 | `clipboard` | fields |  | The clipboard, after `clipboard.load` and `clipboard.copy`. |

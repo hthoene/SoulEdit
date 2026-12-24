@@ -205,6 +205,7 @@ fn start(world: World, operation: Operation) -> Start {
         generate: true,
         allowed: None,
         breaker: None,
+        payment: None,
         recorder: None,
     }
 }

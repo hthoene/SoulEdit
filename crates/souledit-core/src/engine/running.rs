@@ -1,6 +1,7 @@
 //! One edit while it runs: what it has read, computed, recorded and written.
 
 mod guests;
+mod paying;
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::ops::RangeInclusive;
@@ -18,6 +19,7 @@ use super::compute::{
 use super::entities::{EntityJob, EntityWork};
 use super::loading::{Loading, Missing};
 use super::memory::{Memory, SECTION_BYTES};
+use super::paying::Till;
 use super::plan::{ChunkArea, Plan, Position};
 use super::searching::{Columns, Search, Searching};
 use super::view::{Grid, OldColumn, OldLight, View, ViewCache};
@@ -122,6 +124,8 @@ pub(super) struct Running {
     /// Whether there is a recorder at all, also while a job has it.
     recorded: bool,
     recorder: Option<Box<dyn Recorder>>,
+    /// Only if it pays for its blocks.
+    till: Option<Box<Till>>,
     corrections: Vec<Correction>,
     /// What the recorder has and the world will not get.
     unwritten: Vec<SectionPos>,
@@ -268,6 +272,8 @@ impl Running {
         started_ns: u64,
     ) -> Self {
         let heights = world.heights();
+        let till = edit.payment.map(|payment| Box::new(Till::new(payment)));
+        let may_create = till.as_ref().is_none_or(|till| till.terms.keeps_data);
         let mut running = Self {
             id,
             session: edit.session,
@@ -294,9 +300,10 @@ impl Running {
             cancelled: Arc::default(),
             end: None,
             closing: false,
-            entities: edit.entities.map(EntityWork::new),
+            entities: edit.entities.map(|all| EntityWork::new(all, may_create)),
             recorded: edit.recorder.is_some(),
             recorder: edit.recorder,
+            till,
             corrections: Vec::new(),
             unwritten: Vec::new(),
 
@@ -669,6 +676,7 @@ impl Running {
             chunk,
             operation,
             allowed: self.allowed.clone(),
+            terms: self.till.as_ref().map(|till| Arc::clone(&till.terms)),
             cancelled: Arc::clone(&self.cancelled),
             view,
             permit: tools.memory.take(kept * SECTION_BYTES),
@@ -933,7 +941,7 @@ impl Running {
             Err(failure) => self.end_early(tools, End::Failed(failure)),
             Ok(column) if self.end.is_some() || number >= self.chunks => tools.give_column(column),
             Ok(mut column) => {
-                if self.recorded && !column.sections.is_empty() {
+                if self.compares() && !column.sections.is_empty() {
                     let old = view.column(column.chunk);
                     column.old = old.filter(|old| old.packed.is_none()).cloned();
                 }
@@ -980,6 +988,9 @@ impl Running {
         let left = self.limit.map_or(u64::MAX, |limit| limit - self.counted);
         if total > left {
             column.cut(left);
+            if let Some(till) = &self.till {
+                column.bill(&till.terms);
+            }
             total = left;
             self.limit_reached = true;
             self.chunks = self.sequenced;
@@ -991,11 +1002,25 @@ impl Running {
         }
         self.counted += total;
         self.counted_chunks += 1;
+        if self.till.is_some() {
+            self.pay(tools, column);
+        } else {
+            self.pass_on(column);
+        }
+    }
+
+    /// A chunk is counted and paid.
+    fn pass_on(&mut self, column: Column) {
         if self.recorded {
             self.to_record.push(column);
         } else {
             self.ready.push_back(column);
         }
+    }
+
+    /// Whether it reads each section once more before it writes it.
+    const fn compares(&self) -> bool {
+        self.recorded || self.till.is_some()
     }
 
     /// Hands everything that waits for the recorder to it, unless it is still busy.
@@ -1094,20 +1119,30 @@ impl Running {
         }
         let part = column.written..column.written + count;
         let mut correction = None;
-        if self.recorded {
+        if self.compares() {
             match Self::changed_since(tools, world, &column, part.clone()) {
                 Ok(old) if old.is_empty() => {}
                 Ok(old) => {
+                    self.correct_bills(&mut column, &old);
+                    // Fewer blocks may be left to write.
+                    cost = column.changed[part.clone()]
+                        .iter()
+                        .copied()
+                        .map(units)
+                        .sum();
                     let chunk = column.chunk;
                     column.corrections += 1;
-                    if column.corrections <= MAX_CORRECTIONS {
+                    if self.recorded && column.corrections <= MAX_CORRECTIONS {
                         let column = Some(column);
                         self.corrections.push(Correction { chunk, old, column });
                         self.record(tools);
                         return Ok(());
                     }
-                    let column = None;
-                    correction = Some(Correction { chunk, old, column });
+                    if self.recorded {
+                        let old = column.as_recorded(&old).unwrap_or(old);
+                        let column = None;
+                        correction = Some(Correction { chunk, old, column });
+                    }
                 }
                 Err(error) => return self.not_written(tools, world, column, error),
             }
@@ -1129,6 +1164,9 @@ impl Running {
             Err(error) => return self.not_written(tools, world, column, error),
         }
         self.queued_units -= cost;
+        if let Some(till) = &mut self.till {
+            till.written(&column.bills()[column.written..column.written + count]);
+        }
         column.written += count;
         if column.is_written() {
             self.written(tools, world, column);
@@ -1185,9 +1223,7 @@ impl Running {
         error: WorldError,
     ) -> Result<(), WorldError> {
         if !matches!(error, WorldError::NotLoaded(_)) {
-            if self.recorded {
-                self.unwritten.extend(column.unwritten());
-            }
+            self.note_unwritten(&column);
             tools.give_column(column);
             return Err(error);
         }
@@ -1198,12 +1234,20 @@ impl Running {
             return Ok(());
         }
         self.not_loaded.insert(column.chunk);
-        if self.recorded {
-            self.unwritten.extend(column.unwritten());
-        }
+        self.note_unwritten(&column);
         self.queued_units -= column.units_left();
         self.written(tools, world, column);
         Ok(())
+    }
+
+    /// What is left of a chunk will not come into the world.
+    fn note_unwritten(&mut self, column: &Column) {
+        if self.recorded {
+            self.unwritten.extend(column.unwritten());
+        }
+        if let Some(till) = &mut self.till {
+            till.drop_paid(column);
+        }
     }
 
     fn written<E: Executor>(
@@ -1306,6 +1350,9 @@ impl Running {
         if let Some(work) = &mut self.entities {
             work.end();
         }
+        if let Some(till) = &mut self.till {
+            till.revoke();
+        }
         // They come back at once.
         self.go_on(tools);
         self.drop_waiting(tools);
@@ -1314,13 +1361,17 @@ impl Running {
 
     /// Drops what waits, but not what a guest may have built upon.
     fn drop_waiting<E: Executor>(&mut self, tools: &mut Tools<E>) {
-        for column in self.arrived.drain(..).flatten() {
+        let unpaid = self.till.iter_mut().flat_map(|till| till.waiting.drain(..));
+        for column in self.arrived.drain(..).flatten().chain(unpaid) {
             tools.give_column(column);
         }
         let to_record = std::mem::take(&mut self.to_record).into_iter();
         let (to_record, dropped) = to_record.partition(|column| self.has_guest_at(column.chunk));
         self.to_record = to_record;
         for column in dropped {
+            if let Some(till) = &mut self.till {
+                till.drop_paid(&column);
+            }
             tools.give_column(column);
         }
         let ready = std::mem::take(&mut self.ready).into_iter();
@@ -1336,9 +1387,7 @@ impl Running {
             }
         }
         for column in dropped {
-            if self.recorded {
-                self.unwritten.extend(column.unwritten());
-            }
+            self.note_unwritten(&column);
             tools.give_column(column);
         }
         let corrected = self.corrections.iter().filter_map(|c| c.column.as_ref());
@@ -1381,7 +1430,9 @@ impl Running {
             }
             None => tools.give_area(self.area.take()),
         }
+        let unpaid = self.till.take().map(|till| till.close());
         let summary = Summary {
+            unpaid: unpaid.unwrap_or_default(),
             end: match self.end.clone() {
                 Some(end) => end,
                 None if self.limit_reached => End::LimitReached,

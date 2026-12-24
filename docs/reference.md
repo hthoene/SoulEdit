@@ -764,6 +764,22 @@ Takes back the last edits, the newest first.
 
 ## Generation
 
+### `//caves [size=8] [frequency=40] [rarity=7] [min_y=8] [max_y=127] [systems=1] [system_rarity=25] [pocket_rarity=0] [pocket_min=0] [pocket_max=3]`
+
+Digs a network of caves into the selection. Water, lava and the blocks next to them stay.
+
+- `size` – a whole number from 1 to 16, default in the setting `caves-size`
+- `frequency` – a whole number from 0 to 200, default in the setting `caves-frequency`
+- `rarity` – a whole number from 1 to 10000, default in the setting `caves-rarity`
+- `min_y` – a whole number from -10000 to 10000, default in the setting `caves-min-y`
+- `max_y` – a whole number from -10000 to 10000, default in the setting `caves-max-y`
+- `systems` – a whole number from 0 to 16, default in the setting `caves-systems`
+- `system_rarity` – a number from 0 to 100, default in the setting `caves-system-rarity`
+- `pocket_rarity` – a number from 0 to 100, default in the setting `caves-pocket-rarity`
+- `pocket_min` – a whole number from 0 to 16, default in the setting `caves-pocket-min`
+- `pocket_max` – a whole number from 0 to 16, default in the setting `caves-pocket-max`
+- Permission: `souledit.generation.caves`
+
 ### `//cone <pattern> <radii> [height=1] [-h] [thickness=1]`
 
 Builds a cone from where you are upwards, with a negative height downwards.
@@ -2224,6 +2240,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.confirm` | operators | `//confirm` |
 | `souledit.fast` | operators | `//fast` |
 | `souledit.generation.biome` | operators | `//generatebiome` |
+| `souledit.generation.caves` | operators | `//caves` |
 | `souledit.generation.cone` | operators | `//cone` |
 | `souledit.generation.cylinder` | operators | `//cyl`, `//hcyl` |
 | `souledit.generation.forest` | operators | `/forestgen` |
@@ -2243,6 +2260,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.history.rollback` | operators | `//frb` |
 | `souledit.history.undo` | operators | `/undo` |
 | `souledit.history.undo.others` | operators | Taking back the edits of others. |
+| `souledit.inventory.unrestricted` | operators | Edits that cost no items although `inventory.enable` is on. |
 | `souledit.limit` | operators | `//limit` |
 | `souledit.limit.unrestricted` | operators | No limits but those of the history. |
 | `souledit.limits` | operators | `//limits` |
@@ -2492,6 +2510,16 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 |---|---|---|
 | `region-restrictions` | `true` | Whether every edit, also //undo and //redo, leaves out blocks in protected areas that the player may not edit. The permission souledit.bypass.regions has the same effect as false for a single player. |
 
+### `[inventory]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enable` | `false` | Whether players pay for the blocks their edits place with items of their inventory. What they do not have is left out and listed. //undo gives back the items of blocks that still stand there. Operators do not pay unless the permission souledit.inventory.unrestricted is taken from them; the console and command blocks never do. Contents of chests and entities are not pasted by those who pay. |
+| `free-in-creative` | `false` | Whether players in creative mode do not pay. |
+| `give-back` | `false` | Whether players who pay get the items of the blocks their edits remove, as far as they fit into the inventory. //undo then takes them again, and leaves out what is missing. |
+| `free` | `["minecraft:water", "minecraft:lava", "minecraft:fire"]` | Blocks that cost nothing. With # in front they are tags of the game. |
+| `never` | `[]` | Blocks that nobody who pays can place, in the same way. |
+
 ### `[engine]`
 
 | Setting | Default | What it does |
@@ -2638,6 +2666,12 @@ What other plugins may do with this one.
 | `pumpkin-density` | `2.0` | In how many percent of the columns with grass /pumpkins starts a patch. |
 | `left-out` | `["minecraft:wither_rose"]` | Flowers that //flora does not plant. |
 
+### `[caves]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keep` | `["minecraft:bedrock"]` | What //caves leaves where it is, besides water, lava and the blocks next to them: blocks, and with # in front the tags of the game. |
+
 ### `[defaults]`
 
 What commands take for an argument that is left out. The help shows the values from here.
@@ -2683,6 +2717,16 @@ What commands take for an argument that is left out. The help shows the values f
 | `brush-splatter-radius` | `5` | The radius of /brush splatter. |
 | `brush-stencil-radius` | `5` | The radius of /brush stencil. |
 | `brush-surface-radius` | `5` | The radius of /brush surface. |
+| `caves-size` | `8` | How many chunks a cave of //caves can lead away from its start. |
+| `caves-frequency` | `40` | The most caves of //caves that start in a chunk; mostly there are far fewer. |
+| `caves-rarity` | `7` | Caves of //caves start in one of so many chunks. |
+| `caves-min-y` | `8` | The lowest height of the caves of //caves. |
+| `caves-max-y` | `127` | The highest height of the caves of //caves. |
+| `caves-systems` | `1` | The rooms of a cave system of //caves. |
+| `caves-system-rarity` | `25` | How many percent of the caves of //caves are systems: rooms with several tunnels. |
+| `caves-pocket-rarity` | `0` | How many percent of the other caves of //caves are pockets: groups of short tunnels. |
+| `caves-pocket-min` | `0` | The fewest tunnels of a pocket of //caves. |
+| `caves-pocket-max` | `3` | The most tunnels of a pocket of //caves. |
 | `forestgen-size` | `10` | How far around you /forestgen plants, in blocks. |
 | `forestgen-tree` | `"oak"` | The kind of tree of /forestgen. |
 | `forestgen-density` | `5` | In how many percent of the columns /forestgen plants a tree. |

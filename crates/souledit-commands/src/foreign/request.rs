@@ -12,7 +12,7 @@ use souledit_core::common::slant::Pose;
 use souledit_core::common::state::{Axis, Turn};
 use souledit_core::common::tables::Tables;
 use souledit_core::engine::{Recorder, Urgency};
-use souledit_core::history::{self, EditInfo, HistoryError, KeepLimits};
+use souledit_core::history::{self, EditInfo, HistoryError, KeepLimits, Paid};
 use souledit_core::mask::{self, MaskPlan};
 use souledit_core::op::{EntityOperation, Fill, Given, Operation};
 use souledit_core::parse::ParseError;
@@ -45,6 +45,9 @@ pub struct EditRequest {
     /// Whether to leave out what the player may not change; without a player `false`, otherwise
     /// `true`.
     pub protect: Option<bool>,
+    /// Whether the player pays for the blocks, where the settings have players pay; without a
+    /// player `false`, otherwise `true`.
+    pub pay: Option<bool>,
     /// The most blocks it may change. It never lifts the limit that holds anyway.
     pub limit: Option<u64>,
     /// Who can take it back: without a player the plugin, otherwise the player.
@@ -261,6 +264,8 @@ pub struct ForeignEdit {
     pub keeping: Option<Keeping>,
     /// The player who has to be allowed to change a block; without one all are changed.
     pub protected_for: Option<u128>,
+    /// The player who pays for it, if they have to for their own edits.
+    pub payer: Option<u128>,
     /// The player who is told how it went, with [`finished`](crate::edit::finished).
     pub told: Option<u128>,
 }
@@ -280,14 +285,16 @@ impl Keeping {
         &self.info
     }
 
-    /// Who records the edit. Touches files unless [`is_open`](Self::is_open).
+    /// Who records the edit, and how it is paid. Touches files unless [`is_open`](Self::is_open).
     pub fn recorder(
         self,
         sessions: &Sessions,
         names: history::Tables,
+        paid: Option<Paid>,
     ) -> Result<Box<dyn Recorder>, HistoryError> {
         let history = sessions.history(&self.slot)?;
-        Ok(Box::new(history.recorder(self.info, names, self.keep)))
+        let recorder = history.recorder(self.info, names, self.keep);
+        Ok(Box::new(recorder.paid(paid)))
     }
 
     /// Whether the history has been opened already.
@@ -302,6 +309,7 @@ impl Around<'_> {
         let player = request.player.map(|id| self.player(id)).transpose()?;
         let needs_player = [
             ("protect", request.protect == Some(true)),
+            ("pay", request.pay == Some(true)),
             ("history", request.keeper == Some(Keeper::Player)),
             ("tell", request.tell == Some(true)),
         ];
@@ -386,6 +394,7 @@ impl Around<'_> {
             },
             keeping,
             protected_for: protected_for.and(request.player),
+            payer: request.player.filter(|_| request.pay != Some(false)),
             told: request.player.filter(|_| request.tell == Some(true)),
         })
     }
@@ -536,6 +545,7 @@ impl Around<'_> {
             edit: new_edit(region, operation, entities),
             keeping: None,
             protected_for: None,
+            payer: None,
             told: None,
         };
         let copying = Copying {

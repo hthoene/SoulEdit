@@ -10,6 +10,7 @@ use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
 
 use crate::outline;
 use crate::plugin::SoulEdit;
+use crate::purse::Returns;
 use crate::server::Shared;
 
 /// Follows players who come and leave.
@@ -36,10 +37,12 @@ pub fn start(shared: &Arc<Shared>) -> Result<()> {
 
 fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
     let slot = shared.state.sessions.join(Sender::Player(player.to_u128()));
+    let all = Arc::clone(shared);
     if slot.is_ready() {
+        let owed = Arc::clone(&slot);
+        in_background(shared, move |_| Returns::hand_out(&all, &owed))?;
         return outline::follow(shared, &slot);
     }
-    let all = Arc::clone(shared);
     in_background(shared, move |shared| {
         let loaded = shared.state.load_session(&slot, SystemTime::now());
         if let Err(error) = outline::follow(&all, &slot) {
@@ -48,7 +51,8 @@ fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
         if expects_edits(&slot) {
             open_history(shared, &slot);
         }
-        loaded
+        loaded?;
+        Returns::hand_out(&all, &slot)
     })
 }
 

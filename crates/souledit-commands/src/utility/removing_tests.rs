@@ -129,6 +129,7 @@ fn the_answer_counts_entities() {
         entities: 1_200,
         left_out: 2,
         not_loaded: 0,
+        unpaid: Vec::new(),
         took_ns: 50_000_000,
     });
     let lines: Vec<_> = lines.iter().map(english).collect();

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{Allowed, RecordError, Recorder, Urgency};
+use super::{Allowed, Payment, RecordError, Recorder, Unpaid, Urgency};
 use crate::common::shared;
 use crate::op::{EntityOperation, Operation};
 use crate::world::WorldError;
@@ -35,6 +35,8 @@ pub struct Edit {
     pub allowed: Option<Box<dyn Allowed>>,
     /// The player as whose work the blocks it replaces drop; without one nothing drops.
     pub breaker: Option<u128>,
+    /// How it pays for its blocks; without one they cost nothing.
+    pub payment: Option<Payment>,
     /// Who keeps the old content. Without one the edit cannot be taken back.
     pub recorder: Option<Box<dyn Recorder>>,
 }
@@ -52,6 +54,8 @@ pub struct Summary {
     pub left_out: u64,
     /// Chunks it left out because they never were generated or could not be loaded.
     pub not_loaded: u64,
+    /// What was missing to pay for blocks, which it has left out.
+    pub unpaid: Unpaid,
     /// The time from its start.
     pub took_ns: u64,
 }

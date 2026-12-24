@@ -254,6 +254,7 @@ fn with_fields(edit: Edit, fields: &str) -> Result<Edit, Fault> {
                 name => Player::find(name)?.uuid(),
             }),
             "protect" => edit.protect(is_yes),
+            "pay" => edit.pay(is_yes),
             "limit" => edit.limit(value.parse().unwrap_or(0)),
             "history" => edit.history(Whose::from(value)),
             "clipboard" => edit.clipboard(value),

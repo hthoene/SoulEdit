@@ -132,6 +132,8 @@ pub struct Ended {
     pub changed: u64,
     /// Blocks it has left out because the player may not change them.
     pub left_out: u64,
+    /// Items the player lacked for blocks it has left out.
+    pub unpaid: u64,
     /// Chunks it has left out because they were not there.
     pub not_loaded: u64,
     /// The time from its beginning.
@@ -533,6 +535,7 @@ impl Ended {
             end,
             changed: summary.changed,
             left_out: summary.left_out,
+            unpaid: summary.unpaid.iter().map(|missing| missing.count).sum(),
             not_loaded: summary.not_loaded,
             took_ms: summary.took_ns / 1_000_000,
             found: Box::new(found),

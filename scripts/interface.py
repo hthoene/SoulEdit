@@ -133,15 +133,15 @@ class Trial(Server):
         self.expect(f"{plugin} is {'on' if on else 'off'}", rf"(?i){plugin}.* (is )?({word})", start)
         return start
 
-    def settings(self, *changes):
-        """Changes settings of SoulEdit and has it read them."""
+    def settings(self, *changes, part="api"):
+        """Changes settings of SoulEdit from this part on and has it read them."""
         file = next((self.folder / "plugins").rglob("souledit/config.toml"))
-        before, api = file.read_text().split("\n[api]\n")
+        before, api = file.read_text().split(f"\n[{part}]\n")
         for old, new in changes:
             if old not in api:
                 sys.exit(f"{file} has no line {old}")
             api = api.replace(old, new, 1)
-        file.write_text(f"{before}\n[api]\n{api}")
+        file.write_text(f"{before}\n[{part}]\n{api}")
         self.try_it("settings are read again", "souledit reload", "(?i)up to date|settings|read")
 
 
@@ -434,6 +434,21 @@ def player(server, tester):
     does("the plugin cannot take it back", "undo", "undo failed")
     does("without protection", "fill dirt player=Builder protect=false history=plugin", f"set done, {ALL} changed")
     does("and back", "undo", f"undo done, {ALL} changed")
+    server.settings(("enable = false", "enable = true"), part="inventory")
+    builder.give("hotbar.0", "gold_block 64")
+    fill = "fill gold_block player=Builder protect=false history=plugin"
+    for what, order, end, left in (
+        ("they pay", fill, "set done, 64 changed", 0),
+        ("they get it back", "undo", "undo done, 64 changed", 64),
+        ("they pay for the redo", "redo", "redo done, 64 changed", 0),
+        ("and get it back once", "undo", "undo done, 64 changed", 64),
+        ("the plugin pays for them", f"{fill} pay=false", f"set done, {ALL} changed", 64),
+        ("nobody gets that back", "undo", f"undo done, {ALL} changed", 64),
+    ):
+        does(what, order, end)
+        time.sleep(0.2)
+        server.ask("clear Builder gold_block 0", f"Found {left}" if left else "No items")
+    server.settings(("enable = true", "enable = false"), part="inventory")
     server.say("op Builder")
     heard = len(builder.heard)
     does("their limit", "fill sand player=Builder limit=7 tell=true", "set limit, 7 changed")

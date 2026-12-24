@@ -85,6 +85,7 @@ fn set(id: u128, area: [[i32; 3]; 2], pattern: &str) -> EditRequest {
         },
         player: None,
         protect: None,
+        pay: None,
         limit: None,
         keeper: None,
         tell: None,
@@ -207,7 +208,8 @@ impl Running {
         match work {
             Work::Edit(edit) => {
                 let ForeignEdit { edit, keeping, .. } = *edit;
-                let recorder = keeping.map(|keeping| keeping.recorder(sessions, names()).unwrap());
+                let recorder =
+                    keeping.map(|keeping| keeping.recorder(sessions, names(), None).unwrap());
                 Some((edit.operation, edit.entities, edit.limit, recorder))
             }
             Work::Replay(replaying) => {
@@ -240,6 +242,7 @@ impl Running {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder,
         });
         self.begun.insert(edit, (session, id));
@@ -296,6 +299,7 @@ impl Running {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: Some(replay.recorder),
         });
         while !self.engine.is_idle() {
@@ -391,6 +395,7 @@ const fn nothing(end: End) -> Summary {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        unpaid: Vec::new(),
         took_ns: 0,
     }
 }
@@ -409,6 +414,7 @@ fn without_a_player_the_edit_is_the_plugin_s() {
     let sim = Running::new("foreign-alone");
     let made = sim.make(small(7)).unwrap();
     assert_eq!((made.protected_for, made.told), (None, None));
+    assert_eq!(made.payer, None);
     assert_eq!(made.edit.limit, Some(5_000));
     assert_eq!(made.edit.urgency, Urgency::Bulk);
     let info = made.keeping.unwrap().info().clone();
@@ -435,6 +441,8 @@ fn without_a_player_the_edit_is_the_plugin_s() {
         }),
         Some("protect")
     );
+    let pay = Some(true);
+    assert_eq!(refused(EditRequest { pay, ..small(7) }), Some("pay"));
     let tell = Some(true);
     assert_eq!(refused(EditRequest { tell, ..small(7) }), Some("tell"));
     let keeper = Some(Keeper::Player);
@@ -452,17 +460,20 @@ fn with_a_player_it_is_the_player_s_unless_a_field_says_otherwise() {
     };
     let made = sim.make(anna(7)).unwrap();
     assert_eq!((made.protected_for, made.told), (Some(ANNA), None));
+    assert_eq!(made.payer, Some(ANNA));
     assert_eq!(made.edit.limit, Some(700));
     assert_eq!(made.keeping.unwrap().info().player, ANNA);
 
     let other = EditRequest {
         protect: Some(false),
+        pay: Some(false),
         keeper: Some(Keeper::Plugin),
         tell: Some(true),
         ..anna(7)
     };
     let made = sim.make(other).unwrap();
     assert_eq!((made.protected_for, made.told), (None, Some(ANNA)));
+    assert_eq!(made.payer, None);
     assert_eq!(made.keeping.unwrap().info().player, sim.plugin.uuid());
     let keeper = Some(Keeper::Nobody);
     let made = sim.make(EditRequest { keeper, ..anna(7) }).unwrap();

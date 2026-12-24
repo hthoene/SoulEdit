@@ -62,6 +62,7 @@ settings! {
         chunks: Chunks,
         fast: Fast,
         protection: Protection,
+        inventory: Inventory,
         engine: Engine,
         api: Api,
         clipboard: Clipboard,
@@ -78,6 +79,7 @@ settings! {
         navigation: Navigation,
         naturalize: Naturalizing,
         plants: Plants,
+        caves: Digging,
         defaults: Presets<SoulEdit>,
         ores: OreTable,
         limits: LimitGroups,
@@ -246,6 +248,27 @@ settings! {
         /// may not edit. The permission souledit.bypass.regions has the same effect as false for a single
         /// player.
         region_restrictions: bool = true => Switch,
+    }
+}
+
+settings! {
+    pub struct Inventory {
+        /// Whether players pay for the blocks their edits place with items of their inventory. What they do
+        /// not have is left out and listed. //undo gives back the items of blocks that still stand there.
+        /// Operators do not pay unless the permission souledit.inventory.unrestricted is taken from them;
+        /// the console and command blocks never do. Contents of chests and entities are not pasted by those
+        /// who pay.
+        enable: bool = false => Switch,
+        /// Whether players in creative mode do not pay.
+        free_in_creative: bool = false => Switch,
+        /// Whether players who pay get the items of the blocks their edits remove, as far as they fit into the
+        /// inventory. //undo then takes them again, and leaves out what is missing.
+        give_back: bool = false => Switch,
+        /// Blocks that cost nothing. With # in front they are tags of the game.
+        free: Vec<String> = ["minecraft:water", "minecraft:lava", "minecraft:fire"]
+            .map(str::to_owned).into() => List(BlockOrTag, 10_000),
+        /// Blocks that nobody who pays can place, in the same way.
+        never: Vec<String> = Vec::new() => List(BlockOrTag, 10_000),
     }
 }
 
@@ -512,6 +535,14 @@ settings! {
     }
 }
 
+settings! {
+    pub struct Digging {
+        /// What //caves leaves where it is, besides water, lava and the blocks next to them: blocks, and
+        /// with # in front the tags of the game.
+        keep: Vec<String> = vec!["minecraft:bedrock".to_owned()] => List(BlockOrTag, 1_000),
+    }
+}
+
 /// The name of a time zone, or nothing.
 #[derive(Clone, Copy, Debug)]
 struct ZoneName;
@@ -597,8 +628,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Ninety-nine settings, 54 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 185);
+        // 105 settings, 64 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 201);
     }
 
     #[test]

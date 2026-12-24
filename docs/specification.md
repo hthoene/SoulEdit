@@ -808,6 +808,18 @@ Veins in the selection: per chunk `frequency` attempts, each with a chance of `r
 
 `//ore` for the usual ores in stone and deepslate with a table from the configuration (`ores`): a name and the arguments of `//ore` for each kind of vein.
 
+> **`//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
+
+Digs caves into the selection: they become air.
+
+- **How many:** they start in one of `rarity` chunks, there up to `frequency`, mostly far fewer, and more of them deep down than high up.
+- **What they are:** `system rarity` percent are `systems` rooms with two to four tunnels each. Of the others `pocket rarity` percent are pockets, groups of `pocket min` to `pocket max` short tunnels, and the rest a single winding tunnel. Long tunnels can have a side branch.
+- **How large:** nothing of a cave lies more than `size` chunks from the chunk it starts in. `size` goes up to 16, `frequency` up to 200, `systems` and the pockets up to 16, and after 256 tunnels no further cave starts in a chunk.
+- **Where:** all caves keep to the heights and end at the selection. Those that start outside lead into it.
+- **What stays:** water, lava, waterlogged blocks and all blocks next to one of them, so that nothing runs out, and what `caves.keep` lists, by default bedrock. `//gmask` leaves out more.
+
+The numbers are those of the documentation, the shapes our own. All ten are settings of `[defaults]`.
+
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
 Places a feature of the game or a data pack (e.g. a geode) at the placement position. Trees and huge fungi work at once; *all others wait for a Soulshale function (section 19.5).* No room: error, nothing changed.
@@ -1210,6 +1222,19 @@ The time zone of the dates one types and reads with `/snapshot` (24): a name suc
 
 With `log.commands = true` the server's log names every command with its sender.
 
+### Paying for blocks from the inventory
+
+Off by default, as in WorldEdit. With `inventory.enable = true` an edit places only blocks whose items the player has, and takes them out of the inventory. The rest stays as it was, and the message lists what was missing.
+
+- **Who pays:** players, with commands, brushes, tools, `//undo`, `//redo` and `//frb`. Not the console and command blocks, not other plugins unless they edit for a player, not whoever has `souledit.inventory.unrestricted`, which operators have by default, and with `free-in-creative = true` nobody in creative mode.
+- **What pays:** items in the hotbar and the inventory, first the hotbar. Renamed, enchanted or filled items do not, nor what is worn or in the off hand.
+- **Prices:** the item that places the block; two for double slabs, as many as there are for layers of snow, candles, pickles, eggs and petals, and for each side of lichen and veins; one for both halves of doors, beds and tall plants. Where the same item was there before, only the difference counts, so turning stairs costs nothing. `free` names blocks and tags that cost nothing, by default water, lava and fire, `never` those that nobody who pays can place. Blocks without an item cannot be placed, nor those that hold more than their item: grown crops, full composters and beehives, charged respawn anchors, portal frames with an eye.
+- **Too few items:** they go to the first blocks in the order of the edit, and the lower half of a door may be paid without the upper one being placed or the other way round, as with any mask.
+- **Nothing is doubled:** contents of chests, texts of signs and other data of blocks are not pasted by those who pay, nor are entities. `//move -e` still moves them.
+- **`//undo`** gives the items back to whoever has paid, for each block that still stands there; a block of the same item that was changed since is left alone. `//redo` pays again. An edit that nobody has paid gives nothing back.
+- **What an edit removes** gives nothing. With `give-back = true` its items go into the inventory as far as they fit, the rest is gone. `//undo` then takes the items of the blocks it puts back, and leaves out what is missing. So it does with blocks that the super pickaxe has dropped.
+- **However an edit ends,** finished, cancelled, at a limit, by an error, what was paid and not placed comes back, once. What does not fit into the inventory drops at the player's feet. If the player has left or the server stops, it waits in their session and comes when they join again, as long as the session is kept (`session.keep-days`). A crash of the server can cost the items of the edits that were running.
+
 ## 19. What the engine has to provide
 
 The requirements that shape the architecture, collected from the areas above.
@@ -1290,6 +1315,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`pos1` needs a block that can be read at once** (3.2): in a loaded chunk that the player's surroundings reach. The originals load the chunk. | Tick time: loading a chunk for one word of a command would hold up the server. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
+| **`//caves` has upper limits** for its numbers (10.2). The originals name none. | Speed: every chunk computes the caves of its neighbours that reach into it. |
 | **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.vwr`. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. Of the others only `/schem delete *` asks. | Loss of data: `//undo` does not bring the chunks back, only `/restorechunks`, for some days and only where nobody has been since. |
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
@@ -1302,6 +1328,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
+| **Who pays for blocks gets no contents and no entities** (18), and pays for candles, layers and double slabs by their number. The originals do not say what they do there. | Otherwise a copied chest would double what is in it. |
+| **The setting is `inventory.enable`,** and operators do not pay by default (18). In WorldEdit it is `use-inventory.enable`, with a permission for whoever may do without. | Operators have all permissions of SoulEdit unless they are taken from them. |
 | **Files of Litematica are loaded** (9). Neither original does. | Builders on a server get many builds only in this format; it adds a format and changes nothing else. |
 | **Images of brushes are PNG files on the server** (11.4), no web addresses. | Players could make the server fetch any address. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
@@ -1314,6 +1342,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 **Where the public documentation contradicts itself or says nothing,** we chose:
 
 - `#lighten` and `#darken`: how far is not documented; we take the nearest colour that is lighter or darker at all, about a twentieth of the way from black to white.
+- `[inventory]`: not documented are whether removed blocks give their items, so `give-back` is off; which slots pay; and what a double slab costs. The setting, the hotbar with the inventory, and what the block drops are our reading.
 - `#anglecolor`: how dark a slope gets is not documented. We take the light that falls on it from straight above, so 45 degrees make a block about an eighth darker; very gentle slopes stay. A distance above 16 is refused, because all columns within it have to be kept as they were before the edit.
 - `#averagecolor` with a fourth value: how much it does is not documented. With 255 the block goes halfway, as without it.
 - `/[min][max]`: the distance over which degrees are measured is not documented; we take two blocks, as for the difference in height.
@@ -1327,6 +1356,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
 - `//cone`: the last layer is no point but as wide as the slope has it there, so that all layers shrink alike.
+- `//caves`: what the numbers mean in detail is not documented. `size` is the distance in chunks a cave can lead, the heights hold for whole caves and not only for their starts, and the shapes are our own.
 - `//ores` and `/pumpkins`: the numbers of the default table and the look of the patches are our own.
 - `//fill` with a horizontal direction: the first layer stands upright, across the direction, so that it fills a tunnel. `//fillr` with a `depth` beyond the radius goes that deep.
 - `/snow`, `/thaw` and `/green`: `height` counts up and down from the position, and only the cylinder decides what is the surface, so they also work below a high roof. `/green` leaves out dirt below water.
@@ -1354,14 +1384,6 @@ The order and the folders of each package are in section 7.3 of the [architectur
 
 ### 21.1 To be built
 
-**W5 Paying blocks from the inventory**
-
-`[inventory]`, off by default as in WorldEdit (`useInventory`). With `use = true` an edit places only blocks whose items the player has and takes them out of the inventory; the rest stays as it was, and the message lists what was missing. `free-in-creative` (off) spares players in creative mode, `souledit.inventory.unrestricted` those who have it.
-
-- **Prices:** the item that places the block; two for double slabs, as many as there are for layers of snow, candles, pickles, eggs and petals; one for both halves of doors, beds and tall plants. `free` names blocks that cost nothing, by default water, lava and fire, `never` those nobody may place this way. Blocks without an item cannot be placed.
-- **Nothing is doubled:** contents of chests and other data of pasted blocks are left out, and so are entities. `//undo` gives back the items of a block only if it still stands there, and puts back what was there for nothing.
-- **What an edit removes** gives nothing by default; `give-back = true` puts its items into the inventory as far as they fit. The documentation of the original does not say what it does.
-
 **W6 Outlines through the client mod**
 
 Players with the mod WorldEdit CUI see their selection drawn by it, in all shapes, without `//drawsel`. `outline.client-mod = true` (default). `/souledit cui` exists because the mod may type it, and only repeats the greeting.
@@ -1376,10 +1398,6 @@ Players with the mod WorldEdit CUI see their selection drawn by it, in all shape
 | `/souledit report` · `souledit.report` | writes versions, format, settings that differ from the default, running edits and the last errors into `reports/`, without names of players, addresses or paths. It is not sent anywhere |
 | `log.file` | a file for the lines of `log.commands`, besides the server's log |
 | `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
-
-**W9 `//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
-
-Digs caves into the selection. Per chunk up to `frequency` starts, in one of `rarity` chunks; each is a winding tunnel of `size`, or with a chance of `system rarity` percent `systems` rooms with several tunnels, or `pocket rarity` percent a group of `pocket min` to `pocket max` short ones. Tunnels end at the selection. Blocks next to water or lava stay, bedrock too. The defaults are settings. The numbers are those of the documentation, the shapes our own.
 
 **W10 `//image <image> [randomize=true] [complexity=100] [width,height]`** · `souledit.generation.image` · rare · world · undo
 
@@ -1485,6 +1503,7 @@ The recommendations hold for the first version.
 | `souledit.schematic.overwrite`, `souledit.schematic.others` | overwriting, moving and deleting others' files; access to others' folders with `schematics.per-player` |
 | `souledit.brush.preset.global` | saving and deleting brushes for everybody |
 | `souledit.tool.cycler.any`, `souledit.superpickaxe.bedrock` | exceptions of these tools |
+| `souledit.inventory.unrestricted` | edits that cost no items although `inventory.enable` is on |
 | `souledit.bypass.regions` | edits, undo and redo outside the area a protection plugin allows |
 
 All commands, from the entries above; what is built already is in the [reference](reference.md), generated from the code:
@@ -1558,6 +1577,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Generation | `/pumpkins` | `souledit.generation.pumpkins` | rare | world | undo |
 | Generation | `//ore` | `souledit.generation.ore` | rare | world | undo |
 | Generation | `//ores` | `souledit.generation.ore` | rare | world | undo |
+| Generation | `//caves` | `souledit.generation.caves` | rare | world | undo |
 | Generation | `//feature` | `souledit.generation.feature` | rare | world | undo |
 | Generation | `//structure` | `souledit.generation.structure` | rare | world | undo |
 | Tools and super pickaxe | `//` | `souledit.superpickaxe` | rare | player | no undo |

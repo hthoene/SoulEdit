@@ -91,7 +91,8 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `mask`, `pattern` | grammar, compiled form, one file per named mask and pattern |
 | `expr` | expressions: text to operations in one pass, evaluation per block and per section, coordinate systems, failures of an edit |
 | `op` | operations: set, replace, smooth, move, hollow, … one file each |
-| `engine` | plan, window, sequencer, slice, budget, area locks, memory permits |
+| `engine` | plan, window, sequencer, slice, budget, area locks, memory permits, payment |
+| `prices` | what each block state costs in items |
 | `history` | record format, storage, recorder of an edit, undo and redo as operation and recorder, list of edits, pruning |
 | `clipboard`, `format` | clipboard storage and transforms; one file per schematic format |
 | `snapshot` | backups of worlds: finding them, reading folders, archives, region files and chunks, and the operation that brings a selection back |
@@ -117,6 +118,7 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `server` | the server as the sender of a command sees it, and the answers to commands |
 | `mobs`, `facts` | which entities are what kind of mob; what `//chunkinfo` tells |
 | `input`, `players` | commands and clicks; sessions that come and go |
+| `purse` | the inventories of players that pay for edits |
 | `outline` | display of the selection |
 | `foreign` | functions and orders of other plugins, the event at the end of an edit (13.5) |
 
@@ -449,6 +451,8 @@ The index saves looking through all files at the start. Appending costs the same
 | Sections | chunk position; per section the changed positions, old and new content as palette and indices; block entities old and new; biomes old and new |
 | True old, true new | what a section really held where the first record says otherwise (3.2, 3.3) |
 | Entities | added and removed ones with their full data. The last record of an id counts; one without data was not added or not there to be removed |
+| Payment | who has paid for the edit and how, 3.6 |
+| Moves | the sections in which a paid edit is taken back, 3.6 |
 | End | number of changes, complete or not, sections recorded but never written |
 
 The file starts with a magic number and the format version. The head of each record names its chunk and heights without compression, so a chunk is found without unpacking the others.
@@ -536,6 +540,29 @@ flowchart LR
 - **Undone in part, or ended by a crash:** where such an edit does not fit but the block is what was there before it, the older ones are asked. Undone edits are left out by the index of their session, without opening it for writing.
 - **Bounds:** 64 files open at once, the ones used last; 64 MiB for the places of the records, beyond that nothing is done and the message says so. A damaged file costs only its own edit.
 - **Speed** among 100,000 edits of ten players on an SSD (`benches/ledger.rs`): `/tool inspect` 4 ms, finding the edits for a rollback 10 ms with radius 20 and 63 ms with radius 100 (some 3,000 edits opened), reading the ledger anew 2.2 s. Closing an edit of 125 blocks takes 4.5 ms with the ledger and 4.6 ms without, nearly all of it waiting for the disk.
+
+### 3.6 Paying from the inventory
+
+`prices.rs`, `engine/paying.rs`, `engine/running/paying.rs`, `history/paid.rs`, `souledit/purse.rs`.
+
+```mermaid
+flowchart LR
+    compute["Compute: a bill per section"] --> count["Change limit"]
+    count --> ask["Ask the purse, up to 8 columns"]
+    ask --> keep["Unpaid positions become keep"]
+    keep --> record["Record"] --> write["Write"]
+    write --> close["End: return what was not placed"]
+```
+
+- **Where:** after the change limit has been counted and before anything is recorded. There all columns pass in a fixed order, so the same blocks are paid whatever the number of workers. `Edit::payment` holds the `Terms` and a `Purse`, a trait like `Allowed`. An edit without one only carries an empty pointer per column.
+- **Asking:** the bills are computed in the background with the blocks. The purse is asked for the sum of up to eight columns and answers how many of each item it has taken. `souledit/purse.rs` does it in one task on the owner of the player, so nobody else reaches into the inventory in between. Meanwhile the columns wait in the window. An item that has run out is not asked for again.
+- **Prices** (`Prices`): a table by state, made in the background from the item registry the other way round and the properties that count. It is kept for the settings in force and for those of the last edits that are taken back.
+- **At the write** the bill is made again for sections where the comparison of 3.2 finds other blocks. The till then holds what is over, and where something dearer has appeared the position is left alone instead of asking a second time.
+- **Never twice:** items are taken before anything is written, and `Till::close` returns what is over exactly once, whatever ended the edit. The adapter keeps each return in a list until the task on the player's owner has handed it over. If that task never runs, the return goes into the session file (`owed`). At the next join it is taken out of the file first and handed over then.
+- **History:** the record `Payment` names the payer, what became of removed blocks (nothing, given, dropped) and the blocks that were free. The record `Moves` notes for each section whether the edit is taken back there. It is written before the world changes and corrected at the end, so an undo that was cancelled goes on exactly where it stopped and pays nothing back twice. Only edits that were paid have these records.
+- **Undo** charges what the edit has given and gives back what it has charged, to the one who has paid; **redo** charges at today's prices. Positions where another block of the same item has appeared are left alone, otherwise a turned stair would come back as an item and stay as a block.
+- **Orders of other plugins** with `player` pay as that player's commands do, unless `pay` is `false` (13.3).
+- **Tests** (`history/tests/paying.rs`): items before and after are equal, counting those in blocks, contents and entities, for each end of an edit, for undo and redo in turn, for two edits with one inventory, and for random edits, changes from outside and cancellations.
 
 ---
 
@@ -734,11 +761,9 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 |---|---|---|---|---|
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
 | **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
-| **W5** Paying from the inventory | stage 5 of the engine | `core/engine/paying.rs`, `souledit/purse.rs` | - | 14.5 |
 | **W10** `//image` | Block operation | `core/op/image.rs`, `commands/generation/image.rs` | finer block colours | - |
-| **W9** `//caves` | Column operation, as `//ore` | `core/op/caves.rs`, `commands/generation/caves.rs` | - | - |
 | **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | - | 14.3 |
-| **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | W5 | 14.6 |
+| **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | - | 14.6 |
 | **W13** Joining shapes with `spline -o` | Search, then Block operation | `core/op/joined.rs`, `commands/brush/spline.rs` | - | - |
 | **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | W11 | 14.3 |
 
@@ -1038,7 +1063,7 @@ A field that means nothing for the step is a mistake of the caller, as an unknow
 - **Filled by the section** (`make`, `put`): in any order, again if need be, and what nobody fills is no part of it. The first use of any other kind closes it, for clipboards never change under an order; then `put` is refused with `closed`.
 - **Files:** relative to SoulEdit's folder for schematics, or with `own:` before the name to `plugins/<calling plugin>/`, which has to be there. No path leads out of these two, and links count only with `schematics.allow-symlinks`. `own:` needs both plugins native: a sandbox shows SoulEdit no other folder, and that of a WASM plugin is elsewhere. Then there is `bytes`, at most 1,000,000 of them, because the server lets 1 MiB through for the whole call. Files of one plugin come one after the other, beside its edits.
 - **Limits:** `limits.default` holds, as nobody is there with a group: `max-clipboard-blocks`, the entities, the blocks with data.
-- **Event `souledit:done`:** `id`, `plugin`, `player`, `kind`, `end`, `text`, `changed`, `left-out`, `not-loaded`, `took-ms`.
+- **Event `souledit:done`:** `id`, `plugin`, `player`, `kind`, `end`, `text`, `changed`, `left-out`, `unpaid`, `not-loaded`, `took-ms`.
 
 **Later, each as an addition:** counting blocks by kind (`//count`, `//distr`), several steps, spheres and cylinders as an area, entities (`//butcher`), biomes apart from a paste, regenerating **[S6]**, files as a stream of parts. An author who needs a command today can have the server run it.
 
@@ -1047,14 +1072,16 @@ A field that means nothing for the step is a mistake of the caller, as an unknow
 | Field of `edit.start` | Without `player` | With `player` |
 |---|---|---|
 | `protect`: leave out what the player may not change | `false` | `true` |
+| `pay`: the player pays for the blocks where `inventory.enable` has players pay (3.6) | `false` | `true` |
 | `limit`: most changed blocks | `api.max-changed-blocks` (no limit) | the player's own limit: that of the groups, or the lower one of `//limit` |
 | `history` | `"plugin"` | `"player"`: `//undo` takes it back |
 | `tell`: the line at the end | | `false` |
 
-- Every field can be set apart from `player`; `history = "none"` records nothing, as with `//fast`. Without a player, `protect` and `tell` cannot be `true` and `history` not `"player"`: that is `InvalidArgument` with the name of the field.
+- Every field can be set apart from `player`; `history = "none"` records nothing, as with `//fast`. Without a player, `protect`, `pay` and `tell` cannot be `true` and `history` not `"player"`: that is `InvalidArgument` with the name of the field.
 - **A limit of the settings** can be lowered by a call, never raised. A higher one is no mistake: the lower of both counts, and the end `limit` tells if it was reached.
 - **The player has to be in the game** when the edit is ordered, otherwise the answer is `offline`: limits and permissions of others are not known. Whoever leaves afterwards finds the edit in the history.
 - **What is personal does not count:** `//gmask`, `//gsmask` and `//fast` of the player are for what they type themselves. `protect` follows `protection.region-restrictions`, `souledit.bypass.regions` and the player's `//wea` as every edit does.
+- **Who has paid for an edit** gets the items back with `edit.undo` and pays again with `edit.redo`, if they would have to for a `//redo` of their own; otherwise the plugin would double them. Whoever is not there then pays nothing, and the blocks stay out. The end says in `unpaid` how many items were missing.
 - **What texts refer to:** a plugin has no hands, no selection and no place, also when there is a player. `#clipboard` is the one named in `clipboard`. Its area stands for the selection, distances count from the lowest corner of it, and `hand` or `pos1` cannot be read.
 - **Permissions are not asked** (SoulKit, 13.7), so all blocks and their data may be used.
 - **Order:** edits with a history run one after another for each player, as today, and for each plugin. Without a history nothing depends on the order, so up to eight of a plugin run side by side: a server that lays out twenty arenas does not wait for the slowest. Each has a session of its own in the engine.
@@ -1143,9 +1170,9 @@ sequenceDiagram
 | **Taking an order** | `Orders::status` first, then `Around::edit`, then `Orders::enter`. The other way round, a repeated call could be refused (`offline`) although its order is known. `enter` asks for the id again, so two calls at once do no harm. For `edit.undo` and `edit.redo` there is no `Around::edit`: the `Order` has `Keeper::Plugin` and `touched: None`, and `T` a `Replaying`. |
 | **`Order`** | `touched` is `Touched::by(world, operation)`. `keeper` is the one of the request or its default (13.3). |
 | **`submit`** | Is called without a lock, also from within `finished`. It hands the order to `Edits::submit_as` with exactly the session it is given. |
-| **Without a history** (`keeping` is `None`) | Always `Work::Ready`: when `submit` returns, the engine must have the edit, or a later one on the same chunks may overtake it. |
-| **With a history** | `Work::Ready` if `Keeping::is_open`, otherwise `Work::Prepare`, because `Keeping::recorder` opens files. Undo and redo are always `Work::Prepare` with `Replaying::prepare`. |
-| **What the edit carries** | `allowed` is the `Protection` of `protected_for`; without one everything is allowed. `Around::edit` has asked for the setting and the bypass already. The line for the player `told` comes from `edit::finished`. |
+| **Without a history** (`keeping` is `None`) | Always `Work::Ready`, with the prices made out on the spot if somebody pays: when `submit` returns, the engine must have the edit, or a later one on the same chunks may overtake it. |
+| **With a history** | `Work::Ready` if `Keeping::is_open` and nobody pays, otherwise `Work::Prepare`, because `Keeping::recorder` opens files. Undo and redo are always `Work::Prepare` with `Replaying::prepare`. |
+| **What the edit carries** | `allowed` is the `Protection` of `protected_for`; without one everything is allowed. `Around::edit` has asked for the setting and the bypass already. `payer` pays if `Server::pays` says that they have to. The line for the player `told` comes from `edit::finished`. |
 | **Files** | `Around::load` and `Around::save` answer a `FileWork`. It goes on by a millisecond or two in the background, not through the engine, and ends with `Filed`. Its `H` is a flag that says it is cancelled, because the work may not have begun. Such orders wait for each other and for nothing else. Whoever drops one that is not over (`Edits::stop` does) finishes it with `End::Stopped`. |
 | **A copy** | An edit that changes nothing, with `Keeper::Nobody` and the `touched` of its area, so it shows what the orders before it have left. `Copying::end` answers the clipboard. |
 | **The clipboard of an order** | `Clipboards::keep` first, then `finished`: whoever hears the end can use it. |
@@ -1261,15 +1288,7 @@ It is built, see 3.5.
 
 ### 14.5 Paying from the inventory
 
-- **Where:** in stage 5 (2.1), where the change limit is counted: there everything passes in a fixed order, before it is recorded and written. `Edit` gets an optional `Purse`, a trait like `Allowed`; without one the engine does one check per edit.
-- **Asking:** the engine gives the purse the number of blocks for each state of a chunk column. The adapter answers in a task on the owner of the player: it reads the inventory, takes the items and says how many of each state are paid, all in one uninterrupted step. Until the answer is there the column and all after it wait. Up to eight columns are asked for together, so a small edit takes one tick more.
-- **What is not paid** is set to "keep", in the order of positions, and counted by kind for the message. A kind that has run out is not asked for again.
-- **Never twice:** items are taken before anything is written. When the edit ends early, was cancelled or found other blocks at the last comparison (3.2), the engine returns what was paid and not written, once, at its end. If the player has left, the return is kept in the session file and given at the next join. After a crash of the server items can be lost, never doubled.
-- **Prices:** a table by state, built with the other facts: item from the item registry the other way round (`item_type` names the block of each item), number from the property (`type=double`, `layers`, `candles`, `pickles`, `eggs`, `flower_amount`), 0 for the second half.
-- **Undo** has a purse of the same kind that pays out: for each position that still has the block the edit placed there, its price. The comparison is there already, since undo stores what it replaces (3.3). Redo pays again.
-- **Not paid:** the console, command blocks, orders of other plugins, whoever has the permission.
-- **Open [A]:** whether the original gives items for removed blocks. To be watched on a test server before `give-back` gets its default.
-- **Tests:** in the simulated world for each end of an edit (done, limit, cancelled, changed underneath, world gone, stop) items before and after are equal, counting those in placed blocks; a place, undo, redo and undo in turn; two edits at once with one inventory.
+It is built, see 3.6.
 
 ### 14.6 Preview of a brush
 

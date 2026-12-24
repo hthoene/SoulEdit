@@ -21,6 +21,7 @@ use soulkit_server::sdk::Uuid;
 use soulkit_server::worlds;
 
 use super::{around, words};
+use crate::purse::Paying;
 use crate::server::{Anywhere, Server, Shared};
 
 /// The end of an order that never began.
@@ -34,6 +35,7 @@ const fn never(end: End) -> Summary {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        unpaid: Vec::new(),
         took_ns: 0,
     }
 }
@@ -320,9 +322,14 @@ fn submit(shared: &Arc<Shared>, session: SessionId, job: Job) {
             let shared = Arc::clone(shared);
             Work::Prepare(Box::new(move || {
                 let deleted = &shared.state.deleted;
-                let replayed = shared.replayed(&slot, |history, names, is_loaded| {
-                    replaying.prepare(history, names, deleted, is_loaded)
-                });
+                let replayed = shared.replayed(
+                    &slot,
+                    |history, names, is_loaded| {
+                        replaying.prepare(history, names, deleted, is_loaded)
+                    },
+                    // As if they repeated it themselves, or it would give their items for nothing.
+                    |replay| replay.payer().and_then(|payer| pays(&shared, payer)),
+                )?;
                 Ok(replayed.map(|(start, _)| start))
             }))
         }
@@ -335,12 +342,18 @@ fn submit(shared: &Arc<Shared>, session: SessionId, job: Job) {
     running.edits.submit_as(order, &handle);
 }
 
+/// How a player pays for edits, if they have to.
+fn pays(shared: &Arc<Shared>, player: u128) -> Option<Paying> {
+    Server::new(Arc::clone(shared), Sender::Player(player), Anywhere).pays()
+}
+
 /// What the engine gets for an edit.
 fn work(shared: &Arc<Shared>, foreign: ForeignEdit, report: &mut Report) -> Work {
     let ForeignEdit {
         edit,
         keeping,
         protected_for,
+        payer,
         told,
     } = foreign;
     report.told = told.map(|player| Told {
@@ -367,30 +380,42 @@ fn work(shared: &Arc<Shared>, foreign: ForeignEdit, report: &mut Report) -> Work
         generate: edit.generate,
         allowed: protection.map(|protection| Box::new(protection) as Box<dyn Allowed>),
         breaker: None,
+        payment: None,
         recorder: None,
     };
+    let pays = payer.and_then(|payer| pays(shared, payer));
+    let pays = pays.map(|pays| (pays, false));
     let Some(keeping) = keeping else {
-        return Work::Ready(start);
+        // At once, or a later edit on the same chunks could overtake it.
+        let payment = shared.pay(pays).map(|(payment, _)| payment);
+        return Work::Ready(Start { payment, ..start });
     };
-    if keeping.is_open() {
-        return match recorded(shared, start, keeping) {
+    if pays.is_none() && keeping.is_open() {
+        return match recorded(shared, start, keeping, None) {
             Ok(start) => Work::Ready(start),
             Err(problem) => Work::Prepare(Box::new(move || Err(problem))),
         };
     }
     let shared = Arc::clone(shared);
     Work::Prepare(Box::new(move || {
-        recorded(&shared, start, keeping).map(Some)
+        recorded(&shared, start, keeping, pays).map(Some)
     }))
 }
 
-/// The edit with who records it. Touches files unless the history is open.
-fn recorded(shared: &Shared, start: Start, keeping: Keeping) -> Result<Start, RecordError> {
+/// The edit with who records it and who pays for it. Touches files unless the history is open.
+fn recorded(
+    shared: &Arc<Shared>,
+    start: Start,
+    keeping: Keeping,
+    pays: Option<(Paying, bool)>,
+) -> Result<Start, RecordError> {
     let Some(running) = shared.running.get() else {
         return Ok(start);
     };
-    let recorder = keeping.recorder(&shared.state.sessions, running.names())?;
+    let (payment, paid) = shared.pay(pays).unzip();
+    let recorder = keeping.recorder(&shared.state.sessions, running.names(), paid)?;
     Ok(Start {
+        payment,
         recorder: Some(recorder),
         ..start
     })

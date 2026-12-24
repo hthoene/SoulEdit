@@ -39,6 +39,12 @@ pub trait EntityOperation: Debug + Send {
         drop(entities);
     }
 
+    /// Whether it adds others than those it has [removed](Self::went). An edit that pays for its
+    /// blocks leaves them out.
+    fn creates(&self) -> bool {
+        false
+    }
+
     /// The entities to be added. One whose id is in the world already is left out.
     fn added(&mut self) -> Result<Vec<Entity>, RecordError>;
 }

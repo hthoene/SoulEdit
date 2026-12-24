@@ -95,6 +95,7 @@ pub fn request(edit: api::Edit) -> Result<EditRequest, Fault> {
         step,
         player: edit.player.map(Uuid::to_u128),
         protect: edit.protect,
+        pay: edit.pay,
         limit: edit.limit,
         keeper: edit.history.map(|whose| match whose {
             api::Whose::Player => Keeper::Player,
@@ -292,6 +293,7 @@ pub fn done(texts: &Texts, by: &Plugin, ended: Ended) -> api::Done {
     done.text = text;
     done.changed = ended.changed;
     done.left_out = ended.left_out;
+    done.unpaid = ended.unpaid;
     done.not_loaded = ended.not_loaded;
     done.took_ms = ended.took_ms;
     done.clipboard = ended.found.clipboard.map(about);

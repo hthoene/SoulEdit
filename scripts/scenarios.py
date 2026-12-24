@@ -822,6 +822,9 @@ def generation(server, _):
     # 120 tries gave 1,456 to 2,167.
     assert 1200 < found < 2500, f"{found} blocks in veins"
     assert changed(run(server, "//replace sculk deepslate")) == found, "veins of something else"
+    found = changed(run(server, "//caves 8 100 1 -20 20"))
+    assert 1000 < found < 60000, f"{found} blocks of caves"
+    assert changed(run(server, "//undo")) == found, "the caves are not filled again"
     run(server, "//set air")
 
 
@@ -1376,6 +1379,96 @@ def rollback(server, tester):
     ben.leave()
 
 
+def inventory(server, tester):
+    """A survival player pays for blocks and gets back what was not placed or is undone, also after
+    they have left and the server was started anew."""
+    config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+    before = config.read_text()
+    paying = re.sub(r"(\[inventory\](?:\n.*)*?\nenable = )false", r"\1true", before)
+    paying = re.sub(r"(\[inventory\](?:\n.*)*?\nfree = \[)", r'\1"glass", ', paying)
+    assert '"glass", ' in paying and paying.count("enable = true") > before.count("enable = true"), paying
+    config.write_text(paying)
+    server.ask("souledit reload", "up to date")
+    server.ask("forceload add 848 848 863 863", "force loaded")
+    server.ask("setblock 848 -40 848 chest", "Changed")
+    server.ask("item replace block 848 -40 848 container.0 with diamond 5", "Replaced")
+    player = server.join(tester, name="Miner", op=False)
+    server.say("gamemode survival Miner")
+    for node in ("selection.pos", "region.set", "history.undo", "history.redo", "clipboard.copy", "clipboard.paste"):
+        server.ask(f"probe grant Miner souledit.{node}", "granted")
+    # What has a name of its own does not pay.
+    for slot, item in (("hotbar.0", "stone 64"), ("inventory.5", "stone 64"), ("inventory.6", "stone[custom_name='Mine'] 64")):
+        player.give(slot, item)
+    player.go(850, -39, 850)
+
+    def has(item, amount):
+        """Fails unless the player has so many soon."""
+        until = time.monotonic() + 5
+        while True:
+            answer = server.ask(f"clear Miner {item} 0", "Found|No items")
+            number = re.search(r"Found (\d+)", answer)
+            found = int(number[1]) if number else 0
+            if found == amount:
+                return
+            assert time.monotonic() < until, f"{found} {item} in place of {amount}"
+
+    def tells(line, part):
+        """Fails unless the player soon reads this after a line."""
+        start = len(player.heard)
+        player.slowly(line)
+        until = time.monotonic() + 10
+        while part not in (answer := " ".join(" ".join(words) for _, words in player.heard[start:])):
+            assert time.monotonic() < until, answer
+            time.sleep(0.05)
+        # Whoever is no operator is kicked for more than ten lines in a row.
+        time.sleep(0.8)
+
+    player.slowly("//world overworld", "//pos1 848,-50,848", "//pos2 863,-50,857")
+    tells("//set stone", "32 stone")
+    has("stone", 64)
+    expect(server, (848, -50, 848), "stone")
+    for line, left in (("//undo", 192), ("//redo", 64), ("//undo", 192), ("//redo", 64)):
+        tells(line, "128 ")
+        has("stone", left)
+
+    time.sleep(1)
+    player.give("hotbar.1", "chest 1")
+    player.slowly("//pos1 848,-40,848", "//pos2 848,-40,848", "//copy", "//paste -o")
+    has("chest", 1)
+    server.ask("setblock 848 -40 848 air", "Changed")
+    player.slowly("//paste -o")
+    has("chest", 0)
+    assert "diamond" not in (answer := content(server, (848, -40, 848))), answer
+    player.slowly("//undo")
+    has("chest", 1)
+
+    player.slowly("//undo")
+    has("stone", 192)
+
+    time.sleep(2)
+    # They leave while a long undo runs, so the items wait for them in their session.
+    server.ask("forceload add 848 848 975 975", "force loaded")
+    player.slowly("//pos1 848,0,848", "//pos2 975,90,975")
+    tells("//set 9%stone,91%glass", "stone")
+    has("stone", 64)
+    player.do("//undo")
+    time.sleep(0.15)
+    player.leave()
+    until = time.monotonic() + 20
+    while not any('"owed"' in file.read_text() for file in config.parent.rglob("session.json")):
+        assert time.monotonic() < until, "nothing is owed to the player who has left"
+        time.sleep(0.2)
+    server.stop()
+    server.start()
+    for _ in range(2):
+        player = server.join(tester, name="Miner", op=False)
+        has("stone", 192)
+        player.leave()
+        time.sleep(1)
+    config.write_text(before)
+    server.ask("souledit reload", "up to date")
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -1406,6 +1499,7 @@ CHECKS = [
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
+    ("paying for blocks from the inventory", inventory),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
     # The last one, because what the console has chosen before is gone afterwards.
