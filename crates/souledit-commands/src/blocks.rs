@@ -6,6 +6,7 @@ use souledit_core::common::state::{StateSet, StateTable};
 use souledit_core::mask::{self, MaskPlan};
 use souledit_core::parse::{self, Context, ParseError};
 use souledit_core::pattern::{self, Pattern};
+use souledit_core::transform::{self, TransformPlan};
 
 use soulkit::command::caller::WithOwn;
 use soulkit::command::{Caller, Fault, Kind, Offers};
@@ -104,6 +105,10 @@ pub struct BlockPattern;
 #[derive(Clone, Copy, Debug)]
 pub struct BlockMask;
 
+/// What becomes of the blocks of an edit: `#offset[0][5][0]`, `#rotate[0][45][0]&#scale[2][2][2]`.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockTransform;
+
 /// A biome of the server: `plains`, `minecraft:desert`.
 #[derive(Clone, Copy, Debug)]
 pub struct OneBiome;
@@ -150,6 +155,22 @@ impl Kind<SoulEdit> for BlockMask {
 
     fn explain(&self) -> Message {
         Message::new("common.kind.mask")
+    }
+}
+
+impl Kind<SoulEdit> for BlockTransform {
+    type Value = TransformPlan;
+
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulEdit>) -> Result<Self::Value, Fault> {
+        read(text, caller, transform::parse)
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
+        offer(caller, offers, transform::suggest);
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("transform.kind")
     }
 }
 

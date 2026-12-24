@@ -17,6 +17,7 @@ pub mod edit;
 pub mod exchange;
 pub mod foreign;
 pub mod global_mask;
+pub mod global_transform;
 mod host;
 pub mod limits;
 pub mod mobs;
@@ -56,7 +57,7 @@ mod utility;
 pub use click::{Click, Taker, click, is_off_hand_brush, scroll, taker};
 pub use host::{
     Activity, Answer, ChunkFacts, ChunkState, CommandsAt, Failure, Hand, Host, Job, Look, Move,
-    NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, PlayerNames, Recording, Registry,
+    NewDeletion, NewEdit, NewReplay, NewRestoring, Next, Outcome, PlayerNames, Recording, Registry,
     RunningEdit, Task, Tell,
 };
 pub use run::{Call, run};

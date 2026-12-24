@@ -29,6 +29,7 @@ mod loading;
 mod pieces;
 mod placement;
 mod search;
+mod transforms;
 mod waiting;
 
 const HEIGHTS: RangeInclusive<i32> = 0..=3;

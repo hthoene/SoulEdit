@@ -72,6 +72,14 @@ impl<T: Copy + Eq> PackedSection<T> {
         }
     }
 
+    /// The value everywhere, if there is only one.
+    pub fn as_uniform(&self) -> Option<T> {
+        match self.0 {
+            Form::Uniform(value) => Some(value),
+            _ => None,
+        }
+    }
+
     /// The value of one block. For many blocks [`unpack`](Self::unpack) first.
     pub fn get(&self, block: BlockIndex) -> T {
         let at = block.get();
@@ -185,6 +193,23 @@ impl PackedContent {
         }
     }
 
+    /// Packs what is not needed any more.
+    pub fn pack(content: &mut SectionContent) -> Self {
+        Self {
+            blocks: PackedSection::pack(&mut content.blocks),
+            entities: std::mem::take(&mut content.block_entities).into(),
+            biomes: content.biomes.as_mut().map(PackedSection::pack),
+        }
+    }
+
+    /// Whether it changes nothing when it is written.
+    pub fn is_keep(&self) -> bool {
+        let biomes = self.biomes.as_ref();
+        self.blocks.as_uniform() == Some(StateId::KEEP)
+            && self.entities.is_empty()
+            && biomes.is_none_or(|biomes| biomes.as_uniform() == Some(BiomeId::KEEP))
+    }
+
     /// The memory it takes.
     pub fn bytes(&self) -> usize {
         let data = self.entities.iter().map(|e| e.data.as_bytes().len());
@@ -197,14 +222,18 @@ impl PackedContent {
     /// The working form.
     pub fn unpack(&self, y: i32) -> SectionContent {
         let mut content = SectionContent::keep(y);
-        self.blocks.unpack(&mut content.blocks);
-        content.block_entities = self.entities.to_vec();
-        content.biomes = self.biomes.as_ref().map(|packed| {
-            let mut biomes = Section::uniform(BiomeId::KEEP);
-            packed.unpack(&mut biomes);
-            biomes
-        });
+        self.unpack_into(&mut content);
         content
+    }
+
+    /// Replaces the content of a buffer.
+    pub fn unpack_into(&self, content: &mut SectionContent) {
+        content.reset(content.y);
+        self.blocks.unpack(&mut content.blocks);
+        content.block_entities.extend_from_slice(&self.entities);
+        if let Some(biomes) = &self.biomes {
+            biomes.unpack(content.biomes_mut());
+        }
     }
 
     /// Appends it with the numbers that states and biomes shall have there.

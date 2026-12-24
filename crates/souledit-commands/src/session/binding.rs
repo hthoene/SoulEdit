@@ -7,6 +7,7 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::Captured;
 use souledit_core::common::marks::Marks;
 use souledit_core::common::pos::BlockPos;
+use souledit_core::common::shape::Outline;
 use souledit_core::common::state::Direction;
 use souledit_core::relief::Relief;
 
@@ -31,6 +32,11 @@ pub struct Binding {
     /// What was there when that was set. As `captured`.
     #[serde(skip)]
     pub source_captured: Option<Captured>,
+    /// Where and how its blocks are placed.
+    pub transform: Option<String>,
+    /// What was there when that was set. As `captured`.
+    #[serde(skip)]
+    pub transform_captured: Option<Captured>,
     /// What the view stops at.
     pub trace_mask: Option<String>,
     /// What was there when that was set. As `captured`.
@@ -162,6 +168,7 @@ impl Binding {
             line: self.line.clone(),
             mask: self.mask.clone(),
             source_mask: self.source_mask.clone(),
+            transform: self.transform.clone(),
             trace_mask: self.trace_mask.clone(),
             range: self.range,
             target: self.target,
@@ -198,11 +205,22 @@ pub struct Points {
     pub world: String,
     /// The blocks.
     pub at: Vec<BlockPos>,
+    /// The outlines that were clicked, for a brush that joins them.
+    pub outlines: Vec<Arc<Outline>>,
 }
 
 impl Points {
     /// Those in a world; none if they lie in another one.
     pub fn of(&self, world: &str) -> &[BlockPos] {
         if self.world == world { &self.at } else { &[] }
+    }
+
+    /// The outlines in a world, likewise.
+    pub fn outlines_of(&self, world: &str) -> &[Arc<Outline>] {
+        if self.world == world {
+            &self.outlines
+        } else {
+            &[]
+        }
     }
 }

@@ -353,6 +353,12 @@ impl<'a> Reader<'a> {
 
     /// Offers the names of a list for the piece from `from` up to here.
     pub(crate) fn offer_names<P: Plan>(&mut self, from: usize, all: &[&Named<P>]) {
+        self.offer_own(from, all);
+        self.offer_foreign(from, P::KIND);
+    }
+
+    /// The same without the names of other plugins.
+    pub(crate) fn offer_own<P>(&mut self, from: usize, all: &[&Named<P>]) {
         self.offer(from, |_, texts| {
             for named in all {
                 let open = if named.usage.starts_with('[') {
@@ -363,7 +369,6 @@ impl<'a> Reader<'a> {
                 texts.extend(named.names.iter().map(|name| format!("{name}{open}")));
             }
         });
-        self.offer_foreign(from, P::KIND);
     }
 
     /// Offers the names of other plugins for the piece from `from` up to here.

@@ -23,14 +23,10 @@ impl Path {
     /// Straight lines, without gaps on the longest axis. `radius` is that of a ball around each of
     /// their blocks: 0 is one block. `None` without a point.
     pub fn straight(points: &[BlockPos], radius: f64) -> Option<Self> {
-        let first = *points.first()?;
-        let bounds = points.iter().fold(BlockBox::new(first, first), |all, &p| {
-            all.union(&BlockBox::new(p, p))
-        });
         Some(Self {
             corners: points.to_vec(),
             radius,
-            bounds: bounds.grown(whole(radius + 0.5)),
+            bounds: around(points)?.grown(whole(radius + 0.5)),
             sections: OnceLock::new(),
         })
     }
@@ -80,32 +76,7 @@ impl Path {
     }
 
     fn find(&self) -> HashMap<SectionPos, BlockSet> {
-        let mut sections: HashMap<SectionPos, BlockSet> = HashMap::new();
-        // The rows along x of the ball: how far they are away and how far they reach.
-        let square = (self.radius + 0.5).powi(2);
-        let by = signed(whole(self.radius + 0.5));
-        let mut rows = Vec::new();
-        for (y, z) in (-by..=by).flat_map(|y| (-by..=by).map(move |z| (y, z))) {
-            let left = square - f64::from(y).powi(2) - f64::from(z).powi(2);
-            if left >= 0.0 {
-                rows.push((y, z, signed(whole(left.sqrt()))));
-            }
-        }
-        for block in self.middle() {
-            for &(y, z, reach) in &rows {
-                let (low, high) = (block.x - reach, block.x + reach);
-                let row = BlockPos::new(low, block.y + y, block.z + z);
-                for x in low >> 4..=high >> 4 {
-                    let section = SectionPos { x, ..row.section() };
-                    let first = i64::from(x) * 16;
-                    let bits = span(i64::from(low) - first, i64::from(high) - first);
-                    let set = sections.entry(section).or_insert(BlockSet::EMPTY);
-                    let at = BlockIndex::at(0, row.y, row.z);
-                    set.set_row(at, set.row(at) | bits);
-                }
-            }
-        }
-        sections
+        thickened(self.middle(), self.radius)
     }
 }
 
@@ -141,6 +112,46 @@ impl Shape for Path {
         let sections = self.sections.get_or_init(|| self.find());
         sections.get(&section).cloned().unwrap_or(BlockSet::EMPTY)
     }
+}
+
+/// All blocks of the balls of a radius around these ones.
+pub(super) fn thickened(
+    middle: impl Iterator<Item = BlockPos>,
+    radius: f64,
+) -> HashMap<SectionPos, BlockSet> {
+    let mut sections: HashMap<SectionPos, BlockSet> = HashMap::new();
+    // The rows along x of the ball: how far they are away and how far they reach.
+    let square = (radius + 0.5).powi(2);
+    let by = signed(whole(radius + 0.5));
+    let mut rows = Vec::new();
+    for (y, z) in (-by..=by).flat_map(|y| (-by..=by).map(move |z| (y, z))) {
+        let left = square - f64::from(y).powi(2) - f64::from(z).powi(2);
+        if left >= 0.0 {
+            rows.push((y, z, signed(whole(left.sqrt()))));
+        }
+    }
+    for block in middle {
+        for &(y, z, reach) in &rows {
+            let (low, high) = (block.x - reach, block.x + reach);
+            let row = BlockPos::new(low, block.y + y, block.z + z);
+            for x in low >> 4..=high >> 4 {
+                let section = SectionPos { x, ..row.section() };
+                let first = i64::from(x) * 16;
+                let bits = span(i64::from(low) - first, i64::from(high) - first);
+                let set = sections.entry(section).or_insert(BlockSet::EMPTY);
+                let at = BlockIndex::at(0, row.y, row.z);
+                set.set_row(at, set.row(at) | bits);
+            }
+        }
+    }
+    sections
+}
+
+/// The box around blocks, `None` without one.
+pub(super) fn around(blocks: &[BlockPos]) -> Option<BlockBox> {
+    let first = *blocks.first()?;
+    let boxes = blocks.iter().map(|&at| BlockBox::new(at, at));
+    Some(boxes.fold(BlockBox::new(first, first), |all, own| all.union(&own)))
 }
 
 /// How a curve bends at its points (after Kochanek and Bartels). All 0 is an even curve, each goes
@@ -269,7 +280,7 @@ fn line(from: BlockPos, to: BlockPos) -> impl Iterator<Item = BlockPos> {
     })
 }
 
-fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(super) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     let squares = a.iter().zip(b).map(|(a, b)| (a - b).powi(2));
     squares.sum::<f64>().sqrt()
 }
@@ -319,7 +330,7 @@ fn nearest(at: [f64; 3]) -> BlockPos {
     clippy::cast_sign_loss,
     reason = "a cast to a smaller number stops at its limits"
 )]
-fn whole(number: f64) -> u32 {
+pub(super) fn whole(number: f64) -> u32 {
     number as u32
 }
 

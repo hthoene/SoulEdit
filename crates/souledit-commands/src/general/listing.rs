@@ -1,9 +1,9 @@
-//! What `/patterns` and `/masks` have in common. They show the lists the texts are read with, so
-//! nothing has to be added here for a new pattern or mask.
+//! What `/patterns`, `/masks` and `/transforms` have in common. They show the lists the texts are
+//! read with, so nothing has to be added here for a new one.
 
 use souledit_core::foreign::{Entry, Kind as Added};
 use souledit_core::parse::Named;
-use souledit_core::{mask, pattern};
+use souledit_core::{mask, pattern, transform};
 use soulkit::command::kind::Rest;
 use soulkit::command::page::page;
 use soulkit::command::{Caller, Fault, Kind, Offers};
@@ -18,6 +18,10 @@ pub struct PatternName;
 /// The name of a mask or a part of it.
 #[derive(Clone, Copy, Debug)]
 pub struct MaskName;
+
+/// The name of a transform or a part of it.
+#[derive(Clone, Copy, Debug)]
+pub struct TransformName;
 
 macro_rules! names {
     ($kind:ident: $all:expr) => {
@@ -34,10 +38,8 @@ macro_rules! names {
                 }
                 let context = caller.own().context.as_ref();
                 let others = context.and_then(|context| context.foreign.as_ref());
-                for (name, _) in others
-                    .iter()
-                    .flat_map(|others| others.names.all($kind::KIND))
-                {
+                let others = others.zip($kind::KIND).into_iter();
+                for (name, _) in others.flat_map(|(others, kind)| others.names.all(kind)) {
                     offers.add(&name);
                 }
             }
@@ -56,18 +58,24 @@ macro_rules! names {
 
 names!(PatternName: pattern::named::ALL);
 names!(MaskName: mask::named::ALL);
+names!(TransformName: transform::named::ALL);
 
 impl PatternName {
     /// What it names.
-    pub const KIND: Added = Added::Pattern;
+    pub const KIND: Option<Added> = Some(Added::Pattern);
 }
 
 impl MaskName {
     /// What it names.
-    pub const KIND: Added = Added::Mask;
+    pub const KIND: Option<Added> = Some(Added::Mask);
 }
 
-/// A pattern or mask in the list.
+impl TransformName {
+    /// Other plugins add none.
+    pub const KIND: Option<Added> = None;
+}
+
+/// A pattern, mask or transform in the list.
 struct Listed {
     /// The usual name first.
     names: Vec<String>,
@@ -105,7 +113,7 @@ impl Listed {
 /// is told if there is none.
 pub fn list<P>(
     call: &Call<'_>,
-    (kind, all): (Added, &[&Named<P>]),
+    (kind, all): (Option<Added>, &[&Named<P>]),
     (title, unknown): (&'static str, &'static str),
     typed: Option<&str>,
     number: Option<usize>,
@@ -113,7 +121,8 @@ pub fn list<P>(
     let part = typed.unwrap_or_default().to_ascii_lowercase();
     let context = call.context().ok();
     let others = context.and_then(|context| context.foreign.as_ref());
-    let others = others.iter().flat_map(|others| others.names.all(kind));
+    let others = others.zip(kind).into_iter();
+    let others = others.flat_map(|(others, kind)| others.names.all(kind));
     let all = all.iter().map(|named| Listed::ours(named));
     let all = all.chain(others.map(Listed::of_plugin));
     let is_meant = |listed: &Listed| listed.names.iter().any(|name| name.contains(&*part));
@@ -168,7 +177,7 @@ mod tests {
     use std::sync::Arc;
 
     use souledit_core::foreign::{Ask, Filled, Kind, NoAnswer, Offer, Offers, Request};
-    use souledit_core::{mask, pattern};
+    use souledit_core::{mask, pattern, transform};
 
     use crate::testing::Server;
 
@@ -248,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn every_pattern_and_mask_is_listed_with_an_example() {
+    fn every_pattern_mask_and_transform_is_listed_with_an_example() {
         let server = Server::new("patterns");
         let pages = |command: &str, count: usize| -> Vec<String> {
             (1..=count.div_ceil(8))
@@ -276,6 +285,16 @@ mod tests {
                 named.usage,
                 named.example,
                 "/patterns",
+            );
+        }
+        let transforms = pages("/transforms", transform::named::ALL.len());
+        for named in transform::named::ALL {
+            is_there(
+                &transforms,
+                named.names[0],
+                named.usage,
+                named.example,
+                "/transforms",
             );
         }
         for named in mask::named::ALL {

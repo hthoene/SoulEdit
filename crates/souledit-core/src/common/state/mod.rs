@@ -3,6 +3,7 @@
 
 mod colors;
 mod id;
+mod matching;
 mod measured;
 mod old_numbers;
 mod table;
@@ -10,6 +11,7 @@ mod turn;
 
 pub use colors::{BlockColors, Color, Wanted};
 pub use id::{StateId, StateSet};
+pub use matching::{CHOICES, Matching};
 pub use measured::{Look, Measured, TableFault};
 pub use old_numbers::OldNumbers;
 pub use table::{

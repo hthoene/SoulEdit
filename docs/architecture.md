@@ -608,7 +608,7 @@ A format is a reader and a writer over a stream, with the clipboard's sections a
 
 - **Two passes.** The first keeps only the small values of a file, its *outline*: a format recognises its files from it and finds sizes, version and palettes wherever they stand, since the order of values in a file is free. The second reads the content. A palette that comes behind its blocks costs nothing extra: sections hold the file's own numbers until they are packed.
 - **Files with several regions** (`.litematic`): the outline gives box and length of the palette of each, so all numbers get a range of their own before the first block comes. Each region fills its box in the common one (`Rows`); where it lies over an earlier one, its air leaves what is there.
-- **Steps.** Loading and saving are state machines whose steps take a millisecond or less (at most 32 KiB unpacked or 32 sections). The commands hand them on as a `Task`; the plugin works through it in the background in slices of 20 ms, WASM 2 ms, and edits go first.
+- **Steps.** Loading and saving are state machines whose steps take a millisecond or less (at most 32 KiB unpacked or 32 sections). The commands hand them on as a `Task`; the plugin works through it in the background in slices of 20 ms, WASM 2 ms, and edits go first. A command whose edit needs a file, such as `//image`, hands on with `Call::later` what follows: the edit is ordered when the file is read, with the settings and limits of that moment.
 - **Memory:** below 0.5 MiB while saving; while loading the clipboard itself, counted in the memory of all clipboards, and as little beside it. No file is read beyond 8 GiB unpacked.
 - **10 million mixed blocks**, a file of 3.6 MB: saved in 0.2 s (0.2 to 0.5), loaded in 0.5 s (0.3 to 0.5); WASM 0.4 s (0.3 to 0.4) and 0.5 s (0.4 to 0.6). The world's thread worked at most 4 ms in any tick meanwhile, and no tick was longer than without it. The process grew by at most 19 MiB while loading, the new clipboard included **[M]**.
 - **Files:** a new one is written beside its place, synced and then renamed. Who has saved which file stands in `owners.json` of the same folder, read only when somebody saves, moves or deletes.
@@ -730,6 +730,7 @@ SoulEdit is meant to become very extensive. The rule: **something new is one new
 | Named pattern | `core/pattern/named/<name>.rs` | `named/mod.rs` | arguments, "fill this set in this section" |
 | Named mask | `core/mask/named/<name>.rs` | `named/mod.rs` | arguments, reach, "which of these match" |
 | Shape | `core/common/shape/<name>.rs` | `shape/mod.rs` | box, blocks of a section; for selections also what the clicks do |
+| Transform | `core/transform/named/<name>.rs` | `transform/named/mod.rs` | name, arguments, where a box lands and comes from, how a chunk is gathered |
 | Schematic format | `core/format/<name>.rs` | `format/mod.rs` | recognising, reading, optionally writing |
 | Limit | | the table in `commands/limits.rs` | name, default, what it counts |
 | Operation | `core/op/<name>.rs` | none, used by its command | one of the four drivers, reach |
@@ -742,7 +743,7 @@ The line is a small macro that declares the module and adds it to the list, for 
 
 ### 7.2 What comes for free
 
-- **From the description:** help with usage, suggestions for every argument type, error messages with position, the permission node, the entry in the generated reference, `/patterns` and `/masks`.
+- **From the description:** help with usage, suggestions for every argument type, error messages with position, the permission node, the entry in the generated reference, `/patterns`, `/masks` and `/transforms`.
 - **From the engine:** background work, budget, history, undo, cancel, progress, limits, protection.
 - **From the registry tests**, which run over all lists: names and aliases are unique, the permission follows the scheme, every text exists and is used, the example in the description parses, every argument has suggestions.
 - **From the general checks** for masks, patterns and shapes: a section evaluated as a whole gives the same as in two arbitrary halves; the result does not depend on the order of sections; it never reads beyond the declared reach. For shapes `Full` and `Empty` are checked against single blocks.
@@ -761,11 +762,8 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 |---|---|---|---|---|
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
 | **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
-| **W10** `//image` | Block operation | `core/op/image.rs`, `commands/generation/image.rs` | finer block colours | - |
-| **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | - | 14.3 |
 | **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | - | 14.6 |
-| **W13** Joining shapes with `spline -o` | Search, then Block operation | `core/op/joined.rs`, `commands/brush/spline.rs` | - | - |
-| **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | W11 | 14.3 |
+| **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | - | 14.3 |
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
@@ -1262,11 +1260,11 @@ Built; section 4.4 describes them. `#fullcopy` (14.3) is to take its choice from
 
 ### 14.2 Any angle
 
-Built; section 4.4 describes it. Transforms are to use `Slant` too.
+Built; section 4.4 describes it. The transform `#rotate` (14.3) uses the same lattice.
 
 ### 14.3 Transforms and `#fullcopy`
 
-A transform is a wrapper around an operation, like `masked`: `Operation::relocated(transform)`. **An edit without one is never wrapped and pays nothing.**
+Transforms are built (`core/transform`, `core/op/relocated.rs`), `#fullcopy` is not. A transform is a wrapper around an operation, like `masked`: `Operation::relocated(plan, heights)`. **An edit without one is never wrapped and pays nothing.** The engine knows nothing of it.
 
 ```mermaid
 flowchart LR
@@ -1275,26 +1273,16 @@ flowchart LR
     gm --> rest["protection, limit,<br/>history, writing"]
 ```
 
-```rust
-pub trait Transform: Debug + Send + Sync {
-    /// Where the changes of a box land.
-    fn target(&self, of: &BlockBox) -> BlockBox;
-    /// Where the changes of a box may come from.
-    fn source(&self, of: &BlockBox) -> BlockBox;
-    /// Puts into a section what comes to lie there.
-    fn gather(&self, at: SectionPos, from: &mut dyn Changes, new: &mut SectionContent);
-}
-```
-
-- **`Changes`** gives the computed section at a source position. `Relocated` computes it with the inner operation, on first request, and keeps it until the last target section that can reach it is done, in the way placements keep the things of a chunk (2.2). Without that an uneven shift would compute each section up to eight times.
-- **Reach:** that of the operation, grown by `offset` and `spread` (at most 128 blocks); for `rotate` and `scale` the source box as `Reach::area`, with the bound of `//deform` (65,536 chunks). What does not fit into memory goes the way of 2.9.
+- **Where it is applied:** in one place for all commands and clicks, `Call::new_edit` and its relatives in `commands/edit.rs`; for brushes in `paint`, since `/mask` lies between.
+- **Stages:** each transform of a text is a column operation over the one before it: `Relocated` for one transform, `Chosen` and `Joined` for a list. The trait `Transform` says where a box lands and comes from and gathers one chunk; `#pattern` differs only in the last.
+- **`Kept`** stands between two stages. It computes a chunk of changes on first request and keeps it packed, up to 32 MiB for each stage; what was not used for longest goes first and is computed again if needed. Without that an uneven shift would compute each section up to eight times.
+- **Reach:** that of the operation, grown by the distance of `offset` and `spread`; for `rotate` and `scale` by how far a chunk's changes come from. Above 128 blocks the whole area counts, with the bound of `//deform` (65,536 chunks); beyond it the edit is refused.
 - **`rotate` and `scale`** ask from the target to the source, as `Slanted` (4.4), so they leave no holes. **`spread`** goes from the source to the target; where two changes meet, the higher source in the order y, z, x wins, whatever the threads do.
-- **A choice** (`t1,t2`) is a hash of seed and source position. For target-driven ones each part is gathered on its own and keeps only sources that chose it.
+- **A choice** (`t1,t2`) is a hash of seed and source position. Each way is gathered on its own and sees only the sources that chose it; the later way wins.
 - **Whole columns** (`//smooth`): the inner operation computes the column of the source, all its sections are kept. **Searches** (`//fill`) are wrapped in what they end with. **`gmegabuf`** needs a fixed order and is refused together with a transform.
 - **Data of blocks** moves along; `scale` above 1 puts it only once, as `Slanted` does (4.4).
-- **Not transformed:** entities, undo and redo, `//copy` and other commands that only read, orders of other plugins.
+- **WASM:** a chunk's sources are computed in short jobs before it, through `ColumnOperation::prepare`.
 - **`#fullcopy`** is no pattern in the sense of 2.3, since one block becomes many. In a text it parses to a choice "stamp"; if one occurs, the command wraps its operation in `Stamped`, which gathers like `Relocated`: for each section all changes in reach of the clipboard's size, then its blocks through `Tile`. Bound: 128 blocks a side and as many stamps in an edit as `max-volume` divided by the volume of the clipboard. Within `#offset`, `#spread` and other patterns that ask elsewhere it is an error.
-- **Tests:** `#offset` equals `//move` of the result; the same result for 1 and 8 workers and any order; `//gmask` counts at the target, the mask of `//replace` at the source; undo restores all; T1 (9.2) without a transform unchanged in counted instructions.
 
 ### 14.4 Rollback by player, place and time
 

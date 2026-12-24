@@ -268,7 +268,7 @@ fn run_all(shared: &Arc<Shared>, player: Uuid, ctx: &Ctx<'_>, all: Vec<CommandsA
     Ok(())
 }
 
-fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
+pub fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
     match outcome {
         Outcome::Reply(lines) => server.send(lines),
         Outcome::Hint(line) => server.tell_click(line),

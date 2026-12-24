@@ -3,6 +3,11 @@
 use crate::common::nbt::{Compound, EncodedCompound};
 use crate::common::pos::BlockIndex;
 use crate::common::section::{BlockEntity, BlockSet, SectionContent};
+use crate::common::state::StateId;
+use crate::entity::LIMITS;
+
+/// Where the data of a block has the items in it.
+const ITEMS: [&str; 4] = ["Items", "item", "RecordItem", "Book"];
 
 /// Puts a block of an old section into a new one, with its data.
 pub(super) fn copy_block(
@@ -36,4 +41,35 @@ pub(crate) fn empty_replaced(old: &SectionContent, new: &mut SectionContent) {
             new.block_entities.push(BlockEntity { block, data });
         }
     }
+}
+
+/// Several blocks can have the same source. Of the data that came to `new` after the first `old`
+/// only that of blocks for which `is_home` holds stays; what holds items becomes `nothing` elsewhere.
+pub(crate) fn keep_data_once(
+    old: usize,
+    new: &mut SectionContent,
+    nothing: StateId,
+    is_home: impl Fn(BlockIndex) -> bool,
+) {
+    if new.block_entities.len() <= old {
+        return;
+    }
+    let blocks = &mut new.blocks;
+    let is_only = |entity: &BlockEntity| {
+        let is_home = is_home(entity.block);
+        if !is_home && holds_items(entity) {
+            blocks.set(entity.block, nothing);
+        }
+        is_home
+    };
+    let kept: Vec<_> = new.block_entities.drain(old..).filter(is_only).collect();
+    new.block_entities.extend(kept);
+}
+
+/// Whether there is something in it. What cannot be read could have something.
+fn holds_items(entity: &BlockEntity) -> bool {
+    let data = entity.data.decode(LIMITS);
+    data.map_or(true, |data| {
+        ITEMS.iter().any(|name| data.get(name).is_some())
+    })
 }

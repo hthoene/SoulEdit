@@ -88,6 +88,7 @@ pub fn strike(call: &Call<'_>, mode: PickaxeMode, at: BlockPos) -> Answer {
     let (Some(state), Some(world)) = (call.host.state(at), call.host.world()) else {
         return Ok(Outcome::nothing());
     };
+    call.clicks(at);
     let context = call.context()?;
     let states = &context.states;
     let is_bedrock = states_of(states, &["bedrock"]).contains(state);
