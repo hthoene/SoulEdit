@@ -1,6 +1,6 @@
 //! A world of the server as the engine sees it.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -10,7 +10,7 @@ use souledit_core::common::section::SectionContent;
 use souledit_core::common::state::StateSet;
 use souledit_core::world::{Entity, WorldAccess, WorldError};
 use soulkit_server::sdk::abi::chunks::chunk_state;
-use soulkit_server::sdk::{Ctx, Error, ErrorCode, Uuid, World, WorldHandle, error, raw};
+use soulkit_server::sdk::{Ctx, Error, ErrorCode, Uuid, World, WorldHandle, error, raw, server};
 
 use super::block_entities;
 use super::chunks::{self, Buffers};
@@ -22,6 +22,11 @@ use super::entities;
 /// server's work is the same.
 const REFRESH_FROM: u32 = 6_144;
 
+/// Ticks after which the entities of a requested chunk are there without any word about it. The
+/// server adds them up to two ticks after the blocks, but says nothing of a chunk that was released
+/// and requested again before it could go: that one never lost its entities.
+const ENTITY_TICKS: u64 = 5;
+
 /// What the server tells about chunks between slices.
 #[derive(Debug, Default)]
 pub struct Arrivals(Mutex<Arrived>);
@@ -30,9 +35,9 @@ pub struct Arrivals(Mutex<Arrived>);
 struct Arrived {
     /// Requests that have ended, and whether the chunk was there.
     ended: Vec<(ChunkPos, bool)>,
-    /// Requested chunks whose entities have not come: the server adds them up to two ticks after
-    /// the blocks.
-    without_entities: HashSet<ChunkPos>,
+    /// Requested chunks nobody has told of that their entities have come, with the tick in which
+    /// the blocks were there.
+    without_entities: HashMap<ChunkPos, Option<u64>>,
 }
 
 /// A world during a call on its owner.
@@ -53,12 +58,28 @@ impl Arrivals {
         self.lock().without_entities.remove(&chunk);
     }
 
-    fn end(&self, chunk: ChunkPos, is_there: bool) {
+    /// A request has ended, with the chunk there since a tick or without it.
+    fn end(&self, chunk: ChunkPos, since: Option<u64>) {
         let mut arrived = self.lock();
-        arrived.ended.push((chunk, is_there));
-        if !is_there {
+        arrived.ended.push((chunk, since.is_some()));
+        if since.is_none() {
+            arrived.without_entities.remove(&chunk);
+        } else if let Some(waits) = arrived.without_entities.get_mut(&chunk) {
+            *waits = since;
+        }
+    }
+
+    /// Whether the entities of a loaded chunk are there. `tick` is only asked if nobody has said so.
+    fn has_entities(&self, chunk: ChunkPos, tick: impl FnOnce() -> u64) -> bool {
+        let mut arrived = self.lock();
+        let is_there = match arrived.without_entities.get(&chunk) {
+            None => return true,
+            Some(since) => since.is_some_and(|since| tick() >= since.saturating_add(ENTITY_TICKS)),
+        };
+        if is_there {
             arrived.without_entities.remove(&chunk);
         }
+        is_there
     }
 
     fn lock(&self) -> MutexGuard<'_, Arrived> {
@@ -101,8 +122,8 @@ impl<'a> LiveWorld<'a> {
     }
 
     fn has_entities(&self, chunk: ChunkPos) -> Result<(), WorldError> {
-        let is_there = is_loaded(self.ctx, self.world, chunk)
-            && !self.arrivals.lock().without_entities.contains(&chunk);
+        let is_there =
+            is_loaded(self.ctx, self.world, chunk) && self.arrivals.has_entities(chunk, tick_now);
         is_there.then_some(()).ok_or(WorldError::NotLoaded(chunk))
     }
 }
@@ -176,9 +197,9 @@ impl WorldAccess for LiveWorld<'_> {
 
     fn request(&mut self, chunk: ChunkPos, generate: bool) {
         let (world, arrivals) = (self.world, Arc::clone(self.arrivals));
-        arrivals.lock().without_entities.insert(chunk);
+        arrivals.lock().without_entities.insert(chunk, None);
         let ended = move |ctx: &Ctx<'_>| {
-            arrivals.end(chunk, is_loaded(ctx, world, chunk));
+            arrivals.end(chunk, is_loaded(ctx, world, chunk).then(tick_now));
             Ok(())
         };
         if let Err(e) = World(world).request_chunk(chunk.x, chunk.z, generate, ended) {
@@ -186,7 +207,7 @@ impl WorldAccess for LiveWorld<'_> {
                 "the server does not load chunk {} {}: {e}",
                 chunk.x, chunk.z
             );
-            self.arrivals.end(chunk, false);
+            self.arrivals.end(chunk, None);
         }
     }
 
@@ -246,10 +267,38 @@ fn is_loaded(ctx: &Ctx<'_>, world: WorldHandle, chunk: ChunkPos) -> bool {
         .is_ok_and(|state| state != chunk_state::UNLOADED)
 }
 
+/// The number of the running tick.
+fn tick_now() -> u64 {
+    server::stats().map_or(0, |stats| stats.tick)
+}
+
 fn failure(chunk: ChunkPos, error: &Error) -> WorldError {
     match error.code() {
         ErrorCode::NotLoaded => WorldError::NotLoaded(chunk),
         ErrorCode::NotFound => WorldError::Unloaded,
         _ => WorldError::Refused(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entities_nobody_announces_are_there_after_some_ticks() {
+        let arrivals = Arrivals::default();
+        let chunk = ChunkPos::new(1, 2);
+        let ask = || arrivals.lock().without_entities.insert(chunk, None);
+        assert!(arrivals.has_entities(chunk, || 7));
+        ask();
+        assert!(!arrivals.has_entities(chunk, || 100));
+        arrivals.end(chunk, Some(100));
+        assert!(!arrivals.has_entities(chunk, || 101));
+        assert!(arrivals.has_entities(chunk, || 100 + ENTITY_TICKS));
+
+        ask();
+        arrivals.end(chunk, Some(200));
+        arrivals.entities_came(chunk);
+        assert!(arrivals.has_entities(chunk, || 200));
     }
 }
