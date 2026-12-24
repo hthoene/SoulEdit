@@ -222,6 +222,9 @@ pub(crate) fn told(error: &FormatError) -> Message {
         FormatError::TooLarge { volume, most } => Message::new("schematic.too-large")
             .arg(grouped(*volume))
             .arg(grouped(*most)),
+        FormatError::TooManyStates { most } => {
+            Message::new("schematic.many-states").arg(grouped((*most).into()))
+        }
         FormatError::TooManyBlockEntities { most } => {
             Message::new("schematic.many-block-entities").arg(grouped(*most))
         }

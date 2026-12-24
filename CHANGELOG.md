@@ -2,6 +2,13 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## Unreleased
+
+- `/schem load` reads `.litematic` files of the client mod Litematica from Minecraft 1.13 on: all regions with chests, signs and entities, upgraded if they are of an older version. Saving stays with the other formats.
+- Several clipboards at once: `/schem loadall <folder>` loads all schematics of a folder, and each `//paste` or stroke of a clipboard brush takes one of them at random, with `-r` turned at random too. `//rotate` and `//flip` turn all of them, `/schem unload` takes one out, `/schem clear` all. The limit `max-clipboards` is 100.
+- `//place` pastes the clipboard as it was copied, whatever `//rotate` and `//flip` have done. `//lazycopy` and `//lazycut` copy and cut with entities.
+- `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
+
 ## 0.1.0
 
 The first version: world editing with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).

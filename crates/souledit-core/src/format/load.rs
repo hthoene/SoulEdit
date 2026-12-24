@@ -250,8 +250,6 @@ fn open(file: Box<dyn SchematicFile>) -> Result<Source, FormatError> {
 fn foreign(outline: &Outline) -> FormatError {
     if outline.has("Materials") && outline.has("Blocks") {
         FormatError::Unread("legacy")
-    } else if outline.has("Regions") && outline.has("MinecraftDataVersion") {
-        FormatError::Unread("litematic")
     } else {
         FormatError::Unknown
     }

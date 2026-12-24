@@ -7,6 +7,7 @@
 
 mod error;
 mod filling;
+mod litematic;
 mod load;
 mod outline;
 mod palette;
@@ -31,7 +32,13 @@ use save::Out;
 use view::View;
 
 /// All formats, first those that count more when a name or an extension fits several.
-pub const FORMATS: &[&Format] = &[&sponge::V3, &sponge::V2, &sponge::V1, &structure::STRUCTURE];
+pub const FORMATS: &[&Format] = &[
+    &sponge::V3,
+    &sponge::V2,
+    &sponge::V1,
+    &structure::STRUCTURE,
+    &litematic::LITEMATIC,
+];
 
 /// A format of schematic files.
 #[derive(Debug)]

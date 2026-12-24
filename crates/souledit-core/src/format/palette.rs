@@ -3,6 +3,7 @@
 use super::FormatError;
 use super::filling::NOTHING;
 use crate::common::biome::{BiomeId, BiomeTable};
+use crate::common::nbt::{Compound, Tag};
 use crate::common::state::{StateId, StateTable};
 use crate::upgrade::Origin;
 
@@ -114,6 +115,32 @@ impl Palette<BiomeId> {
     ) -> Result<(), FormatError> {
         self.put(number, Entry::new(origin.biome(text, biomes), text))
     }
+}
+
+/// The text of a block state that a file keeps like the game: a compound with `Name` and
+/// `Properties`.
+pub fn state_text(state: &Compound) -> Result<String, FormatError> {
+    let Some(Tag::String(name)) = state.get("Name") else {
+        return Err(FormatError::Damaged);
+    };
+    let mut text = name.clone();
+    if let Some(Tag::Compound(properties)) = state.get("Properties") {
+        let mut open = '[';
+        for (key, value) in properties.iter() {
+            let Tag::String(value) = value else {
+                return Err(FormatError::Damaged);
+            };
+            text.push(open);
+            text.push_str(key);
+            text.push('=');
+            text.push_str(value);
+            open = ',';
+        }
+        if open == ',' {
+            text.push(']');
+        }
+    }
+    Ok(text)
 }
 
 fn tell(list: &mut Vec<String>, name: &str) {

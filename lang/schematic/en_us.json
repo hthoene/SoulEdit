@@ -57,6 +57,7 @@
   "souledit.schematic.loadall.one": "%s is in your clipboard. Paste it with %s.",
   "souledit.schematic.loadall.too-many": "You can have at most %s clipboards, and there are more schematics in %s.",
   "souledit.schematic.many-block-entities": "The file has more than %s chests, signs and other blocks with data. Your limit allows no more, so your clipboard is as it was before.",
+  "souledit.schematic.many-states": "The regions of the file list more than %s kinds of blocks together, which is too many. Your clipboard is as it was before.",
   "souledit.schematic.memory-full": "There is no memory left for a clipboard of this size, so yours is as it was before. Free the old one with /clearclipboard.",
   "souledit.schematic.move.done": "The file is now %s.",
   "souledit.schematic.move.exists": "There is already a file %s. Nothing was moved.",

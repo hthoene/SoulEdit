@@ -8,8 +8,8 @@ use soulkit::message::Message;
 
 use crate::SoulEdit;
 
-/// Extensions of formats we know but cannot read yet, with the names of these formats.
-const UNREAD: [(&str, &str); 2] = [("schematic", "legacy"), ("litematic", "litematic")];
+/// The extension of a format we know but cannot read yet, with its name.
+const UNREAD: [(&str, &str); 1] = [("schematic", "legacy")];
 
 /// Names that open a device on Windows, with whatever extension.
 const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
@@ -316,7 +316,7 @@ mod tests {
 
         assert_eq!(
             candidates("a", None),
-            ["a.schem", "a.nbt", "a.schematic", "a.litematic"]
+            ["a.schem", "a.nbt", "a.litematic", "a.schematic"]
         );
         assert_eq!(candidates("a", Some(structure))[0], "a.nbt");
         assert_eq!(candidates("a.nbt", None)[0], "a.nbt");
