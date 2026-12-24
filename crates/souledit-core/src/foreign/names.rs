@@ -59,6 +59,11 @@ pub struct Entry {
 }
 
 impl Names {
+    /// Whether no plugin has added anything so far.
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Takes over what a plugin offers, in place of what it offered before. It keeps its turn.
     pub fn add(&mut self, plugin: &str, ask: &Arc<dyn Ask>, offers: Offers) -> Vec<Refused> {
         self.remove(plugin);
@@ -195,14 +200,14 @@ impl Entry {
         if accepted().iter().any(|known| known == arguments) {
             return Ok(());
         }
-        let answer = ask.check(self.kind, self.name(), arguments);
-        answer.map_err(|why| {
-            self.fault(match why {
-                NoAnswer::Said(text) => Wrong::Said(text),
-                NoAnswer::Busy => Wrong::Busy,
-                NoAnswer::Gone => Wrong::Gone,
-            })
-        })?;
+        match ask.check(self.kind, self.name(), arguments) {
+            Ok(()) => {}
+            Err(NoAnswer::Said(text)) => return Err(self.fault(Wrong::Said(text))),
+            Err(NoAnswer::Gone) => return Err(self.fault(Wrong::Gone)),
+            // A plugin that uses its own pattern is in the middle of its call. What is wrong then
+            // ends the edit.
+            Err(NoAnswer::Busy) => return Ok(()),
+        }
         let mut accepted = accepted();
         if accepted.len() == MAX_ACCEPTED {
             accepted.remove(0);

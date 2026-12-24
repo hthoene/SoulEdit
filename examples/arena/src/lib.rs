@@ -18,10 +18,14 @@
 //! | `give`, `take <name>` | hands a clipboard to `player=Kim`, takes over theirs |
 //! | `list`, `forget <name>` | tells of all clipboards, lets go of one |
 //! | `blocks <block>` | fills `section=0,5,0` with a block |
+//!
+//! It also adds patterns and masks to those of SoulEdit, such as `//set #checker[stone][dirt]`: see
+//! `patterns`.
 
 #![deny(unsafe_code)]
 
 mod clipboards;
+mod patterns;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -302,6 +306,7 @@ impl Plugin for ArenaPlugin {
     fn load(load: &mut Load<Self>) -> Result<Self> {
         Kit::<Arena>::new("arena", COMMANDS, |_| ()).load(load)?;
         EDITS.listen(load)?;
+        patterns::all().register(load, "arena")?;
         Ok(Self)
     }
 }

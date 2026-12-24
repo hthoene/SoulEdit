@@ -376,6 +376,8 @@ def try_build(wasm, tester):
     # The parts, not the sentence: the console shows only the arguments of a plugin's text.
     server.ask(f"{ID} version", rf"{re.escape(VERSION)}.*{build}.*Soulshale \S+ for Minecraft \d")
     print(f"ok  {build}: version", flush=True)
+    # Grass below a block that a check puts there would turn to dirt now and then.
+    server.ask("gamerule random_tick_speed 0", "random_tick_speed")
     for name, check in scenarios.CHECKS:
         try:
             check(server, tester)

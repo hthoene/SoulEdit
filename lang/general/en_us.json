@@ -63,6 +63,7 @@
   "souledit.general.patterns.example": "Example: %s",
   "souledit.general.patterns.flag-p": "Shows another page.",
   "souledit.general.patterns.help": "Lists the patterns, or explains the one with this name.",
+  "souledit.general.patterns.of-plugin": "%s (%s)",
   "souledit.general.patterns.title": "Patterns: %s",
   "souledit.general.perf.flag-h": "Shows all side effects to click on.",
   "souledit.general.perf.help": "Shows or switches the side effects of your edits.",

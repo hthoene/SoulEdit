@@ -426,7 +426,9 @@ impl Caller<SoulEdit> for Server {
                 )
             };
             let mut context = session.with(context);
-            narrow(&mut context, &self.state, |node| self.may(node));
+            narrow(&mut context, &self.state, "minecraft:overworld", |node| {
+                self.may(node)
+            });
             Own {
                 settings: self.state.settings(),
                 context: Some(context),

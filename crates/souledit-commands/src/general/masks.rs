@@ -18,7 +18,7 @@ arguments! {
 pub const COMMAND: Command = Command::with(&["masks"], "souledit.help", |given, call| {
         let input = Input::read(given)?;
         let texts = ("general.masks.title", "pattern-mask.error.unknown-mask");
-        list(call, ALL, texts, input.name.as_deref(), input.page)
+        list(call, (MaskName::KIND, ALL), texts, input.name.as_deref(), input.page)
     })
 .text("general.masks")
 .takes(Input::PARAMS);

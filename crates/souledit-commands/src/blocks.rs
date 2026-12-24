@@ -26,10 +26,12 @@ pub const DATA: &str = "souledit.nbt";
 /// Lets a player use the blocks the settings forbid.
 const ANY_BLOCK: &str = "souledit.anyblock";
 
-/// Narrows a context to what a sender may use in patterns, and takes the colours for them.
-pub fn narrow(context: &mut Context, state: &State, may: impl Fn(&str) -> bool) {
+/// Narrows a context to what a sender may use in patterns, and takes the colours for them and what
+/// other plugins have added. `world` is where the sender edits.
+pub fn narrow(context: &mut Context, state: &State, world: &str, may: impl Fn(&str) -> bool) {
     let settings = state.settings();
     context.colors = state.colors();
+    context.foreign = state.others(world);
     context.allows_data = may(DATA);
     context.has_fixed_noise = settings.patterns.fixed_noise;
     let names = &settings.blocks.disallowed;

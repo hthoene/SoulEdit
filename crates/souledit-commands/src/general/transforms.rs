@@ -18,7 +18,7 @@ arguments! {
 pub const COMMAND: Command = Command::with(&["transforms"], "souledit.help", |given, call| {
         let input = Input::read(given)?;
         let texts = ("general.transforms.title", "transform.error.unknown");
-        list(call, ALL, texts, input.name.as_deref(), input.page)
+        list(call, (TransformName::KIND, ALL), texts, input.name.as_deref(), input.page)
     })
 .text("general.transforms")
 .takes(Input::PARAMS);
