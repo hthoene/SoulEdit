@@ -39,12 +39,12 @@ use soulkit::command::Kind;
 use soulkit::command::caller::{View, WithOwn};
 use soulkit::message::Message;
 
-use crate::clipboard::first::names_clipboard;
 use crate::blocks::{BlockMask, before_click};
+use crate::clipboard::first::names_clipboard;
 use crate::edit::{Region, hurry};
 use crate::limits::{Limit, UNLIMITED};
 use crate::run::context_of;
-use crate::session::{Clipboards, Aim, Binding, Grip, Loaded, Points};
+use crate::session::{Aim, Binding, Clipboards, Grip, Loaded, Points};
 use crate::{
     Answer, Call, Command, CommandsAt, Failure, Group, NewEdit, Outcome, Param, Reader, SoulEdit,
     Tell,

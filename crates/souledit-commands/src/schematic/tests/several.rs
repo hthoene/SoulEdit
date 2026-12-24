@@ -44,7 +44,10 @@ fn each_paste_takes_one_by_its_seed_and_says_which() {
         server = seeded(server, seed);
         let lines = run(&server, &mut world, "//paste").join(" ");
         let now = at(&world, HERE);
-        assert!(lines.contains(&format!("This was heap/{now}.schem.")), "{lines}");
+        assert!(
+            lines.contains(&format!("This was heap/{now}.schem.")),
+            "{lines}"
+        );
         put(&mut world, HERE, "air");
         seen.insert(now);
     }
@@ -52,7 +55,10 @@ fn each_paste_takes_one_by_its_seed_and_says_which() {
 
     // What needs one takes the first by name.
     let size = told(&server, "//size -c");
-    assert!(size.contains("Of your 3 clipboards this took the first one, heap/dirt.schem."), "{size}");
+    assert!(
+        size.contains("Of your 3 clipboards this took the first one, heap/dirt.schem."),
+        "{size}"
+    );
     select(&server, HERE, HERE);
     let set = run(&server, &mut world, "//set #clipboard").join(" ");
     assert_eq!(at(&world, HERE), "dirt");
@@ -96,7 +102,11 @@ fn a_file_that_changes_or_goes_is_no_clipboard_any_more() {
     let (mut server, mut world) = folder("several-lost");
     told(&server, "/schem loadall heap");
     // Another block: the same size, but not the same file.
-    std::fs::copy(file(&server, "heap/dirt.schem"), file(&server, "heap/sand.schem")).unwrap();
+    std::fs::copy(
+        file(&server, "heap/dirt.schem"),
+        file(&server, "heap/sand.schem"),
+    )
+    .unwrap();
     std::fs::remove_file(file(&server, "heap/stone.schem")).unwrap();
     let mut lost = 0;
     for seed in 0..30 {
@@ -127,7 +137,10 @@ fn files_that_cannot_be_read_and_too_many_are_refused() {
     assert!(told(&server, "//size -c").contains("Of your 3 clipboards"));
 
     let one = told(&server, "/schem loadall heap/sand");
-    assert!(one.starts_with("heap/sand.schem is in your clipboard."), "{one}");
+    assert!(
+        one.starts_with("heap/sand.schem is in your clipboard."),
+        "{one}"
+    );
     server.configure("[limits.default]\nmax-clipboards = 3");
     let many = told(&server, "/schem loadall heap");
     assert!(many.contains("at most 3 clipboards"), "{many}");
@@ -139,7 +152,10 @@ fn clipboards_are_taken_out_one_by_one() {
     told(&server, "/schem loadall heap");
     server.type_line("//rotate 180");
     let list = server.type_line("/schem unload");
-    assert_eq!(list[1..], ["heap/dirt.schem", "heap/sand.schem", "heap/stone.schem"]);
+    assert_eq!(
+        list[1..],
+        ["heap/dirt.schem", "heap/sand.schem", "heap/stone.schem"]
+    );
     assert!(told(&server, "/schem unload heap/oak").contains("not one of your clipboards"));
     // The first one: the next has to be there at once, turned as before.
     let left = told(&server, "/schem unload heap/dirt");
@@ -214,14 +230,22 @@ fn clipboards_outlive_their_player_and_those_of_older_files_too() {
         (all.first().clone(), all.is_at_random())
     });
     assert!(is_at_random);
-    assert_eq!(first.bounds_at(block([10, 64, -5])).min(), block([8, 64, -5]));
+    assert_eq!(
+        first.bounds_at(block([10, 64, -5])).min(),
+        block([8, 64, -5])
+    );
 
     // A file of the version before knows a single one.
     sessions.quit(server.sender);
     save();
     let text = std::fs::read_to_string(path(sessions)).unwrap();
     let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert!(old.as_object_mut().unwrap().remove("more-clipboards").is_some());
+    assert!(
+        old.as_object_mut()
+            .unwrap()
+            .remove("more-clipboards")
+            .is_some()
+    );
     std::fs::write(path(sessions), old.to_string()).unwrap();
     let slot = sessions.join(server.sender);
     server.state.load_session(&slot, SystemTime::now()).unwrap();
@@ -245,7 +269,11 @@ fn blocks_that_can_be_read_again_give_their_memory_back() {
         for index in 0..SIDE.pow(3) {
             number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let place = [index % SIDE, index / SIDE % SIDE, index / SIDE / SIDE];
-            put(&mut world, place, kinds[(number >> 16) as usize % kinds.len()]);
+            put(
+                &mut world,
+                place,
+                kinds[(number >> 16) as usize % kinds.len()],
+            );
         }
         select(&server, [0, 0, 0], [SIDE - 1; 3]);
         run(&server, &mut world, "//copy");
@@ -305,16 +333,27 @@ fn deleting_all_asks_and_leaves_the_files_of_others() {
     assert!(told(&server, "/schem list -f what").contains("There is no format what."));
 
     let asked = told(&server, "/schem delete *");
-    assert!(asked.contains("all schematics that you have saved: 3."), "{asked}");
+    assert!(
+        asked.contains("all schematics that you have saved: 3."),
+        "{asked}"
+    );
     assert!(asked.contains("//confirm"), "{asked}");
     assert!(file(&server, "heap/sand.schem").exists());
     assert_eq!(told(&server, "//confirm"), "Schematics deleted: 3.");
-    for (name, is_left) in [("sand", false), ("stone", false), ("theirs", true), ("admin", true)] {
+    for (name, is_left) in [
+        ("sand", false),
+        ("stone", false),
+        ("theirs", true),
+        ("admin", true),
+    ] {
         let path = file(&server, &format!("heap/{name}.schem"));
         assert_eq!(path.exists(), is_left, "{name}");
     }
     let nothing = told(&server, "/schem delete *");
-    assert!(nothing.contains("no schematics that you have saved"), "{nothing}");
+    assert!(
+        nothing.contains("no schematics that you have saved"),
+        "{nothing}"
+    );
     server.configure("confirm.delete-schematics = false");
     as_other(&mut server, |server| {
         assert_eq!(told(server, "/schem delete *"), "Schematics deleted: 1.");

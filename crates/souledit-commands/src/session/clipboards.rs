@@ -207,9 +207,9 @@ impl FromFile {
     /// Its blocks. Perhaps they are still to be read.
     pub fn clipboard(&self) -> Arc<Clipboard> {
         let mut blocks = self.blocks();
-        let usable = blocks.take().filter(|clipboard| {
-            matches!(clipboard.content(), Ok(_) | Err(Missing::Pending))
-        });
+        let usable = blocks
+            .take()
+            .filter(|clipboard| matches!(clipboard.content(), Ok(_) | Err(Missing::Pending)));
         let (bounds, origin) = self.place;
         let usable = usable.unwrap_or_else(|| Arc::new(Clipboard::new(bounds, origin)));
         Arc::clone(blocks.insert(usable))

@@ -229,7 +229,9 @@ pub(super) fn remarks(loaded: &Loaded) -> Vec<Message> {
         tell(if more == 0 {
             Message::new("schematic.load.unknown").arg(names)
         } else {
-            Message::new("schematic.load.unknown-more").arg(names).arg(more)
+            Message::new("schematic.load.unknown-more")
+                .arg(names)
+                .arg(more)
         });
     }
     let left_out = loaded.left_out;
@@ -259,15 +261,25 @@ pub(super) struct InMemory(Mutex<Vec<Weak<FromFile>>>);
 impl Schematics {
     /// The blocks of a schematic were read, or are used again.
     pub(crate) fn is_read(&self, file: &Arc<FromFile>) {
-        let mut all = self.in_memory.0.lock().unwrap_or_else(PoisonError::into_inner);
-        all.retain(|other| other.strong_count() > 0 && !std::ptr::eq(other.as_ptr(), Arc::as_ptr(file)));
+        let mut all = self
+            .in_memory
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        all.retain(|other| {
+            other.strong_count() > 0 && !std::ptr::eq(other.as_ptr(), Arc::as_ptr(file))
+        });
         all.push(Arc::downgrade(file));
     }
 
     /// Lets go of blocks that nobody uses and that can be read again, until half of the memory for
     /// clipboards is free.
     pub(crate) fn make_room(&self, memory: &Memory) {
-        let mut all = self.in_memory.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self
+            .in_memory
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         all.retain(|file| {
             let Some(file) = file.upgrade() else {
                 return false;
