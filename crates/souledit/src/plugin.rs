@@ -12,7 +12,7 @@ use souledit_core::engine::Settings;
 use souledit_world::{Config, Edits, read_tables};
 use soulkit_server::register::Names;
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{Concurrent, data_dir};
+use soulkit_server::sdk::{Concurrent, data_dir, warn};
 use soulkit_server::target::{by_target, default_workers, workers};
 use soulkit_server::{Soon, Texts, Wait};
 
@@ -90,6 +90,7 @@ impl ConcurrentPlugin for SoulEdit {
             running: OnceLock::new(),
             drawn: Drawn::default(),
             chunks: chunks::Work::default(),
+            web: souledit_web::web(|line| warn!("{line}")),
             started: Instant::now(),
         });
         shared.texts.register_own()?;
@@ -141,6 +142,7 @@ impl ConcurrentPlugin for SoulEdit {
 
     fn disable(&self, _ctx: &Ctx<'_>) -> Result<()> {
         self.shared.chunks.stop();
+        self.shared.state.stop_files();
         if let Some(running) = self.shared.running.get() {
             running.edits.stop();
         }

@@ -14,18 +14,19 @@ use soulkit::message::{Message, Tone};
 use super::choosing;
 use super::image::{open, wrong};
 use crate::limits::Limit;
-use crate::schematic::{Order, Running, SchematicName, Shelf, failed, order, told, upgraded};
+use crate::schematic::{Opened, Order, Running, failed, order, told, upgraded};
 use crate::session::{Binding, Grip, Loaded, Scroll, Slot};
+use crate::web::{Incoming, Origin};
 use crate::{Answer, Call, Failure, Outcome, Task};
 
 /// What a brush needs.
 pub enum Wanted {
     /// An image from a file.
-    Image(SchematicName),
+    Image(Origin),
     /// The heights of these blocks as an image.
     Heights(Box<dyn Tile>),
     /// A schematic, or all in a folder.
-    Schematics(SchematicName),
+    Schematics(Origin),
 }
 
 /// What it is for.
@@ -55,16 +56,24 @@ pub struct Loading {
 }
 
 enum Stage {
-    Image(Shelf, SchematicName, u32),
+    Image(Incoming, u32),
     Relief(ReliefReading),
-    Folder(Shelf, SchematicName, usize, Files),
+    Folder(Incoming, usize, Files),
     Files(Files),
     Over,
 }
 
+/// A schematic to read.
+enum One {
+    /// It lies here.
+    Here(PathBuf),
+    /// It has come from the web and is called so.
+    Web(String, Opened),
+}
+
 /// Schematics that are read one after the other.
 struct Files {
-    paths: std::vec::IntoIter<PathBuf>,
+    coming: std::vec::IntoIter<One>,
     context: Order,
     now: Option<(String, Box<format::Loading>)>,
     done: Vec<(String, HeldClipboard)>,
@@ -82,15 +91,15 @@ impl Loading {
     ) -> Result<Self, Failure> {
         let running = call.state.schematics.begin(call.sender)?;
         let stage = match wanted {
-            Wanted::Image(name) => Stage::Image(
-                call.state.images(),
-                name,
+            Wanted::Image(from) => Stage::Image(
+                Incoming::new(call, from, call.state.images(), &running)?,
                 call.settings.brush.max_image_size,
             ),
             Wanted::Heights(tile) => Stage::Relief(ReliefReading::tile(tile)),
-            Wanted::Schematics(name) => {
+            Wanted::Schematics(from) => {
+                let from = Incoming::new(call, from, call.shelf(), &running)?;
                 let files = Files {
-                    paths: Vec::new().into_iter(),
+                    coming: Vec::new().into_iter(),
                     // Brushes set blocks only.
                     context: order(call, call.context()?, call.state.room_for_copies(), 0),
                     now: None,
@@ -98,7 +107,7 @@ impl Loading {
                     left: call.limits().get(Limit::Clipboard),
                 };
                 let most = call.settings.brush.max_schematics as usize;
-                Stage::Folder(call.shelf(), name, most, files)
+                Stage::Folder(from, most, files)
             }
         };
         Ok(Self {
@@ -115,8 +124,8 @@ impl Loading {
     fn go_on(&mut self) -> Result<Option<Loaded>, Message> {
         self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
-            Stage::Image(shelf, name, most) => {
-                self.stage = Stage::Relief(ReliefReading::png(open(&shelf, &name, most)?));
+            Stage::Image(from, most) => {
+                self.stage = Stage::Relief(ReliefReading::png(open(from, most)?));
             }
             Stage::Relief(mut reading) => {
                 if let Some(relief) = reading.step().map_err(|error| no_relief(&error))? {
@@ -124,10 +133,19 @@ impl Loading {
                 }
                 self.stage = Stage::Relief(reading);
             }
-            Stage::Folder(shelf, name, most, mut files) => {
-                let found = shelf.files(&name, (most, "brush.populateschematic.too-many"))?;
-                let paths = found.into_iter().map(|(_, path)| path);
-                files.paths = paths.collect::<Vec<_>>().into_iter();
+            Stage::Folder(from, most, mut files) => {
+                let found: Vec<_> = match from {
+                    Incoming::Here(shelf, name) => {
+                        let most = (most, "brush.populateschematic.too-many");
+                        let found = shelf.files(&name, most)?.into_iter();
+                        found.map(|(_, path)| One::Here(path)).collect()
+                    }
+                    Incoming::Web(mut download) => {
+                        let name = download.name().to_owned();
+                        vec![One::Web(name, download.take()?)]
+                    }
+                };
+                files.coming = found.into_iter();
                 self.stage = Stage::Files(files);
             }
             Stage::Files(mut files) => {
@@ -182,6 +200,19 @@ impl Loading {
 }
 
 impl Task for Loading {
+    fn waits(&self) -> bool {
+        match &self.stage {
+            Stage::Image(from, _) | Stage::Folder(from, ..) => from.is_away(),
+            _ => false,
+        }
+    }
+
+    fn wait(&mut self, show: &mut dyn FnMut(Message)) {
+        if let Stage::Image(from, _) | Stage::Folder(from, ..) = &mut self.stage {
+            from.wait(show);
+        }
+    }
+
     fn step(&mut self) -> Option<Vec<Message>> {
         let result = self.go_on().transpose()?;
         Some(self.finish(result))
@@ -215,12 +246,15 @@ impl Files {
             }
             return Ok(false);
         }
-        let Some(path) = self.paths.next() else {
-            return Ok(true);
+        let (name, file) = match self.coming.next() {
+            None => return Ok(true),
+            Some(One::Here(path)) => {
+                let name = path.file_name().unwrap_or_default();
+                let file = File::open(&path).map_err(|error| failed(&error))?;
+                (name.to_string_lossy().into_owned(), file.into())
+            }
+            Some(One::Web(name, file)) => (name, file),
         };
-        let name = path.file_name().unwrap_or_default();
-        let name = name.to_string_lossy().into_owned();
-        let file = File::open(&path).map_err(|error| failed(&error))?;
         let loading = format::Loading::new((self.context)(file, self.left));
         let loading = loading.map_err(|error| about(&name, &error))?;
         self.now = Some((name, Box::new(loading)));

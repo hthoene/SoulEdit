@@ -12,7 +12,8 @@ use soulkit::message::Message;
 
 use super::loading::Wanted;
 use crate::clipboard::held;
-use crate::schematic::{SchematicName, Shelf, failed};
+use crate::schematic::{SchematicName, failed};
+use crate::web::{Incoming, OrWeb, Origin};
 use crate::{Call, Failure, SoulEdit};
 
 /// What stands for the heights of the clipboard.
@@ -32,7 +33,7 @@ pub enum ImageFrom {
     /// The heights of what was copied.
     Clipboard,
     /// A file.
-    File(SchematicName),
+    File(Origin),
 }
 
 impl ImageFrom {
@@ -52,8 +53,14 @@ impl ImageFrom {
 }
 
 /// Begins to read an image that may have so many pixels along each side. Touches files.
-pub fn open(shelf: &Shelf, name: &SchematicName, most: u32) -> Result<PixelRows, Message> {
-    let file = File::open(shelf.image(name)?).map_err(|error| failed(&error))?;
+pub fn open(from: Incoming, most: u32) -> Result<PixelRows, Message> {
+    let file = match from {
+        Incoming::Here(shelf, name) => {
+            File::open(shelf.image(&name)?).map_err(|error| failed(&error))?
+        }
+        // The size and the memory of an image are bounded whatever is in it.
+        Incoming::Web(mut download) => download.take()?.file,
+    };
     PixelRows::open(Box::new(file), most).map_err(|error| wrong(&error, most))
 }
 
@@ -72,9 +79,6 @@ impl Kind<SoulEdit> for ImageName {
     type Value = SchematicName;
 
     fn parse(&self, text: &str, _: &dyn Caller<SoulEdit>) -> Result<SchematicName, Fault> {
-        if text.contains("://") {
-            return Err(Fault::all(text, Message::new("brush.image.no-address")));
-        }
         SchematicName::parse(text).map_err(|what| Fault::all(text, what))
     }
 
@@ -98,7 +102,7 @@ impl Kind<SoulEdit> for Image {
         if text.eq_ignore_ascii_case(CLIPBOARD) {
             return Ok(ImageFrom::Clipboard);
         }
-        ImageName.parse(text, caller).map(ImageFrom::File)
+        OrWeb(ImageName).parse(text, caller).map(ImageFrom::File)
     }
 
     /// A number is rather the argument behind it.

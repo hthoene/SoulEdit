@@ -268,7 +268,7 @@ fn an_image_that_is_too_large_or_damaged_is_refused() {
     server.write("heightmaps/cut.png", cut);
     for (line, part) in [
         ("//image none", "no image none"),
-        ("//image http://x/y.png", "internet"),
+        ("//image http://x/y.png", "https://"),
         ("//image wide", "17"),
         ("//image square", "121"),
         ("//image bad", "cannot be read"),

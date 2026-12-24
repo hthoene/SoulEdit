@@ -612,6 +612,13 @@ Deletes a schematic, or with \* all that you have saved. There is no way back.
 - `name` – the name of a schematic, or \* for all that you have saved
 - Permission: `souledit.schematic.delete`
 
+### `/download [format=sponge.3]`
+
+Makes a link from which your clipboard can be downloaded as a file.
+
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `download-format`
+- Permission: `souledit.clipboard.download`
+
 ### `/schem formats`
 
 Lists the formats of schematics and what each has room for.
@@ -635,7 +642,7 @@ Lists schematics: all of a folder, those with a text in their name, yours with m
 
 Loads a schematic as your clipboard. The format is found by itself.
 
-- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes; or a web address that begins with https://
 - `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic
 - Permission: `souledit.schematic.load`
 
@@ -643,7 +650,7 @@ Loads a schematic as your clipboard. The format is found by itself.
 
 Loads all schematics of a folder as your clipboards. Each paste takes one of them at random.
 
-- `name` – the name of a schematic, or of a folder with some
+- `name` – the name of a schematic, or of a folder with some; or a web address that begins with https://
 - `-r` – Turns each paste by a random quarter turn.
 - Permission: `souledit.schematic.load`
 
@@ -662,6 +669,15 @@ Saves your clipboard as a file, turned and mirrored as it is.
 - `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `schem-save-format`
 - `-f` – Replaces the file if there is one.
 - Permission: `souledit.schematic.save`
+
+### `/schem share [name] [destination] [format=sponge.3]`
+
+Puts your clipboard online as a file and gives you a link to it. Without a name the file is called after you, with a number.
+
+- `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
+- `destination` – one of the places that the settings name
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `schem-share-format`
+- Permission: `souledit.schematic.share`
 
 ### `/schem unload [name] [-p <page>]`
 
@@ -850,7 +866,7 @@ Builds a hollow sphere around you.
 
 Lays an image flat on the ground where you are, one block a pixel, its upper edge in the north. What is see-through stays as it is.
 
-- `image` – an image in the folder heightmaps
+- `image` – an image in the folder heightmaps; or a web address that begins with https://
 - `randomize` – one of: true, false
 - `complexity` – a whole number from 0 to 100
 - `size` – width and height in blocks, such as 64,48; without it the size of the image
@@ -1195,7 +1211,7 @@ Binds a brush that puts schematics on random places of the surface.
 
 - Also: `/brush populateschem`, `/brush popschem`
 - `mask` – a mask: stone, ##wool or #existing
-- `schematic` – the name of a schematic, or of a folder with some
+- `schematic` – the name of a schematic, or of a folder with some; or a web address that begins with https://
 - `radius` – a number from 0 to 4294967295, default in the setting `brush-populateschematic-radius`
 - `points` – a whole number from 1 to 10000, default in the setting `brush-populateschematic-points`
 - `-r` – Turns each one at random.
@@ -2224,6 +2240,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.clipboard.clear` | operators | `/clearclipboard`, `/schem clear`, `/schem unload` |
 | `souledit.clipboard.copy` | operators | `//copy`, `//lazycopy` |
 | `souledit.clipboard.cut` | operators | `//cut`, `//lazycut` |
+| `souledit.clipboard.download` | operators | `/download` |
 | `souledit.clipboard.flip` | operators | `//flip` |
 | `souledit.clipboard.paste` | operators | `//paste` |
 | `souledit.clipboard.place` | operators | `//place` |
@@ -2296,6 +2313,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.schematic.others` | operators | Schematics in the folders of others with `schematics.per-player`. |
 | `souledit.schematic.overwrite` | operators | Overwriting, moving and deleting the schematics of others. |
 | `souledit.schematic.save` | operators | `/schem save` |
+| `souledit.schematic.share` | operators | `/schem share` |
 | `souledit.search` | operators | `/searchitem` |
 | `souledit.selection.allowed` | operators | `//wer` |
 | `souledit.selection.chunk` | operators | `//chunk` |
@@ -2353,6 +2371,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.utility.snow` | operators | `/snow` |
 | `souledit.utility.thaw` | operators | `/thaw` |
 | `souledit.version` | operators | `/souledit version` |
+| `souledit.web` | operators | Loading schematics and images from the web addresses that `web.allowed-hosts` names. |
 | `souledit.world` | operators | `//world` |
 
 ## Placeholders
@@ -2528,6 +2547,18 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `upgrade-workers` | `0` | How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0 means as many as there are. The WASM build always has one. |
 | `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. |
 
+### `[web]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `allowed-hosts` | `[]` | The servers from which players with the permission souledit.web may load schematics and images, as in /schem load https://example.com/house.schem. Each name means only itself, "\*.example.com" all names below it, and "example.com:8443" a port other than 443. With an empty list nobody loads anything. Name only servers you trust with what lies on them. Servers in your own network are never asked. The WASM build has no access to the web at all. |
+| `destinations` | `{}` | Where /schem share and /download send a clipboard, by the name players choose it with: { site = "https://example.com/upload/secret" }. The first one in the order of the names counts when none is named. A program of yours has to answer there; docs/for-operators.md says how. Only the operator sees the address, so it can hold a secret. With none nobody can share. |
+| `max-file-mb` | `50` | The most megabytes of a file that is loaded or shared. |
+| `max-unpacked-mb` | `1024` | The most megabytes of a loaded schematic once it is unpacked. |
+| `timeout-seconds` | `60` | Seconds that a file may take on its way. |
+| `max-transfers` | `4` | How many files may be on their way at once, for all players together. Everybody has one at a time. |
+| `certificates` | `""` | A PEM file with certificates of authorities to trust besides those of the system, from the folder of this file. "" means only those of the system. |
+
 ### `[snapshots]`
 
 | Setting | Default | What it does |
@@ -2685,7 +2716,9 @@ What commands take for an argument that is left out. The help shows the values f
 | `flora-density` | `10` | In how many percent of the columns //flora plants something. |
 | `forest-tree` | `"oak"` | The kind of tree of //forest. |
 | `forest-density` | `5` | In how many percent of the columns //forest plants a tree. |
+| `download-format` | `"sponge.3"` | The format of the files that /download sends. |
 | `schem-save-format` | `"sponge.3"` | The format of the files that //schem save writes. |
+| `schem-share-format` | `"sponge.3"` | The format of the files that /schem share sends. |
 | `tool-stacker-range` | `10` | How many blocks /tool stacker sets in a row. |
 | `tool-tree-tree` | `"oak"` | The kind of tree of /tool tree. |
 | `extinguish-radius` | `40` | The radius of /extinguish. |

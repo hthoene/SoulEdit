@@ -20,6 +20,7 @@ use soulkit::selection::Selection;
 use crate::edit::finished;
 use crate::global_mask::KeptOut;
 use crate::mobs::MobKinds;
+use crate::web::Web;
 use crate::{Command, SoulEdit};
 
 /// The server as the sender of a command sees it. No answer may wait for a file or a world.
@@ -88,6 +89,9 @@ pub trait Host: Caller<SoulEdit> {
 
     /// Who upgrades content of older versions of the game.
     fn upgrade(&self) -> Option<Arc<dyn Upgrade>>;
+
+    /// Who talks to servers in the web; `None` if this build cannot.
+    fn web(&self) -> Option<Arc<dyn Web>>;
 
     /// The lowest and the highest block of a loaded world.
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>>;
@@ -421,6 +425,16 @@ pub type Job = Box<dyn FnOnce(&dyn Host) -> Vec<Message> + Send>;
 pub trait Task: Send {
     /// Goes on for some milliseconds at most. Answers what the sender is told once all is done.
     fn step(&mut self) -> Option<Vec<Message>>;
+
+    /// Whether [`wait`](Self::wait) has to come before the first step.
+    fn waits(&self) -> bool {
+        false
+    }
+
+    /// Waits for somebody else, such as a server in the web. Runs once, on a thread that has nothing
+    /// else to do. `show` is for what a player may be shown meanwhile, as often as there is something
+    /// new.
+    fn wait(&mut self, _show: &mut dyn FnMut(Message)) {}
 
     /// What a player may be shown meanwhile, if it takes long.
     fn progress(&self) -> Option<Message> {

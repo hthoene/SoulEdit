@@ -68,4 +68,8 @@ pub const EXTRA: &[(&str, &str)] = &[
         "souledit.tool.cycler.any",
         "`/tool cycler` on blocks that `tools.cycler-blocks` does not name.",
     ),
+    (
+        crate::web::PERMISSION,
+        "Loading schematics and images from the web addresses that `web.allowed-hosts` names.",
+    ),
 ];

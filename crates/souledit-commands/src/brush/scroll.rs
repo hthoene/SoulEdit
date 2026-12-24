@@ -11,6 +11,7 @@ use super::choosing;
 use super::held::change;
 use crate::blocks::{BlockMask, BlockPattern, Later};
 use crate::schematic::FileOrFolder;
+use crate::web::OrWeb;
 use crate::session::Scroll;
 use crate::{Command, Hand, SoulEdit};
 
@@ -84,7 +85,7 @@ pub const COMMAND: Command = Command::with(
             let [name] = values.as_slice() else {
                 return Err(Message::new("brush.scroll.no-file").into());
             };
-            let name = FileOrFolder.parse(name, call.host);
+            let name = OrWeb(FileOrFolder).parse(name, call.host);
             return choosing::begin(call, hand, name.map_err(|fault| fault.what)?);
         }
         let takes_values = matches!(what, What::Pattern | What::Mask);

@@ -31,6 +31,7 @@ use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
+use crate::web::Web;
 use crate::{
     Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Hand,
     Host, Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, PlayerNames,
@@ -166,6 +167,8 @@ pub struct Server {
     pub restorings: RefCell<Vec<NewRestoring>>,
     /// Whether the server can delete chunks.
     pub deletes_chunks: Option<bool>,
+    /// Who talks to the web.
+    pub web: Option<Arc<dyn Web>>,
     /// Whether the last task had to wait for edits.
     pub waited: Cell<bool>,
     own: OnceCell<Own>,
@@ -219,6 +222,7 @@ impl Server {
             deletions: RefCell::default(),
             restorings: RefCell::default(),
             deletes_chunks: Some(true),
+            web: None,
             waited: Cell::new(false),
             own: OnceCell::new(),
             folder,
@@ -299,6 +303,11 @@ impl Server {
                 after_edits,
             } => {
                 self.waited.set(after_edits);
+                if task.waits() {
+                    task.wait(&mut |shown| {
+                        english(&shown);
+                    });
+                }
                 let lines = loop {
                     if let Some(lines) = task.step() {
                         break lines;
@@ -535,6 +544,10 @@ impl Host for Server {
 
     fn upgrade(&self) -> Option<Arc<dyn Upgrade>> {
         Some(Arc::new(Renaming::new(1)))
+    }
+
+    fn web(&self) -> Option<Arc<dyn Web>> {
+        self.web.clone()
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {

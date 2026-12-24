@@ -181,7 +181,7 @@ fn images_give_the_ground_its_height() {
     let mut server = server("brush-heightmap");
     assert!(server.type_line("/brush heightmap half")[0].contains("no image half"));
     assert!(server.type_line("/size 3")[0].contains("no brush"));
-    assert!(server.type_line("/brush heightmap http://x/y.png")[0].contains("internet"));
+    assert!(server.type_line("/brush heightmap http://x/y.png")[0].contains("https://"));
     server.write("heightmaps/half.png", HALF);
     let world = after(&mut server, "/brush heightmap half 5 4");
     assert_eq!(at(&world, [0, 67, -5]), "dirt");

@@ -31,6 +31,14 @@ crc32fast = "1.5.6"
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # The checksum of chunks in that format.
 twox-hash = { version = "2.1.5", default-features = false, features = ["std", "xxhash3_64"] }
+# Files from the web, in the native build only. Waits on its thread instead of bringing an async
+# runtime along, checks every address itself where we tell it to, and can be ended from outside.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+# The authorities the system trusts, so that none grow old in a plugin.
+rustls-native-certs = "0.8.5"
+# Certificates for the tests of that.
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 # The time in the names of backups: calendar and time zones with their daylight saving.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }

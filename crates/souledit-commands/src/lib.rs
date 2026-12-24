@@ -52,6 +52,7 @@ mod selection;
 mod snapshot;
 mod tool;
 mod utility;
+pub mod web;
 
 pub use click::{Click, Taker, click, is_off_hand_brush, scroll, taker};
 pub use host::{

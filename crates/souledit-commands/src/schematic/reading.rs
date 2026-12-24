@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use souledit_core::clipboard::{Clipboard, Missing, Room};
 use souledit_core::common::context::Context;
 use souledit_core::engine::Memory;
-use souledit_core::format::{FormatError, LoadOrder, Loaded, Loading};
+use souledit_core::format::{FormatError, LoadOrder, Loaded, Loading, MOST_UNPACKED};
 use soulkit::message::{Message, Tone};
 
 use super::{Schematics, Shelf, failed, told, upgraded};
@@ -18,8 +18,26 @@ use crate::edit::grouped;
 use crate::limits::Limit;
 use crate::session::{FromFile, Stamp};
 
+/// A file to read.
+#[derive(Debug)]
+pub(crate) struct Opened {
+    pub file: File,
+    /// The most bytes of it once it is unpacked.
+    pub max_unpacked: u64,
+}
+
+impl From<File> for Opened {
+    /// One that lies in a folder of the plugin.
+    fn from(file: File) -> Self {
+        Self {
+            file,
+            max_unpacked: MOST_UNPACKED,
+        }
+    }
+}
+
 /// Makes the order to read a file that may have so many blocks.
-pub(crate) type Order = Box<dyn Fn(File, u64) -> LoadOrder + Send>;
+pub(crate) type Order = Box<dyn Fn(Opened, u64) -> LoadOrder + Send>;
 
 /// Orders with the limits of a sender, for clipboards that lie in `room` and may have so many
 /// entities.
@@ -30,8 +48,9 @@ pub(crate) fn order(call: &Call<'_>, context: &Context, room: Room, max_entities
         .state
         .schematics
         .upgraders(call, call.settings.schematics.load_older);
-    Box::new(move |file, max_volume| LoadOrder {
-        file: Box::new(file),
+    Box::new(move |opened, max_volume| LoadOrder {
+        file: Box::new(opened.file),
+        max_unpacked: opened.max_unpacked,
         format: None,
         states: Arc::clone(&states),
         biomes: Arc::clone(&biomes),
@@ -134,7 +153,7 @@ impl Reading {
                 return Err(Unread::Lost);
             }
             let file = File::open(path).map_err(FormatError::Io)?;
-            let order = (source.order)(file, source.max_volume);
+            let order = (source.order)(file.into(), source.max_volume);
             source.all.make_room(&order.room.memory);
             self.loading = Some(Box::new(Loading::new(order)?));
             return Ok(None);
@@ -306,7 +325,7 @@ impl Outlining {
         let path = source.shelf.path(&key)?;
         let stamp = Stamp::of(&path).map_err(|error| failed(&error))?;
         let file = File::open(path).map_err(|error| failed(&error))?;
-        let loading = Loading::new((source.order)(file, source.max_volume));
+        let loading = Loading::new((source.order)(file.into(), source.max_volume));
         Ok(Self {
             key,
             stamp,

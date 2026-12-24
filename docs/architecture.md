@@ -51,6 +51,7 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 ```mermaid
 flowchart TD
     plugin["souledit (cdylib)<br/>commands and events of the server"]
+    web["souledit-web (rlib, native only)<br/>files from the web and to it"]
     world["souledit-world (rlib)<br/>world access, executor, order of edits"]
     commands["souledit-commands (rlib)<br/>commands, sessions, brushes, texts"]
     core["souledit-core (rlib)<br/>engine, data types, shapes, patterns, history, formats"]
@@ -59,6 +60,7 @@ flowchart TD
     plugin --> commands --> core --> kit
     plugin --> world --> core
     plugin --> core
+    plugin --> web --> commands
     world --> server
     commands --> kit
     plugin --> server --> kit
@@ -69,7 +71,9 @@ flowchart TD
 | `souledit-core` | Block data, shapes, masks, patterns, expressions, operations, the edit engine as a state machine, history, clipboard, schematic formats, NBT | small permissive crates: `soulkit` without its features; `lz4_flex`, `flate2` (pure Rust backend), `crc32fast`, `rustc-hash`, `png` | Soulshale, clocks, threads, global state; `unsafe` (`forbid`) |
 | `souledit-commands` | Commands and their logic, argument types of our own, sessions, brushes and tools, limits, settings, message keys | `souledit-core`, `soulkit`, `serde`, `serde_json` | Soulshale; `unsafe` (`forbid`) |
 | `souledit-world` | Implements the ports of the core with the SDK, for any plugin: world access, running edits, block tables, protection | `souledit-core`, `soulkit-server`, which hands on the SDK | `souledit-commands`; names, permissions, settings and texts of a plugin; game logic, parsing, algorithms |
-| `souledit` | Implements the ports of the commands: commands, clicks, placeholders, outline, orders for edits | the other three, `soulkit`, `soulkit-server` | game logic, parsing, algorithms |
+| `souledit-web` | Implements the port `web::Web` of the commands: resolves names, checks where they lead, fetches and sends files | `souledit-commands`, `ureq`, `rustls`, `rustls-native-certs` | Soulshale; deciding who may ask for what; `unsafe` (`forbid`) |
+| `souledit-no-web` | Takes its place in the WASM build: the same function, which answers that there is nobody | `souledit-commands` | everything else |
+| `souledit` | Implements the ports of the commands: commands, clicks, placeholders, outline, orders for edits | the others, `soulkit`, `soulkit-server` | game logic, parsing, algorithms |
 
 Files are read and written with `std::fs` in all crates; it works natively and in the WASM folder `/data`. Paths come from the plugin crate.
 
@@ -99,6 +103,7 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `permissions`, `reference` | permissions that belong to no command; the test that writes `docs/reference.md` from the descriptions and compares it |
 | `session` | session, bindings, persistence |
 | `deletion` | what `/delchunks` and `/restorechunks` do, on whatever deletes chunks (`Ground`); the records of what is gone |
+| `web` | which addresses may be asked, the bounds of a transfer, files from the web and to it as part of a task |
 | `region`, `selection`, `clipboard`, `schematic`, `snapshot`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
 | `souledit-world` | Holds |
@@ -602,6 +607,7 @@ Both come from the same crates. The seam is one file of `soulkit-server`, `targe
 - **One instance, not one per world:** with one instance per world, selection, clipboard and queue of a player would exist several times and would have to be exchanged through files. The price is that worlds wait for each other for the length of a slice.
 - **What stays long:** a chunk of an operation on whole columns (`//smooth`, `//fall`) is one piece, about 3 ms. A section is one piece too for a formula in the mask of a command that only reads, such as `//count`, and for formulas that share memory (`gmegabuf`), which have to see the blocks in order. With a formula of thousands of steps these hold the ticks up for as long, but end far below the 10 s of the layer.
 - **What the layer adds (S18):** when a task ends, the layer calls the plugin once more to free it. That call waits for the plugin like any other, also on the world's thread, and the lock lets the next background turn overtake those that wait. So under a steady stream of computing, such as a formula with loops, ticks wait for many turns of 2 ms instead of one: p95 42 to 384 ms, at most 592 ms, of which the plugin itself uses 9 ms. With a trial change of the layer the same edits gave p95 14 ms, at most 33 ms **[M]**. Simple edits show little of it. Waits of 250 ms and more count towards the 15 s after which the layer stops a plugin that keeps the server waiting.
+- **The web is there on native only.** Threads, sockets and TLS do not exist in the sandbox, and the WASM package should not carry the code for them. `crates/souledit/Cargo.toml` therefore names `souledit-web` for native and `souledit-no-web` for WASM. Both are the library `souledit_web` with one function, so no line of code asks for the target.
 - **Behaviour** is the same, checked by running the same tests against both builds (9.1).
 - **Differences the user sees:** speed, smaller defaults, the shared 1 GiB for history and schematics, and that block entities with commands need the operator's grant `commands.run`. If it is missing, Soulshale refuses the whole write; the engine then drops these block entities and says so.
 - **Packages:** one `.soul` with a library per platform; the `.wasm` separately. Only one of the two may be installed; the documentation says so.
@@ -736,7 +742,14 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
-Restoring from backups is built, as a column operation whose new content comes from a file; the engine needed no change for it. Beside it stands the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
+Restoring from backups is built, as a column operation whose new content comes from a file; the engine needed no change for it. Beside it stands the interface for other plugins (13). Loading from the web is a download into a file without a name, then the way of a file on the disk: formats know no files, only streams.
+
+**Files from the web** (`web` of `souledit-commands`, and `souledit-web`):
+- **One way for all commands:** an argument whose kind is `OrWeb` answers an `Origin`, a name here or an address. `Incoming::new` checks permission, server and the number of transfers. The task that would read the file says with `Task::waits` that something has to be fetched first, `Task::wait` fetches it, and `step` goes on with an open file. A new command or pattern that takes addresses needs only these.
+- **A thread for each transfer,** at most `web.max-transfers` and gone afterwards. The jobs in the background take a millisecond a step and share their threads with the edits; whoever waits for a server would hold them up. If there is no thread, the task goes on without the file and says so.
+- **Who checks what:** `souledit-commands` decides about the text of an address and the servers, without a network and in all tests. `souledit-web` decides about the addresses a name leads to, in the resolver that the connection takes them from, so nothing can lie between check and use. It holds nothing between two transfers.
+- **The end from outside** (`Stop`) closes the socket, so nobody waits for a server that says nothing. `disable` does that for all.
+- **Why `ureq`:** it waits on its thread instead of bringing an async runtime along, takes a resolver of our own, can be ended from another thread, and is under MIT or Apache-2.0. TLS comes from `rustls` with `ring`, which builds for all our systems with a C compiler alone. The authorities come from the system, so that none grow old in the plugin.
 
 ### 7.4 An interface for other plugins
 

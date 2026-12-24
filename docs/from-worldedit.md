@@ -53,6 +53,8 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `worldedit.drawsel` | `souledit.selection.draw` |
 | `worldedit.revolve` | `souledit.region.revolve` |
 | `worldedit.clipboard.load`, `worldedit.clipboard.save` | `souledit.schematic.load`, `souledit.schematic.save` |
+| `worldedit.clipboard.share`, `worldedit.schematic.share` | `souledit.schematic.share` |
+| `worldedit.clipboard.download` | `souledit.clipboard.download` |
 | `worldedit.schematic.*.other` | `souledit.schematic.others` for folders of others, `souledit.schematic.overwrite` for their files |
 | `worldedit.generation.shape.biome` | `souledit.generation.biome` |
 | `worldedit.biome.set` for `//replacebiome` | `souledit.biome.replace` |
@@ -130,6 +132,8 @@ Everything else is meant to work as you know it. If something does not, please [
 | `/undo` and `/redo` leave out areas the player may not edit now | an old edit would overwrite what somebody has protected since |
 | `/butcher` without a radius reaches as far as `max-radius` for players with that limit; it and `/remove` spare what the player may not damage and NPCs of plugins | the limit would mean nothing; animals and shopkeepers of others |
 | Replacing, moving and deleting schematics of others needs `souledit.schematic.overwrite` | a file that is gone has no undo |
+| `/schem load <address>`, `//image` and brushes take web addresses only from servers the operator names, with `https` and the permission `souledit.web`, and not in the WASM build | players could make the server fetch any address, also inside its own network |
+| `/schem share` and `/download` send only to a [place of your own](for-operators.md#sharing-builds). None is set | WorldEdit's service is there for WorldEdit |
 | `perlin`, `voronoi`, `ridgedmulti` and the noise patterns give similar shapes, not the same ones | our own work |
 | Shares in noise patterns and in the mask `#simplex` are shares of the blocks | otherwise some blocks of a list would hardly show |
 | Colour patterns know the 61 tones of maps and are coarser, until you [make a table](for-operators.md#finer-colours-for-colour-patterns) | nothing extracted from Minecraft is in the plugin |
@@ -155,9 +159,9 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
 | Transforms, `/visualize`, `//caves`, `#fullcopy`, `#anglecolor`, `#brightness`, `#surfaceangle`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
-| `/schem share`, `/download`, loading from web addresses | open: players could make the server fetch any address |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |
 | `//setblocklight`, `//setskylight`, `//removelight` | not planned: the server computes light itself. The block `light` does it: `//replace air light[level=12]` |
+| `/asset` | not planned: it sends to a service of FastAsyncWorldEdit |
 | `/cfi`, `//reorder`, `//watchdog`, `//timeout`, `//tips`, `/we trace`, `threads` | not planned: not working there either, or for the inner workings of the other programs |
 
 Section 21 of the [specification](specification.md#21-after-the-first-version) gives the reasons.

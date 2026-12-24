@@ -721,6 +721,8 @@ Loads a file as the clipboard. The format is recognised from the content, not th
 
 Makes all schematics of the folder, without its subfolders, the clipboards of the player (8); `-r` turns each paste by a random quarter turn. More than `max-clipboards` are an error. Files that cannot be loaded are left out and named; if none can, the old clipboard stays. The blocks of the first one are read at once, those of the others when a paste takes them. If a file has changed or is gone by then, nothing is pasted, the message says so, and that clipboard is gone.
 
+Instead of a file `load` and `loadall` take a web address, section 9.1. There is one schematic behind an address, so `loadall` makes that the only clipboard, and `-r` turns each paste.
+
 > **`/schem unload [name] [-p <page>]`** · `souledit.clipboard.clear` · rare · any · no undo
 
 Takes one of several clipboards out. Without a name it lists them, and a click takes one out; a single clipboard is cleared.
@@ -749,9 +751,41 @@ Lists the formats of the table above with their names and what each keeps (entit
 
 Moves the file the clipboard was loaded from to another subfolder, `.` being the outermost one. Never overwrites. A clipboard that does not come from a file: error.
 
+> **`/schem share [name] [destination] [format=sponge.3]`** · `souledit.schematic.share` · rare · any · no undo
+
+Sends the clipboard with its rotation applied as a file to one of the places of `web.destinations` and shows the link that place answers with. Without a name the file is called after the player, with the milliseconds since 1970; of a name with folders only the last part counts. Without a destination the first one by name counts. A `//copy` that still waits or runs is sent once it is over. Nothing goes to a place the operator has not named, and none is there by default.
+
+> **`/download [format=sponge.3]`** · `souledit.clipboard.download` · rare · any · no undo
+
+The same as `/schem share` without a name, for whoever knows it from FAWE.
+
 **So far:** `.schematic` files are recognised and refused.
 
 **The engine provides:** upgrading block states, block entities, entities and biomes of older data versions; states as text, since numeric ids are only valid for one run of the server.
+
+### 9.1 Files from the web
+
+Decided on 2026-12-24: yes, but only from servers the operator names, off by default, and only in the native build. The WASM build says that it cannot, and has none of the code.
+
+**Where an address stands for a file:** `/schem load`, `/schem loadall`, `/brush populateschematic`, `//image` and the image of `/brush heightmap`, `height`, `flatten`, `cliff` and `stencil`. It needs `souledit.web` besides the permission of the command. What comes is read like a file a player has put on the server, with the same limits, and is not kept. `#fullcopy` takes one too as soon as it is there.
+
+**Which addresses:**
+- Only `https`, with a certificate that is valid for the name. `web.certificates` names more authorities than the system knows.
+- The full name of a server, which `web.allowed-hosts` has to contain. A name means only itself. `*.example.com` means all names below `example.com`, at any depth, but not `example.com` itself; there is no `*.com`. Numbers in place of a name, user names, and characters that programs read in different ways are errors.
+- Port 443, unless the operator names another: `example.com:8443` means that port and no other.
+- The name has to lead to public addresses only. If any is private, local, link-local, shared, multicast or reserved, as IPv4, IPv6 or IPv4 written as IPv6, the server is not asked. The connection goes to one of the addresses that were looked at; the name is not resolved again.
+- Up to five redirects are followed, to the same server and port only, each checked like the first address.
+
+**How far:**
+- `web.max-file-mb` (50) on the way and `web.max-unpacked-mb` (1,024) once unpacked, whatever the server says of the size. Images have `brush.max-image-size` instead of the second one.
+- `web.timeout-seconds` (60) for everything together.
+- One file per player at a time, as with files on the disk, and `web.max-transfers` (4) for all players. More are refused, not queued.
+- `//cancel` ends it. While a name is being resolved that can take up to 10 seconds.
+- The file loses its name on the disk before the first byte arrives, so that nothing stays, whatever happens. `temp/web` is emptied with each start all the same.
+
+**What players are told:** that a server cannot be reached, but not why; the address its name leads to and the error stand in the log. Errors of the certificate, numbers of HTTP, a file that is too large and too slow are told.
+
+**Sharing** goes through the same checks, without redirects, and to any name in `web.destinations`, which does not have to be in `web.allowed-hosts`. The [protocol](for-operators.md#sharing-builds) is our own and small: one request with the file, one answer with the link. The answer has to be an `https` address, since players click on it; anything else is an error.
 
 ## 10. Generation
 
@@ -803,7 +837,7 @@ Veins in the selection: per chunk `frequency` attempts, each with a chance of `r
 
 > **`//image <image> [randomize=true] [complexity=100] [size]`** · `souledit.generation.image` · rare · world · undo
 
-Lays a PNG file from the folder of the brush images (section 11) flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north. Each pixel gets a block by the block colours of section 3.3: with `randomize` one of the three nearest at random, otherwise always the nearest, and none more uneven than `complexity`, as with `#lighten`. `size` is `width,height` in blocks: where the image has more pixels a block gets their mean, where it has fewer they repeat. Pixels that cover less than half leave the block. The file is read in the background, and the edit takes its place among the others when that is done. The volume counts for the limits as with any edit and is checked before memory is taken for the image. Without the operator's table the answer says that the image would look much better with one. Images from the web: section 21.3.
+Lays a PNG file from the folder of the brush images (section 11) flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north. Each pixel gets a block by the block colours of section 3.3: with `randomize` one of the three nearest at random, otherwise always the nearest, and none more uneven than `complexity`, as with `#lighten`. `size` is `width,height` in blocks: where the image has more pixels a block gets their mean, where it has fewer they repeat. Pixels that cover less than half leave the block. The file is read in the background, and the edit takes its place among the others when that is done. The volume counts for the limits as with any edit and is checked before memory is taken for the image. Without the operator's table the answer says that the image would look much better with one. Images from the web: section 9.1.
 
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
@@ -904,7 +938,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `scattercommand` (`scattercmd`, `scmd`) | `<radius> <points> [command radius=1] <command;command…>` | The same at random points of the surface within the radius, at least the command radius apart. | rare |
 | `feature` | `<shape> [radius=5] [density=5] <feature>` | `//feature` at random places of the shape. Same dependency. | rare |
 
-**Images** are PNG files in `plugins/souledit/heightmaps/`; the settings `brush.image-folder` and `brush.max-image-size` (4096 pixels a side) change that. `#clipboard` takes the heights of what the player has copied. Images and schematics are read when the brush is bound, away from the tick; a click before that is refused with a message.
+**Images** are PNG files in `plugins/souledit/heightmaps/`; the settings `brush.image-folder` and `brush.max-image-size` (4096 pixels a side) change that. `#clipboard` takes the heights of what the player has copied. Images and schematics are read when the brush is bound, away from the tick; a click before that is refused with a message. An image or a schematic may also be a web address (9.1); a brush asks for it when it is bound, also through `/loadbrush`, and once more with the first click after a restart, each time with the permission and the servers that hold then.
 
 **Commands of a brush** run with the player's own rights, so everything the player may not type fails here too. One click runs at most `brush.max-commands` (100). Commands of SoulEdit are edits of their own, each with its history entry; what other commands do has no undo. In the WASM build other commands need the capability `commands.run`, which only an operator grants: `/wasm grant souledit commands.run`. Without it a click says so. There a command of SoulEdit inside one of the server, such as `execute run /set stone`, does nothing.
 
@@ -1299,7 +1333,9 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Files of Litematica are loaded** (9). Neither original does. | Builders on a server get many builds only in this format; it adds a format and changes nothing else. |
-| **Images of brushes are PNG files on the server** (11.4), no web addresses. | Players could make the server fetch any address. |
+| **Web addresses are taken only from servers the operator names** (9.1), with `https`, and not in the WASM build. | Players could make the server fetch any address, also inside its own network. |
+| **`/schem share` and `/download` send only to a place of the operator** (9), with a protocol of our own. | WorldEdit's service is there for WorldEdit, and what FAWE sends to its web interface is not documented. |
+| **`/schem loadall <address>` loads one schematic** (9). | FAWE does not document what an address may lead to; an archive would be one more format to unpack. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 | **`snapshots.folder` is `backups` by default** (24), not empty. | Soulshale puts its own backups there, so `/restore` works without setting anything. |
 | **More kinds of backups are read** (24): `.tar.gz`, `.tar.zst`, Soulshale's own and its `.vwr` files. | Soulshale makes them; packed archives need no program installed beside the server. |
@@ -1424,7 +1460,7 @@ FAWE's documentation describes `spline` differently from ours: each click takes 
 
 **W14 `#fullcopy[schematic|folder|#copy][rotate=false][flip=false]`**
 
-A pattern that puts the whole clipboard, or a schematic, or a random one of a folder, at each block that changes; `rotate` and `flip` turn each at random. Air is left out. At most 128 blocks a side. Where two overlap, the later one in the order x, z, y wins.
+A pattern that puts the whole clipboard, or a schematic, or a random one of a folder, at each block that changes; `rotate` and `flip` turn each at random. Air is left out. At most 128 blocks a side. Where two overlap, the later one in the order x, z, y wins. A web address takes the place of the schematic (9.1); the loading for that is built (`web::OrWeb` and `web::Incoming`).
 
 **With plans of their own:** finer colours for the colour patterns, the interface for other plugins.
 
@@ -1446,8 +1482,6 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 
 | Entry | Question |
 |---|---|
-| Loading schematics and images from web addresses (`/schem load <url>`, `loadall`, `populateschematic`, `#fullcopy`, `//image`, `stencil`, `heightmap`, `height`, `flatten`, `cliff`) | *Recommendation: yes, native only, off until the operator names the allowed hosts (`web.allowed-hosts = []`).* Without that list players could make the server fetch any address, also inside its own network |
-| `/schem share`, `/download`, `/asset` | They send a build to an outside service: WorldEdit's own, or a web interface of the operator. *Recommendation: only to an address the operator sets, none by default. WorldEdit's service is there for WorldEdit.* |
 | Scripts (`/cs`, `/.s`) | The scripts there are call classes of Java and WorldEdit by name, so none would run here even with JavaScript built in. *Recommendation: leave out for good; the interface for other plugins and functions of data packs do the job.* |
 
 ### 21.4 Left out for good
@@ -1459,6 +1493,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 | `//timeout` | Expressions end after a number of steps (section 20) |
 | `/cfi` | FAWE's own documentation says that it does not work at present. `//image`, `/brush heightmap` and `/brush stencil` cover parts of it |
 | `#angledata`, `/brush recursive -d`, `-f` of `//replace` | Data values are gone from the game; the order in which connected blocks are found changes nothing here |
+| `/asset` | It sends files to a service of FAWE's own. `/schem share` sends a build to the place of the operator |
 | `//tips` | There are no tips to switch off |
 | Numbers for blocks (`1`, `35:14`) | Gone from the game since 1.13; the error says so |
 | `/searchitem` by translated names | Only the player's client knows them; the ids are the English names |
@@ -1489,6 +1524,7 @@ The recommendations hold for the first version.
 | `souledit.cancel.others` | cancelling edits of others |
 | `souledit.limits.others` | seeing the limits of others |
 | `souledit.schematic.overwrite`, `souledit.schematic.others` | overwriting, moving and deleting others' files; access to others' folders with `schematics.per-player` |
+| `souledit.web` | loading schematics and images from web addresses, 9.1 |
 | `souledit.brush.preset.global` | saving and deleting brushes for everybody |
 | `souledit.tool.cycler.any`, `souledit.superpickaxe.bedrock` | exceptions of these tools |
 | `souledit.bypass.regions` | edits, undo and redo outside the area a protection plugin allows |
@@ -1547,6 +1583,8 @@ All commands, from the entries above; what is built already is in the [reference
 | Clipboard | `/clearclipboard` | `souledit.clipboard.clear` | common | any | no undo |
 | Schematics | `/schem load` | `souledit.schematic.load` | core | any | no undo |
 | Schematics | `/schem loadall` | `souledit.schematic.load` | rare | any | no undo |
+| Schematics | `/schem share` | `souledit.schematic.share` | rare | any | no undo |
+| Schematics | `/download` | `souledit.clipboard.download` | rare | any | no undo |
 | Schematics | `/schem unload` | `souledit.clipboard.clear` | rare | any | no undo |
 | Schematics | `/schem clear` | `souledit.clipboard.clear` | rare | any | no undo |
 | Schematics | `/schem save` | `souledit.schematic.save` | core | any | no undo |

@@ -15,6 +15,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Colour patterns no longer put chorus flowers, which vanish, mangrove roots, waxed copper grates, pistons, budding amethyst and reinforced deepslate.
 - Several clipboards at once: `/schem loadall <folder>` loads all schematics of a folder, and each `//paste` or stroke of a clipboard brush takes one of them at random, with `-r` turned at random too. `//rotate` and `//flip` turn all of them, `/schem unload` takes one out, `/schem clear` all. The limit `max-clipboards` is 100.
 - `//place` pastes the clipboard as it was copied, whatever `//rotate` and `//flip` have done. `//lazycopy` and `//lazycut` copy and cut with entities.
+- `/schem load`, `/schem loadall`, `//image`, `/brush populateschematic` and the brushes with images take web addresses, such as `/schem load https://example.com/house.schem`: only with `https`, the permission `souledit.web` and from servers named in `web.allowed-hosts`, which is empty by default. Servers in your own network are never asked. [How it works](docs/for-operators.md#files-from-the-web). Native build only.
+- `/schem share` and `/download` send the clipboard to a place of your own and show players the link. [What has to answer there](docs/for-operators.md#sharing-builds); none is set by default. Native build only.
 - `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
 
 ## 0.1.0

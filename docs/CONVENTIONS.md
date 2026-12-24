@@ -180,7 +180,7 @@ similar_names = "allow"
 
 # Part 2: SoulEdit
 
-- **Crates:** `souledit-core`, `souledit-world`, `souledit-commands`, `souledit`. `souledit-world` belongs to the layer that knows Soulshale, but to no plugin: others use it as a library, so what is public there stays small and documented. Who may depend on what is in section 1 of the architecture plan.
+- **Crates:** `souledit-core`, `souledit-world`, `souledit-commands`, `souledit-web`, `souledit-no-web`, `souledit`. Whatever talks to a server on the web is in `souledit-web`, which the WASM build does not have. `souledit-world` belongs to the layer that knows Soulshale, but to no plugin: others use it as a library, so what is public there stays small and documented. Who may depend on what is in section 1 of the architecture plan.
 - **One place writes the world:** the module `world` of `souledit-world`. Every write goes through the engine and carries the id of its edit.
 - **History before world:** no code path changes blocks or entities before the old content is recorded, except with `//fast on`.
 - **An edit reads the world as it was before the edit.** An operation declares its reach and never reads beyond it.

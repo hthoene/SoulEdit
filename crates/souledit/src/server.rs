@@ -3,8 +3,10 @@
 use std::cell::{Cell, OnceCell};
 use std::hash::{BuildHasher as _, RandomState};
 use std::ops::RangeInclusive;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
+use std::thread;
 use std::time::{Instant, SystemTime};
 
 use souledit_commands::blocks::narrow;
@@ -13,6 +15,7 @@ use souledit_commands::history::{self, Steps};
 use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::settings::Spot;
+use souledit_commands::web::Web;
 use souledit_commands::{
     Activity, ChunkFacts, Hand, Handler, Host, Look, Move, NewEdit, NewReplay, Next, Own,
     PlayerNames, Recording, Registry, RunningEdit, SoulEdit, State, Task, Tell, edit,
@@ -67,6 +70,8 @@ pub struct Shared {
     pub drawn: Drawn,
     /// Deletes chunks.
     pub chunks: chunks::Work,
+    /// Talks to servers in the web, if this build can.
+    pub web: Option<Arc<dyn Web>>,
     /// The beginning of our clock.
     pub started: Instant,
 }
@@ -557,7 +562,7 @@ impl<P: Place> Server<P> {
     }
 
     /// Works through a task in the background, now or after the sender's edits so far.
-    pub fn work(&self, mut task: Box<dyn Task>, after_edits: bool) {
+    pub fn work(&self, task: Box<dyn Task>, after_edits: bool) {
         let Some(running) = self.shared.running.get() else {
             return;
         };
@@ -571,18 +576,16 @@ impl<P: Place> Server<P> {
             }
         };
         let shown = self.anywhere();
-        let (start, mut last) = (Instant::now(), 0);
-        let step = move || {
-            let result = task.step().map(|lines| (lines, task.next()));
-            let seconds = start.elapsed().as_secs();
-            if result.is_none() && seconds > last {
-                last = seconds;
-                let line = task.progress();
-                line.inspect(|line| shown.show_work(line, seconds));
+        let begin = move || {
+            // A task waits before it has begun, so whoever waits for a server keeps no edit back.
+            if task.waits() {
+                wait_then(task, shown, move |task, shown| {
+                    work_through(&edits, task, shown, tell);
+                });
+            } else {
+                work_through(&edits, task, shown, tell);
             }
-            result
         };
-        let begin = move || edits.work_through(step, tell);
         if !after_edits {
             return begin();
         }
@@ -780,6 +783,70 @@ fn random() -> u64 {
     RandomState::new().hash_one(())
 }
 
+/// What a task has led to: what the sender is told and what goes on.
+type Finished = (Vec<Message>, Option<Next>);
+
+/// Works through a task among the jobs in the background and shows how far it is.
+fn work_through(
+    edits: &Edits,
+    mut task: Box<dyn Task>,
+    shown: Server,
+    tell: impl FnOnce(Finished) + Send + 'static,
+) {
+    let (start, mut last) = (Instant::now(), 0);
+    let step = move || {
+        let result = task.step().map(|lines| (lines, task.next()));
+        let seconds = start.elapsed().as_secs();
+        if result.is_none() && seconds > last {
+            last = seconds;
+            let line = task.progress();
+            line.inspect(|line| shown.show_work(line, seconds));
+        }
+        result
+    };
+    edits.work_through(step, tell);
+}
+
+/// Lets a task wait for others on a thread of its own, which no job in the background can spare,
+/// then goes on with it. A task that nobody can wait for finds out itself.
+fn wait_then(
+    task: Box<dyn Task>,
+    shown: Server,
+    then: impl FnOnce(Box<dyn Task>, Server) + Send + 'static,
+) {
+    // Whoever comes first takes it: the thread, or we if there is none.
+    let all = Arc::new(Mutex::new(Some((task, shown, then))));
+    let take = |all: &Mutex<Option<_>>| all.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let theirs = Arc::clone(&all);
+    // It is not joined: the end of the plugin ends what it waits for.
+    let thread = thread::Builder::new().name("souledit-web".to_owned());
+    let spawned = thread.spawn(move || {
+        let Some((mut task, shown, then)) = take(&theirs) else {
+            return;
+        };
+        let (start, mut last) = (Instant::now(), 0);
+        let mut show = |line: Message| {
+            let seconds = start.elapsed().as_secs();
+            if seconds > last {
+                last = seconds;
+                shown.show_work(&line, seconds);
+            }
+        };
+        // Even after a panic somebody has to tell the sender, and what the task holds ends with it.
+        let waited = panic::catch_unwind(AssertUnwindSafe(|| task.wait(&mut show)));
+        if waited.is_err() {
+            error!("A task has failed while it waited for a server on the web");
+        }
+        then(task, shown);
+    });
+    if let Err(e) = spawned {
+        warn!("There is no thread to wait for a server on the web: {e}");
+        if let Some((task, shown, then)) = take(&all) {
+            then(task, shown);
+        }
+    }
+}
+
 /// A number for each sender. Those of players and entities are their UUIDs, which are random;
 /// the console and command blocks get what no UUID in use looks like.
 fn session(sender: Sender) -> SessionId {
@@ -795,6 +862,10 @@ fn session(sender: Sender) -> SessionId {
 }
 
 impl<P: Place> Host for Server<P> {
+    fn web(&self) -> Option<Arc<dyn Web>> {
+        self.shared.web.clone()
+    }
+
     fn has(&self, whose: Sender, node: &str) -> bool {
         let is_off = self.shared.state.settings().permissions.is_off(node);
         !is_off && Who::new(whose, None).may(node)
