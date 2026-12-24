@@ -74,6 +74,7 @@
   "souledit.schematic.no-content": "Nothing was saved, because the copy before it did not come to its end.",
   "souledit.schematic.no-format": "There is no format %s. Choose one of: %s.",
   "souledit.schematic.no-room": "The clipboard is too large for this format.",
+  "souledit.schematic.no-folder-of-plugin": "The plugin has no folder of its own.",
   "souledit.schematic.not-found": "There is no schematic %s.",
   "souledit.schematic.not-seen": "You may not use the folders of others.",
   "souledit.schematic.not-upgraded": "The file is of an older version of the game. This server does not load such files: schematics.load-older is false in config.toml.",

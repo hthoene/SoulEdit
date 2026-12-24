@@ -5,7 +5,7 @@ use souledit_core::snapshot::Zone;
 use soulkit::command::preset::Presets;
 use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Text, Value, Whole};
 use soulkit::message::Message;
-use soulkit::settings;
+use soulkit::{api_settings, settings};
 
 use crate::SoulEdit;
 use crate::colors::Colors;
@@ -62,7 +62,9 @@ settings! {
         chunks: Chunks,
         fast: Fast,
         protection: Protection,
+        inventory: Inventory,
         engine: Engine,
+        api: Api,
         clipboard: Clipboard,
         schematics: Schematics,
         snapshots: Snapshots,
@@ -81,6 +83,18 @@ settings! {
         defaults: Presets<SoulEdit>,
         ores: OreTable,
         limits: LimitGroups,
+    }
+}
+
+api_settings! {
+    /// What other plugins may do with this one.
+    pub struct Api {
+        /// The most blocks that an edit of another plugin may change; then it stops. -1 means no limit.
+        /// If the edit is for a player, the limits of that player hold instead.
+        max_changed_blocks: i64 = -1 => Whole(-1, i64::MAX),
+        /// After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that
+        /// plugin is switched off.
+        clipboard_minutes: u32 = 10 => Whole(0, 10_080),
     }
 }
 
@@ -234,6 +248,27 @@ settings! {
         /// may not edit. The permission souledit.bypass.regions has the same effect as false for a single
         /// player.
         region_restrictions: bool = true => Switch,
+    }
+}
+
+settings! {
+    pub struct Inventory {
+        /// Whether players pay for the blocks their edits place with items of their inventory. What they do
+        /// not have is left out and listed. //undo gives back the items of blocks that still stand there.
+        /// Operators do not pay unless the permission souledit.inventory.unrestricted is taken from them;
+        /// the console and command blocks never do. Contents of chests and entities are not pasted by those
+        /// who pay.
+        enable: bool = false => Switch,
+        /// Whether players in creative mode do not pay.
+        free_in_creative: bool = false => Switch,
+        /// Whether players who pay get the items of the blocks their edits remove, as far as they fit into the
+        /// inventory. //undo then takes them again, and leaves out what is missing.
+        give_back: bool = false => Switch,
+        /// Blocks that cost nothing. With # in front they are tags of the game.
+        free: Vec<String> = ["minecraft:water", "minecraft:lava", "minecraft:fire"]
+            .map(str::to_owned).into() => List(BlockOrTag, 10_000),
+        /// Blocks that nobody who pays can place, in the same way.
+        never: Vec<String> = Vec::new() => List(BlockOrTag, 10_000),
     }
 }
 
@@ -402,8 +437,8 @@ settings! {
         /// How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do
         /// nothing. max-waiting of the limits holds too.
         max_waiting: u32 = 10 => Whole(1, 1_000),
-        /// The folder of the images for brushes such as heightmap, from the folder of this file. The images
-        /// are PNG files.
+        /// The folder of the images for //image and for brushes such as heightmap, from the folder of this
+        /// file. The images are PNG files.
         image_folder: String = "heightmaps".to_owned() => Text,
         /// The most pixels such an image may have along each side.
         max_image_size: u32 = 4_096 => Whole(16, 16_384),
@@ -595,8 +630,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Ninety-five settings, 64 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 191);
+        // 106 settings, 64 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 202);
     }
 
     #[test]

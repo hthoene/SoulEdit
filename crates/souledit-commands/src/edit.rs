@@ -6,7 +6,9 @@ use std::sync::Arc;
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::Shape;
-use souledit_core::engine::{End, Failure as Broken, Progress, RecordError, Summary, Urgency};
+use souledit_core::engine::{
+    End, Failure as Broken, Missing, Progress, RecordError, Summary, Urgency,
+};
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
 use souledit_core::world::WorldError;
@@ -37,6 +39,9 @@ const MOST_INTERACTIVE: u64 = 32_768;
 /// Unless it lists its chunks and touches at most so many sections, such as a long line: that is
 /// quickly read too.
 const MOST_SECTIONS: usize = 96;
+
+/// So many kinds of missing items are listed.
+const MOST_LISTED: usize = 10;
 
 /// Where a command works.
 #[derive(Clone, Debug)]
@@ -101,12 +106,7 @@ impl Call<'_> {
 
     /// Fails if an edit may not cover so many blocks.
     pub fn check_volume(&self, volume: u64) -> Result<(), Failure> {
-        let most = self.limits().get(Limit::Volume);
-        if volume > most {
-            let what = Message::new("common.edit.too-large");
-            return Err(what.arg(grouped(volume)).arg(grouped(most)).into());
-        }
-        Ok(())
+        Ok(check_volume(volume, self.limits().get(Limit::Volume))?)
     }
 
     /// Fails if a command may not have so large a radius.
@@ -165,6 +165,7 @@ impl Call<'_> {
     /// Orders an edit, if not too many wait already.
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
         self.may_wait(self.sender)?;
+        let (region, operation) = self.transformed(region, operation)?;
         let (volume, asks_from) = (region.shape.bounds().volume(), self.settings.confirm.blocks);
         // Command blocks have nobody who could answer.
         if asks_from > 0
@@ -173,21 +174,49 @@ impl Call<'_> {
         {
             self.confirm(|| Message::new("common.edit.confirm").arg(grouped(volume)))?;
         }
-        Ok(Outcome::Edit(self.new_edit(region, operation)?))
+        Ok(Outcome::Edit(self.placed_edit(region, operation)?))
     }
 
     /// The edit of a click. It goes first if it is small, and says nothing when all is well.
     pub fn click_edit(&self, region: Region, operation: Operation) -> Result<NewEdit, Failure> {
+        let (region, operation) = self.transformed(region, operation)?;
+        self.placed_click_edit(region, operation)
+    }
+
+    /// The same for an edit that the transform of the session has moved already.
+    pub(crate) fn placed_click_edit(
+        &self,
+        region: Region,
+        operation: Operation,
+    ) -> Result<NewEdit, Failure> {
         Ok(NewEdit {
             urgency: urgency(region.shape.bounds(), &operation),
             is_quiet: true,
-            ..self.new_edit(region, operation)?
+            ..self.placed_edit(region, operation)?
         })
     }
 
-    /// An edit with the limits, the global masks and the history of the sender. Ask
+    /// An edit with the global transform and masks, the limits and the history of the sender. Ask
     /// [`may_wait`](Self::may_wait) before.
     pub fn new_edit(&self, region: Region, operation: Operation) -> Result<NewEdit, Failure> {
+        let (region, operation) = self.transformed(region, operation)?;
+        self.placed_edit(region, operation)
+    }
+
+    /// The region and the operation of an edit, moved by the transform of the session if it has one.
+    fn transformed(
+        &self,
+        region: Region,
+        operation: Operation,
+    ) -> Result<(Region, Operation), Failure> {
+        match self.global_transform()? {
+            Some(plan) => self.moved(region, operation, &plan),
+            None => Ok((region, operation)),
+        }
+    }
+
+    /// An edit whose blocks land where the operation says.
+    fn placed_edit(&self, region: Region, operation: Operation) -> Result<NewEdit, Failure> {
         let (operation, kept_out) = self.under_global_masks(operation)?;
         Ok(NewEdit {
             kept_out,
@@ -195,8 +224,8 @@ impl Call<'_> {
         })
     }
 
-    /// The same without the global masks, only for an edit that changes no blocks and for the block
-    /// a player is to stand on.
+    /// The same without the global masks and transform, only for an edit that changes no blocks, for
+    /// history and for the block a player is to stand on.
     pub fn unmasked_edit(&self, region: Region, operation: Operation) -> NewEdit {
         NewEdit {
             operation,
@@ -214,6 +243,15 @@ impl Call<'_> {
             world: region.world,
         }
     }
+}
+
+/// Fails if an edit that may cover so many blocks at most is larger.
+pub(crate) fn check_volume(volume: u64, most: u64) -> Result<(), Message> {
+    if volume > most {
+        let what = Message::new("common.edit.too-large");
+        return Err(what.arg(grouped(volume)).arg(grouped(most)));
+    }
+    Ok(())
 }
 
 /// The part of a shape that lies inside the world, whatever its size.
@@ -329,7 +367,10 @@ pub fn finished_quietly(summary: &Summary) -> Option<Message> {
 
 /// Whether an edit did all that was meant.
 pub fn is_complete(summary: &Summary) -> bool {
-    summary.end == End::Done && summary.left_out == 0 && summary.not_loaded == 0
+    summary.end == End::Done
+        && summary.left_out == 0
+        && summary.not_loaded == 0
+        && summary.unpaid.is_empty()
 }
 
 /// How an edit ended; `None` for one that was cancelled before it ran.
@@ -361,7 +402,34 @@ pub fn missing(summary: &Summary) -> impl Iterator<Item = Message> {
         ("common.edit.left-out", summary.left_out),
     ];
     let left_out = left_out.into_iter().filter(|&(_, count)| count > 0);
-    left_out.map(|(text, count)| Message::new(text).arg(grouped(count)).tone(Tone::Error))
+    let left_out =
+        left_out.map(|(text, count)| Message::new(text).arg(grouped(count)).tone(Tone::Error));
+    let unpaid = [("common.edit.no-item", false), ("common.edit.unpaid", true)];
+    let unpaid = unpaid.map(|(text, has_item)| {
+        let all = summary.unpaid.iter().filter(|one| one.has_item == has_item);
+        let names = listed(all)?;
+        Some(Message::new(text).arg(names).tone(Tone::Error))
+    });
+    left_out.chain(unpaid.into_iter().flatten())
+}
+
+/// The first of them with their numbers, and how many kinds more there are.
+fn listed<'a>(all: impl Iterator<Item = &'a Missing>) -> Option<String> {
+    let mut names: Vec<_> = all
+        .map(|one| {
+            let name = one.name.strip_prefix("minecraft:").unwrap_or(&one.name);
+            format!("{} {name}", grouped(one.count))
+        })
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let more = names.len().saturating_sub(MOST_LISTED);
+    names.truncate(MOST_LISTED);
+    if more > 0 {
+        names.push(format!("+{more}"));
+    }
+    Some(names.join(", "))
 }
 
 /// Why an edit could not go on.
@@ -473,6 +541,7 @@ mod tests {
             entities: 0,
             left_out: 0,
             not_loaded: 0,
+            unpaid: Vec::new(),
             took_ns: 2_080_000_000,
         };
         let lines = |summary: &Summary, outside| -> Vec<String> {
@@ -492,6 +561,21 @@ mod tests {
         assert!(quiet.unwrap().starts_with("1,234 blocks were left out"));
         assert!(lines(&summary, false)[2].starts_with("1,234 blocks were left out"));
         summary.left_out = 0;
+        let missing = |name: &str, count, has_item| Missing {
+            name: name.into(),
+            count,
+            has_item,
+        };
+        summary.unpaid = (1..=11)
+            .map(|count| missing("minecraft:stone", 1000 * count, true))
+            .chain([missing("minecraft:spawner", 2, false)])
+            .collect();
+        let told = lines(&summary, false);
+        assert!(told[2].contains(": 2 spawner"), "{told:?}");
+        assert!(told[3].contains(": 1,000 stone, 2,000 stone"), "{told:?}");
+        assert!(told[3].ends_with("10,000 stone, +1"), "{told:?}");
+        assert!(!is_complete(&summary));
+        summary.unpaid.clear();
         for failure in [
             Broken::World(WorldError::Unloaded),
             Broken::World(WorldError::Refused("x".to_owned())),

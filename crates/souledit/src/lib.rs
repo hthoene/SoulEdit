@@ -5,6 +5,7 @@
 mod chunks;
 mod exchange;
 mod facts;
+mod foreign;
 mod input;
 mod items;
 mod mobs;
@@ -12,6 +13,7 @@ mod names;
 mod outline;
 mod players;
 mod plugin;
+mod purse;
 mod reload;
 mod server;
 

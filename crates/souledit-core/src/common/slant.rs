@@ -1,6 +1,7 @@
 //! Turns by any angle, for what quarter turns cannot say.
 
-use super::pos::{BlockBox, BlockPos};
+use super::pos::{BlockBox, BlockIndex, BlockPos, SECTION_BLOCKS, SectionPos};
+use super::section::BlockSet;
 use super::state::{Axis, Direction, StateId, StateTable, Turn};
 
 /// How something is turned and mirrored: exactly if quarter turns are enough, else by a matrix.
@@ -27,6 +28,14 @@ pub(crate) struct Lattice {
     images: [[i64; 3]; 3],
 }
 
+/// Where the blocks of a section come from.
+pub(crate) struct Sources {
+    /// The place of each block in the section it comes from.
+    pub places: [BlockIndex; SECTION_BLOCKS],
+    /// The sections, and what comes from there.
+    pub parts: Vec<(SectionPos, BlockSet)>,
+}
+
 /// Closer than this to a quarter turn is one.
 const EXACT: f64 = 1e-9;
 
@@ -34,6 +43,15 @@ const EXACT: f64 = 1e-9;
 const SPARE: f64 = 1e-6;
 
 const BITS: u32 = 32;
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            places: [BlockIndex::at(0, 0, 0); SECTION_BLOCKS],
+            parts: Vec::new(),
+        }
+    }
+}
 
 impl From<Turn> for Pose {
     fn from(turn: Turn) -> Self {
@@ -122,6 +140,12 @@ impl Pose {
     pub fn view(&self, view: [f32; 2]) -> [f32; 2] {
         let exact = || self.turn.view(view);
         self.slant.map_or_else(exact, |slant| slant.view(view))
+    }
+
+    /// The way back from the turned blocks to their sources, in whole numbers.
+    pub(crate) fn lattice(&self) -> Lattice {
+        let exact = || Slant::of(self.turn);
+        self.slant.unwrap_or_else(exact).lattice()
     }
 
     /// The box that a box covers whose blocks are so far from the centre.
@@ -261,6 +285,53 @@ impl Lattice {
     pub fn block(sum: [i64; 3]) -> [i32; 3] {
         #[allow(clippy::cast_possible_truncation, reason = "sources lie in the world")]
         sum.map(|part| (part.wrapping_add(1 << (BITS - 1)) >> BITS) as i32)
+    }
+
+    /// Looks up where the blocks of `set` come from, whose coordinates are so far from the centre.
+    /// Those whose source lies outside of a box around the centre come from nowhere.
+    pub fn look_up(
+        &self,
+        own: [[i32; 16]; 3],
+        set: &BlockSet,
+        (center, inside): (BlockPos, &BlockBox),
+        sources: &mut Sources,
+    ) {
+        let Sources { places, parts } = sources;
+        parts.clear();
+        let mut last = 0;
+        let [xs, ys, zs]: [[[i64; 3]; 16]; 3] =
+            std::array::from_fn(|axis| own[axis].map(|own| self.part(axis, own)));
+        let add = |a: [i64; 3], b: [i64; 3]| -> [i64; 3] {
+            std::array::from_fn(|axis| a[axis].wrapping_add(b[axis]))
+        };
+        for row in (0..SECTION_BLOCKS).step_by(16) {
+            let Some(first) = BlockIndex::new(row) else {
+                continue;
+            };
+            let mut left = set.row(first);
+            let start = add(ys[row >> 8], zs[row >> 4 & 15]);
+            while left != 0 {
+                let x = left.trailing_zeros() as usize;
+                left &= left - 1;
+                let [east, up, south] = Self::block(add(start, xs[x]));
+                if !inside.contains(BlockPos::new(east, up, south)) {
+                    continue;
+                }
+                let there = center.offset([east, up, south]);
+                places[row + x] = there.index();
+                let section = there.section();
+                if parts.get(last).is_none_or(|(known, _)| *known != section) {
+                    let known = parts.iter().position(|(known, _)| *known == section);
+                    last = known.unwrap_or_else(|| {
+                        parts.push((section, BlockSet::EMPTY));
+                        parts.len() - 1
+                    });
+                }
+                if let Some(block) = BlockIndex::new(row + x) {
+                    parts[last].1.insert(block);
+                }
+            }
+        }
     }
 
     /// The source of a block, both counted from the centre.

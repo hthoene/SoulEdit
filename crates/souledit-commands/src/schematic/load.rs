@@ -56,11 +56,12 @@ pub const COMMAND: Command = Command::with(&["load"], "souledit.schematic.load",
         let limits = call.limits();
         let running = call.state.schematics.begin(call.sender)?;
         let room = call.state.room_for_clipboard(&call.session);
-        let order = order(call, context, room, limits.get(Limit::Entities));
+        let tables = (&context.states, &context.biomes);
+        let order = order(call.into(), tables, room, limits.get(Limit::Entities));
         let max_volume = limits.get(Limit::Clipboard);
         let open = move |file| LoadOrder {
             format,
-            ..order(file, max_volume)
+            ..order(Box::new(file), max_volume)
         };
         Ok(Outcome::now(Load {
             slot: Arc::clone(&call.session),

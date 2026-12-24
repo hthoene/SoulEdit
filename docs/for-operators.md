@@ -8,6 +8,8 @@
 - [Deleting chunks](#deleting-chunks)
 - [Finer colours for colour patterns](#finer-colours-for-colour-patterns)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
+- [Building with items from the inventory](#building-with-items-from-the-inventory)
+- [Other plugins that edit](#other-plugins-that-edit)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
 - [Switching things off, keeping an eye on it](#switching-things-off-keeping-an-eye-on-it)
@@ -32,6 +34,7 @@ souledit.cancel
 souledit.confirm
 souledit.placement
 souledit.global-mask
+souledit.global-transform
 souledit.selection.*
 souledit.region.*
 souledit.clipboard.*
@@ -61,6 +64,7 @@ souledit.schematic.delete
 | `souledit.limit.unrestricted` | no limits but those of the history |
 | `souledit.bypass.regions` | edits in protected areas |
 | `souledit.bypass.regions.switch` | the same, switched on with `//wea` |
+| `souledit.inventory.unrestricted` | blocks for nothing where others [pay with items](#building-with-items-from-the-inventory) |
 | `souledit.nbt` | data in patterns: chests with any items, command blocks with commands |
 | `souledit.fast` | edits that cannot be undone |
 | `souledit.history.*.others`, `souledit.cancel.others` | taking back and stopping what others do |
@@ -144,7 +148,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 
 ## Finer colours for colour patterns
 
-`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor` and `#anglecolor` choose blocks by the colours of maps. Those are 61 tones, so many blocks count as equal. With a table of measured colours the patterns tell nearly all full blocks apart, and `max-complexity` in `#lighten[true][40]` leaves out blocks that look uneven. SoulEdit does not come with that table, since it is made from the textures of the game. You make it from your own copy, once for each version of the game:
+`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor` and `#anglecolor` choose blocks by the colours of maps. Those are 61 tones, so many blocks count as equal. `//image` chooses its blocks the same way, so an image looks much better with a table of measured colours. With one the patterns tell nearly all full blocks apart, and `max-complexity` in `#lighten[true][40]` leaves out blocks that look uneven. SoulEdit does not come with that table, since it is made from the textures of the game. You make it from your own copy, once for each version of the game:
 
 1. Download [`block-colors.py`](../scripts/block-colors.py), a single file. It needs Python 3.9 or newer and nothing else.
 2. Find a client of the version your server runs: `versions/<version>/<version>.jar` in the folder `.minecraft` of a computer where that version has been started. The file of a server has no textures.
@@ -186,6 +190,34 @@ SoulEdit asks Soulshale before it changes anything, and Soulshale asks whatever 
 - **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
 
 Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
+
+## Building with items from the inventory
+
+On a survival server players can edit with what they have:
+
+```toml
+[inventory]
+enable = true
+```
+
+- **An edit places only what the player has** and takes it out of the inventory. The rest stays as it was, and the message lists the items that were missing. `//undo` gives back the items of the blocks that still stand there.
+- **Operators do not pay**, because they have `souledit.inventory.unrestricted`. Take it from them to try it out. `free-in-creative = true` spares everybody in creative mode.
+- **What an edit removes is gone.** With `give-back = true` its items go into the inventory as far as they fit. Then `//cut` digs out whole hills for nothing, so set `max-changes` as well.
+- **`free` and `never`** list blocks that cost nothing and blocks that nobody who pays can place, such as `never = ["spawner", "#beds"]`. Water, lava and fire are free.
+- **Contents of chests, texts of signs and entities are not pasted** by those who pay.
+- **Nobody loses items** when they leave or the server stops in the middle of an edit: they get the rest when they are back, within `session.keep-days`. Only a crash can cost the items of the edits that were running.
+
+## Other plugins that edit
+
+Plugins can have SoulEdit edit, for themselves or for a player. `[api]` in `config.toml` says what they may:
+
+- **Switching it off:** `api.enabled = false` for all, `api.denied-plugins = ["some-plugin"]` for some.
+- **Limits:** `api.max-changed-blocks` holds for each edit a plugin makes for itself, `api.max-open-orders` for how many it may have at a time. If the edit is for a player, that player's limits and protected areas hold, and they [pay with items](#building-with-items-from-the-inventory) where that is on, unless the plugin asks to leave protection or payment aside.
+- **Clipboards and files:** plugins load, copy and save schematics, in the folder for schematics of SoulEdit and, both being native, in their own (`plugins/<plugin>`), nowhere else. Their clipboards count within `clipboard.memory-mb` and go after `api.clipboard-minutes` without use.
+- **Who does what:** `api.log-changes = true` writes each order into the server's log. `/souledit status` lists the edits of plugins under the plugin's id.
+- **Plugins in the WASM build** need `/wasm grant <plugin> plugins.call.souledit` first.
+
+The [reference for authors](api.md) lists all functions.
 
 ## Placeholders
 

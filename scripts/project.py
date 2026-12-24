@@ -13,8 +13,9 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
-# The plugin of the repository, that is what has package/ and lang/. SoulKit has its example.
-PLUGIN = next(p.parent for p in [ROOT / "package", *ROOT.glob("examples/*/package")] if p.is_dir())
+# The plugin of the repository, that is the folder with package/ and lang/. SoulKit has its example.
+# The variable PLUGIN names another one, such as examples/tour.
+PLUGIN = ROOT / (os.environ.get("PLUGIN") or ("." if (ROOT / "package").is_dir() else "examples/warps"))
 ID = tomllib.loads((PLUGIN / "package/plugin.toml").read_text())["id"]
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 # What the tests of the plugin's commands compare with the code.

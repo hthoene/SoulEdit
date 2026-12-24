@@ -1,26 +1,32 @@
 //! From the request of a plugin to the edit that a command would give.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
+use souledit_core::clipboard::{Clipboard, Content, Copy, Filter, HeldClipboard};
 use souledit_core::common::context::{Context, Held, NoBlock};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::Shape;
+use souledit_core::common::slant::Pose;
+use souledit_core::common::state::{Axis, Turn};
 use souledit_core::common::tables::Tables;
 use souledit_core::engine::{Recorder, Urgency};
-use souledit_core::history::{self, EditInfo, HistoryError, KeepLimits};
+use souledit_core::history::{self, EditInfo, HistoryError, KeepLimits, Paid};
 use souledit_core::mask::{self, MaskPlan};
-use souledit_core::op::{Fill, Operation};
+use souledit_core::op::{EntityOperation, Fill, Given, Operation};
 use souledit_core::parse::ParseError;
 use souledit_core::pattern::{self, Pattern};
 use soulkit::message::Message;
 use soulkit::selection::Area;
 
-use super::Plugin;
+use super::{About, Clipboards, Found, Placed, Plugin};
+use crate::clipboard::pasting::{Parts, paste_into};
+use crate::clipboard::{air, refused};
 use crate::edit::{Region, inside, is_restricted, keep_limits};
 use crate::exchange::select;
 use crate::global_mask::KeptOut;
-use crate::limits::{Limit, UNLIMITED};
+use crate::limits::{Limit, Limits, UNLIMITED};
 use crate::session::{Selections, Sessions, Slot};
 use crate::{Host, NewEdit, State};
 
@@ -39,12 +45,23 @@ pub struct EditRequest {
     /// Whether to leave out what the player may not change; without a player `false`, otherwise
     /// `true`.
     pub protect: Option<bool>,
+    /// Whether the player pays for the blocks, where the settings have players pay; without a
+    /// player `false`, otherwise `true`.
+    pub pay: Option<bool>,
     /// The most blocks it may change. It never lifts the limit that holds anyway.
     pub limit: Option<u64>,
     /// Who can take it back: without a player the plugin, otherwise the player.
     pub keeper: Option<Keeper>,
     /// Whether the player is told how it went, as after a command; `false` if nothing is said.
     pub tell: Option<bool>,
+}
+
+impl EditRequest {
+    /// Who can take the edit back.
+    pub fn keeper(&self) -> Keeper {
+        let default = self.player.map_or(Keeper::Plugin, |_| Keeper::Player);
+        self.keeper.unwrap_or(default)
+    }
 }
 
 /// What an edit does. A new one is a variant here and an arm in [`Around::edit`].
@@ -60,7 +77,83 @@ pub enum Step {
         pattern: String,
         /// Which blocks, as a player types it; all without one.
         mask: Option<String>,
+        /// The clipboard that `#clipboard` means.
+        clipboard: Option<String>,
     },
+    /// Puts a clipboard into a world.
+    Paste(Pasting),
+    /// Puts sections into a world.
+    Blocks {
+        /// The id of the world.
+        world: String,
+        /// The blocks.
+        sections: Vec<Placed>,
+    },
+}
+
+/// How a clipboard is pasted.
+#[derive(Clone, Debug)]
+pub struct Pasting {
+    /// Its name.
+    pub clipboard: String,
+    /// The id of the world.
+    pub world: String,
+    /// Where its origin comes to lie.
+    pub at: BlockPos,
+    /// The axis along which it is mirrored, before it is turned.
+    pub flip: Option<Axis>,
+    /// By how many degrees it is turned about the vertical axis, as with `//rotate`.
+    pub turn: f64,
+    /// Whether air is pasted.
+    pub air: bool,
+    /// Whether entities are.
+    pub entities: bool,
+    /// Whether biomes are.
+    pub biomes: bool,
+    /// Which of its blocks, as a player types it; all without one.
+    pub mask: Option<String>,
+}
+
+/// What another plugin copies.
+#[derive(Clone, Debug)]
+pub struct CopyRequest {
+    /// The name of the clipboard.
+    pub name: String,
+    /// The id of the world.
+    pub world: String,
+    /// What to copy.
+    pub area: Area,
+    /// The block that lies where it is pasted; without one the lowest corner.
+    pub origin: Option<BlockPos>,
+    /// What does not match becomes air.
+    pub mask: Option<String>,
+    /// Whether entities are copied.
+    pub entities: bool,
+    /// Whether biomes are.
+    pub biomes: bool,
+}
+
+/// A clipboard that a copy fills.
+#[derive(Debug)]
+pub struct Copying {
+    name: String,
+    clipboard: Arc<Clipboard>,
+    limits: Limits,
+}
+
+impl Copying {
+    /// The clipboard once the edit is over, or why there is none; `None` if somebody has ended it.
+    pub fn end(self) -> Result<(Found, String, HeldClipboard), Option<Message>> {
+        if let Err(missing) = self.clipboard.content() {
+            return Err(refused(missing, &self.limits));
+        }
+        let held = HeldClipboard::new(self.clipboard);
+        let found = Found {
+            clipboard: Some(About::of(&self.name, &held)),
+            ..Found::default()
+        };
+        Ok((found, self.name, held))
+    }
 }
 
 /// Whose history an edit goes into.
@@ -85,7 +178,7 @@ pub enum TextKind {
 
 impl TextKind {
     /// The field of a request with such a text.
-    const fn field(self) -> &'static str {
+    pub const fn field(self) -> &'static str {
         match self {
             Self::Pattern => "pattern",
             Self::Mask => "mask",
@@ -98,6 +191,18 @@ impl TextKind {
 pub enum Refused {
     /// This field only makes sense together with a player: a mistake in the calling plugin.
     NeedsPlayer(&'static str),
+    /// What is wrong with this field, another such mistake.
+    Wrong(&'static str, String),
+    /// There is no such thing.
+    NotFound(&'static str),
+    /// It is more than is allowed, perhaps with the limit.
+    Limit(String, Option<u64>),
+    /// Nothing can be put into the clipboard any more.
+    Closed,
+    /// The name of a file cannot be used.
+    BadFile(Message),
+    /// Something else, one sentence.
+    Failed(String),
     /// The area is none, or lies outside the world: a mistake in the calling plugin.
     BadArea(Message),
     /// The world is not loaded.
@@ -106,7 +211,7 @@ pub enum Refused {
     Unreadable {
         /// Which of the two.
         kind: TextKind,
-        /// The faulty bytes of the text; empty where something is missing.
+        /// The faulty characters of the text; empty where something is missing.
         at: Range<usize>,
         /// What is wrong there.
         what: Message,
@@ -130,8 +235,12 @@ pub struct Around<'a> {
     pub tables: &'a Tables,
     /// The most blocks that an edit without a player may change.
     pub max_changed: u64,
+    /// The clipboards of all plugins.
+    pub clipboards: &'a Clipboards,
     /// The time in milliseconds since 1970.
     pub time_ms: u64,
+    /// The time in milliseconds of a clock that never goes back.
+    pub now_ms: u64,
     /// Of the random choices of the edit.
     pub seed: u64,
 }
@@ -155,6 +264,8 @@ pub struct ForeignEdit {
     pub keeping: Option<Keeping>,
     /// The player who has to be allowed to change a block; without one all are changed.
     pub protected_for: Option<u128>,
+    /// The player who pays for it, if they have to for their own edits.
+    pub payer: Option<u128>,
     /// The player who is told how it went, with [`finished`](crate::edit::finished).
     pub told: Option<u128>,
 }
@@ -174,14 +285,16 @@ impl Keeping {
         &self.info
     }
 
-    /// Who records the edit. Touches files unless [`is_open`](Self::is_open).
+    /// Who records the edit, and how it is paid. Touches files unless [`is_open`](Self::is_open).
     pub fn recorder(
         self,
         sessions: &Sessions,
         names: history::Tables,
+        paid: Option<Paid>,
     ) -> Result<Box<dyn Recorder>, HistoryError> {
         let history = sessions.history(&self.slot)?;
-        Ok(Box::new(history.recorder(self.info, names, self.keep)))
+        let recorder = history.recorder(self.info, names, self.keep);
+        Ok(Box::new(recorder.paid(paid)))
     }
 
     /// Whether the history has been opened already.
@@ -196,6 +309,7 @@ impl Around<'_> {
         let player = request.player.map(|id| self.player(id)).transpose()?;
         let needs_player = [
             ("protect", request.protect == Some(true)),
+            ("pay", request.pay == Some(true)),
             ("history", request.keeper == Some(Keeper::Player)),
             ("tell", request.tell == Some(true)),
         ];
@@ -203,22 +317,38 @@ impl Around<'_> {
         if let (None, Some((field, _))) = (&player, wrong) {
             return Err(Refused::NeedsPlayer(field));
         }
-        let Step::Set {
-            world,
-            area,
-            pattern,
-            mask,
-        } = request.step;
-        let noted = match &mask {
-            Some(mask) => format!("{}: replace {mask} {pattern}", plugin.id()),
-            None => format!("{}: set {pattern}", plugin.id()),
-        };
-        let (region, operation) = self.set(world, area, &pattern, mask.as_deref())?;
-
+        let keeper = request.keeper();
         let settings = self.state.settings();
         let limits = |who: Option<&Arc<Slot>>| {
             let may = |node: &str| who.is_some_and(|slot| self.host.has(slot.sender(), node));
             settings.limits.of(may)
+        };
+        let (noted, (region, operation, entities)) = match request.step {
+            Step::Set {
+                world,
+                area,
+                pattern,
+                mask,
+                clipboard,
+            } => {
+                let noted = match &mask {
+                    Some(mask) => format!("{}: replace {mask} {pattern}", plugin.id()),
+                    None => format!("{}: set {pattern}", plugin.id()),
+                };
+                let held = clipboard.map(|name| self.clipboards.held(plugin, &name, self.now_ms));
+                let held = held.transpose()?;
+                let texts = (&*pattern, mask.as_deref());
+                (noted, self.set((world, area), texts, held.as_ref())?)
+            }
+            Step::Paste(pasting) => {
+                let noted = format!("{}: paste {}", plugin.id(), pasting.clipboard);
+                let most = limits(player.as_ref()).get(Limit::Entities);
+                (noted, self.paste(plugin, pasting, most)?)
+            }
+            Step::Blocks { world, sections } => {
+                let noted = format!("{}: blocks", plugin.id());
+                (noted, self.blocks(world, sections)?)
+            }
         };
         let most = player.as_ref().map_or(self.max_changed, |slot| {
             let own = slot.with(|session| session.change_limit);
@@ -227,8 +357,7 @@ impl Around<'_> {
         });
         let limit = request.limit.map_or(most, |asked| asked.min(most));
 
-        let default = player.as_ref().map_or(Keeper::Plugin, |_| Keeper::Player);
-        let keeper = match request.keeper.unwrap_or(default) {
+        let keeper = match keeper {
             Keeper::Nobody => None,
             Keeper::Plugin => {
                 let slot = self.state.sessions.join(plugin.sender());
@@ -259,22 +388,13 @@ impl Around<'_> {
         });
         Ok(ForeignEdit {
             edit: NewEdit {
-                operation,
-                entities: None,
                 limit: Some(limit).filter(|&limit| limit != UNLIMITED),
                 generate: settings.chunks.generate_missing,
-                outside: region.outside,
-                urgency: Urgency::Bulk,
-                is_quiet: false,
-                drops: false,
-                recording: None,
-                tell: None,
-                then: None,
-                kept_out: KeptOut::default(),
-                world: region.world,
+                ..new_edit(region, operation, entities)
             },
             keeping,
             protected_for: protected_for.and(request.player),
+            payer: request.player.filter(|_| request.pay != Some(false)),
             told: request.player.filter(|_| request.tell == Some(true)),
         })
     }
@@ -282,7 +402,7 @@ impl Around<'_> {
     /// Whether a text can be read, without an area to use it in.
     pub fn check(&self, kind: TextKind, text: &str) -> Result<(), Refused> {
         let place = Area::Cuboid([BlockPos::new(0, 0, 0); 2]);
-        let context = self.context(shape_of("", place)?);
+        let context = self.context(shape_of("", place)?, None);
         match kind {
             TextKind::Pattern => read_pattern(text, &context).map(drop),
             TextKind::Mask => read_mask(text, &context).map(drop),
@@ -290,23 +410,35 @@ impl Around<'_> {
     }
 
     /// The session of a player who is in the game.
-    fn player(&self, id: u128) -> Result<Arc<Slot>, Refused> {
+    pub(super) fn player(&self, id: u128) -> Result<Arc<Slot>, Refused> {
         self.state.sessions.present(id).ok_or(Refused::Offline)
+    }
+
+    /// The limits of an edit without a player.
+    pub(super) fn default_limits(&self) -> Limits {
+        self.state.settings().limits.of(|_| false)
+    }
+
+    /// The part of a shape that lies in a world.
+    fn inside(&self, world: String, shape: Arc<dyn Shape>) -> Result<Region, Refused> {
+        inside(self.host, world.clone(), shape).map_err(|why| {
+            // Asked only now: each question about a world takes the server a moment.
+            if self.host.heights(&world).is_none() {
+                return Refused::NotLoaded(world);
+            }
+            Refused::BadArea(why)
+        })
     }
 
     fn set(
         &self,
-        world: String,
-        area: Area,
-        pattern: &str,
-        mask: Option<&str>,
-    ) -> Result<(Region, Operation), Refused> {
-        if self.host.heights(&world).is_none() {
-            return Err(Refused::NotLoaded(world));
-        }
+        (world, area): (String, Area),
+        (pattern, mask): (&str, Option<&str>),
+        clipboard: Option<&HeldClipboard>,
+    ) -> Result<Change, Refused> {
         let shape = shape_of(&world, area)?;
-        let context = self.context(Arc::clone(&shape));
-        let region = inside(self.host, world, shape).map_err(Refused::BadArea)?;
+        let context = self.context(Arc::clone(&shape), clipboard);
+        let region = self.inside(world, shape)?;
         // In the order of `//replace`, so that both make the same random choices.
         let mask = mask.map(|mask| read_mask(mask, &context)).transpose()?;
         let fill = Fill {
@@ -315,13 +447,119 @@ impl Around<'_> {
             pattern: read_pattern(pattern, &context)?,
             shared: Arc::clone(&context.shared),
         };
-        Ok((region, Operation::Block(Box::new(fill))))
+        Ok((region, Operation::Block(Box::new(fill)), None))
+    }
+
+    fn paste(&self, plugin: &Plugin, order: Pasting, most: u64) -> Result<Change, Refused> {
+        if !is_near(order.at) {
+            return Err(Refused::Wrong("at", "it is too far away".to_owned()));
+        }
+        if !order.turn.is_finite() {
+            return Err(Refused::Wrong("turn", "it is no angle".to_owned()));
+        }
+        let held = (self.clipboards).held(plugin, &order.clipboard, self.now_ms)?;
+        let flip = order.flip.map_or(Turn::IDENTITY, Turn::mirror);
+        let held = held.turned(flip).turned(Pose::around(Axis::Y, order.turn));
+        let count = held.clipboard.content().map_or(0, Content::entity_count);
+        if order.entities && count > most {
+            let what = format!("{count} entities are more than the {most} an edit may create");
+            return Err(Refused::Limit(what, Some(most)));
+        }
+        let covered: Arc<dyn Shape> = Arc::new(held.bounds_at(order.at));
+        let context = self.context(Arc::clone(&covered), Some(&held));
+        let region = self.inside(order.world, covered)?;
+        let mask = order.mask.as_deref();
+        let parts = Parts {
+            air: order.air,
+            void: false,
+            mask: mask.map(|mask| read_mask(mask, &context)).transpose()?,
+            biomes: order.biomes,
+            entities: order.entities,
+        };
+        let (operation, entities) = paste_into(&region, &held, order.at, (parts, most), &context);
+        Ok((region, operation, entities))
+    }
+
+    fn blocks(&self, world: String, sections: Vec<Placed>) -> Result<Change, Refused> {
+        let wrong = |what: &str| Refused::Wrong("sections", what.to_owned());
+        let sections = self.sections(sections)?;
+        if !sections.iter().all(|(at, _)| {
+            is_near(BlockPos::new(
+                at.x.saturating_mul(16),
+                at.y.saturating_mul(16),
+                at.z.saturating_mul(16),
+            ))
+        }) {
+            return Err(wrong("one is too far away"));
+        }
+        let mut places = HashSet::new();
+        if !sections
+            .iter()
+            .all(|&(at, _)| places.insert((at.x, at.y, at.z)))
+        {
+            return Err(wrong("one is there twice"));
+        }
+        let boxes = sections.iter().map(|(at, _)| at.bounds());
+        let all = boxes.reduce(|all, one| all.union(&one));
+        let all = all.ok_or_else(|| wrong("there is none"))?;
+        let region = self.inside(world, Arc::new(all))?;
+        let given = Given::new(sections, region.shape.bounds());
+        Ok((region, Operation::Block(Box::new(given)), None))
+    }
+
+    /// The edit that copies a part of a world, and what it fills.
+    pub fn copy(
+        &self,
+        plugin: &Plugin,
+        order: CopyRequest,
+    ) -> Result<(ForeignEdit, Copying), Refused> {
+        self.clipboards.check_room(plugin, &order.name)?;
+        let shape = shape_of(&order.world, order.area)?;
+        let context = self.context(Arc::clone(&shape), None);
+        let region = self.inside(order.world, shape)?;
+        let bounds = region.shape.bounds();
+        self.check_volume(bounds.volume())?;
+        let origin = order.origin.unwrap_or_else(|| bounds.min());
+        if !is_near(origin) {
+            return Err(Refused::Wrong("origin", "it is too far away".to_owned()));
+        }
+        let mask = order.mask.as_deref();
+        let mask = mask.map(|mask| read_mask(mask, &context)).transpose()?;
+        let limits = self.default_limits();
+        let clipboard = Arc::new(Clipboard::new(bounds, origin));
+        let copy = Copy {
+            clipboard: Arc::clone(&clipboard),
+            shape: Arc::clone(&region.shape),
+            mask: mask.map(|mask| mask.into_mask(&context.states)),
+            air: air(&context.states).map_err(|_| Refused::Failed("there is no air".to_owned()))?,
+            cut: None,
+            copies: None,
+            biomes: order.biomes,
+            entities: order.entities.then(|| limits.get(Limit::Entities)),
+            room: self.state.room_for_copies(),
+            max_block_entities: limits.get(Limit::BlockEntities),
+            shared: Arc::clone(&context.shared),
+        };
+        let (operation, entities) = copy.into_operation();
+        let edit = ForeignEdit {
+            edit: new_edit(region, operation, entities),
+            keeping: None,
+            protected_for: None,
+            payer: None,
+            told: None,
+        };
+        let copying = Copying {
+            name: order.name,
+            clipboard,
+            limits,
+        };
+        Ok((edit, copying))
     }
 
     /// What the texts of an edit refer to. A plugin holds nothing and stands nowhere: its area is
     /// what is selected, and distances count from the lowest corner of that. It may use all blocks,
     /// for permissions are not asked.
-    fn context(&self, area: Arc<dyn Shape>) -> Context {
+    fn context(&self, area: Arc<dyn Shape>, clipboard: Option<&HeldClipboard>) -> Context {
         let Tables { states, biomes, .. } = self.tables;
         let bounds = area.bounds();
         let mut context = Context::new(Arc::clone(states), Arc::clone(biomes), bounds, self.seed);
@@ -329,10 +567,43 @@ impl Around<'_> {
         context.colors = self.state.colors();
         context.has_fixed_noise = self.state.settings().patterns.fixed_noise;
         context.origin = Some(bounds.min());
+        let tile = clipboard.map(|held| held.tile(states, Filter::default()));
+        context.captured.clipboard = tile.map(Arc::from);
         context.captured.selection = Some(Arc::clone(&area));
         context.selection = Some(area);
         context
     }
+}
+
+/// What an edit does: where, to blocks and to entities.
+type Change = (Region, Operation, Option<Box<dyn EntityOperation>>);
+
+/// An edit without a limit that generates no chunks.
+fn new_edit(
+    region: Region,
+    operation: Operation,
+    entities: Option<Box<dyn EntityOperation>>,
+) -> NewEdit {
+    NewEdit {
+        operation,
+        entities,
+        limit: None,
+        generate: false,
+        outside: region.outside,
+        urgency: Urgency::Bulk,
+        is_quiet: false,
+        drops: false,
+        recording: None,
+        tell: None,
+        then: None,
+        kept_out: KeptOut::default(),
+        world: region.world,
+    }
+}
+
+/// Whether a place is within the reach of worlds, so that nobody has to fear for their numbers.
+pub(super) fn is_near(BlockPos { x, y, z }: BlockPos) -> bool {
+    [x, y, z].iter().all(|n| n.unsigned_abs() <= 30_000_000)
 }
 
 /// The blocks of an area.
@@ -360,28 +631,13 @@ fn read<T>(
         let blocks = &context.captured.blocks;
         blocks.look_up(held, || Err(NoBlock::NoPlayer));
     }
+    let chars = |bytes: usize| {
+        let before = text.char_indices().take_while(|&(at, _)| at < bytes);
+        before.count()
+    };
     parse(text, context).map_err(|error| Refused::Unreadable {
         kind,
-        at: error.at,
+        at: chars(error.at.start)..chars(error.at.end),
         what: error.kind.text().into(),
     })
-}
-
-impl Refused {
-    /// The field of the request that is wrong, if the calling plugin has made a mistake.
-    pub const fn wrong_field(&self) -> Option<&'static str> {
-        match self {
-            Self::NeedsPlayer(field) => Some(field),
-            Self::BadArea(_) => Some("area"),
-            _ => None,
-        }
-    }
-
-    /// The field with the text that cannot be read.
-    pub const fn unreadable_field(&self) -> Option<&'static str> {
-        match self {
-            Self::Unreadable { kind, .. } => Some(kind.field()),
-            _ => None,
-        }
-    }
 }

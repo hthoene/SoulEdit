@@ -292,13 +292,16 @@ impl Edits {
         loop {
             worlds.retain(|world| self.work(world, None));
             if worlds.is_empty() {
+                // What still waits learns that it is over, such as a file that is half written.
+                while self.0.background.work_here() {}
                 return;
             }
             if start.elapsed() > STOP_WAIT {
                 error!("some edits did not end in time; their history may lack its last entry");
                 return;
             }
-            if !self.0.background.help() {
+            // The server starts no more tasks of a plugin that is being switched off.
+            if !self.0.background.work_here() {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
@@ -437,6 +440,7 @@ const fn nothing(end: End) -> Summary {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        unpaid: Vec::new(),
         took_ns: 0,
     }
 }

@@ -13,6 +13,7 @@ mod entities;
 mod executor;
 mod loading;
 mod memory;
+mod paying;
 mod plan;
 mod recorder;
 mod running;
@@ -30,6 +31,7 @@ pub use edit::{Edit, EditId, End, Failure, Finished, Progress, SessionId, Summar
 pub use executor::{Executor, Piece, Urgency};
 pub use memory::Memory;
 pub(crate) use memory::Permit;
+pub use paying::{Answer, Charge, Items, Missing, Payment, Purse, Terms, Unpaid, merge};
 pub use plan::retain_unused;
 pub use recorder::{Change, EntityChange, EntityTruth, RecordError, Recorder};
 pub use sessions::Sessions;

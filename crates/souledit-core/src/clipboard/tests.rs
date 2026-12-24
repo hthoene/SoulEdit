@@ -10,8 +10,8 @@ use super::{
 };
 use crate::common::biome::BiomeId;
 use crate::common::nbt::{Compound, EncodedCompound, Tag};
-use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
-use crate::common::section::{BlockEntity, BlockSet, SectionContent};
+use crate::common::pos::{BlockBox, BlockIndex, BlockPos, ChunkPos, SectionPos};
+use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::shape::{Ellipsoid, Shape};
 use crate::common::slant::Pose;
 use crate::common::state::{
@@ -20,9 +20,10 @@ use crate::common::state::{
 use crate::common::storage::Storage as _;
 use crate::common::testing::{Rng, block_states, side_by_side};
 use crate::engine::Memory;
+use crate::foreign::Filled;
 use crate::history::Tables;
 use crate::mask;
-use crate::op::{BlockOperation, Operation, SearchStep};
+use crate::op::{BlockOperation, Given, Operation, SearchStep};
 use crate::parse::Context;
 use crate::pattern::Single;
 use crate::sim::{Renaming, SimClock, SimDisk, SimWorld, landscape, states, states_of};
@@ -875,6 +876,13 @@ fn on_disk_and_after_a_restart_a_clipboard_is_what_it_was_in_memory() {
         is_same(&open(after.clone(), name, tables(&table)).unwrap());
     }
 
+    // Whoever gets it from its owner has a file of their own.
+    let other = SimDisk::default();
+    let given = on_disk.clipboard.for_another().unwrap();
+    let theirs = store(&Arc::new(given), &Vault::new(other.clone()), tables(&table));
+    assert_eq!(other.names().unwrap(), std::slice::from_ref(&theirs));
+    is_same(&open(other.restarted(true), &theirs, tables(&table)).unwrap());
+
     // Damage is found, wherever it is.
     let whole = after.content(&names[0]).unwrap();
     let expected = paste_all(&in_memory, origin, &table, None).unwrap();
@@ -973,4 +981,106 @@ fn a_stored_clipboard_of_an_older_version_is_upgraded() {
     let pasted = paste(&held, at, &new, Filter::default());
     let expected = (new.parse("chest").unwrap(), Some(own(&[("From", 3000)])));
     assert_eq!(pasted[&at], expected);
+}
+
+#[test]
+fn a_clipboard_is_put_together_in_any_order_and_read_as_it_is_pasted() {
+    let table = Arc::new(states());
+    let (size, origin) = ([37, 20, 18], BlockPos::new(5, -2, 40));
+    let whole = area([0, 0, 0], [36, 19, 17]);
+    let world = mixed(&table, area([0, 0, 0], [47, 31, 31]), 3);
+    let memory = Arc::new(Memory::new(1 << 30));
+    let mut making = super::Making::new(size, origin, Arc::clone(&memory)).unwrap();
+    let left_out = SectionPos::new(1, 0, 1);
+    let mut all: Vec<_> = whole
+        .chunks()
+        .flat_map(|c| [c.section(0), c.section(1)])
+        .collect();
+    let mut rng = Rng::new(8);
+    all.sort_by_cached_key(|_| rng.below(1 << 30));
+    for at in all.into_iter().filter(|&at| at != left_out) {
+        // What was there before leaves nothing behind.
+        let stone = table.parse("stone").unwrap();
+        making.put(at, &mut Section::uniform(stone)).unwrap();
+        making
+            .put(at, &mut world.section(at).unwrap().blocks.clone())
+            .unwrap();
+    }
+    assert!(making.has(left_out) && !making.has(SectionPos::new(3, 0, 0)));
+    let held = HeldClipboard::new(Arc::new(making.finish().unwrap()));
+    let expected: HashMap<_, _> = blocks(whole)
+        .filter(|at| at.section() != left_out)
+        .map(|at| (at, world.state(at).unwrap()))
+        .collect();
+    let states_of = |pasted: Pasted| -> HashMap<_, _> {
+        pasted
+            .into_iter()
+            .map(|(at, (state, _))| (at, state))
+            .collect()
+    };
+    assert_eq!(
+        states_of(paste(&held, origin, &table, Filter::default())),
+        expected
+    );
+    let content = held.clipboard.content().unwrap();
+    assert_eq!(content.blocks(), expected.len() as u64);
+    assert_eq!(content.bytes(), memory.used());
+
+    side_by_side(turns().into_iter().step_by(7), |turn| {
+        let held = held.turned(turn);
+        let mut read = HashMap::new();
+        let reading = super::Read::new(&held, &table);
+        let mut section = SectionContent::keep(0);
+        for number in 0..reading.count() {
+            let Some(at) = reading.section(number, &mut section).unwrap() else {
+                continue;
+            };
+            let sent = Filled::of(&mut section.blocks);
+            let got = sent.section(&table).unwrap();
+            let there = BlockIndex::all().map(|block| (at.block(block), got.get(block)));
+            read.extend(there.filter(|&(_, state)| state != StateId::KEEP));
+        }
+        // Its lowest corner lies at 0 0 0.
+        let low = held.bounds_at(BlockPos::new(0, 0, 0)).min();
+        let at = BlockPos::new(-low.x, -low.y, -low.z);
+        assert_eq!(read, states_of(paste(&held, at, &table, Filter::default())));
+    });
+}
+
+#[test]
+fn what_is_given_or_comes_without_data_leaves_no_old_items() {
+    let table = Arc::new(states());
+    let chest = table.parse("chest").unwrap();
+    let stone = table.parse("stone").unwrap();
+    let mut world = SimWorld::new(-1..=1, stone, SimClock::default());
+    let [same, kept, outside] = [[1, 1, 1], [2, 1, 1], [1, 9, 1]];
+    let [same, kept, outside] = [same, kept, outside].map(|[x, y, z]| BlockPos::new(x, y, z));
+    for (number, at) in (0..).zip([same, kept, outside]) {
+        world.set_state(at, chest);
+        world.set_block_entity(at, entity(at, number));
+    }
+    let mut section = Section::uniform(StateId::KEEP);
+    section.set(same.index(), chest);
+    section.set(outside.index(), chest);
+
+    let mut making = super::Making::new([4, 4, 4], same, Arc::new(Memory::new(1 << 30))).unwrap();
+    making.put(same.section(), &mut section.clone()).unwrap();
+    let held = HeldClipboard::new(Arc::new(making.finish().unwrap()));
+    let bounds = area([0, 0, 0], [3, 3, 3]);
+    let pasted = Paste {
+        tile: held.tile(&table, Filter::default()),
+        corner: bounds.min(),
+        bounds,
+        biomes: false,
+        shared: Arc::default(),
+    };
+    let given = Given::new(vec![(same.section(), section)], bounds);
+    for operation in [Box::new(pasted) as Box<dyn BlockOperation>, Box::new(given)] {
+        let mut world = world.clone();
+        carry_out(Operation::Block(operation), &mut world);
+        assert_ne!(data_at(&world, same), Some(data(0)));
+        assert_eq!(data_at(&world, kept), Some(data(1)));
+        assert_eq!(data_at(&world, outside), Some(data(2)));
+        assert_eq!(world.state(same), Some(chest));
+    }
 }

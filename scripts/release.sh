@@ -34,8 +34,11 @@ zig() {
 
 targets() { rustup target add "${ZIG_TARGETS[@]%.2.28}" "$WINDOWS"; }
 
+# A library for macOS names itself, by default with the folder it was built in.
 unix() {
-    CARGO_ZIGBUILD_ZIG_PATH=$TOOLS/zig/ziglang/zig CARGO_TARGET_DIR=$TARGET/all \
+    local name="-C link-arg=-Wl,-install_name,@rpath/lib$ID.dylib"
+    CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS=$name CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=$name \
+        CARGO_ZIGBUILD_ZIG_PATH=$TOOLS/zig/ziglang/zig CARGO_TARGET_DIR=$TARGET/all \
         cargo zigbuild --locked --profile "$PROFILE" -p "$ID" "${ZIG_TARGETS[@]/#/--target=}"
 }
 

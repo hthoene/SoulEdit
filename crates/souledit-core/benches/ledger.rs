@@ -82,6 +82,7 @@ fn edit(history: &History<Folder>, tables: &Tables, id: u128, at: BlockPos) {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        unpaid: Vec::new(),
         took_ns: 0,
     };
     recorder.finish(&summary, &[]).expect("room on the disk");
