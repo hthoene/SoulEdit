@@ -42,7 +42,7 @@ mod tests {
         let zone = || server.state.sessions.get(server.sender).with(|s| s.time_zone.clone());
         assert!(server.type_line("/souledit tz Mars/Base")[0].starts_with("There is no time zone Mars/Base."));
         assert_eq!(zone(), None);
-        assert!(server.type_line("/we tz +02:00")[0].starts_with("Your time zone is now +02:00"));
+        assert!(server.type_line("/se tz +02:00")[0].starts_with("Your time zone is now +02:00"));
         assert_eq!(zone().as_deref(), Some("+02:00"));
     }
 }
