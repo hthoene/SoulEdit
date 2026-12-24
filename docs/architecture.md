@@ -730,7 +730,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
 | **S4** | WASM layer and guest built against beta.37 | block entities in the WASM build | not reported | Native first |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
-| **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | **new** | such chunks are loaded twice |
+| **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | on `dev` since `chunks` 1.8 (`HOLD`), in no build yet | such chunks are loaded twice |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
