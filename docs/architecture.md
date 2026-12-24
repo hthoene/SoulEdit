@@ -545,6 +545,7 @@ Since Minecraft 26.4 the server keeps biomes **per block**. `chunks::write` acce
 A format is a reader and a writer over a stream, with the clipboard's sections as source or target: nothing has to be unpacked as a whole. Every length from a file is checked against the limits before memory is reserved, also after unpacking.
 
 - **Two passes.** The first keeps only the small values of a file, its *outline*: a format recognises its files from it and finds sizes, version and palettes wherever they stand, since the order of values in a file is free. The second reads the content. A palette that comes behind its blocks costs nothing extra: sections hold the file's own numbers until they are packed.
+- **Files with several regions** (`.litematic`): the outline gives box and length of the palette of each, so all numbers get a range of their own before the first block comes. Each region fills its box in the common one (`Rows`); where it lies over an earlier one, its air leaves what is there.
 - **Steps.** Loading and saving are state machines whose steps take a millisecond or less (at most 32 KiB unpacked or 32 sections). The commands hand them on as a `Task`; the plugin works through it in the background in slices of 20 ms, WASM 2 ms, and edits go first.
 - **Memory:** below 0.5 MiB while saving; while loading the clipboard itself, counted in the memory of all clipboards, and as little beside it. No file is read beyond 8 GiB unpacked.
 - **10 million mixed blocks**, a file of 3.6 MB: saved in 0.2 s (0.2 to 0.5), loaded in 0.5 s (0.3 to 0.5); WASM 0.4 s (0.3 to 0.4) and 0.5 s (0.4 to 0.6). The world's thread worked at most 4 ms in any tick meanwhile, and no tick was longer than without it. The process grew by at most 19 MiB while loading, the new clipboard included **[M]**.
@@ -713,7 +714,7 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
-Beside these stand restoring from backups (a second source of sections beside world and clipboard), `.litematic` (one more format) and the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
+Beside these stand restoring from backups (a second source of sections beside world and clipboard) and the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
 
 ### 7.4 An interface for other plugins
 

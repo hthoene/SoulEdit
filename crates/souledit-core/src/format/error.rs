@@ -30,6 +30,11 @@ pub enum FormatError {
         /// The limit.
         most: u64,
     },
+    /// The parts of the file name more block states together than a file can have here.
+    TooManyStates {
+        /// The limit.
+        most: u32,
+    },
     /// More block entities than allowed.
     TooManyBlockEntities {
         /// The limit.
@@ -82,6 +87,7 @@ impl fmt::Display for FormatError {
             Self::Other(format) => write!(f, "the file is of the format {}", format.name()),
             Self::NoBlocks => f.write_str("the file has no blocks"),
             Self::TooLarge { volume, most } => write!(f, "{volume} blocks, at most {most}"),
+            Self::TooManyStates { most } => write!(f, "more than {most} names of blocks"),
             Self::TooManyBlockEntities { most } => {
                 write!(f, "more than {most} blocks with data")
             }

@@ -678,6 +678,7 @@ A file belongs to the player who has saved it; `owners.json` in the same folder 
 | `sponge.2` | yes | yes, for older programs | `.schem` |
 | `sponge.1` | yes | no | `.schem` |
 | `structure` (structure blocks) | yes | yes | `.nbt` |
+| `litematic` (client mod Litematica) | yes | no | `.litematic` |
 | `legacy` (numbers, before 1.13) | see open questions | no | `.schematic` |
 
 > **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
@@ -685,6 +686,15 @@ A file belongs to the player who has saved it; `owners.json` in the same folder 
 Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Unknown blocks become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; more than `max-entities` are left out, which the message says.
 
 **Files of older versions of the game**, from 1.13 on (data version 1451), are upgraded while they are read: block states, block entities, entities and biomes. A file of Sponge version 1 does not name its version and counts as 1.13.2; one of an older version of the game, or a structure without a version, is refused. A chest, sign or entity the server cannot upgrade, because it is damaged or too large (2 MiB), is left out, and the message says how many: the block stays, without its data. A block or biome nobody knows is treated as in a new file. The upgrade runs beside the tick on the threads that compute edits, behind the edits. Many full chests take a while (50,000 about 25 s on one thread): the progress is shown like that of an edit, and `//cancel` ends loading and saving. Settings: `schematics.load-older` (true), `schematics.upgrade-workers` (0: as many as there are) and `schematics.upgrade-memory-mb` (200), the memory all upgrades may take at the same time.
+
+**Files of Litematica** are only read. Neither original loads or writes them; FAWE only says in its error what such a file is. The format has no specification, so SoulEdit relies on what the author of the mod [answers in public](https://github.com/maruohon/litematica/issues/53) and on the documentation of two other readers, [Litemapy](https://litemapy.readthedocs.io/en/latest/litematics.html) and [mc-structure](https://github.com/Redstone-Circuit-Communication/mc-structure), not on anybody's source:
+
+- NBT packed with gzip. `MinecraftDataVersion` is the version of the game; `Regions` holds the regions by name, each with `Position`, `Size`, `BlockStatePalette`, `BlockStates` and, if there are any, `TileEntities` and `Entities`. Everything else (`Metadata`, the lists of pending ticks) is left out.
+- A region reaches from `Position` over `Size` blocks, towards smaller coordinates where the size is below zero; -1 is the same as 1. The positions are counted from the origin of the whole, which is where SoulEdit pastes the file. The place in the world is not in the file.
+- Blocks are numbers of the palette, from the lowest corner of the region on, first along x, then z, then y, each with as many bits as the palette needs, at least 2. The lowest bits of a long come first, and a number may begin in one long and end in the next. More longs than needed are ignored, too few are an error.
+- Data of blocks is counted from the lowest corner of its region. Entities are counted from `Position`. If one would stand outside its region then and inside counted from the lowest corner, that is meant, since the descriptions leave room for both.
+- Where regions overlap, the later one in the file counts, but its number 0, which is always air, removes nothing. What lies between regions is left alone when pasting, as in a structure.
+- A file may have 1,024 regions, whose palettes name fewer than 65,536 blocks together. The box around all regions counts for `max-clipboard`, and so do the blocks of all regions together.
 
 > **`/schem save <name> [format=sponge.3] [-f]`** · `souledit.schematic.save` · core · any · no undo
 
@@ -706,7 +716,7 @@ Lists the formats of the table above with their names and what each keeps (entit
 
 Moves the file the clipboard was loaded from to another subfolder, `.` being the outermost one. Never overwrites. A clipboard that does not come from a file: error.
 
-**So far:** `.schematic` and `.litematic` files are recognised and refused.
+**So far:** `.schematic` files are recognised and refused.
 
 **The engine provides:** upgrading block states, block entities, entities and biomes of older data versions; states as text, since numeric ids are only valid for one run of the server.
 
@@ -1234,6 +1244,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
+| **Files of Litematica are loaded** (9). Neither original does. | Builders on a server get many builds only in this format; it adds a format and changes nothing else. |
 | **Images of brushes are PNG files on the server** (11.4), no web addresses. | Players could make the server fetch any address. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 
@@ -1399,7 +1410,7 @@ FAWE's documentation describes `spline` differently from ours: each click takes 
 
 A pattern that puts the whole clipboard, or a schematic, or a random one of a folder, at each block that changes; `rotate` and `flip` turn each at random. Air is left out. At most 128 blocks a side. Where two overlap, the later one in the order x, z, y wins.
 
-**With plans of their own:** restoring from backups (`/restore`, `/snapshot`, and `/souledit tz <zone>` for their dates), `.litematic`, finer colours for the colour patterns, the interface for other plugins.
+**With plans of their own:** restoring from backups (`/restore`, `/snapshot`, and `/souledit tz <zone>` for their dates), finer colours for the colour patterns, the interface for other plugins.
 
 ### 21.2 Waits for Soulshale
 
@@ -1442,7 +1453,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks` and schematics o
 The recommendations hold for the first version.
 
 1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.*
-2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* The same table serves `query`, `type` and `data` in expressions.
+2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* `.litematic` is there since then (section 9). The same table serves `query`, `type` and `data` in expressions.
 3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.*
 4. **Existing permissions:** should servers that change over be able to keep their `worldedit.*` permissions through a setting? *Recommendation: no, only `souledit.*`; a table in the documentation helps with changing over.*
 5. **Limits for everybody else:** operators may do everything; are 10 million changed blocks per edit for others who get the permission a sensible default? *Recommendation: yes, adjustable per group.*

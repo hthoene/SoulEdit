@@ -19,7 +19,7 @@ use crate::upgrade::{Origin, Upgraders};
 use crate::world::Entity;
 
 /// Farther away no block lies, whatever a file says. Leaves room to calculate.
-const FARTHEST: u32 = 1 << 30;
+pub(super) const FARTHEST: u32 = 1 << 30;
 
 /// Since this version blocks have names; before it their numbers have to be known.
 const OLDEST: DataVersion = DataVersion(1451);
@@ -137,14 +137,21 @@ impl Header {
     }
 }
 
+impl Bounds {
+    fn allow(&self, volume: u64) -> Result<(), FormatError> {
+        let most = self.max_volume;
+        let is_allowed = volume <= most;
+        is_allowed
+            .then_some(())
+            .ok_or(FormatError::TooLarge { volume, most })
+    }
+}
+
 impl Parts {
     /// Nothing yet of a file. Fails if it is too large.
     pub fn new(header: &Header, bounds: Bounds) -> Result<Self, FormatError> {
         let place = header.place().ok_or(FormatError::Damaged)?;
-        let (volume, most) = (place.0.volume(), bounds.max_volume);
-        if volume > most {
-            return Err(FormatError::TooLarge { volume, most });
-        }
+        bounds.allow(place.0.volume())?;
         let upgraders = bounds.upgraders.as_ref();
         let now = bounds.states.data_version();
         if header.version < OLDEST {
@@ -175,6 +182,11 @@ impl Parts {
             permit: bounds.room.memory.take(0),
             bounds,
         })
+    }
+
+    /// Fails if so many blocks are too many, for files that can name a place several times.
+    pub fn allow(&self, volume: u64) -> Result<(), FormatError> {
+        self.bounds.allow(volume)
     }
 
     /// Whether the file is of a newer version than the server.
