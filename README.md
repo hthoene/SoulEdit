@@ -2,6 +2,9 @@
 
 World editing for [Soulshale](https://soulshale.org) servers, as a native plugin written in Rust. It replaces WorldEdit and FastAsyncWorldEdit with the commands, patterns, masks and brushes builders know, and huge edits do not hold up the server's ticks. It is not connected to either of them.
 
+> [!WARNING]
+> **SoulEdit is still very untested, and its further development is not guaranteed.** It was made so that Soulshale servers have a replacement for an important plugin, WorldEdit. If somebody makes a better fork, that fork could become the new standard.
+
 - **Selections** of eight shapes, with a wand, by coordinates or by view, and an outline that needs no client mod.
 - **Edits** of any size run beside the game: set, replace, walls, smooth, move, stack, shapes from formulas, trees, ores and more. A brush works at once, also in the middle of a huge edit.
 - **Undo** reaches back over a relog, a restart and a crash, with the contents of chests, entities and biomes.
@@ -14,7 +17,7 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 
 ## Install
 
-SoulEdit needs the first Soulshale after 0.1.0-beta.38, or newer. Install **one** of the two builds and restart the server:
+SoulEdit needs a build of Soulshale's `dev` branch from commit `7a8447e8f` on; 0.1.0-beta.38 is too old, and the next beta will do. Soulshale publishes [such builds](https://github.com/hthoene/soulshale/releases) twice a day as `dev-<date>`: they are unstable, so back up your worlds. The WASM build also needs version 0.1.4 of the WebAssembly layer, which is not released yet. Install **one** of the two builds and restart the server:
 
 | File | Copy it into | Runs on |
 |---|---|---|
@@ -62,6 +65,8 @@ scripts/package.sh            # dist/souledit.soul for this system and dist/soul
 scripts/release.sh            # dist/release/: both for all systems, licences, checksums, notes (Linux)
 scripts/server.py run         # a test server with the plugin; add --wasm for the other build
 ```
+
+The test server is the newest `dev` build of Soulshale. `SERVER=<program>` takes another one, `LAYER=<folder>` another WebAssembly layer.
 
 ## Develop
 

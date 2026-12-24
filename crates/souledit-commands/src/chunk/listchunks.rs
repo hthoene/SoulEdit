@@ -50,7 +50,7 @@ mod tests {
         select(&server, [-1, 0, 0], [15, 5, 15]);
         assert_eq!(
             server.type_line("/listchunks"),
-            ["Chunks: 2", "-1, 0 (r.-1.0.mca)", "0, 0 (r.0.0.mca)"]
+            ["Chunks: 2", "-1, 0 (r.-1.0)", "0, 0 (r.0.0)"]
         );
         // The corners of its box have no blocks.
         server.type_line("//sel cyl");

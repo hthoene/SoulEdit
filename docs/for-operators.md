@@ -126,7 +126,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 
 ## Deleting chunks
 
-`/delchunks` deletes the chunks of the selection with everything in them, and the server generates them anew. It needs a Soulshale after 0.1.0-beta.38 and the native build, and works in no world whose chunks a plugin generates. The permission `souledit.chunk.delete` should go to few.
+`/delchunks` deletes the chunks of the selection with everything in them, and the server generates them anew. It needs the native build, and works in no world whose chunks a plugin generates. The permission `souledit.chunk.delete` should go to few.
 
 - **Bringing them back:** `/restorechunks`, not `//undo`. The server keeps what was deleted in the folder `trim/` beside the worlds, for `chunks.restore-days` (14) and up to `chunks.restore-mb` (4,096 MB); the last deletion stays whatever its size. Chunks somebody has visited since exist again and are not replaced.
 - **The disk gets no freer at first:** until then the chunks take as much as before. `restore-days = 0` frees it at once, and nothing brings them back. Below `chunks.min-free-mb` (1,024 MB) nothing more is deleted.
@@ -182,7 +182,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer 0.1.3 and is reported,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
-- stays off after a crash until somebody types `/wasm reload souledit`, with layer 0.1.3. With the native build it takes a restart of the server.
+- needs version 0.1.4 of the WebAssembly layer. After a crash that starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 
 Install only one of the two builds. They keep their files in different folders: when you change from one to the other, move `config.toml`, `lang`, `schematics` and `sessions` along.
 

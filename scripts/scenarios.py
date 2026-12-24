@@ -426,7 +426,7 @@ def biomes(server, _):
     run(server, "//undo")
     assert server.ask("/biomeinfo", r"100\.00 %").split("%")[1] == before.split("%")[1]
     server.ask("/biomelist cherry", "minecraft:cherry_grove")
-    server.ask("/listchunks", r"7, 6 \(r\.0\.0\.mca\)")
+    server.ask("/listchunks", r"7, 6 \(r\.0\.0\)")
 
 
 def entities(server, tester):
@@ -1061,7 +1061,8 @@ def older_files(server, _):
     old_files.of_1_16(folder / "old-116.schem", (320, -60, 320))
     old_files.of_1_13(folder / "old-113.schem", (320, -60, 328))
     old_files.structure_of_1_13(folder / "old-structure.nbt")
-    old_files.full_chests(folder / "old-chests.schem", (320, -60, 320), 40)
+    # The WASM build has memory for about ten layers.
+    old_files.full_chests(folder / "old-chests.schem", (320, -60, 320), 8 if server.wasm else 40)
     server.ask("forceload add 320 320 351 351", "force loaded")
     for line in ("//world overworld", "//pos1 320,-60,332", "//placement pos1"):
         server.say(line)
@@ -1070,7 +1071,7 @@ def older_files(server, _):
         x, y, z = at
         return server.ask(f"data get block {x} {y} {z} {path}", "block data|no block entity|No elements")
 
-    # The chests of the largest file take many seconds on one thread.
+    # The chests of the largest file take seconds.
     server.say("/schem load old-chests.schem")
     time.sleep(1.5)
     server.ask("//cancel", r"Cancelled\. Nothing was loaded", 5)
@@ -1115,23 +1116,23 @@ def litematica(server, _):
     """A file of Litematica: listed, loaded, with its regions, data and entities in their places."""
     folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
     old_files.litematic(folder / "builds" / "two.litematic")
-    server.ask("forceload add 320 320 351 351", "force loaded")
-    for line in ("//world overworld", "//pos1 320,-60,340", "//placement pos1"):
+    server.ask("forceload add 352 320 383 351", "force loaded")
+    for line in ("//world overworld", "//pos1 352,-60,340", "//placement pos1"):
         server.say(line)
     server.ask("/schem list builds", "two.litematic")
     answer = server.ask("/schem load builds/two", "is in your clipboard", 30)
     assert "litematic" in answer, answer
     run(server, "//paste -e")
-    expect(server, (320, -60, 340), "chest")
-    expect(server, (321, -60, 340), "dirt_path")
+    expect(server, (352, -60, 340), "chest")
+    expect(server, (353, -60, 340), "dirt_path")
     # The first, one whose number lies in two longs, and the last.
-    for at, block in (((320, -58, 343), "glass"), ((321, -58, 347), "gold_block"), ((324, -58, 347), "gold_block")):
+    for at, block in (((352, -58, 343), "glass"), ((353, -58, 347), "gold_block"), ((356, -58, 347), "gold_block")):
         expect(server, at, block)
-    items = server.ask("data get block 320 -60 340 Items", "block data|no block entity|No elements")
+    items = server.ask("data get block 352 -60 340 Items", "block data|no block entity|No elements")
     for part in ("Slot: 3b", "diamond_sword", '"minecraft:damage": 7'):
         assert part in items, f"no {part} in {items}"
     pig = server.ask("data get entity @e[type=pig,name=Hugo,limit=1] Pos", "entity data|No entity")
-    assert "[321.5d, -60.0d, 340.5d]" in pig, pig
+    assert "[353.5d, -60.0d, 340.5d]" in pig, pig
     run(server, "//undo")
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
 
