@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The contents of a release, for release.sh: what is put into dist/release/.
 
-usage: release.py version | title | notes | licences | pack
+usage: release.py version | title | notes | licences | pack | files
 """
 
 import hashlib
@@ -27,7 +27,12 @@ SYSTEMS = {
     "aarch64-apple-darwin": ("all", "lib{}.dylib", b"\xcf\xfa\xed\xfe", 4, b"\x0c\x00\x00\x01"),
     "x86_64-pc-windows-msvc": ("windows", "{}.dll", b"MZ", None, b"PE\0\0\x64\x86"),
 }
-REPOSITORY = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["repository"]
+WORKSPACE = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+REPOSITORY = WORKSPACE["package"]["repository"]
+# A plugin can leave its WASM build out of releases.
+HAS_WASM = WORKSPACE.get("metadata", {}).get("release", {}).get("wasm", True)
+PACKAGES = [f"{ID}.soul", f"{ID}.wasm"] if HAS_WASM else [f"{ID}.soul"]
+SUMS = OUT / "SHA256SUMS"
 
 
 def title():
@@ -52,7 +57,7 @@ def licences():
     stops the release."""
     config = {
         "accepted": tomllib.loads((ROOT / "deny.toml").read_text())["licenses"]["allow"],
-        "targets": [*SYSTEMS, "wasm32-wasip2"],
+        "targets": [*SYSTEMS, "wasm32-wasip2"] if HAS_WASM else [*SYSTEMS],
         "ignore-build-dependencies": True,
         "ignore-dev-dependencies": True,
     }
@@ -74,7 +79,8 @@ def licences():
         for name, version, licence, where in crates
     ]
     lines.append("Rust standard library (MIT OR Apache-2.0)\n    https://github.com/rust-lang/rust")
-    lines.append(f"wasi-libc, only in {ID}.wasm\n    https://github.com/WebAssembly/wasi-libc")
+    if HAS_WASM:
+        lines.append(f"wasi-libc, only in {ID}.wasm\n    https://github.com/WebAssembly/wasi-libc")
     texts = {}
     for licence in found["licenses"]:
         users = {
@@ -86,13 +92,14 @@ def licences():
             same = texts.setdefault(" ".join(licence["text"].split()), (licence, set()))
             same[1].update(users)
     parts = [
-        f"What {ID}.soul and {ID}.wasm contain besides {ID} itself, with its licences.\n"
+        f"What is in {' and '.join(PACKAGES)} besides {ID} itself, with its licences.\n"
         "The standard library of Rust is used under the Apache License 2.0, whose text is below.",
         "\n".join(lines),
     ]
     for licence, users in sorted(texts.values(), key=lambda t: (t[0]["id"], sorted(t[1]))):
         parts.append(f"{licence['id']}: {', '.join(sorted(users))}\n\n{licence['text'].strip()}")
-    parts.append((ROOT / "scripts/licences/wasi-libc.txt").read_text().strip())
+    if HAS_WASM:
+        parts.append((ROOT / "scripts/licences/wasi-libc.txt").read_text().strip())
     LICENCES.write_text(f"\n\n{'=' * 79}\n\n".join(parts) + "\n")
 
 
@@ -120,10 +127,11 @@ def pack():
         for path, content in entries.items():
             # A fixed date: the same content gives the same package.
             package.writestr(zipfile.ZipInfo(path), content, zipfile.ZIP_DEFLATED)
-    (OUT / f"{ID}.wasm").write_bytes(WASM.read_bytes())
-    files = [f"{ID}.soul", f"{ID}.wasm", LICENCES.name]
+    if HAS_WASM:
+        (OUT / f"{ID}.wasm").write_bytes(WASM.read_bytes())
+    files = [*PACKAGES, LICENCES.name]
     sums = [f"{hashlib.sha256((OUT / file).read_bytes()).hexdigest()}  {file}\n" for file in files]
-    (OUT / "SHA256SUMS").write_text("".join(sums))
+    SUMS.write_text("".join(sums))
 
 
 if __name__ == "__main__":
@@ -138,5 +146,7 @@ if __name__ == "__main__":
             licences()
         case ["pack"]:
             pack()
+        case ["files"]:
+            print(*(OUT / name for name in [*PACKAGES, LICENCES.name, SUMS.name]), sep="\n")
         case _:
             sys.exit(__doc__)
