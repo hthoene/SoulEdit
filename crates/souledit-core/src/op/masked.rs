@@ -215,6 +215,10 @@ impl SearchOperation for Masked<dyn SearchOperation> {
         self.operation.holds_others()
     }
 
+    fn waits_for_all(&self) -> bool {
+        self.operation.waits_for_all()
+    }
+
     fn failure(&self) -> Option<&Failure> {
         self.operation.failure().or_else(|| self.mask.failure())
     }

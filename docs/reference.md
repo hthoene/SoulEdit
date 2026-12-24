@@ -736,6 +736,16 @@ Lists your edits that can be undone, the newest first.
 - `player` – the name of a player in the game
 - Permission: `souledit.history.list`
 
+### `//frb [history] <player> [radius] [time]`
+
+Takes back what a player, or with \* anybody, has changed around you with SoulEdit in the last time, such as //frb Alex 20 3d4h. What somebody has changed since stays. //frb #import reads the list of all edits anew.
+
+- `history` – one of: history
+- `player` – the name or UUID of a player, \* for everybody, #console, or #import
+- `radius` – a whole number from 1 to 100000
+- `time` – a time, such as 30d, 12h or 1w3d
+- Permission: `souledit.history.rollback`
+
 ### `/redo [times=1] [player]`
 
 Repeats edits that were undone.
@@ -1625,6 +1635,15 @@ Tells everything about the block you right click.
 - Permission: `souledit.tool.info`
 - Only for players in the game
 
+### `/tool inspect [-p <page>]`
+
+Tells which edits of SoulEdit have changed the block you right click, or with a left click the free place at that side of it.
+
+- Also: `//inspect`
+- `-p` – Shows another page about the block that was clicked last. (a whole number from 1 to 100000)
+- Permission: `souledit.tool.inspect`
+- Only for players in the game
+
 ### `/tool lrbuild <left> <right>`
 
 Builds from afar: each button puts its own pattern on the side you look at, or removes the block if its pattern is air.
@@ -2173,6 +2192,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.history.list.others` | operators | Seeing the edits of others. |
 | `souledit.history.redo` | operators | `/redo` |
 | `souledit.history.redo.others` | operators | Repeating the edits of others. |
+| `souledit.history.rollback` | operators | `//frb` |
 | `souledit.history.undo` | operators | `/undo` |
 | `souledit.history.undo.others` | operators | Taking back the edits of others. |
 | `souledit.limit` | operators | `//limit` |
@@ -2252,6 +2272,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.tool.farwand` | operators | `/tool farwand` |
 | `souledit.tool.floodfill` | operators | `/tool floodfill` |
 | `souledit.tool.info` | operators | `/tool info` |
+| `souledit.tool.inspect` | operators | `/tool inspect` |
 | `souledit.tool.lrbuild` | operators | `/tool lrbuild` |
 | `souledit.tool.navwand` | operators | `/tool navwand` |
 | `souledit.tool.none` | operators | `/tool none` |
@@ -2517,6 +2538,8 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `deltree-max-blocks` | `10000` | How many blocks a tree may have that /tool deltree removes. A larger one stays. |
 | `deltree-range` | `64` | How far from the clicked block, in each direction, it looks for the tree. |
 | `info-max-length` | `1000` | How many characters of a block's data /tool info shows. |
+| `inspect-lines` | `10` | How many edits /tool inspect lists on a page. |
+| `inspect-radius` | `10` | The radius of the //frb that a click on such a line fills in. |
 
 ### `[superpickaxe]`
 

@@ -1,11 +1,10 @@
 //! `/delchunks`: deletes the chunks of the region.
 
 use soulkit::arguments;
-use soulkit::command::caller::Caller;
-use soulkit::command::suggest::Offers;
-use soulkit::command::{Fault, Kind, Setting};
+use soulkit::command::Setting;
 use soulkit::message::Message;
 
+use crate::age::Age;
 use crate::deletion::{MOST, spread, touched, warning};
 use crate::edit::grouped;
 use crate::limits::Limit;
@@ -13,50 +12,6 @@ use crate::{Call, Command, Failure, NewDeletion, Outcome, SoulEdit};
 
 /// Up to so many chunks are looked at in a tick to tell their exact number.
 const COUNTED: u64 = 4_096;
-
-/// A time as `1w3d`, in milliseconds.
-#[derive(Clone, Copy, Debug)]
-struct Age;
-
-impl Kind<SoulEdit> for Age {
-    type Value = u64;
-
-    fn parse(&self, text: &str, _: &dyn Caller<SoulEdit>) -> Result<u64, Fault> {
-        let wrong = || Fault::all(text, Message::new("chunk.delchunks.not-age"));
-        let mut sum = Some(0_u64);
-        let mut number = "";
-        let mut rest = text;
-        while let Some(unit) = rest.find(|c: char| !c.is_ascii_digit()) {
-            (number, rest) = rest.split_at(unit);
-            let mut letters = rest.chars();
-            let seconds = match letters.next().map(|letter| letter.to_ascii_lowercase()) {
-                Some('w') => 604_800,
-                Some('d') => 86_400,
-                Some('h') => 3_600,
-                Some('m') => 60,
-                Some('s') => 1,
-                _ => return Err(wrong()),
-            };
-            rest = letters.as_str();
-            let part = number.parse::<u64>().ok();
-            let part = part.and_then(|number| number.checked_mul(seconds * 1_000));
-            sum = sum.zip(part).and_then(|(sum, part)| sum.checked_add(part));
-        }
-        // Something has to stand there, and nothing behind the last letter.
-        sum.filter(|_| !number.is_empty() && rest.is_empty())
-            .ok_or_else(wrong)
-    }
-
-    fn suggest(&self, _: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
-        for age in ["7d", "30d", "12h"] {
-            offers.add(age);
-        }
-    }
-
-    fn explain(&self) -> Message {
-        Message::new("chunk.delchunks.age")
-    }
-}
 
 arguments! {
     struct Input for SoulEdit {

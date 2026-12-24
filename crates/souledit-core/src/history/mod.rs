@@ -5,7 +5,9 @@
 //! repeat it, [`History::replay`] makes an operation and a recorder from its file, which run as an
 //! edit like any other. Neither way holds more than a few chunks in memory.
 //!
-//! [`OldContent`] reads what an edit has replaced for any other purpose, such as a backup.
+//! [`OldContent`] reads what an edit has replaced for any other purpose, such as a backup. The
+//! [`Ledger`] lists the edits of all sessions; [`Rollback`] takes back what somebody has changed in
+//! an area, and [`Inspection`] tells who has changed a block.
 //!
 //! **Nothing is lost or doubled:** whatever an undo or redo replaces is what the opposite brings
 //! back. Where something else changed the world after the edit, the present content is added to the
@@ -16,19 +18,26 @@
 mod content;
 mod file;
 mod frame;
+mod inspection;
+mod ledger;
 mod list;
 mod old;
+mod question;
 mod reading;
 mod recorder;
 mod replay;
+mod rolled_back;
 #[cfg(test)]
 mod tests;
 
 pub use crate::common::storage::{Folder, Storage, StoredFile};
+pub use inspection::{Inspection, Page, Touch};
+pub use ledger::{Histories, Ledger};
 pub use list::{Entry, History, WeakHistory};
 pub use old::OldContent;
 pub use recorder::EditRecorder;
 pub use replay::Replay;
+pub use rolled_back::{Found, Rollback, Whose};
 
 use std::fmt;
 use std::io;

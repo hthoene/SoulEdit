@@ -1221,6 +1221,65 @@ def litematica(server, _):
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
 
 
+def rollback(server, tester):
+    """Two players change the same blocks in turn. After a restart a click tells who it was, and what
+    one of them has done is taken back, but nothing of the other one and nothing done by hand."""
+    server.ask("forceload add 560 560 575 575", "force loaded")
+    anna, ben = (server.join(tester, name=name) for name in ("Anna", "Ben"))
+    for player, area, block, there in (
+        (anna, ("560,-60,560", "575,-57,575"), "stone", (560, -57, 575)),
+        (ben, ("560,-60,560", "575,-57,567"), "glass", (560, -57, 560)),
+        (anna, ("568,-60,560", "575,-57,575"), "gold_block", (575, -57, 575)),
+    ):
+        player.slowly("//world overworld", *(f"//pos{n} {at}" for n, at in enumerate(area, 1)))
+        player.slowly(f"//set {block}")
+        expect(server, there, block)
+    server.ask("setblock 574 -57 574 chest", "Changed the block")
+    for player in (anna, ben):
+        player.leave()
+    if broken := [l for l in server.lines if re.search(r"ERROR|panicked|crashed", l)]:
+        raise AssertionError(broken[0])
+    server.stop()
+    server.start()
+
+    ben = server.join(tester, name="Ben")
+    ben.give("hotbar.0", "stick")
+    ben.go(571.5, -56, 563.5)
+
+    def told(line):
+        """What Ben reads after a line."""
+        start = len(ben.heard)
+        ben.slowly(line)
+        time.sleep(0.5)
+        return " ".join(" ".join(words) for _, words in ben.heard[start:])
+
+    ben.do("slot 0")
+    assert "stick" in (answer := told("//inspect")), answer
+    answer = told("click main 1 -1 0")
+    parts = ("572, -57, 563", "Anna", "glass → gold_block", "//set gold_block", "Ben", "stone → glass", "air → stone")
+    for part in parts:
+        assert part in answer, f"no {part} in {answer}"
+
+    for line in ("//world overworld", "//pos1 568,-57,568", "//placement pos1"):
+        server.say(line)
+    start = len(server.lines)
+    # Two quarters become air but for the chest, one becomes glass again, one is glass already.
+    assert "767 " in (answer := run(server, "//frb Anna 20 10m")), answer
+    server.wait_for("257 blocks stay", 5, start)
+    corners = {(560, -57, 560): "glass", (575, -57, 560): "glass", (560, -57, 575): "air", (575, -57, 575): "air"}
+    for at, block in corners.items():
+        expect(server, at, block)
+    expect(server, (574, -57, 574), "chest")
+    assert "767 " in (answer := run(server, "//undo")), answer
+    expect(server, (575, -57, 560), "gold_block")
+    expect(server, (560, -57, 575), "stone")
+    # What was undone is none, so everything but the chest goes.
+    assert "1,023 " in (answer := run(server, "//frb * 20 10m")), answer
+    expect(server, (560, -57, 560), "air")
+    server.ask("//frb #import", "read anew")
+    ben.leave()
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -1249,6 +1308,7 @@ CHECKS = [
     ("schematics of older versions of the game", older_files),
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
+    ("who has changed a block, and a rollback after a restart", rollback),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
 ]

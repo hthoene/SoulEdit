@@ -35,7 +35,7 @@ impl Correcting {
         contents: &Contents,
         at: SectionPos,
         [old, new]: [&mut SectionContent; 2],
-        load: impl Fn(&mut Record, Place) -> Result<(), HistoryError>,
+        mut load: impl FnMut(&mut Record, Place) -> Result<(), HistoryError>,
     ) -> Result<(), HistoryError> {
         let Self { record, truth } = self;
         let known = &contents.corrections;
@@ -62,6 +62,16 @@ impl Correcting {
 }
 
 impl Contents {
+    /// Whether a section was recorded but never written.
+    pub fn is_unwritten(&self, at: SectionPos) -> bool {
+        self.ending.as_ref().is_some_and(|ending| {
+            let found = ending
+                .unwritten
+                .binary_search_by_key(&section_key(&at), section_key);
+            found.is_ok()
+        })
+    }
+
     /// The records of the sections of a chunk, in the order they were written.
     pub fn records_of(&self, chunk: ChunkPos) -> &[(ChunkPos, Place)] {
         let known = &self.chunks;

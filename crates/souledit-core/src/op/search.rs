@@ -33,6 +33,12 @@ pub trait SearchOperation: Debug + Send + Sync {
         true
     }
 
+    /// Whether it begins only when all edits before it that may touch its bounds are over and closed,
+    /// not just the chunks it reads free.
+    fn waits_for_all(&self) -> bool {
+        false
+    }
+
     /// What went wrong. The engine then ends the edit.
     fn failure(&self) -> Option<&Failure> {
         None

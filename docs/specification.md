@@ -930,9 +930,12 @@ Bound as brushes (11.1), to the kind of item in the hand. All `player`; those th
 | `/tool stacker [range=10] [mask=#air]` | `souledit.tool.stacker` | repeats the block away from the clicked side as far as the mask matches | nothing | rare |
 | `/tool lrbuild <left> <right>` | `souledit.tool.lrbuild` | puts its pattern at the free side of the target, or removes the target if the pattern is air | the same with the left pattern | rare |
 | `/tool info` | `souledit.tool.info` | block with states, position, light here and above, biome, block entity (with `souledit.nbt` its data) | nothing | common |
+| `/tool inspect [-p <page>]` (`//inspect`) | `souledit.tool.inspect` | tells which edits have changed the block | the same for the free place at the clicked side | rare |
 | `/tool none` (`unbind`) | none | removes the binding; for the wand items until the next `//wand` or `/tool selwand` | | core |
 
-`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker` and `info` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message (`tools.deltree-range`, `tools.deltree-max-blocks`). The right to a tool is asked at every click.
+`tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker`, `info` and `inspect` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message (`tools.deltree-range`, `tools.deltree-max-blocks`). The right to a tool is asked at every click.
+
+`/tool inspect` lists the edits whose blocks are in a history and that are not undone, the newest first, `tools.inspect-lines` (10) a page: age, player, the block before and after, the command. Where only the biome was changed it names this. `/tool inspect -p 2` shows the next page about the same block, and so does a click on the last line. A click on an edit fills in the `//frb` (17) for its player and a time that reaches it, with the radius `tools.inspect-radius` (10). It only knows what SoulEdit has changed; what players change by hand is the job of a logging plugin.
 
 One click does one thing, the first that applies: the bound tool or brush, the selection wand, the navigation wand, the super pickaxe.
 
@@ -1118,6 +1121,14 @@ With a player's name, all three wait among the edits of that player, who has to 
 > **`//history [player] [-p <page>]`** · `souledit.history.list`, `souledit.history.list.others` · rare · any · no undo
 
 Lists the edits that can be undone, the newest first: number, command, age, blocks, size on disk. A click on one puts the `//undo` that goes back to before it into the chat field. Our own addition.
+
+> **`//frb [history] <player|*|#console> <radius> <time>`** · `souledit.history.rollback` · rare · any · undo
+
+Takes back what a player, who need not be online, or anybody with `*`, has changed with SoulEdit within the cube of `/removenear` around the placement position in the last `time` (`3d4h`; `s`, `m`, `h`, `d`, `w`, `y`). The player is a name the server knows, or a UUID. Only blocks that still are as those edits have left them; what somebody has changed since, by hand or with an edit, stays, and the message gives the number. Where edits of that player lie on top of each other, all of them are taken back. Edits that were undone do not count, and chunks that were deleted after an edit are left out as for `//undo`. Entities stay as they are.
+
+It is an edit of whoever types it: protected areas and `max-radius` count, `//undo` takes it back, and it can be cancelled. As with `//undo`, masks and `max-changes` do not. It waits until all edits ordered before it are over that touch the area, and edits ordered after it wait for it. It reaches as far as the histories do (`max-history-days`, `max-history-mb`); nothing of `//fast` and `/clearhistory` is there. An edit whose history is damaged stays, with its number in the message. If the edits in the area need more than 64 MiB of memory, some million changed chunks, it does nothing and asks for a smaller radius or a shorter time.
+
+**`//frb #import`** reads the list of all edits anew from the files, for an operator who has changed something in the folder by hand. Otherwise nobody needs it: a list that is lost or from before this command is read by the first question. Which of several edits came last that ran at the same time in the same place is then no longer known; the one ordered last counts.
 
 If the disk is full or the entry would exceed `max-history-mb`, the edit is refused or stops, instead of going on without history; `//fast on` is the deliberate way to work without it.
 
@@ -1326,6 +1337,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - The pattern `=`: that its result is a number is documented, but not which one. We take the old block number, as `query` and `//generate` do.
 - `/brush scattercommand`: the points lie within the first radius and at least the command radius apart; FAWE's text calls the first one the distance between them, which leaves no room for a second point.
 - `/brush rock`, `shatter` and the hills of `height`: only what they are for is documented, their exact form is our own.
+- `//frb`: the edits of others on top of those taken back, and what a history can no longer tell, are not documented; ours never touches what somebody has changed since. A click with `/tool inspect` lists ten edits, the originals leave the number open.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
 
 ## 21. After the first version
@@ -1335,18 +1347,6 @@ Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](ht
 The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
 
 ### 21.1 To be built
-
-**W3 Who has changed what, and taking it back**
-
-> **`/tool inspect`**, **`//inspect`** · `souledit.tool.inspect` · rare · player · no undo
-
-Right click tells what SoulEdit has changed at that block, left click the same for the free place at the clicked side: newest first, up to ten a page, each with age, player, the block before and after, and the command. A click on a line fills in the `//frb` for that player and time.
-
-> **`//frb [history] <player|*> <radius> <time>`** · `souledit.history.rollback` · rare · any · undo
-
-Takes back what a player, or anybody with `*`, has changed with SoulEdit within the cube of `/removenear` around the placement position in the last `time` (`3d4h`; `s`, `m`, `h`, `d`, `w`, `y`). Only blocks that still are as those edits have left them; what somebody has changed since stays, and the message gives the number. Edits that were undone do not count. Entities stay as they are. It is an edit of whoever types it: protection and `max-radius` count, and `//undo` takes it back. It reaches as far as the histories do (`max-history-days`, `max-history-mb`); nothing of `//fast` and `/clearhistory` is there. **`//frb #import`** reads the list of all edits anew from the files.
-
-What players change by hand is the job of a logging plugin.
 
 **W4 The rest of the brush settings**
 
@@ -1601,6 +1601,7 @@ All commands, from the entries above; what is built already is in the [reference
 | History | `/redo` | `souledit.history.redo`, `souledit.history.redo.others` | core | any | no undo |
 | History | `/clearhistory` | `souledit.history.clear`, `souledit.history.clear.others` | common | any | not undoable |
 | History | `//history` | `souledit.history.list`, `souledit.history.list.others` | rare | any | no undo |
+| History | `//frb` | `souledit.history.rollback` | rare | any | undo |
 | General and session | `/gmask` | `souledit.global-mask` | core | any | no undo |
 | General and session | `/gsmask` | `souledit.global-mask` | rare | any | no undo |
 | General and session | `/toggleplace` | `souledit.placement` | common | player | no undo |

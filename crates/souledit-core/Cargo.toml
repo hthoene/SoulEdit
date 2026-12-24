@@ -37,6 +37,10 @@ name = "history"
 harness = false
 
 [[bench]]
+name = "ledger"
+harness = false
+
+[[bench]]
 name = "pattern_mask"
 harness = false
 
