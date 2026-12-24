@@ -8,8 +8,7 @@ use souledit_core::common::nbt::{self, EncodedCompound, Limits, Tag};
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::state::StateId;
 use souledit_core::engine::{
-    Edit, End, Engine, Executor, Failure, Memory, Piece, Recorder, SessionId, Settings, Summary,
-    Urgency,
+    Edit, End, Engine, Failure, Memory, Recorder, SessionId, Settings, Summary, Urgency,
 };
 use souledit_core::history::{Direction, EditInfo, KeepLimits, Tables};
 use souledit_core::op::{EntityOperation, Operation};
@@ -20,7 +19,7 @@ use soulkit::message::Message;
 use super::Steps;
 use crate::limits::UNRESTRICTED;
 use crate::session::{History, Sender};
-use crate::testing::world::ids;
+use crate::testing::world::{Workers, ids};
 use crate::testing::{Server, english, tables};
 use crate::{NewReplay, Recording};
 
@@ -39,25 +38,10 @@ const NOTHING: Summary = Summary {
     took_ns: 0,
 };
 
-struct Shared(Rc<SimExecutor>);
-
-impl Executor for Shared {
-    const PIECE: Piece = SimExecutor::<false>::PIECE;
-    fn workers(&self) -> usize {
-        self.0.workers()
-    }
-    fn run(&self, urgency: Urgency, job: impl FnOnce() + Send + 'static) {
-        self.0.run(urgency, job);
-    }
-    fn now_ns(&self) -> u64 {
-        self.0.now_ns()
-    }
-}
-
 /// A server whose edits run in a small world.
 struct Running {
     server: Server,
-    engine: Engine<Shared>,
+    engine: Engine<Workers>,
     executor: Rc<SimExecutor>,
     world: SimWorld,
     tables: Tables,
@@ -76,7 +60,7 @@ impl Running {
         let clock = SimClock::default();
         let executor = Rc::new(SimExecutor::new(4, clock.clone(), 1));
         let memory = Arc::new(Memory::new(64 << 20));
-        let shared = Shared(Rc::clone(&executor));
+        let shared = Workers(Rc::clone(&executor));
         let tables = tables();
         let tables = Tables {
             states: tables.states,
