@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use souledit_core::clipboard::{HeldClipboard, Missing};
+use souledit_core::clipboard::{HeldClipboard, Missing, Room};
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::state::StateTable;
 use souledit_core::format::{Format, FormatError, SaveOrder, Saving};
@@ -48,6 +48,8 @@ struct What {
     shelf: Shelf,
     key: String,
     held: HeldClipboard,
+    /// For the blocks of a clipboard that stands at an angle.
+    room: Room,
     format: &'static Format,
     states: Arc<StateTable>,
     biomes: Arc<BiomeTable>,
@@ -136,6 +138,7 @@ pub const COMMAND: Command = Command::with(&["save"], "souledit.schematic.save",
                 shelf,
                 key,
                 held,
+                room: call.state.room_for_copies(),
                 format,
                 states: Arc::clone(&context.states),
                 biomes: Arc::clone(&context.biomes),
@@ -216,7 +219,7 @@ impl Save {
                     return Ok(None);
                 };
                 drop(file);
-                self.finish(&part).map(Some)
+                self.finish(&part, saving.block_count()).map(Some)
             }
             Stage::Over => Ok(Some(Vec::new())),
         }
@@ -240,13 +243,14 @@ impl Save {
             held: what.held.clone(),
             states: Arc::clone(&what.states),
             biomes: Arc::clone(&what.biomes),
+            room: what.room.clone(),
             time_ms: now.map_or(0, |now| i64::try_from(now.as_millis()).unwrap_or(i64::MAX)),
         });
         Ok((saving.map_err(|error| what.told(&error))?, part))
     }
 
     /// Gives the file its name.
-    fn finish(&self, part: &Part) -> Result<Vec<Message>, Message> {
+    fn finish(&self, part: &Part, blocks: u64) -> Result<Vec<Message>, Message> {
         let what = &self.what;
         let shown = what.shelf.shown(&what.key);
         if !what.force && part.to.exists() {
@@ -263,7 +267,6 @@ impl Save {
         };
         let marked = self.all.owners.with(&what.shelf.folder, mark);
         let content = what.held.clipboard.content();
-        let blocks = content.map_or(0, souledit_core::clipboard::Content::blocks);
         let mut lines = vec![
             Message::new("schematic.save.done")
                 .arg(shown)

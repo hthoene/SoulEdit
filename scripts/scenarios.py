@@ -864,13 +864,30 @@ def rare_patterns(server, tester):
     server.ask("setblock 215 -52 215 air", "Changed")
     server.say("//pos1 208,-61,208")
     assert count("/[0d][0d][-o]") == 256
+    # Steps of stone, two blocks high, on level grass.
+    for z in range(4):
+        server.ask(f"fill 210 -60 {213 + z} 220 {-59 + 2 * z} {213 + z} stone", "filled")
+    server.ask("setblock 209 -60 209 glowstone", "Changed")
+    assert count("#brightness[15][15]") == 1
+    assert count("#surfaceangle[40][90]") == count("/[40d][90d][-o]") > 0
+    assert count("#surfaceangle[0][90][2]") > count("#surfaceangle[0][90]")
+    run(server, "//replace stone #anglecolor")
+    assert count("stone") == 0, "a slope stays as light as it was"
+    run(server, "/undo")
+    run(server, "//replace stone #saturate[153][51][51][255]")
+    assert count("stone") == 0
+    run(server, "/undo")
+    server.say("//replace stone #saturate[153][51][51][0]")
+    assert count("stone") == 11 * 20, "a colour that does not count changes blocks"
+    server.say("//pos1 208,-61,208")
+    server.ask("fill 208 -60 208 223 -45 223 air", "filled")
 
     player = builder(server, tester, name="Painter")
     player.slowly("/brush sphere #buffer[gold_block] 0", "use main")
     expect(server, AIM, "gold_block")
     player.slowly("/undo", "use main")
     stays(server, AIM, "grass_block")
-    player.slowly("/brush sphere #relative[=x==0&&y==0&&z==0?41:-1] 1", "use main")
+    player.slowly("/brush sphere #~[=x==0&&y==0&&z==0?41:-1] 1", "use main")
     expect(server, AIM, "gold_block")
     player.slowly("/undo", "/none")
     expect(server, AIM, "grass_block")

@@ -597,6 +597,46 @@ fn blocks_fall_until_they_lie_on_something() {
 }
 
 #[test]
+fn any_number_of_copies_goes_around() {
+    let server = Server::new("revolve-any");
+    // An arm of two times nine blocks to the east of the player.
+    world::select(&server, [13, 64, -5], [21, 65, -5]);
+    for line in ["//revolve 7", "//revolve 7 -r"] {
+        let mut world = empty();
+        for x in 13..22 {
+            put(&mut world, [x, 64, -5], "stone");
+            put(&mut world, [x, 65, -5], "oak_stairs[facing=east]");
+        }
+        run(&server, &mut world, line);
+        let arms = |kind: &str| {
+            let all = places(&world, kind, [-10, 64, -25], [30, 65, 15]);
+            let all = all.into_iter().map(|[x, y, z]| [x - 10, y, z + 5]);
+            all.collect::<std::collections::BTreeSet<_>>()
+        };
+        for kind in ["stone", "oak_stairs"] {
+            let all = arms(kind);
+            // A quarter turn changes nothing, so the four straight arms are the same and so are
+            // the four between them.
+            let turned = all.iter().map(|&[x, y, z]| [-z, y, x]);
+            assert_eq!(turned.collect::<std::collections::BTreeSet<_>>(), all);
+            let straight = all.iter().filter(|[x, _, z]| *x == 0 || *z == 0);
+            assert_eq!(straight.count(), 4 * 9, "{line}");
+            let slanted = all.iter().filter(|[x, _, z]| x * z != 0);
+            let slanted: Vec<_> = slanted.collect();
+            assert!(
+                (4 * 6..=4 * 9).contains(&slanted.len()),
+                "{line}: {slanted:?}"
+            );
+            assert!(
+                slanted
+                    .iter()
+                    .all(|[x, _, z]| (x.abs() - z.abs()).abs() <= 1)
+            );
+        }
+    }
+}
+
+#[test]
 fn copies_turn_around_the_player() {
     let server = Server::new("revolve");
     let around = [[12, 64, -5], [10, 64, -3], [8, 64, -5], [10, 64, -7]];
@@ -642,7 +682,7 @@ fn copies_turn_around_the_player() {
         run(&server, &mut world, line);
         assert!(at(&world, [10, 64, -5]).contains(state), "{line}");
     }
-    assert!(server.type_line("//revolve 2")[0].contains("90"));
+    assert!(server.type_line("//revolve 361")[0].contains("360"));
     let mut world = empty();
     let pig = world::entity(1, "pig", [10.5, 64.0, -2.5]);
     world.all_entities().push(pig);

@@ -540,7 +540,7 @@ impl Packing {
 }
 
 /// Why a clipboard does not take more.
-fn full(missing: Missing) -> FormatError {
+pub(super) fn full(missing: Missing) -> FormatError {
     match missing {
         Missing::FileFull => FormatError::DiskFull,
         Missing::Disk(kind) => FormatError::Io(kind.into()),

@@ -2,6 +2,7 @@
 
 mod fading;
 mod grammar;
+pub(crate) mod ground;
 mod moved;
 pub mod named;
 mod neighbors;
