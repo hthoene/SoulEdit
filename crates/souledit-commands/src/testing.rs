@@ -162,6 +162,7 @@ impl Server {
         let folder = folder(name);
         let (state, problems) = State::open(
             folder.clone(),
+            folder.clone(),
             ClipboardRoom {
                 memory,
                 file: 1 << 30,
@@ -380,6 +381,7 @@ impl Caller<SoulEdit> for Server {
                 shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.state.images()),
                 clipboards: session.with(|session| session.clipboards().cloned()),
+                snapshots: Some(self.state.snapshots("world/dimensions/minecraft/overworld")),
                 presets: session.with(Session::preset_names),
             }
         })

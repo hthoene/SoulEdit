@@ -26,7 +26,10 @@ pub(crate) type Order = Box<dyn Fn(File, u64) -> LoadOrder + Send>;
 pub(crate) fn order(call: &Call<'_>, context: &Context, room: Room, max_entities: u64) -> Order {
     let (states, biomes) = (Arc::clone(&context.states), Arc::clone(&context.biomes));
     let max_block_entities = call.limits().get(Limit::BlockEntities);
-    let upgraders = call.state.schematics.upgraders(call);
+    let upgraders = call
+        .state
+        .schematics
+        .upgraders(call, call.settings.schematics.load_older);
     Box::new(move |file, max_volume| LoadOrder {
         file: Box::new(file),
         format: None,

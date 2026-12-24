@@ -1,6 +1,7 @@
 //! The settings of `config.toml`. A new one is an entry here; the file, its comments, its checks
 //! and the defaults come from that.
 
+use souledit_core::snapshot::Zone;
 use soulkit::command::preset::Presets;
 use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Text, Value, Whole};
 use soulkit::message::Message;
@@ -64,6 +65,7 @@ settings! {
         engine: Engine,
         clipboard: Clipboard,
         schematics: Schematics,
+        snapshots: Snapshots,
         wand: Wand,
         selection: Selecting,
         outline: Outline,
@@ -290,6 +292,26 @@ settings! {
 }
 
 settings! {
+    pub struct Snapshots {
+        /// The folder with the backups of the worlds, out of which /restore brings back a selection. It is
+        /// only read. From the folder of the server, for the WASM build from the folder of this file; the
+        /// default is where Soulshale puts its own backups. Copies of folders, .zip, .tar, .tar.gz and
+        /// .tar.zst files work too, if the time is in their name. "" switches /restore and /snapshot off.
+        folder: String = "backups".to_owned() => Text,
+        /// The time zone of the times in the names of the backups, and of dates typed by players who have not
+        /// chosen one with /souledit tz: a name such as "Europe/Berlin" or a distance such as "+02:00". ""
+        /// is that of the system. The times in the names of Soulshale's own backups are always in UTC.
+        time_zone: String = String::new() => ZoneName,
+        /// Whether backups of older versions of the game can be used, from Minecraft 1.13 on. Their blocks,
+        /// chests, signs, entities and biomes are upgraded, with the threads and the memory of [schematics].
+        load_older: bool = true => Switch,
+        /// Megabytes of disk that a /restore may take until it is over. Backups that are packed have to be
+        /// unpacked first, but only the parts of them that are needed.
+        max_unpacked_mb: u32 = 4_096 => Whole(1, 100_000_000),
+    }
+}
+
+settings! {
     pub struct Wand {
         /// The item that selects: left click sets the first point, right click the second.
         item: String = "minecraft:wooden_axe".to_owned() => Id,
@@ -426,6 +448,25 @@ settings! {
     }
 }
 
+/// The name of a time zone, or nothing.
+#[derive(Clone, Copy, Debug)]
+struct ZoneName;
+
+impl Rule for ZoneName {
+    type Value = String;
+
+    fn read(&self, value: &Value<'_>) -> Result<String, Message> {
+        let text = value.as_str();
+        let known = text.filter(|text| text.is_empty() || Zone::known(text).is_some());
+        let unknown = || Message::new("common.config.not-time-zone");
+        known.map(str::to_owned).ok_or_else(unknown)
+    }
+
+    fn write(&self, value: &String) -> String {
+        Text.write(value)
+    }
+}
+
 /// A permission of the plugin, or all below one with `.*` at the end.
 #[derive(Clone, Copy, Debug)]
 struct Node;
@@ -492,8 +533,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Eighty-five settings, 54 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 171);
+        // Eighty-nine settings, 54 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 175);
     }
 
     #[test]

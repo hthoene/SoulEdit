@@ -686,9 +686,10 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     fn own(&self) -> &Own {
         self.own.get_or_init(|| {
             let session = self.shared.state.sessions.get(self.sender);
+            let world = session.with(|session| session.world.clone());
+            let world = world.or_else(|| self.world()).unwrap_or_default();
+            let world_folder = worlds::find(&world).and_then(chunk_folder);
             let context = |running: &Running| {
-                let world = session.with(|session| session.world.clone());
-                let world = world.or_else(|| self.world()).unwrap_or_default();
                 let (position, tables) = (self.position(), running.tables());
                 let context =
                     |session: &Session| session.context(&tables, &world, position, self.seed);
@@ -702,6 +703,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.shared.state.images()),
                 clipboards: session.with(|session| session.clipboards().cloned()),
+                snapshots: world_folder.map(|folder| self.shared.state.snapshots(&folder)),
                 presets: session.with(Session::preset_names),
             }
         })
@@ -722,6 +724,20 @@ fn block_pos(at: BlockPos) -> soulkit_server::sdk::BlockPos {
         y: at.y,
         z: at.z,
     }
+}
+
+/// The folder with the chunks of a world, seen from that of the server.
+fn chunk_folder(world: World) -> Option<String> {
+    let mut folder = None;
+    #[allow(
+        unsafe_code,
+        reason = "the SDK has safe functions for the other texts of a world, but not for this one"
+    )]
+    let info = world.info(|info| {
+        // SAFETY: the texts of the record are valid during the call.
+        folder = unsafe { info.dimension_dir.to_str() }.map(str::to_owned);
+    });
+    info.ok().and(folder).filter(|folder| !folder.is_empty())
 }
 
 /// The lowest and the highest block of a world, `None` if it is gone.

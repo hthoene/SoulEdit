@@ -102,10 +102,10 @@ impl Schematics {
             .is_some()
     }
 
-    /// Who upgrades files of older versions; `None` if the settings do not want them.
-    pub(crate) fn upgraders(&self, call: &Call<'_>) -> Option<Upgraders> {
+    /// Who upgrades files of older versions; `None` if they are not wanted.
+    pub(crate) fn upgraders(&self, call: &Call<'_>, is_wanted: bool) -> Option<Upgraders> {
         let settings = &call.settings.schematics;
-        let by = call.host.upgrade().filter(|_| settings.load_older)?;
+        let by = call.host.upgrade().filter(|_| is_wanted)?;
         self.upgrades
             .limit((settings.upgrade_memory_mb as usize) << 20);
         Some(Upgraders {

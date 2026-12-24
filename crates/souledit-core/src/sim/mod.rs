@@ -1,6 +1,7 @@
 //! A world in memory with a clock and workers under the test's control. For tests and benchmarks
 //! only.
 
+mod backup;
 mod disk;
 mod executor;
 mod landscape;
@@ -8,6 +9,7 @@ mod states;
 mod upgrade;
 mod world;
 
+pub use backup::{BackupChunk, BackupSection, anvil_region, own_region, state_list, tar, zip};
 pub use disk::{SimDisk, SimFile};
 pub use executor::{SimClock, SimExecutor};
 pub use landscape::landscape;

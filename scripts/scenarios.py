@@ -1112,6 +1112,73 @@ def older_files(server, _):
     run(server, "//undo")
 
 
+def snapshots(server, _):
+    """What is destroyed after a backup comes back out of it: out of one of the server's own, the
+    same as a .zip, and a copy of the folder."""
+    plugin = next(server.folder.glob("plugins/**/souledit/config.toml")).parent
+    backups = server.folder / "backups"
+    ours = plugin / "backups" if server.wasm else backups
+    chest, sign, wall = (513, -58, 513), (514, -58, 513), (520, -55, 520)
+    pig = "type=pig,name=Berta"
+    server.ask("forceload add 512 512 543 543", "force loaded")
+    for line in ("//world overworld", "//pos1 512,-60,512", "//pos2 543,-50,543"):
+        server.say(line)
+    run(server, "//set stone")
+    items = '{Items:[{Slot:3b,id:"minecraft:diamond",count:5}]}'
+    server.ask(f"setblock {' '.join(map(str, chest))} chest[facing=east]{items}", "Changed the block")
+    server.ask(f"setblock {' '.join(map(str, sign))} oak_sign[rotation=4]", "Changed the block")
+    server.say(f"setblock {' '.join(map(str, wall))} oak_stairs[facing=west]")
+    server.ask('summon pig 515 -50 515 {CustomName:"Berta",NoAI:1b,NoGravity:1b,Invulnerable:1b}', "Summoned")
+    server.ask("soulshale backup before-griefing", r"[Bb]ackup.*before-griefing.*", 20)
+    until = time.monotonic() + 60
+    while not (made := [f for f in backups.glob("*before-griefing.manifest")]):
+        assert time.monotonic() < until, "the server made no backup"
+        time.sleep(0.2)
+    own = made[0].stem
+    server.ask("soulshale backup export before-griefing", r"\.zip", 20)
+    while not (packed := [f for f in backups.glob("exports/*.zip")]):
+        assert time.monotonic() < until, "the server exported no backup"
+        time.sleep(0.2)
+    server.ask("save-all flush", "Saved the")
+    shutil.copy(packed[0], backups / "packed-2026-01-02_10-00-00.zip")
+    shutil.copytree(server.folder / "world", backups / "world-2026-01-01")
+    if server.wasm:
+        shutil.copytree(backups, ours)
+
+    def comes_back(line, name):
+        """Destroys everything, brings it back and looks for it."""
+        run(server, "//set air")
+        server.say(f"kill @e[{pig}]")
+        start = len(server.lines)
+        run(server, line)
+        server.wait_for(name, 5, start)
+        expect(server, wall, "oak_stairs[facing=west]")
+        expect(server, chest, "chest[facing=east]")
+        expect(server, sign, "oak_sign[rotation=4]")
+        expect(server, (543, -50, 543), "stone")
+        there = server.ask(f"data get block {' '.join(map(str, chest))} Items", "block data|No elements")
+        assert "count: 5" in there, there
+
+    start = len(server.lines)
+    server.say("snapshot list")
+    for name in (own, "packed-2026-01-02", "world-2026-01-01"):
+        server.wait_for(name, 10, start)
+    comes_back("restore", own)
+    assert count(server, pig) == 0, "the pig is back without -e"
+    run(server, "//undo")
+    expect(server, wall, "air")
+    server.ask("snapshot use packed-2026-01-02_10-00-00", "is now packed", 10)
+    comes_back("restore -e", "packed-2026")
+    assert count(server, pig) == 1, "the pig is missing"
+    server.ask("snapshot before 2026-01-02", "is now world-2026-01-01", 10)
+    comes_back("restore -b", "world-2026-01-01")
+    server.ask("snapshot after 2026-01-02", "is now packed", 10)
+    server.ask("snapshot sel 3", "is now world-2026-01-01", 10)
+    server.ask("snapshot use latest", own, 10)
+    run(server, "//set air")
+    server.say(f"kill @e[{pig}]")
+
+
 def litematica(server, _):
     """A file of Litematica: listed, loaded, with its regions, data and entities in their places."""
     folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
@@ -1163,6 +1230,7 @@ CHECKS = [
     ("placeholders, ours and those of another plugin", placeholders),
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
+    ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),

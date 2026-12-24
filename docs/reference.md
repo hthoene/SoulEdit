@@ -143,6 +143,13 @@ Switches between building where you stand and at the first position.
 - Permission: `souledit.placement`
 - Only for players in the game
 
+### `/souledit tz <timezone>`
+
+Sets the time zone of the dates in /snapshot, for you.
+
+- `timezone` – a text; put it in quotes if it contains spaces
+- Permission: `souledit.timezone`
+
 ### `/souledit version`
 
 Shows version, build and server.
@@ -663,6 +670,54 @@ Takes one of your clipboards out. Without a name it lists them.
 - `name` – the name of a schematic among your clipboards
 - `-p` – Shows this page. (a whole number from 1 to 100000)
 - Permission: `souledit.clipboard.clear`
+
+## Snapshots
+
+`/snapshot` can also be typed as `/snap`.
+
+### `/snapshot after <date>`
+
+Chooses the first snapshot after a date for /restore.
+
+- `date` – a date, such as 2026-01-31, "2026-01-31 18:30", yesterday 2am, last friday or 3 days ago
+- Permission: `souledit.snapshot.restore`
+
+### `/snapshot before <date>`
+
+Chooses the last snapshot before a date for /restore.
+
+- `date` – a date, such as 2026-01-31, "2026-01-31 18:30", yesterday 2am, last friday or 3 days ago
+- Permission: `souledit.snapshot.restore`
+
+### `/snapshot list [-p <page>]`
+
+Lists the snapshots of the world, the newest first.
+
+- `-p` – Shows this page. (a whole number from 1 to 100000)
+- Permission: `souledit.snapshot.list`
+
+### `/restore [-b] [-e] [snapshot]`
+
+Brings the blocks of the selection back out of a snapshot: the chosen one or the newest.
+
+- `-b` – Brings the biomes back too.
+- `-e` – Brings entities back too, unless they are still in the world.
+- `snapshot` – the name of a snapshot as /snapshot list shows it, or latest for the newest one
+- Permission: `souledit.snapshot.restore`
+
+### `/snapshot sel <index>`
+
+Chooses a snapshot for /restore by its number in /snapshot list.
+
+- `index` – a whole number from 1 to 100000
+- Permission: `souledit.snapshot.restore`
+
+### `/snapshot use <name>`
+
+Chooses a snapshot for /restore by its name, or latest for always the newest one.
+
+- `name` – the name of a snapshot as /snapshot list shows it, or latest for the newest one
+- Permission: `souledit.snapshot.restore`
 
 ## History
 
@@ -2180,11 +2235,14 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.selection.trim` | operators | `//trim` |
 | `souledit.selection.wand` | operators | `//wand` |
 | `souledit.selection.wand.toggle` | operators | `/toggleeditwand` |
+| `souledit.snapshot.list` | operators | `/snapshot list` |
+| `souledit.snapshot.restore` | operators | `/snapshot after`, `/snapshot before`, `/restore`, `/snapshot sel`, `/snapshot use` |
 | `souledit.status` | operators | `/souledit status` |
 | `souledit.superpickaxe` | operators | `//`, `/superpickaxe single` |
 | `souledit.superpickaxe.area` | operators | `/superpickaxe area` |
 | `souledit.superpickaxe.bedrock` | operators | Breaking bedrock with the super pickaxe. |
 | `souledit.superpickaxe.recursive` | operators | `/superpickaxe recursive` |
+| `souledit.timezone` | operators | `/souledit tz` |
 | `souledit.tool.cycler` | operators | `/tool cycler` |
 | `souledit.tool.cycler.any` | operators | `/tool cycler` on blocks that `tools.cycler-blocks` does not name. |
 | `souledit.tool.deltree` | operators | `/tool deltree` |
@@ -2389,6 +2447,15 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `load-older` | `true` | Whether files of older versions of the game are loaded, from Minecraft 1.13 on. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests take a while. |
 | `upgrade-workers` | `0` | How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0 means as many as there are. The WASM build always has one. |
 | `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. |
+
+### `[snapshots]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `folder` | `"backups"` | The folder with the backups of the worlds, out of which /restore brings back a selection. It is only read. From the folder of the server, for the WASM build from the folder of this file; the default is where Soulshale puts its own backups. Copies of folders, .zip, .tar, .tar.gz and .tar.zst files work too, if the time is in their name. "" switches /restore and /snapshot off. |
+| `time-zone` | `""` | The time zone of the times in the names of the backups, and of dates typed by players who have not chosen one with /souledit tz: a name such as "Europe/Berlin" or a distance such as "+02:00". "" is that of the system. The times in the names of Soulshale's own backups are always in UTC. |
+| `load-older` | `true` | Whether backups of older versions of the game can be used, from Minecraft 1.13 on. Their blocks, chests, signs, entities and biomes are upgraded, with the threads and the memory of [schematics]. |
+| `max-unpacked-mb` | `4096` | Megabytes of disk that a /restore may take until it is over. Backups that are packed have to be unpacked first, but only the parts of them that are needed. |
 
 ### `[wand]`
 

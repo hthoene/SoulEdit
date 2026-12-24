@@ -48,6 +48,7 @@ pub mod placeholder;
 mod region;
 mod schematic;
 mod selection;
+mod snapshot;
 mod tool;
 mod utility;
 
@@ -66,6 +67,7 @@ use std::sync::Arc;
 use session::Clipboards;
 use settings::Settings;
 use souledit_core::common::context::Context;
+use souledit_core::snapshot::Search;
 use soulkit::command::line::Brackets;
 use soulkit::command::preset::{HasPresets, Params, Presets, params_of};
 use soulkit::command::{self, App, args};
@@ -94,6 +96,8 @@ pub struct Own {
     pub images: Option<Shelf>,
     /// The clipboards of the sender.
     pub clipboards: Option<Clipboards>,
+    /// Where the snapshots of the world are. `None` without a world.
+    pub snapshots: Option<Search>,
     /// The names of the brushes that the sender has saved.
     pub presets: Vec<String>,
     /// The settings, for the defaults and limits of arguments.
@@ -108,6 +112,7 @@ impl Own {
             shelf: None,
             images: None,
             clipboards: None,
+            snapshots: None,
             presets: Vec::new(),
             settings: Arc::clone(&self.settings),
         }
@@ -153,6 +158,7 @@ pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
     region::COMMANDS,
     schematic::COMMANDS,
     selection::COMMANDS,
+    snapshot::COMMANDS,
     tool::COMMANDS,
     utility::COMMANDS,
 ];

@@ -30,6 +30,10 @@ const DEFAULT_CLIPBOARDS: ClipboardRoom = ClipboardRoom {
     file: by_target(1 << 30, 256 << 20),
 };
 
+/// How many folders above that of the plugin the folder with the backups is looked for: that of the
+/// server is two above `plugins/souledit`. The sandbox shows nothing outside of the plugin's own.
+const FOLDERS_BELOW_SERVER: usize = by_target(2, 0);
+
 /// The time between a change of a session and its saving, so that many changes make one file.
 const SAVE_DELAY: Duration = Duration::from_secs(5);
 
@@ -61,7 +65,10 @@ fn config(engine: &Engine) -> Config {
 
 impl ConcurrentPlugin for SoulEdit {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
-        let (state, problems) = State::open(data_dir()?, DEFAULT_CLIPBOARDS);
+        let folder = data_dir()?;
+        let server = folder.ancestors().nth(FOLDERS_BELOW_SERVER);
+        let server = server.unwrap_or(&folder).to_owned();
+        let (state, problems) = State::open(folder, server, DEFAULT_CLIPBOARDS);
         let state = Arc::new(state);
         let wait = Wait {
             quiet: SAVE_DELAY,
