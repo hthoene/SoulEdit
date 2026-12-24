@@ -473,6 +473,7 @@ mod tests {
             entities: 0,
             left_out: 0,
             not_loaded: 0,
+            unpaid: Vec::new(),
             took_ns: 2_080_000_000,
         };
         let lines = |summary: &Summary, outside| -> Vec<String> {

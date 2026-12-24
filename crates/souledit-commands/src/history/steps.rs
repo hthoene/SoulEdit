@@ -51,6 +51,7 @@ impl Steps {
                     entities: 0,
                     left_out: 0,
                     not_loaded: 0,
+                    unpaid: Vec::new(),
                     took_ns: 0,
                 },
                 gone: 0,
@@ -235,6 +236,7 @@ mod tests {
                 entities: 0,
                 left_out: 0,
                 not_loaded: 0,
+                unpaid: Vec::new(),
                 took_ns: *took_ns,
             }));
         }

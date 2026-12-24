@@ -177,6 +177,12 @@ pub trait ColumnOperation: Debug + Send + Sync {
         false
     }
 
+    /// Where the blocks it replaces in a section are not those of the edit it takes back, asked once
+    /// after [`compute`](Self::compute) if the edit pays. `None` for nowhere.
+    fn others(&self, _: SectionPos) -> Option<BlockSet> {
+        None
+    }
+
     /// Computes the sections of a chunk that touch the bounds, the lowest one first. They start
     /// as [`SectionContent::keep`], as with [`BlockOperation::compute`].
     fn compute(&self, at: ChunkPos, old: &dyn OldWorld, new: &mut [SectionContent]);
@@ -234,6 +240,14 @@ impl Operation {
             Self::Search(_) => false,
         };
         reach.foreign && !reach.in_order && can_repeat
+    }
+
+    /// Where the blocks it replaces are not those of the edit it takes back.
+    pub(crate) fn others(&self, at: SectionPos) -> Option<BlockSet> {
+        match self {
+            Self::Column(op) => op.others(at),
+            Self::Block(_) | Self::Search(_) => None,
+        }
     }
 
     /// What went wrong while it was computed.

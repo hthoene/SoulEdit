@@ -295,6 +295,7 @@ impl Home {
                     generate: start.generate,
                     allowed: start.allowed,
                     breaker: start.breaker,
+                    payment: None,
                     recorder: start.recorder,
                 });
                 self.listeners.insert(id, (whose, listener));

@@ -132,6 +132,7 @@ fn threads_plan_things_once_too() {
         generate: true,
         allowed: None,
         breaker: None,
+        payment: None,
         recorder: None,
     });
     while !engine.is_idle() {

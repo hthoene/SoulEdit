@@ -411,6 +411,10 @@ impl EntityOperation for Returning {
         Ok(Vec::new())
     }
 
+    fn creates(&self) -> bool {
+        true
+    }
+
     fn added(&mut self) -> Result<Vec<Entity>, RecordError> {
         Ok(std::mem::take(&mut lock(&self.0.entities)))
     }

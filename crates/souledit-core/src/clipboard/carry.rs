@@ -97,6 +97,10 @@ impl EntityOperation for Carry {
         self.went = entities;
     }
 
+    fn creates(&self) -> bool {
+        !self.is_cut
+    }
+
     fn added(&mut self) -> Result<Vec<Entity>, RecordError> {
         if self.clipboard.content().is_err() {
             return Ok(Vec::new());
@@ -126,6 +130,10 @@ pub struct PastedEntities {
 impl EntityOperation for PastedEntities {
     fn removed(&mut self) -> Result<Vec<Entity>, RecordError> {
         Ok(Vec::new())
+    }
+
+    fn creates(&self) -> bool {
+        true
     }
 
     fn added(&mut self) -> Result<Vec<Entity>, RecordError> {

@@ -49,6 +49,10 @@ pub(super) enum Kind {
     Entities = 6,
     /// The edit is over.
     End = 7,
+    /// How it was paid. The last one counts.
+    Payment = 8,
+    /// Sections in which the edit is taken back or repeated.
+    Moves = 9,
 }
 
 /// The head of a record.
@@ -118,6 +122,8 @@ impl Head {
             5 => Kind::TrueNew,
             6 => Kind::Entities,
             7 => Kind::End,
+            8 => Kind::Payment,
+            9 => Kind::Moves,
             _ => return None,
         };
         let mut height = || bytes.array().map(i16::from_le_bytes);

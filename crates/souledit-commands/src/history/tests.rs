@@ -35,6 +35,7 @@ const NOTHING: Summary = Summary {
     entities: 0,
     left_out: 0,
     not_loaded: 0,
+    unpaid: Vec::new(),
     took_ns: 0,
 };
 
@@ -108,6 +109,7 @@ impl Running {
             generate: true,
             allowed: None,
             breaker: None,
+            payment: None,
             recorder: Some(recorder),
         });
         for _ in 0..1_000 {
