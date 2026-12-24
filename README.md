@@ -11,18 +11,20 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 - **Clipboard and schematics** with rotating and mirroring, in the formats other editors read.
 - **Limits** for each permission group, and other players' protected areas stay as they are.
 
-**State:** ready for a first release, 0.1.0; there is none yet. **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
+**State:** the first release is [0.1.0](https://github.com/hthoene/SoulEdit/releases/tag/v0.1.0). **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
 
 **Java plugins that need WorldEdit** do not find it with SoulEdit. More in [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md).
 
 ## Install
 
-SoulEdit needs a build of Soulshale's `dev` branch from commit `7a8447e8f` on; 0.1.0-beta.38 is too old, and the next beta will do. Soulshale publishes [such builds](https://github.com/hthoene/soulshale/releases) twice a day as `dev-<date>`: they are unstable, so back up your worlds. The WASM build also needs version 0.1.4 of the WebAssembly layer, which is not released yet. Install **one** of the two builds and restart the server:
+SoulEdit needs [Soulshale 0.1.0-beta.39](https://github.com/hthoene/soulshale/releases) or newer; 0.1.0-beta.38 is too old. Back up your worlds, download **one** of the two builds from the [releases](https://github.com/hthoene/SoulEdit/releases), install it and restart the server:
 
 | File | Copy it into | Runs on |
 |---|---|---|
 | `souledit.soul` (native, the fast one) | `plugins/` | Linux and macOS on x86_64 and ARM64, Windows on x86_64 |
 | `souledit.wasm` (WebAssembly, in a sandbox) | `plugins/wasm/` | the same systems |
+
+The WASM build runs on Soulshale's WebAssembly layer from version 0.1.4 on, which 0.1.0-beta.39 installs by itself.
 
 Soulshale's builds for 32-bit systems cannot run it. **Take the native build** unless you want the sandbox: [what the WASM build cannot do](docs/for-operators.md#the-wasm-build).
 
@@ -66,7 +68,7 @@ scripts/release.sh            # dist/release/: both for all systems, licences, c
 scripts/server.py run         # a test server with the plugin; add --wasm for the other build
 ```
 
-The test server is the newest `dev` build of Soulshale. `SERVER=<program>` takes another one, `LAYER=<folder>` another WebAssembly layer.
+The test server is Soulshale 0.1.0-beta.39. `SERVER=<program>` takes another one, `LAYER=<folder>` another WebAssembly layer.
 
 ## Develop
 

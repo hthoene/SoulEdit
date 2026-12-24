@@ -735,7 +735,7 @@ No workarounds on our side: a command that waits is not registered.
 |---|---|---|---|---|
 | **S2** | event for bulk edits, `write_as`, `capture_read` | logging, SoulGuard | reported to Soulshale | no reports |
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
-| **S4** | WASM layer 0.1.4 released | the WASM build | the guest is there, the layer is not released | native build; tests with a layer of our own |
+| **S4** | WASM layer 0.1.4 released | the WASM build | there: released, and 0.1.0-beta.39 installs it | - |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
@@ -744,9 +744,9 @@ No workarounds on our side: a command that waits is not registered.
 | **S22** | Compute the light of chunks anew | `//fixlighting` | **new** | command missing |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
-| **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with the server beta after beta.38 | none; `.schematic` still needs `upgrade_chunk` |
+| **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with 0.1.0-beta.39 | none; `.schematic` still needs `upgrade_chunk` |
 | **S9** | Many permissions for a player at once, or a node that brings others with it | `souledit.preset.builder` | `permission_state` has the three values now, but the server checks the node of each command itself, and every single grant sends the whole command tree | list of nodes in the documentation |
-| **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, after 0.1.0-beta.38 | the command says that the server cannot |
+| **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, with 0.1.0-beta.39 | the command says that the server cannot |
 | **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**; the off hand is untested | - |
 | **S12** | `transform_states` answers | nothing, checks our tables | **new**: always `UNSUPPORTED`, also on `dev` | own tables, compared with the server's code for all states |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
@@ -1137,10 +1137,10 @@ flowchart LR
 |---|---|---|
 | **SE1** | `souledit-commands::foreign`: types, 13.3, sessions of plugins, several edits side by side without a history | yes |
 | **SE2** | `souledit-core::foreign` with a test plugin as `Ask`; names in the grammar; faults of 13.4 | yes |
-| **SE3** | the crate; `text.check`, `edit.*`, the event, settings `[api]`; the example `examples/arena` | next beta |
-| **SE4** | `clipboard.*`, `paste`, `blocks` | next beta |
-| **SE5** | the extension for patterns and masks | next beta |
-| **SE6** | brushes | next beta |
+| **SE3** | the crate; `text.check`, `edit.*`, the event, settings `[api]`; the example `examples/arena` | from beta.39 on |
+| **SE4** | `clipboard.*`, `paste`, `blocks` | from beta.39 on |
+| **SE5** | the extension for patterns and masks | from beta.39 on |
+| **SE6** | brushes | from beta.39 on |
 
 **Test cases**
 

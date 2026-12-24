@@ -5,18 +5,15 @@ usage: server.py run [--wasm]                     starts it with its console; `s
        server.py test [--wasm | --native]         tries both builds, or one, with players
        server.py measure [--wasm] <command>...    tick time and peak memory after each command
 
-Builds the packages first; SKIP_BUILD=1 uses those in dist/. The server is the newest build of
-Soulshale's branch `dev`, or the program SERVER names. LAYER names a folder with the WebAssembly
-layer to use instead of the one the server fetches; the WASM build needs 0.1.4. By starting the
-server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA). `measure` needs Linux.
+Builds the packages first; SKIP_BUILD=1 uses those in dist/. The server is the first
+release of Soulshale the plugin works with, or the program SERVER names. LAYER names a folder with
+the WebAssembly layer to use instead of the one the server fetches; the WASM build needs 0.1.4. By
+starting the server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA). `measure` needs Linux.
 """
 
 import atexit
 import ctypes
-import functools
 import hashlib
-import io
-import json
 import os
 import pathlib
 import platform
@@ -25,24 +22,21 @@ import shutil
 import socket
 import subprocess
 import sys
-import tarfile
 import threading
 import time
-import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import scenarios
 from project import ID, ROOT, TARGET, VERSION
 
-# The commit of Soulshale the plugin needs. Until a release has it, the newest build of the branch
-# `dev` runs the tests; only the last ten of those are kept, so none can be named here.
-NEEDS = "7a8447e8f5bc4f8fd92e5cc7609e2dc8c89b0de4"
-GITHUB = "https://api.github.com/repos/hthoene/soulshale"
+RELEASE = "0.1.0-beta.39"
+GAME = "26.4.1"
 BUILDS = {
-    ("Linux", "x86_64"): ("linux-x86_64", "soulshale-gnu"),
-    ("Darwin", "arm64"): ("macos-aarch64", "soulshale"),
-    ("Darwin", "x86_64"): ("macos-x86_64", "soulshale"),
+    ("Linux", "x86_64"): ("linux-x86_64-gnu", "707b0efe4b9279966cfadf1fce92de9132593a3b30dc22ce1ed2e01c07f987d4"),
+    ("Linux", "aarch64"): ("linux-aarch64-gnu", "21b9d6bf865629d586b512fb4ef2f5088d69dea4534636105a64588a8a8efd02"),
+    ("Darwin", "arm64"): ("macos-aarch64", "ce3de8419a689b6ddeb1e8a738ed69d31c1e0242f2c96eb3e211d862efe16a52"),
+    ("Darwin", "x86_64"): ("macos-x86_64", "ff57383f2ddebff1b2331afbdd420784cc4b03f5a9c05d28a0b80f1cc5d271b7"),
 }
 SETTINGS = """online-mode=false
 level-type=minecraft\\:flat
@@ -66,56 +60,29 @@ STOP_SECONDS = 180
 TESTER = ROOT / "scripts/tester"
 
 
-def fetch(url):
-    with urllib.request.urlopen(url) as answer:
-        return answer.read()
-
-
-def ask_github(path):
-    """GitHub answers 60 questions per hour and address, more with the token in GITHUB_TOKEN or GH_TOKEN."""
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    try:
-        return json.loads(fetch(urllib.request.Request(f"{GITHUB}/{path}", headers=headers)))
-    except urllib.error.URLError as error:
-        sys.exit(f"GitHub does not say which server builds there are ({error}); name a program with SERVER=<path>")
-
-
-@functools.cache
 def server_program():
-    """The server of the variable SERVER, or a build that has NEEDS, downloaded once and checked."""
+    """The server of the variable SERVER, or the pinned release, downloaded once and checked."""
     if named := os.environ.get("SERVER"):
         return pathlib.Path(named).resolve(strict=True)
     key = (platform.system(), platform.machine())
     if key not in BUILDS:
         sys.exit(f"no server build for {key}; name a program with SERVER=<path>")
-    build, inside = BUILDS[key]
-    if cached := sorted(CACHE.glob(f"soulshale-{NEEDS[:9]}-dev-*-{build}")):
-        return cached[-1]
-    releases = ask_github("releases?per_page=30")
-    newest = max((r for r in releases if r["tag_name"].startswith("dev-")), key=lambda r: r["tag_name"])
-    tag = newest["tag_name"]
-    compared = ask_github(f"compare/{NEEDS}...{newest['target_commitish']}?per_page=1")
-    if compared["status"] not in ("ahead", "identical"):
-        sys.exit(
-            f"the newest build of Soulshale, {tag}, does not have {NEEDS[:9]} yet, which {ID} needs. There is a"
-            " new one twice a day; until then name a program with SERVER=<path>"
-        )
-    asset = next(a for a in newest["assets"] if a["name"] == f"soulshale-{build}.tar.xz")
-    print(f"downloading {asset['browser_download_url']}", flush=True)
-    content = fetch(asset["browser_download_url"])
-    if f"sha256:{hashlib.sha256(content).hexdigest()}" != asset["digest"]:
-        sys.exit(f"{asset['name']} of {tag}: the download has another SHA-256 than expected")
-    with tarfile.open(fileobj=io.BytesIO(content)) as archive:
-        member = next(m for m in archive if m.isfile() and pathlib.PurePath(m.name).name == inside)
-        program = archive.extractfile(member).read()
-    CACHE.mkdir(parents=True, exist_ok=True)
-    kept = CACHE / f"soulshale-{NEEDS[:9]}-{tag}-{build}"
-    part = kept.with_name(f"part-{os.getpid()}")
-    part.write_bytes(program)
-    part.chmod(0o755)
-    part.replace(kept)
-    return kept
+    build, sha256 = BUILDS[key]
+    name = f"soulshale-{RELEASE}-mc{GAME}-{build}"
+    program = CACHE / name
+    if not program.exists():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        url = f"https://github.com/hthoene/soulshale/releases/download/v{RELEASE}%2Bmc{GAME}/{name}"
+        print(f"downloading {url}", flush=True)
+        with urllib.request.urlopen(url) as answer:
+            content = answer.read()
+        if hashlib.sha256(content).hexdigest() != sha256:
+            sys.exit(f"{name}: the download has another SHA-256 than expected")
+        part = program.with_suffix(f".{os.getpid()}")
+        part.write_bytes(content)
+        part.chmod(0o755)
+        part.replace(program)
+    return program
 
 
 def let_debuggers_in():

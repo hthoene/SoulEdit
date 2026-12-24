@@ -2,13 +2,16 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## 0.1.0
+## 0.1.0 (2026-12-24)
 
 The first version: world editing with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).
 
-- **Needs a build of Soulshale's `dev` branch** from commit `7a8447e8f` on, until the next beta is out; 0.1.0-beta.38 is too old. The WASM build also needs the WebAssembly layer 0.1.4.
+- **Still very untested,** and actively developed. Back up your worlds, and please report what does not work as an [issue](https://github.com/hthoene/SoulEdit/issues).
+- **Needs Soulshale 0.1.0-beta.39 or newer;** 0.1.0-beta.38 is too old. The WASM build needs the WebAssembly layer 0.1.4, which beta.39 installs by itself.
 - **Take the native build, `souledit.soul`.** The WASM build does the same, but computes on one thread and with less memory.
 - **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
+- **Known problem: black patches after large edits.** On Soulshale 0.1.0-beta.39, players who watch a large edit can keep patches of black light, above all where something is built into a large pit later. Only what they see is wrong, not the world: leave the server and join again. The fault is Soulshale's and is fixed after beta.39.
+- **Known problem of the WASM build:** when a scoreboard or another plugin asks for a placeholder SoulEdit does not have, such as a misspelt one, the console shows `a callback failed: status 3` each time. It does no harm. The fault is the WebAssembly layer's and is reported.
 
 ### Commands in general
 

@@ -172,17 +172,17 @@ Each is about the player who sees it: selection, running edit, clipboard, limits
 - What a player types, such as the name of a schematic, is never read as a placeholder. A placeholder cannot contain a `%s` either.
 - A value is shown as plain text: colour codes in it do not become colours.
 
-The WASM build answers only when a player is asked about, and its own values are empty in its own texts. Both lie in the WebAssembly layer 0.1.3.
+The WASM build answers only when a player is asked about, and its own values are empty in its own texts. Both lie in the WebAssembly layer, still so in 0.1.4.
 
 ## The WASM build
 
 Take the native build unless you want the plugin in a sandbox. Both come from the same code and do the same; the WASM build
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
-- lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer 0.1.3 and is reported,
+- lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer, still so in 0.1.4, and is reported,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
-- needs version 0.1.4 of the WebAssembly layer. After a crash that starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
+- needs version 0.1.4 of the WebAssembly layer, which Soulshale 0.1.0-beta.39 installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 
 Install only one of the two builds. They keep their files in different folders: when you change from one to the other, move `config.toml`, `lang`, `schematics` and `sessions` along.
 
