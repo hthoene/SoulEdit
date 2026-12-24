@@ -6,7 +6,7 @@ use souledit_core::common::state::Fact;
 use souledit_core::op::{Operation, Scatter};
 use souledit_core::pattern::Pattern;
 use soulkit::arguments;
-use soulkit::command::{Or, Required, Switch};
+use soulkit::command::{Or, Preset, Required, Switch};
 use soulkit::command::kind::{SIZE, Whole};
 
 use super::shape::BrushShape;
@@ -14,12 +14,13 @@ use super::surface::exposed;
 use super::{Brush, binds};
 use crate::blocks::BlockPattern;
 use crate::SoulEdit;
+use crate::sizes::within_brush;
 
 arguments! {
     struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
-        radius: f64 = Or(SIZE, "5"),
-        points: usize = Or(Whole(1_usize, 10_000), "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-scatter-radius", "The radius of /brush scatter."),
+        points: usize = Preset(Whole(1_usize, 10_000), "5", "brush-scatter-points", "How many blocks /brush scatter sets."),
         distance: f64 = Or(SIZE, "1"),
         on_top: bool = Switch('o'),
     }

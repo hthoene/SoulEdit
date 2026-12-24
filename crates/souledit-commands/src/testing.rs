@@ -343,6 +343,7 @@ impl Caller<SoulEdit> for Server {
             let mut context = session.with(context);
             narrow(&mut context, &self.state.settings(), |node| self.may(node));
             Own {
+                settings: self.state.settings(),
                 context: Some(context),
                 shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.state.images()),

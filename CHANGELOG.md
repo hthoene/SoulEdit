@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- What commands take for an argument that is left out can be set in `[defaults]` of `config.toml`, such as the radius of `/snow` or the kind of tree of `//forest`. The help shows the values in force, and one above a player's limit is cut to the limit.
 - Limits per group: the limits of `[limits.<name>]` now replace those of `[limits.default]` for players with `souledit.limit.<name>`, so a group can also be stricter; with several groups the most generous value counts. `//limits` shows a player what holds, `//limits <player>` an operator that of others.
 - The WASM build works in pieces of 2 ms: a brush appears within one or two ticks, also in the middle of a huge edit, and forests, formulas and floods no longer hold up the server for long. It asks for 128 MiB of memory.
 - Whoever points at something clickable in the chat reads what a click does. Colours in `[colors]` can also be bold: `name = "gold bold"`.

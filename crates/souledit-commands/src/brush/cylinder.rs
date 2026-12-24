@@ -6,13 +6,14 @@ use souledit_core::common::shape::{Cylinder, Shape, Shell};
 use souledit_core::op::{Fill, Operation};
 use souledit_core::pattern::Pattern;
 use soulkit::arguments;
-use soulkit::command::{Or, Required, Switch};
+use soulkit::command::{Preset, Required, Switch};
 use soulkit::command::kind::{SIZE, Whole};
 use soulkit::message::Message;
 
 use super::{Brush, binds, checked_size};
 use crate::blocks::BlockPattern;
 use crate::SoulEdit;
+use crate::sizes::within_brush;
 
 /// The radius when none is typed.
 const RADIUS: f64 = 2.0;
@@ -20,8 +21,8 @@ const RADIUS: f64 = 2.0;
 arguments! {
     struct Input for SoulEdit {
         pattern: Box<dyn Pattern> = Required(BlockPattern),
-        radius: f64 = Or(SIZE, "2"),
-        height: i32 = Or(Whole(-10_000, 10_000), "1"),
+        radius: f64 = Preset(within_brush(SIZE, 2.0), "2", "brush-cylinder-radius", "The radius of /brush cylinder."),
+        height: i32 = Preset(within_brush(Whole(-10_000, 10_000), 1.0), "1", "brush-cylinder-height", "The height of /brush cylinder; a negative one goes down."),
         hollow: bool = Switch('h'),
     }
 }

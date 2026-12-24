@@ -330,15 +330,15 @@ Lets the blocks of the selection fall until they lie on something.
 
 Plants grass, flowers, cactuses and fungi on the ground of the selection.
 
-- `density` – a number from 0 to 100
+- `density` – a number from 0 to 100, default in the setting `flora-density`
 - Permission: `souledit.region.flora`
 
 ### `//forest [tree=oak] [density=5]`
 
 Lets trees grow on the ground of the selection.
 
-- `tree` – a kind of tree, such as oak, or the id of one from a data pack
-- `density` – a number from 0 to 100
+- `tree` – a kind of tree, such as oak, or the id of one from a data pack, default in the setting `forest-tree`
+- `density` – a number from 0 to 100, default in the setting `forest-density`
 - Permission: `souledit.region.forest`
 
 ### `//hollow [thickness=1] [pattern=air]`
@@ -565,7 +565,7 @@ Moves the file your clipboard was loaded from to another folder.
 Saves your clipboard as a file, turned and mirrored as it is.
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, default in the setting `schem-save-format`
 - `-f` – Replaces the file if there is one.
 - Permission: `souledit.schematic.save`
 
@@ -621,9 +621,9 @@ Builds a cylinder from where you are upwards, with a negative height downwards. 
 
 Lets trees grow in a square around you.
 
-- `size` – a whole number from 0 to 1000000
-- `tree` – a kind of tree, such as oak, or the id of one from a data pack
-- `density` – a number from 0 to 100
+- `size` – a whole number from 0 to 1000000, default in the setting `forestgen-size`
+- `tree` – a kind of tree, such as oak, or the id of one from a data pack, default in the setting `forestgen-tree`
+- `density` – a number from 0 to 100, default in the setting `forestgen-density`
 - Permission: `souledit.generation.forest`
 
 ### `//generate [-h] [-r] [-o] [-c] <pattern> <expression>`
@@ -701,7 +701,7 @@ Puts veins of all usual ores into the selection.
 
 Puts pumpkin patches on the grass around you.
 
-- `size` – a whole number from 0 to 1000000
+- `size` – a whole number from 0 to 1000000, default in the setting `pumpkins-size`
 - Permission: `souledit.generation.pumpkins`
 
 ### `//pyramid <pattern> <size> [-h]`
@@ -732,7 +732,7 @@ Builds a sphere around you. Three radii make an ellipsoid: north-south, up-down,
 Binds a brush that sets blocks or lets trees grow in a whole shape.
 
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-apply-radius`
 - `action` – set \<pattern> or forest \<type>
 - Permission: `souledit.brush.apply`
 - Only for players in the game
@@ -742,7 +742,7 @@ Binds a brush that sets blocks or lets trees grow in a whole shape.
 Binds a brush that sets the biome around the block you look at.
 
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-biome-radius`
 - `biome` – a biome, such as plains
 - `-c` – From the bottom to the top of the world.
 - Permission: `souledit.brush.biome`
@@ -752,7 +752,7 @@ Binds a brush that sets the biome around the block you look at.
 
 Binds a brush that turns each block into the most frequent one around it.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-blendball-radius`
 - `difference` – a whole number from 0 to 26
 - `-a` – Only compares air with everything else.
 - `-m` – Only changes blocks that match this mask. (a mask: stone, ##wool or #existing)
@@ -764,7 +764,7 @@ Binds a brush that turns each block into the most frequent one around it.
 Binds a brush that removes hostile mobs around the block you look at, at every height.
 
 - Also: `/brush kill`
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-butcher-radius`
 - `-p` – Also tamed animals.
 - `-n` – Also villagers and wandering traders.
 - `-g` – Also golems.
@@ -794,7 +794,7 @@ Binds a brush that hangs a rope between two clicks.
 Binds a brush that puts a disc at right angles to your view.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-circle-radius`
 - Permission: `souledit.brush.circle`
 - Only for players in the game
 
@@ -802,7 +802,7 @@ Binds a brush that puts a disc at right angles to your view.
 
 Binds a brush that brings the terrain to the height of the block you look at, with a steep edge.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-flatten-radius`
 - `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
 - `rotation` – a number from -360 to 360
 - `yscale` – a number from 0 to 1000
@@ -853,8 +853,8 @@ Binds a brush that puts an upright cylinder on the block you look at.
 
 - Also: `/brush cyl`, `/brush c`
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
-- `height` – a whole number from -10000 to 10000
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-cylinder-radius`
+- `height` – a whole number from -10000 to 10000, default in the setting `brush-cylinder-height`
 - `-h` – Only the wall, open above and below.
 - Permission: `souledit.brush.cylinder`
 - Only for players in the game
@@ -866,7 +866,7 @@ Binds a brush that moves the blocks around the one you look at by a formula.
 - `-r` – Uses the coordinates of the world.
 - `-o` – Counts the coordinates from your placement position.
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-deform-radius`
 - `expression` – a formula, such as 2\*(3+4)^2 or sin(pi/4)
 - Permission: `souledit.brush.deform`
 - Only for players in the game
@@ -875,7 +875,7 @@ Binds a brush that moves the blocks around the one you look at by a formula.
 
 Binds a brush that lets terrain grow.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-dilate-radius`
 - Permission: `souledit.brush.dilate`
 - Only for players in the game
 
@@ -883,7 +883,7 @@ Binds a brush that lets terrain grow.
 
 Binds a brush that wears terrain away.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-erode-radius`
 - Permission: `souledit.brush.erode`
 - Only for players in the game
 
@@ -892,7 +892,7 @@ Binds a brush that wears terrain away.
 Binds a brush that puts out fires.
 
 - Also: `/brush ex`
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-extinguish-radius`
 - Permission: `souledit.brush.extinguish`
 - Only for players in the game
 
@@ -900,7 +900,7 @@ Binds a brush that puts out fires.
 
 Binds a brush that brings the terrain to the height of the block you look at, less towards the edge.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-flatten-radius`
 - `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
 - `rotation` – a number from -360 to 360
 - `yscale` – a number from 0 to 1000
@@ -915,8 +915,8 @@ Binds a brush that brings the terrain to the height of the block you look at, le
 Binds a brush that lets trees grow on the ground around the block you look at.
 
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
-- `density` – a number from 0 to 100
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-forest-radius`
+- `density` – a number from 0 to 100, default in the setting `brush-forest-density`
 - `tree` – a kind of tree, such as oak, or the id of one from a data pack
 - Permission: `souledit.brush.forest`
 - Only for players in the game
@@ -926,7 +926,7 @@ Binds a brush that lets trees grow on the ground around the block you look at.
 Binds a brush that lets the blocks around the one you look at fall.
 
 - Also: `/brush grav`
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-gravity-radius`
 - `-h` – So many blocks above and below, in place of the radius. (a whole number from 0 to 10000)
 - Permission: `souledit.brush.gravity`
 - Only for players in the game
@@ -935,7 +935,7 @@ Binds a brush that lets the blocks around the one you look at fall.
 
 Binds a brush that raises a hill, or lowers the terrain with a negative yscale.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-height-radius`
 - `yscale` – a number from -1000 to 1000
 - `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
 - `rotation` – a number from -360 to 360
@@ -950,7 +950,7 @@ Binds a brush that raises a hill, or lowers the terrain with a negative yscale.
 Binds a brush that raises the terrain as high as an image is bright.
 
 - `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-heightmap-radius`
 - `intensity` – a number from 0 to 1000
 - `-e` – Lowers the terrain instead.
 - `-f` – Counts from the block you click: only what is lower is raised, or with -e only what is higher lowered.
@@ -984,7 +984,7 @@ Binds a brush that draws a straight line between two clicks.
 Binds a brush that moves the blocks around the one you look at down by one.
 
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-raise-radius`
 - Permission: `souledit.brush.lower`
 - Only for players in the game
 
@@ -992,7 +992,7 @@ Binds a brush that moves the blocks around the one you look at down by one.
 
 Binds a brush that wears terrain away and lets it grow again, with numbers of your choice.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-morph-radius`
 - `min_erode` – a whole number from 1 to 6
 - `erode_passes` – a whole number from 0 to 1000
 - `min_dilate` – a whole number from 1 to 6
@@ -1005,7 +1005,7 @@ Binds a brush that wears terrain away and lets it grow again, with numbers of yo
 Binds a brush that sets blocks or lets trees grow where blocks touch air.
 
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-paint-radius`
 - `density` – a number from 0 to 100
 - `action` – set \<pattern> or forest \<type>
 - Permission: `souledit.brush.paint`
@@ -1018,8 +1018,8 @@ Binds a brush that puts schematics on random places of the surface.
 - Also: `/brush populateschem`, `/brush popschem`
 - `mask` – a mask: stone, ##wool or #existing
 - `schematic` – the name of a schematic, or of a folder with some
-- `radius` – a number from 0 to 4294967295
-- `points` – a whole number from 1 to 10000
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-populateschematic-radius`
+- `points` – a whole number from 1 to 10000, default in the setting `brush-populateschematic-points`
 - `-r` – Turns each one at random.
 - Permission: `souledit.brush.populateschematic`
 - Only for players in the game
@@ -1028,7 +1028,7 @@ Binds a brush that puts schematics on random places of the surface.
 
 Binds a brush that pulls the surface towards you.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-pull-radius`
 - Permission: `souledit.brush.pull`
 - Only for players in the game
 
@@ -1037,7 +1037,7 @@ Binds a brush that pulls the surface towards you.
 Binds a brush that moves the blocks around the one you look at up by one.
 
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-raise-radius`
 - Permission: `souledit.brush.raise`
 - Only for players in the game
 
@@ -1046,7 +1046,7 @@ Binds a brush that moves the blocks around the one you look at up by one.
 Binds a brush that replaces the blocks connected to the one you look at and of its kind, or those its mask names.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-recursive-radius`
 - Permission: `souledit.brush.recursive`
 - Only for players in the game
 
@@ -1055,7 +1055,7 @@ Binds a brush that replaces the blocks connected to the one you look at and of i
 Binds a brush that puts a ball with random dents around the block you look at.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-rock-radius`
 - `roundness` – a whole number from 0 to 100
 - `frequency` – a whole number from 0 to 100
 - `amplitude` – a whole number from 0 to 100
@@ -1068,8 +1068,8 @@ Binds a brush that puts a ball with random dents around the block you look at.
 Binds a brush that puts single blocks at random places of the surface.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
-- `points` – a whole number from 1 to 10000
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-scatter-radius`
+- `points` – a whole number from 1 to 10000, default in the setting `brush-scatter-points`
 - `distance` – a number from 0 to 4294967295
 - `-o` – Puts them on top of the surface.
 - Permission: `souledit.brush.scatter`
@@ -1092,7 +1092,7 @@ Binds a brush that runs commands at random places of the surface.
 Binds a brush that fills a shape around the block you look at.
 
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-set-radius`
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - Permission: `souledit.brush.set`
 - Only for players in the game
@@ -1102,8 +1102,8 @@ Binds a brush that fills a shape around the block you look at.
 Binds a brush that draws cracks into the surface.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
-- `count` – a whole number from 1 to 1000
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-shatter-radius`
+- `count` – a whole number from 1 to 1000, default in the setting `brush-shatter-count`
 - Permission: `souledit.brush.shatter`
 - Only for players in the game
 
@@ -1111,8 +1111,8 @@ Binds a brush that draws cracks into the surface.
 
 Binds a brush that evens out the terrain around the block you look at.
 
-- `radius` – a number from 0 to 4294967295
-- `iterations` – a whole number from 1 to 1000
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-smooth-radius`
+- `iterations` – a whole number from 1 to 1000, default in the setting `brush-smooth-iterations`
 - `mask` – a mask: stone, ##wool or #existing
 - Permission: `souledit.brush.smooth`
 - Only for players in the game
@@ -1122,7 +1122,7 @@ Binds a brush that evens out the terrain around the block you look at.
 Binds a brush that covers the ground around the block you look at with snow.
 
 - `shape` – one of: sphere, cylinder, cuboid
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-snow-radius`
 - `-s` – Snow that lies there already gets another layer.
 - Permission: `souledit.brush.snow`
 - Only for players in the game
@@ -1131,8 +1131,8 @@ Binds a brush that covers the ground around the block you look at with snow.
 
 Binds a brush that evens out the terrain and shows its heights with layers of snow.
 
-- `radius` – a number from 0 to 4294967295
-- `iterations` – a whole number from 1 to 1000
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-snowsmooth-radius`
+- `iterations` – a whole number from 1 to 1000, default in the setting `brush-snowsmooth-iterations`
 - `-l` – So many blocks below the layers become snow as well. (a whole number from 0 to 1000)
 - `-m` – What counts as terrain. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.brush.snowsmooth`
@@ -1144,7 +1144,7 @@ Binds a brush that puts a sphere around the block you look at.
 
 - Also: `/brush s`
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-sphere-radius`
 - `-h` – Only the outer layer.
 - `-f` – Lets the blocks fall onto the ground.
 - Permission: `souledit.brush.sphere`
@@ -1166,7 +1166,7 @@ Binds a brush that puts blots on the surface, fewer towards the edge.
 
 - Also: `/brush splat`
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-splatter-radius`
 - `decay` – a number from 0 to 10
 - Permission: `souledit.brush.splatter`
 - Only for players in the game
@@ -1176,7 +1176,7 @@ Binds a brush that puts blots on the surface, fewer towards the edge.
 Binds a brush that paints an image on the surface.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-stencil-radius`
 - `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
 - `rotation` – a number from -360 to 360
 - `yscale` – a number from 0 to 1000
@@ -1190,7 +1190,7 @@ Binds a brush that paints an image on the surface.
 Binds a brush that replaces the blocks that touch air.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-surface-radius`
 - Permission: `souledit.brush.surface`
 - Only for players in the game
 
@@ -1506,7 +1506,7 @@ Lets the item in your hand select like the wand.
 
 Repeats the block you right click away from the side you click.
 
-- `range` – a whole number from 1 to 1000000
+- `range` – a whole number from 1 to 1000000, default in the setting `tool-stacker-range`
 - `mask` – a mask: stone, ##wool or #existing
 - Permission: `souledit.tool.stacker`
 - Only for players in the game
@@ -1516,7 +1516,7 @@ Repeats the block you right click away from the side you click.
 Lets a tree grow on the block you right click.
 
 - Also: `/tree`
-- `tree` – a kind of tree, such as oak, or the id of one from a data pack
+- `tree` – a kind of tree, such as oak, or the id of one from a data pack, default in the setting `tool-tree-tree`
 - Permission: `souledit.tool.tree`
 - Only for players in the game
 
@@ -1604,7 +1604,7 @@ Removes the water and lava connected to where you are.
 Puts out the fire around you.
 
 - Also: `/ex`, `/ext`
-- `radius` – a whole number from 1 to 100000
+- `radius` – a whole number from 1 to 100000, default in the setting `extinguish-radius`
 - Permission: `souledit.utility.extinguish`
 
 ### `//fill <pattern> <radius> [depth=1] [direction=down]`
@@ -1644,7 +1644,7 @@ Makes sources of the flowing water connected to where you are.
 
 Lets grass grow on the dirt around you.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `green-radius`
 - `height` – a whole number from 1 to 100000
 - `-f` – Also on coarse dirt.
 - Permission: `souledit.utility.green`
@@ -1679,7 +1679,7 @@ Removes the blocks below you.
 Removes the blocks around you that match a mask.
 
 - `mask` – a mask: stone, ##wool or #existing
-- `radius` – a whole number from 1 to 100000
+- `radius` – a whole number from 1 to 100000, default in the setting `removenear-radius`
 - Permission: `souledit.utility.removenear`
 
 ### `/replacenear <radius> [mask=#existing] <pattern>`
@@ -1695,7 +1695,7 @@ Replaces the blocks around you that match a mask, without one all but air.
 
 Covers the ground around you with snow and freezes water.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `snow-radius`
 - `height` – a whole number from 1 to 100000
 - `-s` – Adds a layer where snow already lies.
 - Permission: `souledit.utility.snow`
@@ -1704,7 +1704,7 @@ Covers the ground around you with snow and freezes water.
 
 Melts the snow and ice around you.
 
-- `radius` – a number from 0 to 4294967295
+- `radius` – a number from 0 to 4294967295, default in the setting `thaw-radius`
 - `height` – a whole number from 1 to 100000
 - Permission: `souledit.utility.thaw`
 
@@ -2317,6 +2317,67 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `height` | `10` | How many blocks above and below you /forestgen and /pumpkins look for ground. |
 | `pumpkin-density` | `2.0` | In how many percent of the columns with grass /pumpkins starts a patch. |
 | `left-out` | `["minecraft:wither_rose"]` | Flowers that //flora does not plant. |
+
+### `[defaults]`
+
+What commands take for an argument that is left out. The help shows the values from here.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `brush-apply-radius` | `5` | The radius of /brush apply. |
+| `brush-biome-radius` | `5` | The radius of /brush biome. |
+| `brush-blendball-radius` | `5` | The radius of /brush blendball. |
+| `brush-butcher-radius` | `5` | The radius of /brush butcher. |
+| `brush-circle-radius` | `5` | The radius of /brush circle. |
+| `brush-flatten-radius` | `5` | The radius of /brush flatten. |
+| `brush-cylinder-radius` | `2` | The radius of /brush cylinder. |
+| `brush-cylinder-height` | `1` | The height of /brush cylinder; a negative one goes down. |
+| `brush-deform-radius` | `5` | The radius of /brush deform. |
+| `brush-dilate-radius` | `5` | The radius of /brush dilate. |
+| `brush-erode-radius` | `5` | The radius of /brush erode. |
+| `brush-extinguish-radius` | `5` | The radius of /brush extinguish. |
+| `brush-forest-radius` | `5` | The radius of /brush forest. |
+| `brush-forest-density` | `20` | In how many percent of the columns /brush forest plants a tree. |
+| `brush-gravity-radius` | `5` | The radius of /brush gravity. |
+| `brush-height-radius` | `5` | The radius of /brush height. |
+| `brush-heightmap-radius` | `5` | The radius of /brush heightmap. |
+| `brush-raise-radius` | `5` | The radius of /brush raise and lower. |
+| `brush-morph-radius` | `5` | The radius of /brush morph. |
+| `brush-paint-radius` | `5` | The radius of /brush paint. |
+| `brush-populateschematic-radius` | `30` | The radius of /brush populateschematic. |
+| `brush-populateschematic-points` | `5` | At how many places /brush populateschematic pastes. |
+| `brush-pull-radius` | `5` | The radius of /brush pull. |
+| `brush-recursive-radius` | `5` | The radius of /brush recursive. |
+| `brush-rock-radius` | `10` | The radius of /brush rock. |
+| `brush-scatter-radius` | `5` | The radius of /brush scatter. |
+| `brush-scatter-points` | `5` | How many blocks /brush scatter sets. |
+| `brush-set-radius` | `5` | The radius of /brush set. |
+| `brush-shatter-radius` | `10` | The radius of /brush shatter. |
+| `brush-shatter-count` | `10` | Into how many pieces /brush shatter breaks the ground. |
+| `brush-smooth-radius` | `2` | The radius of /brush smooth. |
+| `brush-smooth-iterations` | `4` | How often /brush smooth smooths with a click. |
+| `brush-snow-radius` | `5` | The radius of /brush snow. |
+| `brush-snowsmooth-radius` | `2` | The radius of /brush snowsmooth. |
+| `brush-snowsmooth-iterations` | `4` | How often /brush snowsmooth smooths with a click. |
+| `brush-sphere-radius` | `2` | The radius of /brush sphere. |
+| `brush-splatter-radius` | `5` | The radius of /brush splatter. |
+| `brush-stencil-radius` | `5` | The radius of /brush stencil. |
+| `brush-surface-radius` | `5` | The radius of /brush surface. |
+| `forestgen-size` | `10` | How far around you /forestgen plants, in blocks. |
+| `forestgen-tree` | `"oak"` | The kind of tree of /forestgen. |
+| `forestgen-density` | `5` | In how many percent of the columns /forestgen plants a tree. |
+| `pumpkins-size` | `10` | How far around you /pumpkins plants, in blocks. |
+| `flora-density` | `10` | In how many percent of the columns //flora plants something. |
+| `forest-tree` | `"oak"` | The kind of tree of //forest. |
+| `forest-density` | `5` | In how many percent of the columns //forest plants a tree. |
+| `schem-save-format` | `"sponge.3"` | The format of the files that //schem save writes. |
+| `tool-stacker-range` | `10` | How many blocks /tool stacker sets in a row. |
+| `tool-tree-tree` | `"oak"` | The kind of tree of /tool tree. |
+| `extinguish-radius` | `40` | The radius of /extinguish. |
+| `green-radius` | `10` | The radius of /green. |
+| `removenear-radius` | `50` | The radius of /removenear. |
+| `snow-radius` | `10` | The radius of /snow. |
+| `thaw-radius` | `10` | The radius of /thaw. |
 
 ### `[ores]`
 

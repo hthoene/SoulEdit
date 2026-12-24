@@ -630,6 +630,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 context
             };
             Own {
+                settings: self.shared.state.settings(),
                 context: self.shared.running.get().map(context),
                 shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.shared.state.images()),

@@ -1,16 +1,17 @@
 //! `/brush erode`: wears the terrain around the target away.
 
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::Preset;
 use soulkit::command::kind::SIZE;
 
 use super::morph::{morph, pass};
 use super::{Brush, binds};
 use crate::SoulEdit;
+use crate::sizes::within_brush;
 
 arguments! {
     struct Input for SoulEdit {
-        radius: f64 = Or(SIZE, "5"),
+        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-erode-radius", "The radius of /brush erode."),
     }
 }
 

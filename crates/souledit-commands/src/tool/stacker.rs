@@ -8,16 +8,17 @@ use souledit_core::mask::MaskPlan;
 use souledit_core::op::{Fill, Flood, Operation, Steps, Through};
 use souledit_core::pattern::Single;
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::{Or, Preset};
 use soulkit::command::kind::Whole;
 
 use super::{Tool, Use, binds, check_range, edit};
 use crate::SoulEdit;
 use crate::blocks::BlockMask;
+use crate::sizes::within_radius;
 
 arguments! {
     struct Input for SoulEdit {
-        range: i32 = Or(Whole(1, 1_000_000), "10"),
+        range: i32 = Preset(within_radius(Whole(1, 1_000_000)), "10", "tool-stacker-range", "How many blocks /tool stacker sets in a row."),
         mask: MaskPlan = Or(BlockMask, "#air"),
     }
 }

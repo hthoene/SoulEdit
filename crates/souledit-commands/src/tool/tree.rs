@@ -5,7 +5,7 @@ use std::sync::Arc;
 use souledit_core::common::pos::BlockBox;
 use souledit_core::op::Operation;
 use soulkit::arguments;
-use soulkit::command::Or;
+use soulkit::command::Preset;
 use soulkit::message::{Message, Tone};
 
 use super::{Tool, Use, binds, edit};
@@ -14,7 +14,7 @@ use crate::{Outcome, SoulEdit, Tell};
 
 arguments! {
     struct Input for SoulEdit {
-        tree: Tree = Or(OneTree, "oak"),
+        tree: Tree = Preset(OneTree, "oak", "tool-tree-tree", "The kind of tree of /tool tree."),
     }
 }
 
