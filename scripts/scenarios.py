@@ -732,7 +732,7 @@ def placeholders(server, tester):
     def reads(names, expected):
         assert re.fullmatch(expected, found := asked(names)), f"{names}: {found!r}, not {expected!r}"
 
-    server.say("forceload add 512 512 767 767")
+    server.ask("forceload add 512 512 767 767", "force|marked")
     player.slowly("//pos1 512,-60,512", "//pos2 521,-56,519")
     reads("selection_size selection_volume edit_progress edits_waiting limit_changes colour", r"10x5x8\|400\|\|0\|-1\|%souledit_colour%")
     # What the player types and what a placeholder answers stay as they are.
@@ -1319,6 +1319,7 @@ def switched_off(server, _):
 def rollback(server, tester):
     """Two players change the same blocks in turn. After a restart a click tells who it was, and what
     one of them has done is taken back, but nothing of the other one and nothing done by hand."""
+    since = len(server.lines)
     server.ask("forceload add 560 560 575 575", "force|marked")
     anna, ben = (server.join(tester, name=name) for name in ("Anna", "Ben"))
     for player, area, block, there in (
@@ -1332,7 +1333,7 @@ def rollback(server, tester):
     server.ask("setblock 574 -57 574 chest", "Changed the block")
     for player in (anna, ben):
         player.leave()
-    if broken := [l for l in server.lines if re.search(r"ERROR|panicked|crashed", l)]:
+    if broken := [l for l in server.lines[since:] if re.search(r"ERROR|panicked|crashed", l)]:
         raise AssertionError(broken[0])
     server.stop()
     server.start()
