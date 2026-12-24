@@ -33,9 +33,9 @@ HANDLERS = "soulkit-protect-server"
 SUBSCRIBES = re.compile(r"\.on::<(?:\w+::)*(\w+)>")
 BESIDE = """
     E BorderCenterChange BorderSizeChange BorderSizeFinish InventoryClick InventoryClose
-    InventoryDrag PlayerBedEnter PlayerChangeWorld PlayerInteract PlayerJoin PlayerLeave PlayerMove
-    PlayerRespawn PlayerTeleport PlayersMoved ResourcesReloaded VehicleEnter VehicleMove WorldLoad
-    WorldUnload
+    InventoryDrag PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
+    PlayerLeave PlayerMove PlayerRespawn PlayerRespawnLocation PlayerTeleport PlayersMoved
+    ResourcesReloaded VehicleEnter VehicleMove WorldLoad WorldUnload
 """.split()
 # The same in every repository. SoulKit has the originals.
 SHARED = [
