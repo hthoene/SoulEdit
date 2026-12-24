@@ -721,7 +721,9 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 let context =
                     |session: &Session| session.context(&tables, &world, position, self.seed);
                 let mut context = session.with(context);
-                narrow(&mut context, &self.shared.state, |node| self.may(node));
+                narrow(&mut context, &self.shared.state, &world, |node| {
+                    self.may(node)
+                });
                 context
             };
             Own {
@@ -745,6 +747,8 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     }
 
     fn reload_texts(&self) -> Vec<Problem> {
+        // The settings are read by now, and may let another plugin in or shut one out.
+        self.shared.foreign.look_soon();
         self.shared.read_texts()
     }
 }

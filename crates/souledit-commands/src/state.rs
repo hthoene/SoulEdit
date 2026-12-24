@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use souledit_core::clipboard::{Content, Room, Vault};
 use souledit_core::common::state::{BlockColors, StateTable};
 use souledit_core::engine::Memory;
+use souledit_core::foreign::{Names, Others};
 use souledit_core::history::Folder;
 use souledit_core::snapshot::{Places, Search};
 use soulkit::command::Sender;
@@ -37,6 +38,8 @@ pub struct State {
     folder: PathBuf,
     settings: Current<Settings>,
     colors: RwLock<Arc<BlockColors>>,
+    /// What other plugins have added to patterns and masks.
+    foreign: RwLock<Arc<Names>>,
     /// The sessions of all senders.
     pub sessions: Sessions,
     /// The memory of all clipboards.
@@ -91,6 +94,7 @@ impl State {
             server,
             settings,
             colors: RwLock::default(),
+            foreign: RwLock::default(),
             sessions: Sessions::new(folder.join("sessions"), Arc::clone(&clipboards)),
             clipboards,
             folder,
@@ -125,6 +129,21 @@ impl State {
         let mut now = self.colors.write().unwrap_or_else(PoisonError::into_inner);
         *now = Arc::new(colors);
         problems
+    }
+
+    /// What other plugins have added, for an edit in `world`. `None` if there is nothing.
+    pub fn others(&self, world: &str) -> Option<Others> {
+        let names = self.foreign.read().unwrap_or_else(PoisonError::into_inner);
+        (!names.is_empty()).then(|| Others {
+            names: Arc::clone(&names),
+            world: world.into(),
+        })
+    }
+
+    /// Changes what other plugins have added. Edits that run keep what they have.
+    pub fn change_others<T>(&self, change: impl FnOnce(&mut Names) -> T) -> T {
+        let mut names = self.foreign.write().unwrap_or_else(PoisonError::into_inner);
+        change(Arc::make_mut(&mut names))
     }
 
     /// What the settings and the table of colours name that the server does not have.

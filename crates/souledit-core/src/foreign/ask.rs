@@ -14,7 +14,8 @@ pub const KEEP: u16 = u16::MAX;
 /// is called in the background, by several workers at once.
 pub trait Ask: Debug + Send + Sync {
     /// Whether the plugin can read these arguments. [`NoAnswer::Said`] is shown to the player as
-    /// what is wrong with them. Asked once for the same arguments, not for each click of a brush.
+    /// what is wrong with them. Asked once for the same arguments, not for each click of a brush. It
+    /// must not wait: with [`NoAnswer::Busy`] the arguments are taken as they are.
     fn check(&self, kind: Kind, name: &str, arguments: &[String]) -> Result<(), NoAnswer>;
 
     /// The new blocks of a section.

@@ -393,7 +393,7 @@ impl Around<'_> {
     /// Whether a text can be read, without an area to use it in.
     pub fn check(&self, kind: TextKind, text: &str) -> Result<(), Refused> {
         let place = Area::Cuboid([BlockPos::new(0, 0, 0); 2]);
-        let context = self.context(shape_of("", place)?, None);
+        let context = self.context("", shape_of("", place)?, None);
         match kind {
             TextKind::Pattern => read_pattern(text, &context).map(drop),
             TextKind::Mask => read_mask(text, &context).map(drop),
@@ -428,7 +428,7 @@ impl Around<'_> {
         clipboard: Option<&HeldClipboard>,
     ) -> Result<Change, Refused> {
         let shape = shape_of(&world, area)?;
-        let context = self.context(Arc::clone(&shape), clipboard);
+        let context = self.context(&world, Arc::clone(&shape), clipboard);
         let region = self.inside(world, shape)?;
         // In the order of `//replace`, so that both make the same random choices.
         let mask = mask.map(|mask| read_mask(mask, &context)).transpose()?;
@@ -457,7 +457,7 @@ impl Around<'_> {
             return Err(Refused::Limit(what, Some(most)));
         }
         let covered: Arc<dyn Shape> = Arc::new(held.bounds_at(order.at));
-        let context = self.context(Arc::clone(&covered), Some(&held));
+        let context = self.context(&order.world, Arc::clone(&covered), Some(&held));
         let region = self.inside(order.world, covered)?;
         let mask = order.mask.as_deref();
         let parts = Parts {
@@ -506,7 +506,7 @@ impl Around<'_> {
     ) -> Result<(ForeignEdit, Copying), Refused> {
         self.clipboards.check_room(plugin, &order.name)?;
         let shape = shape_of(&order.world, order.area)?;
-        let context = self.context(Arc::clone(&shape), None);
+        let context = self.context(&order.world, Arc::clone(&shape), None);
         let region = self.inside(order.world, shape)?;
         let bounds = region.shape.bounds();
         self.check_volume(bounds.volume())?;
@@ -549,12 +549,18 @@ impl Around<'_> {
     /// What the texts of an edit refer to. A plugin holds nothing and stands nowhere: its area is
     /// what is selected, and distances count from the lowest corner of that. It may use all blocks,
     /// for permissions are not asked.
-    fn context(&self, area: Arc<dyn Shape>, clipboard: Option<&HeldClipboard>) -> Context {
+    fn context(
+        &self,
+        world: &str,
+        area: Arc<dyn Shape>,
+        clipboard: Option<&HeldClipboard>,
+    ) -> Context {
         let Tables { states, biomes, .. } = self.tables;
         let bounds = area.bounds();
         let mut context = Context::new(Arc::clone(states), Arc::clone(biomes), bounds, self.seed);
         context.entity_types = Arc::clone(&self.tables.entity_types);
         context.colors = self.state.colors();
+        context.foreign = self.state.others(world);
         context.has_fixed_noise = self.state.settings().patterns.fixed_noise;
         context.origin = Some(bounds.min());
         let tile = clipboard.map(|held| held.tile(states, Filter::default()));

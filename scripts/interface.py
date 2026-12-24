@@ -172,6 +172,7 @@ def trial(server, tester):
     try_it("a word nobody knows", "arena fill stone history=diary", "failed: .*the field history")
 
     clipboards(server)
+    patterns(server)
 
     # An edit that takes a while: how far it is, and ending it early.
     long = order("a long edit", "fill 50%stone,50%dirt high=319")
@@ -317,6 +318,98 @@ def clipboards(server):
     does("cleared", "fill air high=200", "set done")
 
 
+def patterns(server):
+    """Patterns and masks that Arena adds, in the edits of the console and of Arena."""
+    try_it, does, failed = server.try_it, server.does, server.failed
+
+    def edits(what, line, pattern, seconds=60):
+        """Has the console edit."""
+        start = len(server.lines)
+        server.say(line)
+        return server.expect(what, pattern, start, seconds)
+
+    def are(what, *blocks):
+        for at, block in blocks:
+            if not server.is_block(at, block):
+                failed.append(f"{what}: no {block} at {at}")
+
+    def select(high):
+        for line in ("//world overworld", "//pos1 0,64,0", f"//pos2 63,{high},63"):
+            server.say(line)
+
+    select(127)
+    if server.pair == "wasm-wasm":
+        # Arena has a right that SoulEdit has not, so SoulEdit needs one in return.
+        try_it("without a grant in return", "//set #checker[stone][dirt]", "(?i)denied|grant")
+        try_it("the grant in return", "wasm grant souledit plugins.call.arena", "may call every function of arena")
+    everything = "262,144 blocks changed"
+    try_it("the list", "patterns checker", r"#checker\[block\]\[block\]")
+    edits("a pattern of another plugin", "//set #checker[stone][dirt]", everything)
+    are("the pattern", ((0, 64, 0), "stone"), ((1, 64, 0), "dirt"), ((62, 127, 63), "stone"), ((63, 127, 63), "dirt"))
+    edits("and a mask", "//replace #every[4] #arena:checker[glass][sand]", "65,536 blocks changed")
+    are("the mask", ((0, 64, 0), "glass"), ((1, 64, 0), "sand"), ((0, 65, 0), "dirt"), ((0, 68, 0), "glass"))
+    edits("among ours", "//set 50%#grain[clay][stone],50%tuff", "blocks changed")
+    for _ in range(3):
+        edits("its undo", "//undo", "changed|undone|taken back")
+    are("nothing is left", ((0, 64, 0), "air"), ((63, 127, 63), "air"))
+    try_it("wrong arguments", "//set #checker[stone]", "The plugin arena says: Two blocks are needed")
+    try_it("a wrong block", "//set #checker[stone][nonsense]", "The plugin arena says: There is no block nonsense")
+    try_it("not there", "//set #arena:nonsense", "(?i)#arena:nonsense")
+    does("for its own edit", "fill #checker[stone][dirt]", f"set done, {ALL} changed")
+    does("which is taken back", "undo", f"undo done, {ALL} changed")
+
+    # What goes wrong ends the edit, and what it has changed goes back.
+    edits("an error", "//set #trouble[error]", "stopped: .*The plugin arena says: .*This one never works")
+    edits("nonsense", "//set #trouble[nonsense]", "stopped: .*The plugin arena gives a wrong answer .*4294967295")
+    edits("in its own edit", "arena fill #trouble[error]", "set failed, .*This one never works")
+
+    # The plugin goes, or comes anew, in the middle of an edit.
+    select(255)
+    for what, is_reload in (("switched off", False), ("loaded anew", True)):
+        start = len(server.lines)
+        server.say("//set #trouble[slow]")
+        time.sleep(0.6)
+        server.turn("arena", False)
+        if is_reload:
+            server.turn("arena", True)
+        server.expect(f"{what} during an edit", "stopped: .*The plugin arena (is not there any more|says)", start, 30)
+        if not is_reload:
+            edits("without it", "//set #arena:checker[stone][dirt]", "The plugin arena is not there any more")
+            server.turn("arena", True)
+        edits("all of it goes back", "//undo", "changed|undone|taken back|nothing to undo")
+        are(what, ((0, 64, 0), "air"), ((63, 255, 63), "air"), ((32, 160, 32), "air"))
+        edits("the new one works", "//set #checker[stone][dirt]", "786,432 blocks changed")
+        edits("and back", "//undo", "changed|undone|taken back")
+
+    # SoulEdit goes while its workers wait for somebody slow.
+    start = len(server.lines)
+    server.say("//set #trouble[slow]")
+    time.sleep(0.6)
+    begin = time.monotonic()
+    server.turn("souledit", False)
+    if (took := time.monotonic() - begin) > 5:
+        failed.append(f"switching SoulEdit off took {took:.1f} s")
+    if any("did not end in time" in line for line in server.lines[start:]):
+        failed.append("an edit did not end in time")
+    server.turn("souledit", True)
+    select(255)
+    edits("the undo after that", "//undo", "changed|undone|taken back|nothing to undo")
+    are("after SoulEdit", ((0, 64, 0), "air"), ((63, 255, 63), "air"), ((32, 160, 32), "air"))
+    if server.pair.startswith("wasm"):
+        # A WASM plugin cannot call others while it is being switched on.
+        try_it("it looks again", "souledit reload", "(?i)up to date|settings|read")
+        time.sleep(1)
+    select(127)
+    edits("it is found again", "//set #checker[stone][dirt]", everything)
+    if server.has_java:
+        edits("one in Java", "//set #mirror", "262,144 blocks changed")
+        are("upside down", ((0, 64, 0), "dirt"), ((0, 65, 0), "stone"))
+        edits("of the same name", "//set #arenavisitor:checker", "131,072 blocks changed")
+        edits("back", "//undo", "changed|undone|taken back")
+        edits("and back", "//undo", "changed|undone|taken back")
+    edits("the last undo", "//undo", "changed|undone|taken back")
+
+
 def ask_until(server):
     """Asks for the status until the edit has changed something; where the lines begin."""
     start = len(server.lines)
@@ -399,6 +492,7 @@ def operator(server):
     server.expect("a line in the log", "the plugin arena has called edit.start ", start)
     server.settings(("denied-plugins = []", 'denied-plugins = ["arena"]'))
     server.try_it("a plugin that is shut out", "arena fill stone", "SoulEdit refuses, off: ")
+    server.try_it("its patterns are too", "//set #arena:checker[stone][dirt]", "The plugin arena is not there any more")
     server.settings(('denied-plugins = ["arena"]', "denied-plugins = []"), ("max-open-orders = 64", "max-open-orders = 1"),
                     ("max-changed-blocks = 50", "max-changed-blocks = -1"), ("log-changes = true", "log-changes = false"))  # fmt: skip
     long = server.order("the only order", "fill 50%stone,50%dirt high=319")
