@@ -22,6 +22,19 @@ FOREIGN_FILES = (".java", ".class", ".jar", ".kt")
 # The library knows no plugin; in the repository of a plugin there is no library.
 PLUGINS = re.compile(r"soul(edit|guard|plots)", re.IGNORECASE)
 LIBRARY = "crates/soulkit"
+# What the library shares between plugins that protect places has no word that only one of them has.
+PROTECTION = "crates/soulkit-protect"
+ONE_PLUGINS = re.compile(r"region|plot", re.IGNORECASE)
+# In every crate that protects places `Handlers::add` takes the handlers in, so that they can rest
+# and a plugin can list what stays refused after a crash. The events here may be subscribed to
+# beside it: they refuse nothing, or only where players go, which a crash has to leave alone.
+HANDLERS = "soulkit-protect-server"
+SUBSCRIBES = re.compile(r"\.on::<(?:\w+::)*(\w+)>")
+BESIDE = """
+    E PlayerBedEnter PlayerChangeWorld PlayerInteract PlayerJoin PlayerLeave PlayerMove
+    PlayerRespawn PlayerTeleport PlayersMoved ResourcesReloaded VehicleEnter VehicleMove WorldLoad
+    WorldUnload
+""".split()
 # The same in every repository. SoulKit has the originals.
 SHARED = [
     ".shellcheckrc",
@@ -63,6 +76,24 @@ def check_source(path, text):
             problem(where, "allow lints at the smallest place, not for a whole file")
         if path.startswith(LIBRARY) and PLUGINS.search(line):
             problem(where, "the library knows no plugin")
+        if path.startswith(PROTECTION) and (found := ONE_PLUGINS.search(line)):
+            problem(where, f'"{found[0]}" is a word of one plugin')
+        if path.startswith(PROTECTING) and (found := SUBSCRIBES.search(line)):
+            if found[1] not in BESIDE:
+                problem(where, f"take {found[1]} in with Handlers::add")
+
+
+def needed(crate):
+    """The names of the crates a manifest asks for."""
+    return {**crate.get("dependencies", {}), **crate.get("dev-dependencies", {})}
+
+
+def protecting():
+    """The folders of the crates that protect places on a server."""
+    for manifest in ROOT.glob("crates/*/Cargo.toml"):
+        crate = tomllib.loads(manifest.read_text())
+        if HANDLERS in (crate["package"]["name"], *needed(crate)):
+            yield f"{manifest.parent.relative_to(ROOT)}/"
 
 
 def check_files():
@@ -90,6 +121,9 @@ def check_manifests():
             problem(where, "needs `[lints] workspace = true`")
         if crate["package"].get("license") != {"workspace": True}:
             problem(where, "needs `license.workspace = true`")
+        if str(where).startswith(LIBRARY):
+            for name in filter(PLUGINS.search, needed(crate)):
+                problem(where, f"the library must not depend on {name}")
         if re.search(r"^soulkit|-(core|commands)$", crate["package"]["name"]):
             if "#![forbid(unsafe_code)]" not in (manifest.parent / "src/lib.rs").read_text():
                 problem(where, "needs `#![forbid(unsafe_code)]` in src/lib.rs")
@@ -98,6 +132,18 @@ def check_manifests():
     abi = [p["source"] for p in LOCKED if p["name"] == "soulshale-abi"]
     if len(abi) != 1:
         problem("Cargo.lock", f"SDK and WASM guest name different Soulshale commits: {abi}")
+    kits = [p for p in LOCKED if p["name"] == "soulkit"]
+    if len(kits) > 1:
+        # Their types would not fit together, and the compiler does not say why.
+        named = [f"{kit['version']} by {', '.join(users(kit))}" for kit in kits]
+        problem("Cargo.lock", f"SoulKit in several versions, raise the older one: {'; '.join(named)}")
+
+
+def users(package):
+    """The crates of Cargo.lock that ask for this one of several packages with the same name."""
+    name = f"{package['name']} {package['version']}"
+    asked = {name, f"{name} ({package.get('source', '').split('#')[0]})"}
+    return [p["name"] for p in LOCKED if asked & set(p.get("dependencies", []))]
 
 
 def check_native_tree():
@@ -137,6 +183,7 @@ def check_shared():
         problem(CONVENTIONS, f"part 1 differs from {original / CONVENTIONS}")
 
 
+PROTECTING = tuple(protecting())
 check_files()
 check_manifests()
 check_native_tree()

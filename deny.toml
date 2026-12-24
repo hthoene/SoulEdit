@@ -20,6 +20,8 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
+    # Its engine is a library for other plugins.
+    "https://github.com/hthoene/SoulEdit",
     "https://github.com/hthoene/SoulKit",
     "https://github.com/hthoene/soulshale",
     "https://github.com/hthoene/soulshale-wasm",
