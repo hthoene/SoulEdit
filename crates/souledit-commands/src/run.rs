@@ -1,6 +1,6 @@
 //! Runs commands: checks the sender, reads the line, turns failures into messages.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::Arc;
 
 use souledit_core::common::context::{BlockContent, Captured, Context, Held, NoBlock};
@@ -12,7 +12,7 @@ use soulkit::message::{Click, Message, Tone};
 
 use crate::clipboard::first;
 use crate::limits::{Limit, Limits};
-use crate::session::{Slot, Waiting};
+use crate::session::{Clipboards, Slot, Waiting};
 use crate::settings::Settings;
 use crate::{Answer, Command, Failure, Hand, Host, Next, Outcome, Reader, Shelf, SoulEdit, State};
 
@@ -43,6 +43,8 @@ pub struct Call<'a> {
     takes_first: Cell<bool>,
     /// The block that was clicked, for a click.
     clicked: Cell<Option<BlockPos>>,
+    /// The clipboards of the brush or tool that is used.
+    bound: RefCell<Option<Clipboards>>,
 }
 
 impl std::fmt::Debug for Call<'_> {
@@ -79,6 +81,7 @@ impl<'a> Call<'a> {
             confirmed: false,
             takes_first: Cell::new(false),
             clicked: Cell::new(None),
+            bound: RefCell::default(),
         })
     }
 
@@ -232,6 +235,17 @@ impl<'a> Call<'a> {
     /// Notes the block a click means. The transform of the session turns and scales around it.
     pub(crate) fn clicks(&self, at: BlockPos) {
         self.clicked.set(Some(at));
+    }
+
+    /// Notes the clipboards that a brush or tool was bound with, if it keeps some.
+    pub(crate) fn uses(&self, bound: Option<Clipboards>) {
+        self.bound.replace(bound);
+    }
+
+    /// The clipboards of the brush or tool that is used, or those of the session.
+    pub(crate) fn clipboards(&self) -> Option<Clipboards> {
+        let bound = self.bound.borrow().clone();
+        bound.or_else(|| self.session.with(|session| session.clipboards().cloned()))
     }
 
     /// That block.

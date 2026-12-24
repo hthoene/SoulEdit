@@ -68,5 +68,6 @@ pub fn landscape(seed: u64) -> (SimWorld, Context) {
     let area = BlockBox::new(BlockPos::new(-3, 1, -2), BlockPos::new(30, 46, 29));
     let mut context = Context::new(table, Arc::new(biomes), area, seed);
     context.entity_types = Arc::new(["minecraft:squid".into(), "mod:squid".into()]);
+    context.stamps = Some(Arc::default());
     (world, context)
 }

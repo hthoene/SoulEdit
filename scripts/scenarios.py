@@ -419,6 +419,50 @@ def transforms(server, tester):
     player.leave()
 
 
+def whole_builds(server, tester):
+    """`#fullcopy` with a brush and a command, from the clipboard, a file and a folder, and its undo."""
+    server.ask("forceload add 272 208 303 239", "force loaded")
+    chest = "chest[facing=west]{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}"
+    player = builder(server, tester, name="Settler")
+    server.ask("setblock 0 -60 0 gold_block", "Changed")
+    server.ask("setblock 0 -58 0 chest[facing=west]{Items:[{Slot:0b,id:diamond,count:3}]}", "Changed")
+    player.slowly("//pos1 0,-60,0", "//pos2 0,-58,0", "//copy")
+    player.slowly("/schem save posts/chest", "/brush scatter #fullcopy 4 5 2")
+    server.ask("fill 0 -60 0 0 -58 0 air", "filled")
+    # The lowest layer is a surface too.
+    for line in ("//world overworld", "//pos1 -6,-64,-3", "//pos2 6,-58,9"):
+        server.say(line)
+
+    def standing(count):
+        until = time.monotonic() + 5
+        for block in ("gold_block", "chest"):
+            while f" {count} of " not in f" {(told := server.ask(f'//count {block}', ' of [0-9,]+'))}":
+                assert time.monotonic() < until, told
+                time.sleep(0.05)
+
+    player.slowly("use main")
+    standing(5)
+    player.slowly("/undo")
+    standing(0)
+    expect(server, AIM, "grass_block")
+    player.leave()
+
+    # Over the edges of chunks, and turned.
+    for line in ("//pos1 285,-60,221", "//pos2 290,-60,226"):
+        server.say(line)
+    assert " 72 " in f" {run(server, '//set #fullcopy[posts/chest]')}"
+    expect(server, (288, -60, 224), "gold_block")
+    expect(server, (288, -58, 224), chest)
+    assert server.is_block((288, -59, 224), "air")
+    run(server, "/undo")
+    expect(server, (288, -58, 224), "air")
+    assert " 72 " in f" {run(server, '//set #fullcopy[posts/][true][true]')}"
+    expect(server, (290, -58, 226), "chest{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}")
+    run(server, "/undo")
+    expect(server, (290, -58, 226), "air")
+    server.ask("//set #fullcopy[posts/gone]", "posts/gone")
+
+
 def previews(server, tester):
     """`/visualize` shows one player what the next click changes, nobody else, and leaves nothing false."""
     player = builder(server, tester, name="Seer")
@@ -1661,6 +1705,7 @@ CHECKS = [
     ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
     ("//gmask with a command, a brush and //paste, //gsmask, //history and /patterns", global_masks),
     ("//gtransform for commands and brushes, /transform", transforms),
+    ("whole builds with #fullcopy", whole_builds),
     ("noise, colours, light, slope and other rare patterns and masks", rare_patterns),
     ("biomes and chunks from the console", biomes),
     ("removing mobs and things, and bringing them back", entities),

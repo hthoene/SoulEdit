@@ -16,6 +16,7 @@ pub mod deletion;
 pub mod edit;
 pub mod exchange;
 pub mod foreign;
+mod full_copy;
 pub mod global_mask;
 pub mod global_transform;
 mod host;

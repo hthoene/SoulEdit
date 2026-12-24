@@ -80,6 +80,14 @@ impl<T: Copy + Eq> PackedSection<T> {
         }
     }
 
+    /// The values that occur.
+    pub fn palette(&self) -> &[T] {
+        match &self.0 {
+            Form::Uniform(value) => std::slice::from_ref(value),
+            Form::Half(palette, _) | Form::Byte(palette, _) | Form::Full(palette, _) => palette,
+        }
+    }
+
     /// The value of one block. For many blocks [`unpack`](Self::unpack) first.
     pub fn get(&self, block: BlockIndex) -> T {
         let at = block.get();

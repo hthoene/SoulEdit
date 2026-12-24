@@ -50,6 +50,7 @@ use soulkit::message::Message;
 use crate::blocks::{BlockMask, BlockTransform, before_click};
 use crate::clipboard::first::names_clipboard;
 use crate::edit::{Region, hurry};
+use crate::full_copy::{LONGEST, names_builds};
 use crate::limits::{Limit, UNLIMITED};
 use crate::run::context_of;
 use crate::session::{Aim, Binding, Clipboards, Grip, Loaded, Points};
@@ -60,6 +61,9 @@ use crate::{
 
 /// `/brush …`
 static GROUP: Group = Group::new(&["brush", "br"]);
+
+/// A pattern may place builds of this radius with any brush, as `/brush clipboard` does.
+const BUILD_RADIUS: u32 = 6;
 
 /// What a view stops at.
 const TRACE_MASK: &str = "#existing";
@@ -292,11 +296,10 @@ fn bind_to(call: &Call<'_>, hand: Hand, side: Option<bool>) -> Answer {
     let name = call.command.names.first().copied().unwrap_or_default();
     let brush = named(name).ok_or_else(|| Message::new("brush.gone").arg(name))?;
     let item = held::free(call, hand)?;
-    let clipboards = || call.session.with(|session| session.clipboards().cloned());
-    let mut new = Binding {
-        clipboards: brush.uses_clipboard.then(clipboards).flatten(),
-        ..binding(call, name)?
-    };
+    let mut new = binding(call, name)?;
+    if brush.uses_clipboard {
+        new.clipboards = call.clipboards();
+    }
     let wanted = wanted(call, brush, &new)?;
     let mark = Arc::new(());
     new.loaded = wanted.as_ref().map(|_| Loaded::Pending(Arc::clone(&mark)));
@@ -373,6 +376,7 @@ pub fn binding(call: &Call<'_>, name: &str) -> Result<Binding, Message> {
         brush: name.to_owned(),
         line: call.line.to_owned(),
         captured: Some(capture(call, call.line)?),
+        clipboards: names_builds(call.line).then(|| call.clipboards()).flatten(),
         ..Binding::default()
     })
 }
@@ -381,7 +385,9 @@ pub fn binding(call: &Call<'_>, name: &str) -> Result<Binding, Message> {
 pub fn capture(call: &Call<'_>, text: &str) -> Result<Captured, Message> {
     let mut captured = call.captured(None, text)?;
     // A clipboard may be large, so only what needs it keeps it.
-    captured.clipboard = captured.clipboard.filter(|_| names_clipboard(text));
+    captured.clipboard = captured
+        .clipboard
+        .filter(|_| names_clipboard(text) || names_builds(text));
     Ok(captured)
 }
 
@@ -644,6 +650,8 @@ fn paint(
     } else {
         Arc::default()
     });
+    context.builds = binding.builds.clone();
+    call.uses(binding.clipboards.clone());
     let mut caller = WithOwn {
         caller: call.host,
         own: call.host.own().within(context),
@@ -658,10 +666,7 @@ fn paint(
     }
     let context = context_of(&caller)?;
     let mut given = Reader::new(brush.command.params, &binding.line, &caller)?;
-    let clipboards = brush.uses_clipboard.then(|| {
-        let bound = binding.clipboards.clone();
-        bound.or_else(|| call.session.with(|session| session.clipboards().cloned()))
-    });
+    let clipboards = brush.uses_clipboard.then(|| call.clipboards());
     let points = binding.points.of(&world);
     let outlines = binding.points.outlines_of(&world);
     let target = Target {
@@ -684,6 +689,8 @@ fn paint(
     if stroked.reads.is_none()
         && let Some((mut region, mut operation)) = stroked.edit
     {
+        let longest = longest_build(call);
+        (region, operation) = call.stamped(region, operation, longest)?;
         // Whether the brush works does not depend on what else the session has set.
         let global = match purpose {
             Purpose::Trying => None,
@@ -777,6 +784,13 @@ fn check_stretched(call: &Call<'_>, region: &Region, plan: &TransformPlan) -> Re
         }
     }
     Ok(())
+}
+
+/// The most blocks along an axis of a build that a pattern places: as many as `/brush clipboard` takes.
+fn longest_build(call: &Call<'_>) -> u32 {
+    let most = call.limits().get(Limit::BrushRadius);
+    let radius = u32::try_from(most).unwrap_or(LONGEST).max(BUILD_RADIUS);
+    radius.saturating_mul(2).saturating_add(1).min(LONGEST)
 }
 
 /// The radius if the player may have a brush of that size. That of the brush itself is always

@@ -39,6 +39,11 @@ pub(crate) fn pattern(reader: &mut Reader<'_>) -> Result<PatternPlan, ParseError
     Ok(plan)
 }
 
+/// Reads a pattern that is asked for other places than those it fills. No whole builds can stand in it.
+pub(crate) fn elsewhere(reader: &mut Reader<'_>) -> Result<PatternPlan, ParseError> {
+    reader.context().elsewhere(|| pattern(reader))
+}
+
 /// Reads the choices one by one, for patterns with a rule of their own to pick one.
 pub(crate) fn shares(reader: &mut Reader<'_>) -> Result<Vec<Share>, ParseError> {
     reader.nested(|reader| {

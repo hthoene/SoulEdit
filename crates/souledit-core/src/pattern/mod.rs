@@ -21,8 +21,8 @@ use crate::op::Reach;
 use crate::world::OldWorld;
 
 pub use change::Change;
+pub(crate) use grammar::{elsewhere, pattern, share, shares};
 pub use grammar::{parse, suggest};
-pub(crate) use grammar::{pattern, share, shares};
 pub use plan::PatternPlan;
 pub use single::Single;
 

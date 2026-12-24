@@ -119,6 +119,10 @@ pub enum ParseErrorKind {
     FirstPositionAway,
     /// There is no clipboard.
     NoClipboard,
+    /// Whole builds cannot stand inside a pattern that is asked for other places.
+    NoBuildsInside,
+    /// Nobody places whole builds here, as in the edit of another plugin.
+    NoBuildsHere,
     /// There is no selection.
     NoSelection,
     /// Nobody says where the sender builds, so there is no place to count from.
@@ -217,6 +221,8 @@ impl ParseErrorKind {
             Self::NoHands => ("pattern-mask.error.no-hands", vec![]),
             Self::FirstPositionAway => ("pattern-mask.error.first-position-away", vec![]),
             Self::NoClipboard => ("pattern-mask.error.no-clipboard", vec![]),
+            Self::NoBuildsInside => ("pattern-mask.error.no-builds-inside", vec![]),
+            Self::NoBuildsHere => ("pattern-mask.error.no-builds-here", vec![]),
             Self::NoSelection => ("pattern-mask.error.no-selection", vec![]),
             Self::NoPlacement => ("pattern-mask.error.no-placement", vec![]),
             Self::NoSwitch => ("pattern-mask.error.no-switch", vec![]),

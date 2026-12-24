@@ -201,6 +201,8 @@ pub fn apply(call: &Call<'_>, tool: &Tool, binding: &Binding, item: &str, click:
     context.origin = Some(at);
     binding.marks.enter(&world);
     context.marks = Some(Arc::clone(&binding.marks));
+    context.builds = binding.builds.clone();
+    call.uses(binding.clipboards.clone());
     let caller = WithOwn {
         caller: call.host,
         own: call.host.own().within(context),

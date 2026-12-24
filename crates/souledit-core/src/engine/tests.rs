@@ -30,6 +30,7 @@ mod pieces;
 mod placement;
 mod rehearsals;
 mod search;
+mod stamped;
 mod transforms;
 mod waiting;
 
