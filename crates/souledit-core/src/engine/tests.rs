@@ -29,6 +29,7 @@ mod loading;
 mod pieces;
 mod placement;
 mod search;
+mod stamped;
 mod transforms;
 mod waiting;
 

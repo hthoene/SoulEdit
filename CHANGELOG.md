@@ -18,6 +18,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `//rotate` takes any angle, also `22.5`, without gaps in the result; several turns add up, so four times 45 is exactly 180. `//revolve` takes any count from 1 to 360. Quarter turns are as exact and fast as before.
 - `#anglecolor` darkens the ground the steeper it is. The mask `#brightness[1][15]` finds blocks that give light, `#surfaceangle[30][90][3]` the top three blocks of steep ground. `#saturate` and `#averagecolor` take a fourth value for how strongly the colour counts, and `#~` is short for `#relative`.
 - `//gtransform` moves, turns, scales or scatters what all your edits place, `/transform` what the brush in your hand places: `#offset`, `#spread`, `#rotate`, `#scale`, `#pattern`, `#linear` and `#linear3d`, also several at once as `#rotate[0][45][0]&#offset[0][5][0]` or one at random for each block. `/transforms` lists them with examples.
+- The pattern `#fullcopy` puts a whole build at every block a command or brush touches: your clipboard, a schematic, or a random one of a folder, as in `/brush scatter #fullcopy[trees/][true]`. `[true][true]` behind the name turns and mirrors each at random. Its air is left out.
 - `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
 
 ## 0.1.0

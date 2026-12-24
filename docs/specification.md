@@ -253,6 +253,7 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#spread` | `[dx][dy][dz][p]` | Asks `p` at a random position within these distances, at most 128 each. | common |
 | `#surfacespread` | `[distance][p]` | As `#spread`, but only among exposed blocks: from one with air on a side to another. Blocks that are not exposed stay. | rare |
 | `#solidspread` | `[dx][dy][dz][p]` | As `#spread`, but only results that are solid; otherwise the block stays. | rare |
+| `#fullcopy` | `[schematic\|folder\|#copy=#copy][rotate=false][flip=false]` | Puts a whole build at each block: the clipboard, a schematic, or for each block a random one of a folder. `rotate` and `flip` turn and mirror each one at random. See below. | rare |
 | `#linear` | `[p1,p2,…]` | Takes the choices in turn, counted by the position in the edit's box (x, then z, then y). Weights count as repetitions and are whole numbers, together at most 10,000. | common |
 | `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
 | `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
@@ -267,6 +268,17 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#anglecolor` | `[distance=1]` | Swaps the ground for darker blocks of similar colour the steeper its surface is there, as if the light came from straight above. The slope is that of the steepest of the eight directions, measured over so many blocks, 1 to 16. All blocks below a surface follow it, as with the mask `/` (4.2). Level ground stays, as does what is no ground. | rare |
 
 An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20).
+
+**Whole builds with `#fullcopy`:**
+
+- **Where they stand:** at each block that changes, one build, its origin on that block as with `//paste`. Air is left out, and so are biomes and entities **[A]**. `rotate` turns around the vertical axis, `flip` mirrors along x and along z.
+- **Overlaps:** of several on one block the later one in the order x, z, y wins. Single blocks of the same pattern (`90%#fullcopy,10%stone`) count in the same order **[A]**.
+- **Which one:** several clipboards at once (section 8) give one of them for each edit or click, a folder another one for each block. A brush keeps the clipboard and the files of its first click until it is bound again. A file that is missing or damaged is reported when the edit runs, with a brush at the click.
+- **Data:** each build comes with its chests and signs complete and once, as if the player had typed `//paste` there. So `#fullcopy` gives a player nothing that repeated pasting would not. A transform that makes several blocks of one keeps the data once, as always (section 25).
+- **Size:** at most 128 blocks a side, and none of it further than 128 blocks from its block. With brushes it is as large as `/brush clipboard` may paste. All builds of an edit together have at most `max-volume` blocks, air included; an edit that comes to more stops with a message.
+- **What the edit does with them:** the pattern and the mask of the command decide where builds stand. `/transform` and `//gtransform` move what was built. `/mask`, `/smask`, the global masks, protection, the change limit and the history see each single block, so `//undo` takes back all of it.
+- **Files** need `souledit.schematic.load`; a folder has at most `brush.max-schematics`.
+- **Not possible** inside patterns that ask another position (`#offset`, `#spread`, `#surfacespread`, `#solidspread`), in the transform `#pattern`, with a formula with `gmegabuf`, which works in a fixed order, and in orders of other plugins. Each is an error with its reason.
 
 **Block colours** come from two places:
 
@@ -1336,6 +1348,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `#lighten` and `#darken`: how far is not documented; we take the nearest colour that is lighter or darker at all, about a twentieth of the way from black to white.
 - `#anglecolor`: how dark a slope gets is not documented. We take the light that falls on it from straight above, so 45 degrees make a block about an eighth darker; very gentle slopes stay. A distance above 16 is refused, because all columns within it have to be kept as they were before the edit.
 - `#averagecolor` with a fourth value: how much it does is not documented. With 255 the block goes halfway, as without it.
+- `#fullcopy`: only its arguments are documented. We put the origin of the build on the block, as `//paste` does, leave out air, biomes and entities, and let the last place win where builds overlap.
 - `/[min][max]`: the distance over which degrees are measured is not documented; we take two blocks, as for the difference in height.
 - Two forms of a command: WorldEdit's current one. So `//sphere … -r` instead of the word for "raised", `-p <page>` for pages, `//regen [seed] -b` instead of a biome as first argument, `/brush splatter` with `decay` as third argument, FAWE's form only from four on.
 - `//chunk`: WorldEdit documents sections of 256 blocks, FAWE no height at all. We follow WorldEdit, with a setting for the full height.
@@ -1410,10 +1423,6 @@ Lays an image from the folder of the brush images flat on the ground, one block 
 **W13 Joining shapes with `/brush spline`**
 
 FAWE's documentation describes `spline` differently from ours: each click takes the connected blocks around it as an outline, a second click on the last one joins all outlines with a smooth hull. The outlines have to be simple lines or loops. That becomes `/brush spline` with `-o`; without it points stay points as today, because builders use that far more often **[A]**.
-
-**W14 `#fullcopy[schematic|folder|#copy][rotate=false][flip=false]`**
-
-A pattern that puts the whole clipboard, or a schematic, or a random one of a folder, at each block that changes; `rotate` and `flip` turn each at random. Air is left out. At most 128 blocks a side. Where two overlap, the later one in the order x, z, y wins.
 
 **With plans of their own:** finer colours for the colour patterns, the interface for other plugins.
 

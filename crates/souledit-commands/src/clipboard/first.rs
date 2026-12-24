@@ -25,7 +25,9 @@ impl Task for Mentioning {
 
 /// Whether a pattern or mask in a text can refer to the clipboard.
 pub fn names_clipboard(text: &str) -> bool {
+    // That one takes any of several.
     let text = text.to_ascii_lowercase();
+    let text = text.replace("#fullcopy[#c", "");
     text.contains("#clipboard") || text.contains("#copy")
 }
 

@@ -247,6 +247,7 @@ impl Session {
         );
         let (states, biomes) = (tables.states.clone(), tables.biomes.clone());
         let mut context = Context::new(states, biomes, area, seed);
+        context.stamps = Some(Arc::default());
         context.entity_types = tables.entity_types.clone();
         let clipboard = self.clipboard();
         let tile = clipboard.map(|held| held.tile(&tables.states, Filter::default()));

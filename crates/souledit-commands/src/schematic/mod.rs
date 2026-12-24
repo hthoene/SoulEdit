@@ -3,6 +3,7 @@
 mod name;
 mod owners;
 mod reading;
+mod several;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,7 @@ use crate::{Call, Command, Failure, Group, SoulEdit};
 pub use list::quoted;
 pub use name::{FileOrFolder, SchematicName};
 pub(crate) use reading::{Order, Reading, Source, Unread, order};
+pub(crate) use several::Several;
 pub use shelf::Shelf;
 
 use name::{FolderName, is_format, writable};

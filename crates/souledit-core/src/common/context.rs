@@ -3,7 +3,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt::Debug;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::common::biome::BiomeTable;
 use crate::common::coordinates::Coordinates;
@@ -16,6 +16,7 @@ use crate::common::shape::Shape;
 use crate::common::shared::Shared;
 use crate::common::state::{BlockColors, OldNumbers, StateId, StateSet, StateTable};
 use crate::foreign::Others;
+use crate::op::{Builds, Stamp};
 
 /// What the texts of one edit refer to. All patterns and masks of an edit are read with the same
 /// one, so that their random choices are independent of each other.
@@ -45,6 +46,10 @@ pub struct Context {
     pub marks: Option<Arc<Marks>>,
     /// Whether block entity data may be given.
     pub allows_data: bool,
+    /// The builds the patterns of the edit place as a whole; `None` where nobody puts them there.
+    pub stamps: Option<Arc<Mutex<Vec<Stamp>>>>,
+    /// The builds from files that were read already.
+    pub builds: Builds,
     /// What other plugins have added to patterns and masks.
     pub foreign: Option<Others>,
     /// The states a pattern may not name.
@@ -54,6 +59,7 @@ pub struct Context {
     /// Whether noise has the same patches in every edit, so that neighbouring edits fit together.
     pub has_fixed_noise: bool,
     coordinates: Cell<Coordinates>,
+    is_elsewhere: Cell<bool>,
     old_numbers: OnceCell<Arc<OldNumbers>>,
     random: PositionRandom,
     branches: Cell<u64>,
@@ -202,12 +208,15 @@ impl Context {
             origin: None,
             captured: Captured::default(),
             marks: None,
+            stamps: None,
+            builds: Builds::default(),
             allows_data: true,
             foreign: None,
             forbidden: StateSet::new(),
             shared: Arc::default(),
             has_fixed_noise: true,
             coordinates: Cell::new(Coordinates::WORLD),
+            is_elsewhere: Cell::new(false),
             old_numbers: OnceCell::new(),
             random: PositionRandom::new(seed),
             branches: Cell::new(0),
@@ -256,6 +265,27 @@ impl Context {
         let result = read();
         self.coordinates.set(before);
         result
+    }
+
+    /// Whether what is read now is asked for other places than those it fills.
+    pub(crate) fn is_elsewhere(&self) -> bool {
+        self.is_elsewhere.get()
+    }
+
+    /// Notes that for what `read` reads.
+    pub(crate) fn elsewhere<T>(&self, read: impl FnOnce() -> T) -> T {
+        let before = self.is_elsewhere.replace(true);
+        let result = read();
+        self.is_elsewhere.set(before);
+        result
+    }
+
+    /// The builds that the patterns read so far place, in the order of their numbers.
+    pub fn take_stamps(&self) -> Vec<Stamp> {
+        let stamps = self.stamps.as_ref();
+        stamps.map_or_else(Vec::new, |stamps| {
+            std::mem::take(&mut *stamps.lock().unwrap_or_else(PoisonError::into_inner))
+        })
     }
 
     /// What the next `#buffer` of the text has done so far, if somebody keeps that.

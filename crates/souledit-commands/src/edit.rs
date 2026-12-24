@@ -13,6 +13,7 @@ use souledit_core::world::WorldError;
 use soulkit::command::Fault;
 use soulkit::message::{Message, Tone};
 
+use crate::full_copy::LONGEST;
 use crate::global_mask::KeptOut;
 use crate::limits::{Limit, Limits, UNLIMITED};
 use crate::session::Sender;
@@ -203,12 +204,14 @@ impl Call<'_> {
         self.placed_edit(region, operation)
     }
 
-    /// The region and the operation of an edit, moved by the transform of the session if it has one.
+    /// The region and the operation of an edit with the builds that its patterns place, moved by the
+    /// transform of the session if it has one.
     fn transformed(
         &self,
         region: Region,
         operation: Operation,
     ) -> Result<(Region, Operation), Failure> {
+        let (region, operation) = self.stamped(region, operation, LONGEST)?;
         match self.global_transform()? {
             Some(plan) => self.moved(region, operation, &plan),
             None => Ok((region, operation)),
@@ -404,6 +407,7 @@ pub(crate) fn why(failure: &Broken) -> Message {
         Broken::Formula(failure) => {
             Message::new("common.edit.why.formula").arg(failure.what.clone())
         }
+        Broken::Builds(what) => Message::new("common.edit.why.builds").arg((**what).clone()),
         Broken::Foreign(fault) => Message::new("common.edit.why.foreign").arg(fault.text()),
         Broken::Panicked => Message::new("common.edit.why.bug"),
     }
