@@ -78,6 +78,7 @@ The first version: world editing for Soulshale 0.1.0-beta.38 or newer, with the 
 - New settings reach an existing `config.toml`: SoulEdit adds them at the start with explanation and default. Your values, comments and order stay.
 - Many more settings: blocks nobody may use (`blocks.disallowed`, `souledit.anyblock` allows them), permissions nobody has (`permissions.off`), commands in the log (`log.commands`), results of clicks in the chat (`messages.clicks`), the look of the outline, the layers of `//naturalize`, when progress is shown, how long `//confirm` waits and from how many blocks on an edit asks for it, and the limits of `/tool deltree`, `/tool info`, `/thru`, `/forestgen`, `/pumpkins`, `//flora` and of waiting clicks.
 - Messages have the colours builders know from WorldEdit: results, hints, mistakes and lists are told apart at a glance. `[colors]` in `config.toml` changes the colour of each kind.
+- Whoever points at something clickable in the chat reads what a click does. Colours in `[colors]` can also be bold: `name = "gold bold"`.
 - `docs/reference.md` lists all commands, permissions, patterns, masks and settings, `docs/from-worldedit.md` helps with changing over, `docs/for-operators.md` explains limits, memory and disk.
 
 ### Other plugins and the WASM build
