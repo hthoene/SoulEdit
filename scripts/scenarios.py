@@ -964,29 +964,31 @@ def defaults(server, tester):
 
 
 def deleted_chunks(server, _):
-    """Deletes 8 chunks but the one that stays loaded, and brings them back."""
+    """Deletes 8 chunks in a row but the first, which stays loaded with the ring around it, and
+    brings them back."""
     server.say("//world overworld")
     if server.wasm:
-        server.say("//pos1 640,-50,640")
-        server.say("//pos2 703,-50,671")
+        server.say("//pos1 2048,-50,2048")
+        server.say("//pos2 2175,-50,2063")
         server.ask("delchunks", "cannot be deleted here")
         return
-    corner, kept = (703, -50, 671), (640, -50, 640)
+    corner, kept = (2175, -50, 2063), (2048, -50, 2048)
 
     def load():
-        server.ask("forceload add 640 640 703 671", "force loaded")
+        server.ask("forceload add 2048 2048 2175 2063", "force load")
 
     def delete():
         """Lets go of all chunks but the first and deletes the selection."""
-        server.ask("forceload remove 656 640 703 671", "force loaded")
-        server.ask("forceload remove 640 656 655 671", "force loaded")
+        server.ask("forceload remove 2064 2048 2175 2063", "force load")
+        # The server lets go of them in the next ticks.
+        time.sleep(1)
         server.ask("delchunks", "That deletes 8 chunks")
         start = len(server.lines)
-        server.ask("//confirm", "7 chunks deleted", 60)
-        server.wait_for("1 stay because something keeps them loaded", 5, start)
+        server.ask("//confirm", "4 chunks deleted", 60)
+        server.wait_for("4 stay because something keeps them loaded", 5, start)
 
     load()
-    for line in ("//pos1 640,-50,640", "//pos2 703,-50,671"):
+    for line in ("//pos1 2048,-50,2048", "//pos2 2175,-50,2063"):
         server.say(line)
     run(server, "//set stone")
     delete()
@@ -994,12 +996,12 @@ def deleted_chunks(server, _):
     server.ask("//confirm", "stay because they were saved more recently", 60)
     load()
     expect(server, corner, "air", 60)
-    server.ask("//undo", "7 chunks were left out", 60)
+    server.ask("//undo", "4 chunks were left out", 60)
     expect(server, kept, "air")
     # They are there again, so the old ones come back only once the new ones are gone.
-    server.ask("restorechunks", "7 stay as they are", 60)
+    server.ask("restorechunks", "4 stay as they are", 60)
     delete()
-    server.ask("restorechunks 2", "7 chunks brought back", 60)
+    server.ask("restorechunks 2", "4 chunks brought back", 60)
     load()
     expect(server, corner, "stone", 60)
     run(server, "//set air")

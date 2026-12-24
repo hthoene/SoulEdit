@@ -341,8 +341,7 @@ An edit simply tries to read. Only when a chunk is not there does it ask for it 
 - **Chunks that go all the same**, for example because a player had loaded them and left. The edit asks once more for all chunks that wait to be written, together, and goes on when they are there.
 - **Letting go.** A written chunk that was loaded for an edit is saved and unloaded at once instead of after the delay. At most 448 such chunks stay for other reasons, for example because they were only read; with the 64 under way these are all holds. When no edit is left, everything goes, also what is still under way. Chunks reserved for `/delchunks` go at once, since the server deletes none that is held.
 - **Chunks that do not come.** Without `chunks.generate-missing`, and always for reading commands, a chunk that never was is left out after one request; one that cannot be loaded after three. The message gives their number.
-- **New chunks** come at the server's speed, 138 per second in the measurement **[M]**, on a flat world.
-- **Whole edits**, 1,024 chunks with 2,048 changed blocks each, flat world, a player elsewhere, machine at a load of 35 to 50 **[M]**: 100 chunks per second if they are new, 110 for `//set` and 160 for `/undo` if they come from disk, p95 of the ticks 14 to 20 ms (72 ms for the undo right after generating). Without a player 84 per second from disk. At a load of 60 to 100 it takes two to five times as long. All this is from before the holds, when chunks without a player near were often loaded twice; to be measured again.
+- **Whole edits**, 1,024 chunks with 2,048 changed blocks each, flat world, Soulshale's `dev` at 7a8447e8f, trial build, machine at a load of 32 to 40 **[M]**: 500 to 600 chunks per second if they are new, 980 to 1,280 for `//set` and `//undo` if they come from disk, with a player elsewhere or without any. The same edits without holds took as long there (890 to 1,470); beta.37 managed 84 to 160.
 
 ### 2.9 Memory model
 
