@@ -50,7 +50,8 @@ fn is_short_for(word: &str, name: &str) -> bool {
 
 fn weekday(word: &str) -> Option<Weekday> {
     let mut days = DAYS.iter();
-    days.find(|(name, _)| is_short_for(word, name)).map(|&(_, day)| day)
+    days.find(|(name, _)| is_short_for(word, name))
+        .map(|&(_, day)| day)
 }
 
 fn month(word: &str) -> Option<i8> {
@@ -62,7 +63,10 @@ fn month(word: &str) -> Option<i8> {
 fn span(count: i64, unit: &str) -> Option<Span> {
     let mut units = UNITS.iter();
     let (_, span) = units.find(|(names, _)| {
-        names.contains(&unit) || unit.strip_suffix('s').is_some_and(|one| names.contains(&one))
+        names.contains(&unit)
+            || unit
+                .strip_suffix('s')
+                .is_some_and(|one| names.contains(&one))
     })?;
     span(count)
 }
@@ -97,23 +101,37 @@ fn time(word: &str) -> Option<Time> {
 
 /// `31.1.2026`, or `1/31/2026` with the month first.
 fn numbers(word: &str) -> Option<Date> {
-    let (sign, is_day_first) = if word.contains('.') { ('.', true) } else { ('/', false) };
+    let (sign, is_day_first) = if word.contains('.') {
+        ('.', true)
+    } else {
+        ('/', false)
+    };
     let mut parts = word.split(sign);
-    let mut next = || parts.next().filter(|part| part.bytes().all(|b| b.is_ascii_digit()));
+    let mut next = || {
+        parts
+            .next()
+            .filter(|part| part.bytes().all(|b| b.is_ascii_digit()))
+    };
     let (first, second, year) = (next()?, next()?, next()?);
     let (first, second) = (first.parse().ok()?, second.parse().ok()?);
     let year = (year.len() == 4).then(|| year.parse().ok())??;
     if parts.next().is_some() {
         return None;
     }
-    let (day, month) = if is_day_first { (first, second) } else { (second, first) };
+    let (day, month) = if is_day_first {
+        (first, second)
+    } else {
+        (second, first)
+    };
     Date::new(year, month, day).ok()
 }
 
 /// The day of a month: `5`, `5th`.
 fn day_number(word: &str) -> Option<i8> {
     let mut endings = ["st", "nd", "rd", "th"].into_iter();
-    let digits = endings.find_map(|ending| word.strip_suffix(ending)).unwrap_or(word);
+    let digits = endings
+        .find_map(|ending| word.strip_suffix(ending))
+        .unwrap_or(word);
     let is_number = matches!(digits.len(), 1 | 2) && digits.bytes().all(|b| b.is_ascii_digit());
     is_number.then(|| digits.parse().ok())?
 }
@@ -133,13 +151,21 @@ pub fn moment(text: &str, now: &ZonedDateTime) -> Option<Timestamp> {
     let text = text.trim().to_lowercase();
     // One with a time after it, such as `2026-01-31 2am`, is read word by word.
     if let Some((0, time)) = stamp(&text)
-        && text.bytes().all(|byte| !byte.is_ascii_alphabetic() || byte == b't')
+        && text
+            .bytes()
+            .all(|byte| !byte.is_ascii_alphabetic() || byte == b't')
         && !text.contains(' ')
     {
-        return Some(time.to_zoned_datetime(now.time_zone().clone()).ok()?.timestamp());
+        return Some(
+            time.to_zoned_datetime(now.time_zone().clone())
+                .ok()?
+                .timestamp(),
+        );
     }
     let words = text.split([' ', ',']).filter(|word| !word.is_empty());
-    let words: Vec<_> = words.filter(|word| !matches!(*word, "at" | "on" | "the" | "of")).collect();
+    let words: Vec<_> = words
+        .filter(|word| !matches!(*word, "at" | "on" | "the" | "of"))
+        .collect();
     let mut found = Moment::default();
     let mut rest = &words[..];
     while !rest.is_empty() {
@@ -174,7 +200,9 @@ impl Moment {
             "today" => return set(&mut self.date, today).map(|()| 1),
             "yesterday" => return set(&mut self.date, day(1)?).map(|()| 1),
             "midnight" => return set(&mut self.time, Time::midnight()).map(|()| 1),
-            "noon" | "midday" => return set(&mut self.time, Time::constant(12, 0, 0, 0)).map(|()| 1),
+            "noon" | "midday" => {
+                return set(&mut self.time, Time::constant(12, 0, 0, 0)).map(|()| 1);
+            }
             "last" | "past" | "previous" => {
                 let next = next?;
                 if let Some(day) = weekday(next) {
@@ -243,12 +271,20 @@ impl Moment {
             None => self.date,
         };
         let time = self.time.unwrap_or(Time::midnight());
-        let at = |date: Date| date.to_datetime(time).to_zoned_datetime(now.time_zone().clone()).ok();
+        let at = |date: Date| {
+            date.to_datetime(time)
+                .to_zoned_datetime(now.time_zone().clone())
+                .ok()
+        };
         let Some(date) = date else {
             // A time alone is the last such one.
             let today = at(now.date())?;
             let is_over = today <= *now;
-            let moment = if is_over { today } else { at(now.date().yesterday().ok()?)? };
+            let moment = if is_over {
+                today
+            } else {
+                at(now.date().yesterday().ok()?)?
+            };
             return Some(moment.timestamp());
         };
         Some(at(date)?.timestamp())
@@ -299,12 +335,27 @@ mod tests {
                 let at = at.to_zoned_datetime(now().time_zone().clone());
                 at.strftime("%Y-%m-%dT%H:%M:%S").to_string()
             });
-            let expected = if expected.len() == 16 { format!("{expected}:00") } else { expected.into() };
+            let expected = if expected.len() == 16 {
+                format!("{expected}:00")
+            } else {
+                expected.into()
+            };
             assert_eq!(found, Some(expected), "{text}");
         }
         for text in [
-            "", "soon", "last", "3 days", "2026-13-40", "25:00", "13pm", "0am", "yesterday today",
-            "february 30", "3 days ago yesterday", "99999999999 days ago", "4000000000 years ago",
+            "",
+            "soon",
+            "last",
+            "3 days",
+            "2026-13-40",
+            "25:00",
+            "13pm",
+            "0am",
+            "yesterday today",
+            "february 30",
+            "3 days ago yesterday",
+            "99999999999 days ago",
+            "4000000000 years ago",
         ] {
             assert_eq!(moment(text, &now()), None, "{text}");
         }
@@ -319,7 +370,9 @@ mod tests {
         let mut rng = Rng::new(3);
         for _ in 0..20_000 {
             let count = rng.below(7);
-            let text: String = (0..count).filter_map(|_| rng.pick(&PIECES).copied()).collect();
+            let text: String = (0..count)
+                .filter_map(|_| rng.pick(&PIECES).copied())
+                .collect();
             let _ = moment(&text, &now());
         }
     }

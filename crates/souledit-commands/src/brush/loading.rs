@@ -208,7 +208,10 @@ fn order(call: &Call<'_>, context: &Context) -> Order {
     let (states, biomes) = (Arc::clone(&context.states), Arc::clone(&context.biomes));
     let room = call.state.room_for_copies();
     let max_block_entities = call.limits().get(Limit::BlockEntities);
-    let upgraders = call.state.schematics.upgraders(call, call.settings.schematics.load_older);
+    let upgraders = call
+        .state
+        .schematics
+        .upgraders(call, call.settings.schematics.load_older);
     Box::new(move |file, max_volume| LoadOrder {
         file: Box::new(file),
         format: None,

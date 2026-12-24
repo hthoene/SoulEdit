@@ -15,8 +15,14 @@ fn world(name: &str) -> Vec<(&'static str, Vec<u8>)> {
         entities: vec!["{id:'minecraft:cow',Pos:[3.5d,1d,3.5d],UUID:[I;0,0,0,7]}".to_owned()],
     };
     vec![
-        ("region/r.0.0.mca", anvil_region(&[(chunk.pos(), chunk.anvil())], 2)),
-        ("entities/r.0.0.mca", anvil_region(&[(chunk.pos(), chunk.entities())], 2)),
+        (
+            "region/r.0.0.mca",
+            anvil_region(&[(chunk.pos(), chunk.anvil())], 2),
+        ),
+        (
+            "entities/r.0.0.mca",
+            anvil_region(&[(chunk.pos(), chunk.entities())], 2),
+        ),
     ]
 }
 
@@ -24,7 +30,10 @@ fn world(name: &str) -> Vec<(&'static str, Vec<u8>)> {
 fn server(name: &str) -> Server {
     let server = Server::new(name);
     server.configure("[snapshots]\ntime-zone = 'UTC'");
-    for (folder, block) in [("2026-01-01", "minecraft:stone"), ("2026-01-03", "minecraft:sand")] {
+    for (folder, block) in [
+        ("2026-01-01", "minecraft:stone"),
+        ("2026-01-03", "minecraft:sand"),
+    ] {
         for (path, bytes) in world(block) {
             server.write(&format!("backups/{folder}/world/{path}"), bytes);
         }
@@ -33,7 +42,10 @@ fn server(name: &str) -> Server {
         .into_iter()
         .map(|(path, bytes)| (format!("world/{path}"), bytes))
         .collect();
-    let files: Vec<_> = files.iter().map(|(path, bytes)| (&path[..], &bytes[..])).collect();
+    let files: Vec<_> = files
+        .iter()
+        .map(|(path, bytes)| (&path[..], &bytes[..]))
+        .collect();
     server.write("backups/world-2026-01-02_18-30-00.zip", zip(&files, true));
     select(&server, [0, 0, 0], [20, 1, 3]);
     server
@@ -53,7 +65,10 @@ fn a_selection_comes_back_from_the_newest_or_the_chosen_one() {
             "1 chunks are not in the snapshot and stay as they are.",
         ]
     );
-    assert_eq!((at(&world, [15, 1, 3]), at(&world, [16, 0, 0])), ("sand".into(), "air".into()));
+    assert_eq!(
+        (at(&world, [15, 1, 3]), at(&world, [16, 0, 0])),
+        ("sand".into(), "air".into())
+    );
     assert_eq!(at(&world, [1, 2, 1]), "glass");
     assert_eq!(ids(&mut world), []);
 
@@ -66,7 +81,10 @@ fn a_selection_comes_back_from_the_newest_or_the_chosen_one() {
     assert_eq!(ids(&mut world), [7]);
     // It is there already.
     run(&server, &mut world, "/restore -e 2026-01-01");
-    assert_eq!((at(&world, [0, 0, 0]), ids(&mut world)), ("stone".into(), vec![7]));
+    assert_eq!(
+        (at(&world, [0, 0, 0]), ids(&mut world)),
+        ("stone".into(), vec![7])
+    );
     run(&server, &mut world, "/restore latest");
     assert_eq!(at(&world, [0, 0, 0]), "sand");
 }
@@ -74,12 +92,21 @@ fn a_selection_comes_back_from_the_newest_or_the_chosen_one() {
 #[test]
 fn snapshots_are_listed_and_chosen_by_number_and_date() {
     let server = server("snapshots");
-    let chosen = || server.state.sessions.get(server.sender).with(|s| s.snapshot.clone());
+    let chosen = || {
+        server
+            .state
+            .sessions
+            .get(server.sender)
+            .with(|s| s.snapshot.clone())
+    };
     server.type_line("/snapshot sel 3");
     assert_eq!(chosen().as_deref(), Some("2026-01-01"));
     let list = server.type_line("/snapshot list");
     assert_eq!(list[0], "Snapshots (3)");
-    assert!(list[1].starts_with("1. 2026-01-03 (2026-01-03 00:00:00, "), "{list:?}");
+    assert!(
+        list[1].starts_with("1. 2026-01-03 (2026-01-03 00:00:00, "),
+        "{list:?}"
+    );
     assert!(list[2].starts_with("2. world-2026-01-02_18-30-00.zip (2026-01-02 18:30:00, "));
     // The numbers stay those of the list.
     for (path, bytes) in world("minecraft:mud") {
@@ -95,7 +122,10 @@ fn snapshots_are_listed_and_chosen_by_number_and_date() {
         server.type_line(&format!("/snapshot {line}"));
         assert_eq!(chosen().as_deref(), Some(expected), "{line}");
     }
-    assert_eq!(server.type_line("/snapshot sel 9"), ["The list has only 3 snapshots."]);
+    assert_eq!(
+        server.type_line("/snapshot sel 9"),
+        ["The list has only 3 snapshots."]
+    );
     let none = "There is no snapshot of this world before 2025-01-01.";
     assert_eq!(server.type_line("/snapshot before 2025-01-01"), [none]);
     assert!(chosen().is_some());
@@ -105,7 +135,10 @@ fn snapshots_are_listed_and_chosen_by_number_and_date() {
     // Far in the east a day begins earlier.
     server.type_line("/souledit tz +08:00");
     let told = server.type_line("/snapshot after 2026-01-03");
-    assert!(told[0].contains("world-2026-01-02_18-30-00.zip of 2026-01-03 02:30:00"), "{told:?}");
+    assert!(
+        told[0].contains("world-2026-01-02_18-30-00.zip of 2026-01-03 02:30:00"),
+        "{told:?}"
+    );
     server.type_line("/snapshot before 2026-01-03 02:00");
     assert_eq!(chosen().as_deref(), Some("2026-01-01"));
 }
@@ -115,14 +148,18 @@ fn what_cannot_be_brought_back_is_told() {
     let server = server("no-snapshots");
     let mut world = empty();
     let mut told = |line: &str| run(&server, &mut world, line);
-    assert_eq!(told("/restore x"), ["There is no snapshot x. /snapshot list shows them all."]);
+    assert_eq!(
+        told("/restore x"),
+        ["There is no snapshot x. /snapshot list shows them all."]
+    );
     server.write("backups/2026-01-09.zip", b"PK");
     let damaged = "The snapshot 2026-01-09.zip is damaged or cut off. Nothing was changed.";
     assert_eq!(told("/restore 2026-01-09"), [damaged]);
     let passed = "These snapshots cannot be read and were passed over: 2026-01-09.zip";
     assert!(told("/restore").contains(&passed.to_owned()));
     server.write("backups/2026-01-08/other/region/r.0.0.mca", b"");
-    let other = "The snapshot 2026-01-08 does not hold this world. /snapshot list shows those that do.";
+    let other =
+        "The snapshot 2026-01-08 does not hold this world. /snapshot list shows those that do.";
     assert_eq!(told("/restore 2026-01-08"), [other]);
     server.configure("snapshots.folder = 'nowhere'");
     let server = server.again();

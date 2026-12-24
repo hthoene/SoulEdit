@@ -136,7 +136,12 @@ pub fn restore(order: RestoreOrder) -> Restoring {
     let finding = Finding {
         shared: Arc::clone(&shared),
         tables: order.tables,
-        stage: Stage::Start(Box::new((order.search, order.choice, order.zone, order.unpacked))),
+        stage: Stage::Start(Box::new((
+            order.search,
+            order.choice,
+            order.zone,
+            order.unpacked,
+        ))),
         most_entities: most,
     };
     Restoring {

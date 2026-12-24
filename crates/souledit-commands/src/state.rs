@@ -16,9 +16,9 @@ use soulkit::files::Problem;
 
 use crate::deletion::Records;
 use crate::schematic::Schematics;
-use crate::snapshot::Unpacking;
 use crate::session::{Saving, Sessions, Slot};
 use crate::settings::{FILE, Settings};
+use crate::snapshot::Unpacking;
 use crate::{COMMANDS, Handler, Shelf, SoulEdit};
 
 /// What clipboards take, unless the settings say otherwise.

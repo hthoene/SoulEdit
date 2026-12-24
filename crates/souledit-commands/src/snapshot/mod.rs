@@ -147,7 +147,10 @@ impl Kind<SoulEdit> for Moment {
     type Value = String;
 
     fn parse(&self, text: &str, _: &dyn Caller<SoulEdit>) -> Result<String, Fault> {
-        let known = date::moment(text, &jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC));
+        let known = date::moment(
+            text,
+            &jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC),
+        );
         let unknown = || Fault::all(text, Message::new("snapshot.no-date"));
         known.map(|_| text.to_owned()).ok_or_else(unknown)
     }

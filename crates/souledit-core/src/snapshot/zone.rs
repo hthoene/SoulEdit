@@ -51,7 +51,10 @@ mod tests {
     fn zones_have_names_or_a_distance() {
         let distance = |text| {
             let zone = Zone::known(text)?;
-            Some(zone.to_offset("2026-07-01T00:00:00Z".parse().unwrap()).seconds())
+            Some(
+                zone.to_offset("2026-07-01T00:00:00Z".parse().unwrap())
+                    .seconds(),
+            )
         };
         for (text, expected) in [
             ("UTC", Some(0)),
