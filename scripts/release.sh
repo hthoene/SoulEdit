@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Builds everything of a release into dist/release/: <id>.soul with the native libraries of all
 # systems, <id>.wasm, the licences of what is in them, checksums and the notes from CHANGELOG.md.
+# With `wasm = false` below [workspace.metadata.release] in Cargo.toml the WASM build is only checked.
 # Runs on Linux and fetches the tools it needs. With --publish it then makes the GitHub release
-# v<version> from the main branch, which has to be what is checked out. PROFILE=trial builds much
-# faster, to try the script out.
+# v<version> from the commit that is checked out, which has to be the main branch as it is on GitHub,
+# or the branch release-<version> if main has gone on. PROFILE=trial builds much faster, to try the
+# script out.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
 export PROFILE=${PROFILE:-release}
@@ -46,20 +48,21 @@ windows() {
 
 # What can be told before the long build.
 may_publish() {
-    git fetch --quiet origin main || return 1
     [ "$PROFILE" = release ] || { echo "PROFILE=$PROFILE is no release"; return 1; }
     [ -z "$(git status --porcelain)" ] || { echo "there are uncommitted changes"; return 1; }
-    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
-        { echo "this is not the main branch as it is on GitHub"; return 1; }
+    git ls-remote origin refs/heads/main "refs/heads/release-$VERSION" | grep -q "^$(git rev-parse HEAD)" ||
+        { echo "this is neither main nor release-$VERSION as it is on GitHub"; return 1; }
     [ -z "$(git ls-remote origin "refs/tags/v$VERSION")" ] ||
         { echo "v$VERSION exists already"; return 1; }
     gh auth status
 }
 
 publish() {
+    local files
+    mapfile -t files < <(python3 scripts/release.py files)
     gh release create "v$VERSION" --target "$(git rev-parse HEAD)" \
         --title "$(python3 scripts/release.py title)" --notes-file "$OUT/NOTES.md" \
-        "$OUT/$ID.soul" "$OUT/$ID.wasm" "$OUT/THIRD-PARTY-LICENSES" "$OUT/SHA256SUMS"
+        "${files[@]}"
 }
 
 case ${1:-} in
