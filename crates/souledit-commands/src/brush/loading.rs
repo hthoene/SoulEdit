@@ -5,13 +5,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use souledit_core::clipboard::HeldClipboard;
-use souledit_core::common::context::{Context, Tile};
-use souledit_core::format::{self, LoadOrder};
+use souledit_core::common::context::Tile;
+use souledit_core::format;
 use souledit_core::relief::{ReliefError, ReliefReading};
 use soulkit::message::{Message, Tone};
 
 use crate::limits::Limit;
-use crate::schematic::{Running, SchematicName, Shelf, failed, told, upgraded};
+use crate::schematic::{Order, Running, SchematicName, Shelf, failed, order, told, upgraded};
 use crate::session::{Binding, Grip, Loaded, Slot};
 use crate::{Answer, Call, Failure, Outcome, Task};
 
@@ -57,9 +57,6 @@ struct Files {
     left: u64,
 }
 
-/// Makes the order to read a file that may have so many blocks.
-type Order = Box<dyn Fn(File, u64) -> LoadOrder + Send>;
-
 impl Loading {
     /// Begins to read what the brush of `grip` needs. If it fails, the item is bound to `before`
     /// again.
@@ -80,7 +77,8 @@ impl Loading {
             Wanted::Schematics(name) => {
                 let files = Files {
                     paths: Vec::new().into_iter(),
-                    context: order(call, call.context()?),
+                    // Brushes set blocks only.
+                    context: order(call, call.context()?, call.state.room_for_copies(), 0),
                     now: None,
                     done: Vec::new(),
                     left: call.limits().get(Limit::Clipboard),
@@ -115,7 +113,9 @@ impl Loading {
                 self.stage = Stage::Relief(reading);
             }
             Stage::Folder(shelf, name, most, mut files) => {
-                files.paths = shelf.files(&name, most)?.into_iter();
+                let found = shelf.files(&name, (most, "brush.populateschematic.too-many"))?;
+                let paths = found.into_iter().map(|(_, path)| path);
+                files.paths = paths.collect::<Vec<_>>().into_iter();
                 self.stage = Stage::Files(files);
             }
             Stage::Files(mut files) => {
@@ -202,25 +202,6 @@ impl Files {
         self.now = Some((name, Box::new(loading)));
         Ok(false)
     }
-}
-
-fn order(call: &Call<'_>, context: &Context) -> Order {
-    let (states, biomes) = (Arc::clone(&context.states), Arc::clone(&context.biomes));
-    let room = call.state.room_for_copies();
-    let max_block_entities = call.limits().get(Limit::BlockEntities);
-    let upgraders = call.state.schematics.upgraders(call);
-    Box::new(move |file, max_volume| LoadOrder {
-        file: Box::new(file),
-        format: None,
-        states: Arc::clone(&states),
-        biomes: Arc::clone(&biomes),
-        room: room.clone(),
-        max_volume,
-        max_block_entities,
-        // Brushes set blocks only.
-        max_entities: 0,
-        upgraders: upgraders.clone(),
-    })
 }
 
 /// Reads again what a brush has lost, such as after a restart of the server.

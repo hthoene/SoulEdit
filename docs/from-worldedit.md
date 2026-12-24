@@ -148,7 +148,6 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | Restoring from backups: `/restore`, `/snapshot` | planned |
-| Several clipboards at once (`/schem loadall`, `unload`), `//lazycopy`, `//lazycut`, `//place`, `/schem delete *` | planned |
 | `/scroll clipboard`, `/savebrush -g`, `/targetoffset`, `-h` of the brush settings for the off hand | planned |
 | `//inspect`, `//frb`: who has changed what with SoulEdit, and taking it back | planned. Changes by hand are the job of a logging plugin |
 | Angles between multiples of 90 for `//rotate`, other counts than 1 and 3 for `//revolve` | planned |

@@ -53,6 +53,8 @@ limits! {
     Iterations "max-iterations" "general.limits.iterations" = 20,
     /// Volume of a clipboard or a loaded schematic.
     Clipboard "max-clipboard" "general.limits.clipboard" = 50_000_000,
+    /// Clipboards that /schem loadall fills at once.
+    Clipboards "max-clipboards" "general.limits.clipboards" = 100,
     /// Entities an edit creates.
     Entities "max-entities" "general.limits.entities" = 1_000,
     /// Block entities an edit creates.

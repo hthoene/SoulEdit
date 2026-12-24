@@ -177,6 +177,11 @@ impl Parts {
         })
     }
 
+    /// The box and what lies where it is pasted.
+    pub const fn place(&self) -> (BlockBox, BlockPos) {
+        self.place
+    }
+
     /// Whether the file is of a newer version than the server.
     pub fn is_newer(&self) -> bool {
         self.origin.version() > self.bounds.states.data_version()

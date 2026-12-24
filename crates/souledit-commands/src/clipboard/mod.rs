@@ -1,10 +1,13 @@
 //! Commands around the clipboard.
 
 mod copying;
+pub mod first;
 pub mod pasting;
+pub mod picking;
 
+pub use clearclipboard::clear;
 use souledit_core::clipboard::{HeldClipboard, Missing};
-use souledit_core::common::state::{Fact, StateId, StateTable};
+use souledit_core::common::state::{Fact, StateId, StateTable, Turn};
 use soulkit::area;
 use soulkit::message::Message;
 
@@ -12,10 +15,20 @@ use crate::edit::grouped;
 use crate::limits::{Limit, Limits};
 use crate::{Call, Command, Failure};
 
-area! { Command: clearclipboard, copy, cut, flip, paste, rotate }
+area! { Command: clearclipboard, copy, cut, flip, lazycopy, lazycut, paste, place, rotate }
 
-/// What the sender has copied last, or an error that says how to copy.
+/// Turns or mirrors all clipboards of the sender.
+fn turn(call: &Call<'_>, turn: Turn) -> Result<(), Failure> {
+    let is_there = call.session.change(|session| session.turn_clipboards(turn));
+    is_there
+        .then_some(())
+        .ok_or_else(|| Message::new("clipboard.empty").into())
+}
+
+/// What the sender has copied last, or an error that says how to copy. The first of several
+/// clipboards, which the sender is told.
 pub fn held(call: &Call<'_>) -> Result<HeldClipboard, Failure> {
+    call.takes_first();
     let held = call.session.with(|session| session.clipboard().cloned());
     held.ok_or_else(|| Message::new("clipboard.empty").into())
 }

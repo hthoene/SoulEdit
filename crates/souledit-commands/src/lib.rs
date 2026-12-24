@@ -62,6 +62,7 @@ pub use state::{ClipboardRoom, State};
 
 use std::sync::Arc;
 
+use session::Clipboards;
 use settings::Settings;
 use souledit_core::common::context::Context;
 use soulkit::command::line::Brackets;
@@ -90,6 +91,8 @@ pub struct Own {
     pub shelf: Option<Shelf>,
     /// The images for brushes.
     pub images: Option<Shelf>,
+    /// The clipboards of the sender.
+    pub clipboards: Option<Clipboards>,
     /// The names of the brushes that the sender has saved.
     pub presets: Vec<String>,
     /// The settings, for the defaults and limits of arguments.
@@ -103,6 +106,7 @@ impl Own {
             context: Some(context),
             shelf: None,
             images: None,
+            clipboards: None,
             presets: Vec::new(),
             settings: Arc::clone(&self.settings),
         }

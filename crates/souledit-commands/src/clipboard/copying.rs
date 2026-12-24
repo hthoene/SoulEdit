@@ -11,7 +11,7 @@ use soulkit::message::{Message, Tone};
 use super::{air, refused};
 use crate::edit::{self, Region, grouped};
 use crate::limits::Limit;
-use crate::session::Slot;
+use crate::session::{Clipboards, Slot};
 use crate::{Answer, Call, NewEdit, Outcome, Tell};
 
 /// What to copy and what to leave.
@@ -27,13 +27,13 @@ pub struct Order {
     pub biomes: bool,
 }
 
-/// The clipboard of a session while a copy fills the next one. Puts the old one back when it is
+/// The clipboards of a session while a copy fills the next one. Puts the old ones back when it is
 /// dropped and the copy has not come to its end, however that happened.
 #[derive(Debug)]
 struct Replaced {
     slot: Arc<Slot>,
     new: Arc<Clipboard>,
-    old: Option<HeldClipboard>,
+    old: Option<Clipboards>,
 }
 
 impl Drop for Replaced {
@@ -42,15 +42,15 @@ impl Drop for Replaced {
         if self.new.content().is_ok() {
             return;
         }
-        let is_usable = |old: &HeldClipboard| {
-            let content = old.clipboard.content();
+        let is_usable = |old: &Clipboards| {
+            let content = old.first().clipboard.content();
             content.is_ok() || matches!(content, Err(Missing::Pending))
         };
         let old = self.old.take().filter(is_usable);
         self.slot.change(|session| {
             let now = session.clipboard();
             if now.is_some_and(|now| Arc::ptr_eq(&now.clipboard, &self.new)) {
-                session.set_clipboard(old);
+                session.set_clipboards(old);
             }
         });
     }
@@ -70,7 +70,7 @@ pub fn copy(call: &Call<'_>, region: Region, order: Order) -> Answer {
     let states = &context.states;
     let air = air(states)?;
     let origin = call.host.position().unwrap_or_else(|| bounds.min());
-    let old = call.session.with(|session| session.clipboard().cloned());
+    let old = call.session.with(|session| session.clipboards().cloned());
     let is_cut = order.cut.is_some();
 
     call.may_wait(call.sender)?;

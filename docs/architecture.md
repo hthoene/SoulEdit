@@ -421,7 +421,7 @@ flowchart LR
 
 ```
 plugins/souledit/sessions/<uuid>/
-  session.json          settings, selection, bindings; which file holds the clipboard and how it is turned
+  session.json          settings, selection, bindings; which file holds the clipboard and how it is turned; the schematics that are more clipboards
   clipboard/clipboard-7 the last clipboard, 4.4
   history/index         the list of edits and which are taken back; each change is appended
   history/000042.seh    one edit
@@ -538,7 +538,9 @@ Since Minecraft 26.4 the server keeps biomes **per block**. `chunks::write` acce
 - **After a restart:** a few seconds after a copy its remaining sections are appended to that file, then the names of all states and biomes and an index (`Storing`). `session.json` names the file only once it is whole; the one before is deleted after that. A clipboard from an earlier run stays on disk and is read section by section (`Opening` reads only the index). A player who has left costs no memory.
 - Saving works in steps of a millisecond or two like the schematics; when the plugin stops, it goes on where it was, without a pause.
 - What `//move`, `//stack` and `//revolve` put on disk lies in `plugins/souledit/temp/copies/`. A file nobody uses any more is deleted in the background, what a crash leaves with the next start.
-- The access goes through `session.clipboard()` only, the seam for several clipboards later.
+- **Several clipboards** (`Clipboards`): the first one is a clipboard like any other, the rest come from schematics. `session.clipboard()` gives the first, so nothing that needs one certain clipboard knows of the others. Its blocks are always there: `/schem loadall` reads them at once, `/schem unload` those of the next one before it takes the first out, and after a restart they come from the disk as always. `Clipboards::pick` gives the one for a paste by random bits; only `//paste`, `//place` and `/brush clipboard` call it. A brush keeps the list it was bound with.
+- **Reading late** (`FromFile`): of the others only the outline of the file is read (4.5), at most 32 KiB at a time, which gives place and size and refuses wrong and too large files. The operation of the paste is wrapped (`once_filled`): it begins with the steps that read the file, as those of a search, and goes on with the paste. So it is one edit with one undo, `//cancel` ends it, and later edits of the session wait. Length and time of change of the file have to be those of `loadall`.
+- **Memory of the others:** blocks from files count in `clipboard.memory-mb`. Before something new is read or copied, those that nobody uses go until half of it is free, the longest unused first; they are read again when they are needed. `session.json` stores their names, places and turns under `more-clipboards`; a file without that is one clipboard.
 
 ### 4.5 Schematics
 
@@ -696,10 +698,9 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 
 | Package | Seam | Folders and files of its own | After | Design |
 |---|---|---|---|---|
-| **W1** Several clipboards, `//place`, `//lazycopy`, rest of `/schem` | `session.clipboard()` | `commands/clipboard`, `commands/schematic`, `commands/session` | - | 14.1 |
 | **W4** Rest of the brush settings | bindings of brushes | `commands/brush` (settings), `souledit/input` | - | - |
 | **W3** Rollback, `/tool inspect` | history | `core/history`, `commands/history`, `commands/tool/inspect.rs` | - | 14.4 |
-| **W2** Any angle for `//rotate`, `//revolve` | `Tile` | `core/clipboard/slanted.rs`, `core/common/slant.rs`, `commands/region/revolve.rs` | W1 | 14.2 |
+| **W2** Any angle for `//rotate`, `//revolve` | `Tile` | `core/clipboard/slanted.rs`, `core/common/slant.rs`, `commands/region/revolve.rs` | - | 14.2 |
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
 | **W8** Rest of patterns and masks | lists of names | `core/pattern/named`, `core/mask/named` | finer block colours | - |
 | **W6** Client mod for outlines | `outline` | `commands/outline`, `souledit/cui.rs` | - | 14.7 |
@@ -709,7 +710,7 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | **W11** Transforms | `Operation`, as `masked` | `core/transform`, `core/op/relocated.rs`, `commands/global_transform.rs` | W2, W4 | 14.3 |
 | **W12** Preview of a brush | stages 1 to 4 of the engine | `core/engine/rehearsal.rs`, `souledit/preview.rs` | W4, W5 | 14.6 |
 | **W13** Joining shapes with `spline -o` | Search, then Block operation | `core/op/joined.rs`, `commands/brush/spline.rs` | - | - |
-| **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | W1, W11 | 14.3 |
+| **W14** `#fullcopy` | `Relocated` | `core/pattern/named/full_copy.rs`, `core/op/stamped.rs` | W11 | 14.3 |
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
@@ -1167,12 +1168,7 @@ flowchart LR
 
 ### 14.1 Several clipboards
 
-- **Data:** the session holds a list of slots instead of one clipboard. A slot is a `HeldClipboard` or the name of a schematic that has not been read yet, each with its turn; beside the list stands whether each paste turns at random (`-r`).
-- **Access:** `session.clipboard()` stays and gives the first slot, so nothing that needs one certain clipboard changes. `session.pick_clipboard(seed)` gives the one for a paste: with one slot that one, otherwise one by the seed of the edit. Only `//paste`, `/brush clipboard` and later `#fullcopy` call it.
-- **Reading late:** `loadall` reads only the outline of each file (4.5), which is enough to refuse wrong and too large ones, 32 KiB at most each. The content is read when a slot is first picked, through the way that exists for a copy that still runs: the paste waits in the queue behind it.
-- **Memory:** contents count in `clipboard.memory-mb`. One that came from a file and that no edit uses is dropped rather than written to disk, since the file is there. If it is gone or changed by then, the slot goes, with a message.
-- **`/scroll clipboard`** (W4) needs none of this: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
-- **`session.json`** gets a list; a file with a single clipboard is still read. For slots from files it stores the name, not the content.
+Built; section 4.4 describes them. `#fullcopy` (14.3) is to take its choice from `Clipboards::pick` too. **`/scroll clipboard`** (W4) needs none of it: it keeps its list in the binding of the brush, loaded as for `populateschematic`.
 
 *Decision: a random one per paste, not all of them on top of each other.* The documentation only says that several are loaded; a random turn as the only flag makes no sense otherwise **[A]**.
 

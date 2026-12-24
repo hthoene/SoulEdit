@@ -154,6 +154,11 @@ impl Clipboard {
         }
     }
 
+    /// Its content, for another clipboard with the same place and origin.
+    pub fn into_content(self) -> Result<Content, Missing> {
+        self.content.into_inner().unwrap_or(Err(Missing::Pending))
+    }
+
     /// Gives it its content, or the reason why there will be none. Only the first call counts.
     pub fn fill(&self, content: Result<Content, Missing>) {
         // A copy that is cancelled after it is over changes nothing.

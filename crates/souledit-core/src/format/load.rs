@@ -12,6 +12,7 @@ use super::{FORMATS, Format, FormatError, Outline};
 use crate::clipboard::{Clipboard, Room};
 use crate::common::biome::BiomeTable;
 use crate::common::nbt::Stream;
+use crate::common::pos::{BlockBox, BlockPos};
 use crate::common::state::StateTable;
 use crate::upgrade::Upgraders;
 
@@ -190,6 +191,15 @@ impl Loading {
         };
         self.stage = Some(next);
         Ok(None)
+    }
+
+    /// The box of the blocks and the block that lies where they are pasted, while the content is
+    /// read: known as soon as the outline is.
+    pub fn place(&self) -> Option<(BlockBox, BlockPos)> {
+        match &self.stage {
+            Some(Stage::Content(reading)) => Some(reading.parts.place()),
+            _ => None,
+        }
     }
 
     /// How many chests, signs, entities and the like have been upgraded, and how many there are,

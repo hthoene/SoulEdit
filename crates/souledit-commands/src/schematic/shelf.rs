@@ -98,6 +98,11 @@ impl Shelf {
         }
     }
 
+    /// Whether the sender may use the folders of others.
+    pub const fn sees_others(&self) -> bool {
+        self.sees_others
+    }
+
     /// The key of the folder the sender's names count from, with a slash at its end.
     pub fn top(&self) -> &str {
         self.own.as_deref().unwrap_or_default()
@@ -166,13 +171,17 @@ impl Shelf {
         })
     }
 
-    /// The schematics of a name: that file, or those right in that folder, but at most so many.
-    /// Touches files.
-    pub fn files(&self, name: &SchematicName, most: usize) -> Result<Vec<PathBuf>, Message> {
+    /// The schematics of a name with their keys: that file, or those right in that folder, but at
+    /// most so many. `too_many` says that there are more. Touches files.
+    pub fn files(
+        &self,
+        name: &SchematicName,
+        (most, too_many): (usize, &'static str),
+    ) -> Result<Vec<(String, PathBuf)>, Message> {
         let key = self.key(name)?;
         let folder = self.path(&key)?;
         if !folder.is_dir() {
-            return Ok(vec![self.find(name, None)?.1]);
+            return Ok(vec![self.find(name, None)?]);
         }
         let entries = fs::read_dir(folder).map_err(|error| failed(&error))?;
         let mut found = Vec::new();
@@ -183,12 +192,13 @@ impl Shelf {
             if !(self.fits)(&file) || SchematicName::parse(&file).is_err() {
                 continue;
             }
-            let path = self.path(&format!("{key}/{file}"))?;
+            let file = format!("{key}/{file}");
+            let path = self.path(&file)?;
             if path.is_file() {
-                found.push(path);
+                found.push((file, path));
             }
             if found.len() > most {
-                let what = Message::new("brush.populateschematic.too-many");
+                let what = Message::new(too_many);
                 return Err(what.arg(most).arg(name.text()).tone(Tone::Error));
             }
         }

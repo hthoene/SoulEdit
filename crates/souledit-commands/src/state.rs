@@ -117,6 +117,7 @@ impl State {
 
     /// The room for blocks that an edit takes along.
     pub fn room_for_copies(&self) -> Room {
+        self.schematics.make_room(&self.clipboards);
         Room {
             memory: Arc::clone(&self.clipboards),
             spare: 0,

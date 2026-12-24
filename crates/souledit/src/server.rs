@@ -703,6 +703,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 context: self.shared.running.get().map(context),
                 shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.shared.state.images()),
+                clipboards: session.with(|session| session.clipboards().cloned()),
                 presets: session.with(Session::preset_names),
             }
         })

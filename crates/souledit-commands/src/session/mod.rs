@@ -1,16 +1,17 @@
 //! What SoulEdit remembers about each player and the console.
 
 mod binding;
+mod clipboards;
 mod selection;
 mod store;
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use souledit_core::clipboard::{ClipFile, Clipboard, Filter, HeldClipboard};
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::common::state::{Direction, Turn};
+use souledit_core::common::state::Turn;
 use souledit_core::common::tables::Tables;
 use souledit_core::parse::Context;
 use soulkit::message::Message;
@@ -19,7 +20,10 @@ use crate::Command;
 use crate::global_mask::GlobalMasks;
 use crate::selection::Distribution;
 
+use clipboards::StoredMore;
+
 pub use binding::{Aim, Binding, Grip, Loaded, Points, Scroll};
+pub use clipboards::{Clipboards, FromFile, Pick, Shelved, Stamp};
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
 pub use store::{History, Saving, Sessions, Slot, uuid};
@@ -63,22 +67,27 @@ pub struct Session {
     /// What `//distr` has found last.
     #[serde(skip)]
     pub distribution: Option<Arc<Distribution>>,
-    /// What was copied last and how it is turned.
+    /// What was copied or loaded last and how it is turned.
     #[serde(skip)]
-    clipboard: Option<HeldClipboard>,
-    /// Where it lies on disk, as the file of the session says.
+    clipboards: Option<Clipboards>,
+    /// Where the first one lies on disk, as the file of the session says.
     #[serde(rename = "clipboard", skip_serializing_if = "Option::is_none")]
     stored: Option<StoredClipboard>,
-    /// The clipboard that came from a schematic, and where this is.
-    #[serde(skip)]
-    schematic: Option<(Weak<Clipboard>, String)>,
+    /// What there is besides it.
+    #[serde(rename = "more-clipboards", skip_serializing_if = "Option::is_none")]
+    stored_more: Option<StoredMore>,
 }
 
 impl Session {
-    /// What was copied last. Perhaps the copy still runs; then it is over before the next edit of
-    /// the session begins.
-    pub const fn clipboard(&self) -> Option<&HeldClipboard> {
-        self.clipboard.as_ref()
+    /// What was copied last, or the first of several clipboards. Perhaps the copy still runs; then
+    /// it is over before the next edit of the session begins.
+    pub fn clipboard(&self) -> Option<&HeldClipboard> {
+        self.clipboards.as_ref().map(Clipboards::first)
+    }
+
+    /// All clipboards.
+    pub const fn clipboards(&self) -> Option<&Clipboards> {
+        self.clipboards.as_ref()
     }
 
     /// Whether clicks with items other than the wands can do something.
@@ -109,64 +118,67 @@ impl Session {
         bindings.any(|whole| whole.side(whole.is_secondary_set).scroll != Scroll::None)
     }
 
-    /// Replaces the clipboard. Edits that use the old one keep it.
+    /// Replaces all clipboards by a copy. Edits that use the old ones keep them.
     pub fn set_clipboard(&mut self, clipboard: Option<HeldClipboard>) {
-        self.clipboard = clipboard;
+        self.clipboards = clipboard.map(|held| Clipboards::one(held, None));
     }
 
-    /// Replaces the clipboard by the content of a schematic; `key` says of which.
-    pub fn load_clipboard(&mut self, held: HeldClipboard, key: String) {
-        self.schematic = Some((Arc::downgrade(&held.clipboard), key));
-        self.clipboard = Some(held);
+    /// Replaces all clipboards.
+    pub fn set_clipboards(&mut self, clipboards: Option<Clipboards>) {
+        self.clipboards = clipboards;
+    }
+
+    /// Turns or mirrors all clipboards; `false` if there are none.
+    pub fn turn_clipboards(&mut self, turn: Turn) -> bool {
+        let all = self.clipboards.as_mut();
+        all.map(|all| all.turn(turn)).is_some()
     }
 
     /// Notes where the clipboard lies on disk, for the file of the session, and answers this file.
     /// Nothing is noted if not all of it is there.
     fn note_clipboard(&mut self) -> Option<Arc<ClipFile>> {
-        self.stored = None;
-        let held = self.clipboard.as_ref()?;
+        (self.stored, self.stored_more) = (None, None);
+        let all = self.clipboards.as_ref()?;
+        let held = all.first();
         let file = Arc::clone(held.clipboard.content().ok()?.file()?);
         self.stored = Some(StoredClipboard {
             file: file.name().to_owned(),
-            turn: held.turn.images().map(|side| side.name().to_owned()),
-            schematic: self.schematic().map(str::to_owned),
+            turn: clipboards::written(held.turn),
+            schematic: all.key().map(str::to_owned),
         });
+        self.stored_more = StoredMore::of(all);
         Some(file)
     }
 
-    /// Takes a clipboard that was read from disk, turned as the file of the session says.
-    fn take_stored(&mut self, clipboard: Clipboard, stored: &StoredClipboard) {
-        let mut images = [Direction::East; 3];
-        for (image, name) in images.iter_mut().zip(&stored.turn) {
-            let Some(side) = Direction::parse(name) else {
-                return;
-            };
-            *image = side;
-        }
-        let Some(turn) = Turn::from_images(images) else {
+    /// Takes a clipboard that was read from disk, turned as the file of the session says, and what
+    /// there was besides it.
+    fn take_stored(
+        &mut self,
+        clipboard: Clipboard,
+        stored: &StoredClipboard,
+        more: Option<StoredMore>,
+    ) {
+        let Some(turn) = clipboards::read(&stored.turn) else {
             return;
         };
         let clipboard = Arc::new(clipboard);
-        let held = HeldClipboard { clipboard, turn };
-        match &stored.schematic {
-            Some(key) => self.load_clipboard(held, key.clone()),
-            None => self.clipboard = Some(held),
-        }
+        let first = HeldClipboard { clipboard, turn };
+        let first = Clipboards::one(first, stored.schematic.clone());
+        self.clipboards = Some(match more {
+            Some(more) => more.behind(first),
+            None => first,
+        });
     }
 
-    /// The key of the schematic that the clipboard comes from.
+    /// The key of the schematic that the first clipboard comes from.
     pub fn schematic(&self) -> Option<&str> {
-        let (loaded, key) = self.schematic.as_ref()?;
-        let now = Arc::as_ptr(&self.clipboard.as_ref()?.clipboard);
-        (loaded.as_ptr() == now).then_some(key)
+        self.clipboards.as_ref()?.key()
     }
 
     /// The schematic with one key has got another one.
     pub fn move_schematic(&mut self, from: &str, to: String) {
-        if let Some((_, key)) = &mut self.schematic
-            && key == from
-        {
-            *key = to;
+        if let Some(all) = &mut self.clipboards {
+            all.rename(from, to);
         }
     }
 
@@ -216,7 +228,7 @@ impl Session {
         let (states, biomes) = (tables.states.clone(), tables.biomes.clone());
         let mut context = Context::new(states, biomes, area, seed);
         context.entity_types = tables.entity_types.clone();
-        let clipboard = self.clipboard.as_ref();
+        let clipboard = self.clipboard();
         let tile = clipboard.map(|held| held.tile(&tables.states, Filter::default()));
         context.captured.clipboard = tile.map(Arc::from);
         context.captured.selection.clone_from(&selection);

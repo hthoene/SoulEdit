@@ -73,10 +73,15 @@ impl Server {
             max_entities: 5,
             upgraders: self.upgraders.clone(),
         })?;
+        let mut place = None;
         loop {
             if let Some(loaded) = loading.step()? {
+                // Whoever has read only the outline knows as much.
+                let clipboard = &loaded.clipboard;
+                assert_eq!(place, Some((clipboard.bounds(), clipboard.origin())));
                 return Ok(loaded);
             }
+            place = place.or_else(|| loading.place());
         }
     }
 

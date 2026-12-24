@@ -1,6 +1,6 @@
 //! Runs commands: checks the sender, reads the line, turns failures into messages.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::sync::Arc;
 
 use souledit_core::common::context::{BlockContent, Captured, Context, Held, NoBlock};
@@ -9,6 +9,7 @@ use soulkit::command::spec::SenderKind;
 use soulkit::command::{self, Caller, Sender};
 use soulkit::message::{Click, Message, Tone};
 
+use crate::clipboard::first;
 use crate::limits::{Limit, Limits};
 use crate::session::{Slot, Waiting};
 use crate::settings::Settings;
@@ -34,6 +35,8 @@ pub struct Call<'a> {
     /// Filled when first asked for: each group is a question to the server.
     limits: OnceCell<Limits>,
     confirmed: bool,
+    /// Whether it needs one certain clipboard, the first one.
+    takes_first: Cell<bool>,
 }
 
 impl std::fmt::Debug for Call<'_> {
@@ -68,6 +71,7 @@ impl<'a> Call<'a> {
             line,
             limits: OnceCell::new(),
             confirmed: false,
+            takes_first: Cell::new(false),
         })
     }
 
@@ -169,6 +173,63 @@ impl<'a> Call<'a> {
             })
         }
     }
+
+    /// The same for a command that only knows in the background what is about to happen. `None` if
+    /// it was confirmed.
+    pub fn asking(&self) -> Option<Asking> {
+        (!self.confirmed).then(|| Asking {
+            session: Arc::clone(&self.session),
+            command: self.command,
+            line: self.line.to_owned(),
+            seconds: self.settings.confirm.seconds,
+        })
+    }
+
+    /// Notes that the command works with the first clipboard, whatever others there are. The sender
+    /// is told so.
+    pub fn takes_first(&self) {
+        self.takes_first.set(true);
+    }
+}
+
+/// Lets a command wait for `//confirm`.
+#[derive(Debug)]
+pub struct Asking {
+    session: Arc<Slot>,
+    command: &'static Command,
+    line: String,
+    seconds: u32,
+}
+
+impl Asking {
+    /// The command waits from now on. `why` says what is about to happen; the answer is for the
+    /// sender.
+    pub fn ask(self, why: Message, now_ms: u64) -> Vec<Message> {
+        let seconds = self.seconds;
+        self.wait(now_ms);
+        asks(why, seconds)
+    }
+
+    fn wait(self, now_ms: u64) {
+        let waiting = Waiting {
+            command: self.command,
+            line: self.line,
+            until_ms: now_ms.saturating_add(u64::from(self.seconds) * 1_000),
+        };
+        self.session
+            .change(|session| session.waiting = Some(waiting));
+    }
+}
+
+/// What somebody is told whose command waits for `//confirm`.
+fn asks(why: Message, seconds: u32) -> Vec<Message> {
+    let click = Message::text("//confirm")
+        .tone(Tone::Command)
+        .click(Click::Run("//confirm".to_owned()));
+    vec![
+        why.tone(Tone::Error),
+        Message::new("common.confirm").arg(click).arg(seconds),
+    ]
 }
 
 /// What the patterns and masks of a caller refer to.
@@ -239,30 +300,25 @@ fn attempt(
     call.look_up(line)?;
     let mut reader = Reader::new(command.params, line, host)?;
     let answer = (command.run)(&mut reader, &call);
-    if let Err(Failure::Confirm { seconds, .. }) = &answer {
-        let waiting = Waiting {
-            command,
-            line: line.to_owned(),
-            until_ms: host.now_ms().saturating_add(u64::from(*seconds) * 1_000),
-        };
-        call.session
-            .change(|session| session.waiting = Some(waiting));
+    if matches!(answer, Err(Failure::Confirm { .. }))
+        && let Some(asking) = call.asking()
+    {
+        asking.wait(host.now_ms());
     }
-    answer
+    let takes_first = call.takes_first.get() || first::names_clipboard(line);
+    answer.map(|outcome| {
+        if takes_first {
+            first::mention(&call, outcome)
+        } else {
+            outcome
+        }
+    })
 }
 
 pub(crate) fn explain(command: &Command, line: &str, failure: Failure, host: &dyn Host) -> Outcome {
     let lines = match failure {
         Failure::Wrong(failure) => command::run::explain_to(command, line, &failure, host),
-        Failure::Confirm { why, seconds } => {
-            let click = Message::text("//confirm")
-                .tone(Tone::Command)
-                .click(Click::Run("//confirm".to_owned()));
-            vec![
-                why.tone(Tone::Error),
-                Message::new("common.confirm").arg(click).arg(seconds),
-            ]
-        }
+        Failure::Confirm { why, seconds } => asks(why, seconds),
         // Only `//confirm` says so, and what it has confirmed is never `//confirm`.
         Failure::Confirmed(..) => Vec::new(),
     };

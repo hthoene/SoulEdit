@@ -390,7 +390,7 @@ impl Sessions {
         let Some(tables) = self.tables() else {
             return Ok(());
         };
-        let stored = session.stored.take();
+        let (stored, more) = (session.stored.take(), session.stored_more.take());
         let mut opened = Ok(());
         if let Some(stored) = &stored {
             let (vault, memory) = (Arc::clone(vault), Arc::clone(&self.memory));
@@ -406,7 +406,7 @@ impl Sessions {
                 }
             };
             if let Some(clipboard) = clipboard {
-                session.take_stored(clipboard, stored);
+                session.take_stored(clipboard, stored, more);
             }
         }
         let name = stored.filter(|_| session.clipboard().is_some());
