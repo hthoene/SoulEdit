@@ -14,7 +14,8 @@ use crate::brush::image::{ImageName, open, wrong};
 use crate::edit::check_volume;
 use crate::limits::Limit;
 use crate::run::Then;
-use crate::schematic::{Running, SchematicName, Shelf};
+use crate::schematic::Running;
+use crate::web::{Incoming, OrWeb, Origin};
 use crate::{Command, Next, Outcome, SoulEdit, Task};
 
 /// The most blocks along each side.
@@ -24,7 +25,7 @@ const TRUTH: Choice<bool> = Choice(&[(&["true"], true), (&["false"], false)]);
 
 arguments! {
     struct Input for SoulEdit {
-        image: SchematicName = Required(ImageName),
+        image: Origin = Required(OrWeb(ImageName)),
         randomize: bool = Or(TRUTH, "true"),
         complexity: u8 = Or(Whole(0_u8, 100), "100"),
         size: Option<[u32; 2]> = Optional(Size),
@@ -82,7 +83,7 @@ struct Laying {
 }
 
 enum Stage {
-    File(Shelf, SchematicName, u32),
+    File(Incoming, u32),
     Pixels(Box<PictureReading>, [u32; 2]),
     Over,
 }
@@ -92,8 +93,8 @@ impl Laying {
     fn go_on(&mut self) -> Result<bool, Message> {
         self.running.check()?;
         match std::mem::replace(&mut self.stage, Stage::Over) {
-            Stage::File(shelf, name, most) => {
-                let rows = open(&shelf, &name, most)?;
+            Stage::File(from, most) => {
+                let rows = open(from, most)?;
                 let size = self.size.unwrap_or(rows.size());
                 // Before any memory is taken for it.
                 check_volume(size.into_iter().map(u64::from).product(), self.most_blocks)?;
@@ -114,6 +115,16 @@ impl Laying {
 }
 
 impl Task for Laying {
+    fn waits(&self) -> bool {
+        matches!(&self.stage, Stage::File(from, _) if from.is_away())
+    }
+
+    fn wait(&mut self, show: &mut dyn FnMut(Message)) {
+        if let Stage::File(from, _) = &mut self.stage {
+            from.wait(show);
+        }
+    }
+
     fn step(&mut self) -> Option<Vec<Message>> {
         match self.go_on() {
             Ok(false) => None,
@@ -133,9 +144,11 @@ pub const COMMAND: Command = Command::with(&["/image"], "souledit.generation.ima
         let at = call.placement(&world)?;
         let (randomize, complexity) = (input.randomize, input.complexity);
         let most = call.settings.brush.max_image_size;
+        let running = call.state.schematics.begin(call.sender)?;
+        let from = Incoming::new(call, input.image, call.state.images(), &running)?;
         Ok(Outcome::now(Laying {
-            running: call.state.schematics.begin(call.sender)?,
-            stage: Stage::File(call.state.images(), input.image, most),
+            running,
+            stage: Stage::File(from, most),
             size: input.size,
             most_blocks: call.limits().get(Limit::Volume),
             then: Some(call.later(move |call, (picture, size)| {

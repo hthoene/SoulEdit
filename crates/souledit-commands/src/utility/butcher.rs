@@ -8,10 +8,10 @@ use soulkit::message::Message;
 
 use super::removing::{RADIUS, remove};
 use crate::mobs::Mobs;
-use crate::sizes::within_radius;
+use crate::sizes::{Butchering, butcher_reach, within_radius};
 use crate::{Command, SoulEdit};
 
-/// A radius that is `butcher.default-radius` when nobody types one, cut to the limit of the sender.
+/// A radius that is `butcher.default-radius` when nobody types one, cut to what the sender may.
 #[derive(Debug)]
 struct Reach;
 
@@ -32,7 +32,7 @@ impl Kind<SoulEdit> for Reach {
 
     fn left_out(&self, _: Cow<'static, str>, caller: &dyn Caller<SoulEdit>) -> Cow<'static, str> {
         let radius = caller.own().settings.butcher.default_radius;
-        within_radius(RADIUS).left_out(radius.to_string().into(), caller)
+        Butchering(within_radius(RADIUS)).left_out(radius.to_string().into(), caller)
     }
 }
 
@@ -66,7 +66,8 @@ pub const COMMAND: Command = Command::with(&["butcher"], "souledit.utility.butch
             named: input.named,
             armor_stands: input.armor_stands,
         };
-        remove(call, input.radius, mobs.with_friendly(input.friendly), "utility.butcher.done")
+        let reach = (input.radius, butcher_reach(&call.settings));
+        remove(call, reach, mobs.with_friendly(input.friendly), "utility.butcher.done")
     })
 .text("utility.butcher")
 .takes(Input::PARAMS);

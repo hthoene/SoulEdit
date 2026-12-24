@@ -4,6 +4,9 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- `/souledit report` writes a file to attach when you ask for help: versions, changed settings, running edits and the last errors, without names of players, addresses or paths. It is not sent anywhere.
+- `//nbtinfo` shows the data of the block you look at, and a click copies it; it needs `souledit.nbt`. `//getlighting` tells the light there and where you stand. `//registry block_tag log` finds ids and tags of anything the server has a list of.
+- `log.file` names a file that gets the commands of `log.commands` with their time. `butcher.max-radius` bounds `/butcher` and `/brush butcher` for everybody.
 - `/brush spline <pattern> -o` joins whole shapes: click several lines or loops of blocks, then the last one again, and a smooth hull connects them, such as a tube, a trunk or a tail. `brush.outline-reach` sets how far an outline may reach from your click.
 - `//caves` digs a network of winding tunnels and rooms into the selection. Water, lava and the blocks next to them stay, and so does what the new setting `caves.keep` lists, by default bedrock. The defaults of its ten numbers are in `[defaults]`.
 - Containers that a schematic holds without their contents are empty after `//paste`. Before, they kept what the container in their place had.
@@ -20,6 +23,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Colour patterns no longer put chorus flowers, which vanish, mangrove roots, waxed copper grates, pistons, budding amethyst and reinforced deepslate.
 - Several clipboards at once: `/schem loadall <folder>` loads all schematics of a folder, and each `//paste` or stroke of a clipboard brush takes one of them at random, with `-r` turned at random too. `//rotate` and `//flip` turn all of them, `/schem unload` takes one out, `/schem clear` all. The limit `max-clipboards` is 100.
 - `//place` pastes the clipboard as it was copied, whatever `//rotate` and `//flip` have done. `//lazycopy` and `//lazycut` copy and cut with entities.
+- `/schem load`, `/schem loadall`, `//image`, `/brush populateschematic` and the brushes with images take web addresses, such as `/schem load https://example.com/house.schem`: only with `https`, the permission `souledit.web` and from servers named in `web.allowed-hosts`, which is empty by default. Servers in your own network are never asked. [How it works](docs/for-operators.md#files-from-the-web). Native build only.
+- `/schem share` and `/download` send the clipboard to a place of your own and show players the link. [What has to answer there](docs/for-operators.md#sharing-builds); none is set by default. Native build only.
 - `//rotate` takes any angle, also `22.5`, without gaps in the result; several turns add up, so four times 45 is exactly 180. `//revolve` takes any count from 1 to 360. Quarter turns are as exact and fast as before.
 - `#anglecolor` darkens the ground the steeper it is. The mask `#brightness[1][15]` finds blocks that give light, `#surfaceangle[30][90][3]` the top three blocks of steep ground. `#saturate` and `#averagecolor` take a fourth value for how strongly the colour counts, and `#~` is short for `#relative`.
 - `//gtransform` moves, turns, scales or scatters what all your edits place, `/transform` what the brush in your hand places: `#offset`, `#spread`, `#rotate`, `#scale`, `#pattern`, `#linear` and `#linear3d`, also several at once as `#rotate[0][45][0]&#offset[0][5][0]` or one at random for each block. `/transforms` lists them with examples.
@@ -27,6 +32,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
 - Players can pay for blocks with items: with `inventory.enable = true` an edit places only what the player has in the inventory, lists what was missing, and `//undo` gives the items back. `give-back`, `free`, `never` and `free-in-creative` adjust it, and `souledit.inventory.unrestricted`, which operators have, edits for nothing. It is off by default. [How it works](docs/for-operators.md#building-with-items-from-the-inventory).
 - `/visualize` (`/vis`, `/scroll visual`) shows only you what the next click with your brush changes: 1 a block at the target, 2 all blocks that would change in glass, with the same random choices as the click. `brush.preview-block`, `preview-ticks` and `preview-blocks` adjust it.
+- Players with the client mod WorldEdit CUI see their selection in every shape without `//drawsel`. `outline.client-mod = false` switches it off, `/souledit cui` greets the mod again. Nothing is sent to players without it.
 
 ## 0.1.0
 

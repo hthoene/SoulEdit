@@ -10,11 +10,13 @@ use soulkit::arguments;
 use soulkit::command::{Required, Switch};
 use soulkit::message::{Click, Message, Tone};
 
+use super::load::load;
 use super::name::{FileOrFolder, SchematicName};
 use super::reading::{First, FirstRead, Outlining, Progress, Source};
 use super::{GROUP, Running};
 use crate::limits::Limit;
 use crate::session::{Clipboards, FromFile, Shelved, Slot};
+use crate::web::{OrWeb, Origin};
 use crate::{Command, Outcome, SoulEdit, Task};
 
 /// Clipboards at most, even without a limit: some 300 bytes each.
@@ -24,7 +26,7 @@ const NAMES: usize = 10;
 
 arguments! {
     struct Input for SoulEdit {
-        name: SchematicName = Required(FileOrFolder),
+        name: Origin = Required(OrWeb(FileOrFolder)),
         at_random: bool = Switch('r'),
     }
 }
@@ -52,6 +54,10 @@ enum Stage {
 
 pub const COMMAND: Command = Command::with(&["loadall"], "souledit.schematic.load", |given, call| {
         let input = Input::read(given)?;
+        let name = match input.name {
+            Origin::Here(name) => name,
+            from @ Origin::Web(_) => return load(call, from, None, input.at_random),
+        };
         let most = call.limits().get(Limit::Clipboards).min(MOST);
         let running = call.state.schematics.begin(call.sender)?;
         let first = Source::new(call, call.state.room_for_clipboard(&call.session))?;
@@ -63,7 +69,7 @@ pub const COMMAND: Command = Command::with(&["loadall"], "souledit.schematic.loa
             at_random: input.at_random,
             found: VecDeque::new(),
             left_out: Vec::new(),
-            stage: Stage::Find(input.name, usize::try_from(most).unwrap_or(usize::MAX)),
+            stage: Stage::Find(name, usize::try_from(most).unwrap_or(usize::MAX)),
         }))
     })
 .within(&GROUP)

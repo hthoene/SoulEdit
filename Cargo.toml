@@ -17,9 +17,9 @@ souledit-commands = { path = "crates/souledit-commands" }
 souledit-api = { path = "crates/souledit-api" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "632d1d9072be2fb2c039f9318741649c571ef749", default-features = false }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "632d1d9072be2fb2c039f9318741649c571ef749" }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "632d1d9072be2fb2c039f9318741649c571ef749" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "e357455ea084258ce5adb8eaaf5bb5c8e3b29c24", default-features = false }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "e357455ea084258ce5adb8eaaf5bb5c8e3b29c24" }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "e357455ea084258ce5adb8eaaf5bb5c8e3b29c24" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 # Schematic files are compressed with gzip. Pure Rust too.
@@ -33,6 +33,14 @@ crc32fast = "1.5.6"
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # The checksum of chunks in that format.
 twox-hash = { version = "2.1.5", default-features = false, features = ["std", "xxhash3_64"] }
+# Files from the web, in the native build only. Waits on its thread instead of bringing an async
+# runtime along, checks every address itself where we tell it to, and can be ended from outside.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+# The authorities the system trusts, so that none grow old in a plugin.
+rustls-native-certs = "0.8.5"
+# Certificates for the tests of that.
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 # The time in the names of backups: calendar and time zones with their daylight saving.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }

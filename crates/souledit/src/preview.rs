@@ -12,6 +12,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::{Rehearsal, Rehearsed};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{BlockState, WorldHandle, scheduler, warn};
+use soulkit_server::trouble;
 
 use crate::outline::{Lines, Spot};
 use crate::server::{Server, Shared, block_pos, session};
@@ -328,7 +329,10 @@ impl Screen {
                 Ok(state) => {
                     blocks.extend(changes.show.iter().map(|&at| (block_pos(at), state)));
                 }
-                Err(error) => warn!("The block of a preview, {block}, is unknown: {error}"),
+                Err(error) => {
+                    trouble::note("showing a preview", &error);
+                    warn!("The block of a preview, {block}, is unknown: {error}");
+                }
             }
         }
         player.view().blocks(&blocks)

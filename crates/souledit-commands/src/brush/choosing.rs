@@ -8,12 +8,12 @@ use soulkit::message::Message;
 use super::loading::{Goal, Loading, Wanted};
 use super::scrolling::next;
 use super::{Target, held, named};
-use crate::schematic::SchematicName;
 use crate::session::{Binding, Grip, Loaded, Scroll};
+use crate::web::Origin;
 use crate::{Answer, Call, Hand, Outcome, tool};
 
 /// Lets the wheel go through a schematic, or those of a folder, for the brush in a hand.
-pub fn begin(call: &Call<'_>, hand: Hand, name: SchematicName) -> Answer {
+pub fn begin(call: &Call<'_>, hand: Hand, name: Origin) -> Answer {
     let item = held::item(call, hand)?;
     let (is_secondary, brush) = call
         .session
@@ -45,7 +45,7 @@ pub fn begin(call: &Call<'_>, hand: Hand, name: SchematicName) -> Answer {
 /// Begins to read the schematics.
 fn read(
     call: &Call<'_>,
-    (name, grip): (SchematicName, &Grip),
+    (name, grip): (Origin, &Grip),
     (before, scroll): (Scroll, Scroll),
     done: Message,
 ) -> Answer {
@@ -80,7 +80,7 @@ pub fn again(call: &Call<'_>, binding: &Binding, grip: &Grip) -> Answer {
         return Ok(Outcome::Hint(Message::new("brush.loading")));
     }
     let scroll = binding.scroll.clone();
-    let name = SchematicName::parse(from)?;
+    let name = Origin::parse(from)?;
     let done = Message::new("brush.loaded");
     read(call, (name, grip), (scroll.clone(), scroll), done)
 }

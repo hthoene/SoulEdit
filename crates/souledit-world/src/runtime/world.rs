@@ -19,7 +19,7 @@ use soulkit_server::sdk::{Ctx, Result, WorldHandle, error};
 use super::board::{Board, Meter};
 use super::{Handle, Listener, Start};
 use crate::world::{Arrivals, Buffers, LiveWorld};
-use soulkit_server::{Background, by_target};
+use soulkit_server::{Background, by_target, trouble};
 
 /// Ticks between two reports of progress.
 const PROGRESS_TICKS: u32 = 20;
@@ -223,6 +223,7 @@ impl WorldEdits {
         match ctx.map(|ctx| home.work(ctx, self, with_data)) {
             Some(Ok(())) => {}
             Some(Err(e)) => {
+                trouble::note("working on a world", &e);
                 error!("the edits of a world end: {e}");
                 let failure = Failure::World(WorldError::Unloaded);
                 home.engine.end_all(&End::Failed(failure));

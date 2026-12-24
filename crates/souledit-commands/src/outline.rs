@@ -1,8 +1,14 @@
 //! What shows a selection to a player: thin bars along its edges and marked points, only as far
-//! as the player can see and never more than a fixed number.
+//! as the player can see and never more than a fixed number. Or, for those with a client mod that
+//! draws selections by itself, the lines of text it reads.
+
+use std::collections::HashMap;
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
-use souledit_core::common::shape::{Line, Selection};
+use souledit_core::common::shape::{
+    ConvexSelection, CuboidSelection, CylinderSelection, EllipsoidSelection, ExtendSelection, Hull,
+    Line, PolygonSelection, Region as _, Selection, SphereSelection,
+};
 
 use crate::settings::Outline;
 
@@ -13,6 +19,16 @@ pub const MAX_MARKS: usize = 400;
 const MAX_POINTS: usize = 64;
 /// Width of the cube around a marked block, a little more than the block.
 const CUBE_WIDTH: f32 = 1.04;
+
+/// A selection with more points goes to the client mod as the box around it.
+const MAX_TOLD_POINTS: usize = 256;
+/// A greeting of the client mod is not longer.
+const MAX_GREETING: usize = 16;
+
+/// The versions of the client mod's protocol from which on it knows round shapes and bodies between
+/// any points.
+const KNOWS_ROUND: u32 = 1;
+const KNOWS_BODIES: u32 = 3;
 
 /// One visible part of the outline.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,6 +92,117 @@ pub fn marks(selection: &Selection, eye: [f64; 3], reach: f64) -> Vec<Mark> {
     }
     marks.truncate(MAX_MARKS);
     marks
+}
+
+/// The version of its protocol that the client mod greets with, `v|3`. `None` for anything else.
+pub fn greeting(message: &[u8]) -> Option<u32> {
+    if message.len() > MAX_GREETING {
+        return None;
+    }
+    let version = std::str::from_utf8(message).ok()?.strip_prefix("v|")?;
+    let is_number = version.bytes().all(|c| c.is_ascii_digit());
+    version.parse().ok().filter(|_| is_number)
+}
+
+/// What the client mod reads to draw a selection: one message each, the first of which takes away
+/// what it has drawn before. A mod of an older version gets the box around a shape it does not know.
+pub fn told(selection: Option<&Selection>, version: u32) -> Vec<String> {
+    match selection {
+        Some(Selection::Cuboid(corners)) => box_between(corners),
+        Some(
+            Selection::Ellipsoid(EllipsoidSelection(Some(area)))
+            | Selection::Sphere(SphereSelection(EllipsoidSelection(Some(area)))),
+        ) if version >= KNOWS_ROUND => {
+            let ([x, y, z], [rx, ry, rz]) = round(area);
+            vec![
+                "s|ellipsoid".to_owned(),
+                format!("e|0|{x}|{y}|{z}"),
+                format!("e|1|{rx}|{ry}|{rz}"),
+            ]
+        }
+        Some(Selection::Cylinder(CylinderSelection(Some(area)))) if version >= KNOWS_ROUND => {
+            let ([x, y, z], [rx, _, rz]) = round(area);
+            vec![
+                "s|cylinder".to_owned(),
+                format!("cyl|{x}|{y}|{z}|{rx}|{rz}"),
+                format!("mm|{}|{}", area.min().y, area.max().y),
+            ]
+        }
+        Some(Selection::Polygon(polygon)) if polygon.corners.len() <= MAX_TOLD_POINTS => {
+            polygon_of(polygon)
+        }
+        Some(Selection::Convex(body))
+            if version >= KNOWS_BODIES && body.points.len() <= MAX_TOLD_POINTS =>
+        {
+            body_between(body)
+        }
+        Some(Selection::Extend(ExtendSelection(Some(area)))) => box_between(&(*area).into()),
+        other => {
+            let region = other.and_then(|selection| selection.region().ok());
+            box_between(
+                &region.map_or_else(CuboidSelection::default, |region| region.bounds().into()),
+            )
+        }
+    }
+}
+
+fn box_between(corners: &CuboidSelection) -> Vec<String> {
+    let volume = corners.area().map_or(1, |area| area.volume());
+    let mut lines = vec!["s|cuboid".to_owned()];
+    let points = [corners.first, corners.second].into_iter().enumerate();
+    lines.extend(points.filter_map(|(id, at)| Some(point(id, at?, volume))));
+    lines
+}
+
+fn point(id: usize, at: BlockPos, volume: u64) -> String {
+    format!("p|{id}|{}|{}|{}|{volume}", at.x, at.y, at.z)
+}
+
+/// The block in the middle of a box and how far it reaches from there. The mod takes whole numbers
+/// only, so where the middle is between two blocks this reaches one block too far on one side.
+fn round(area: &BlockBox) -> ([i32; 3], [u32; 3]) {
+    let (min, size) = (area.min(), area.size());
+    let middle = |min: i32, size: u32| min.saturating_add_unsigned((size - 1) / 2);
+    let center = [
+        middle(min.x, size[0]),
+        middle(min.y, size[1]),
+        middle(min.z, size[2]),
+    ];
+    (center, size.map(|size| size / 2))
+}
+
+fn polygon_of(polygon: &PolygonSelection) -> Vec<String> {
+    let region = Selection::Polygon(polygon.clone()).region();
+    let volume = region.map_or(1, |region| region.volume());
+    let corners = polygon.corners.iter().enumerate();
+    let mut lines = vec!["s|polygon2d".to_owned()];
+    lines.extend(corners.map(|(id, [x, z])| format!("p2|{id}|{x}|{z}|{volume}")));
+    if !polygon.corners.is_empty() {
+        let [low, high] = polygon.heights;
+        lines.push(format!("mm|{low}|{high}"));
+    }
+    lines
+}
+
+fn body_between(body: &ConvexSelection) -> Vec<String> {
+    let mut lines = vec!["s|polyhedron".to_owned()];
+    let Some(hull) = Hull::new(&body.points) else {
+        return lines;
+    };
+    let volume = hull.volume();
+    let mut ids = HashMap::new();
+    for &at in &body.points {
+        let id = ids.len();
+        ids.entry(at).or_insert_with(|| {
+            lines.push(point(id, at, volume));
+            id
+        });
+    }
+    lines.extend(hull.faces().filter_map(|corners| {
+        let [a, b, c] = corners.map(|at| ids.get(&at));
+        Some(format!("poly|{}|{}|{}", a?, b?, c?))
+    }));
+    lines
 }
 
 /// The part of a line in the cube around `eye`.
@@ -168,7 +295,11 @@ fn turned(v: [f32; 3], [x, y, z, w]: [f32; 4]) -> [f32; 3] {
 
 #[cfg(test)]
 mod tests {
-    use souledit_core::common::shape::SelectionKind;
+    use std::sync::Arc;
+
+    use souledit_core::common::pos::SectionPos;
+    use souledit_core::common::section::BlockSet;
+    use souledit_core::common::shape::{FoundBlocks, FuzzySelection, SelectionKind};
 
     use super::*;
 
@@ -229,6 +360,132 @@ mod tests {
             assert!(shown.len() <= MAX_MARKS);
             assert_eq!(shown.is_empty(), kind == SelectionKind::Fuzzy);
         }
+    }
+
+    /// A selection of this kind after these clicks.
+    fn clicked(kind: SelectionKind, points: &[[i32; 3]]) -> Selection {
+        let mut selection = Selection::new(kind);
+        for (index, &[x, y, z]) in points.iter().enumerate() {
+            let at = BlockPos::new(x, y, z);
+            if index == 0 {
+                selection.first(at);
+            } else {
+                selection.second(at, 1_000).unwrap();
+            }
+        }
+        selection
+    }
+
+    #[test]
+    fn the_client_mod_is_told_every_shape() {
+        use SelectionKind as Kind;
+        let two = &[[10, 64, 10], [12, 65, 13]][..];
+        let four = &[[0, 0, 0], [4, 0, 0], [0, 4, 0], [0, 0, 4]][..];
+        let as_box = "s|cuboid p|0|10|64|10|24 p|1|12|65|13|24";
+        for (kind, points, lines) in [
+            (Kind::Cuboid, two, as_box),
+            (Kind::Cuboid, &two[..1], "s|cuboid p|0|10|64|10|1"),
+            (Kind::Extend, two, as_box),
+            (
+                Kind::Polygon,
+                &two[..1],
+                "s|polygon2d p2|0|10|10|1 mm|64|64",
+            ),
+            (
+                Kind::Polygon,
+                &[[0, 5, 0], [2, 7, 0], [2, 6, 2], [0, 5, 2]],
+                "s|polygon2d p2|0|0|0|27 p2|1|2|0|27 p2|2|2|2|27 p2|3|0|2|27 mm|5|7",
+            ),
+            (Kind::Ellipsoid, two, "s|ellipsoid e|0|10|64|10 e|1|2|1|3"),
+            (
+                Kind::Sphere,
+                &two[..1],
+                "s|ellipsoid e|0|10|64|10 e|1|0|0|0",
+            ),
+            (Kind::Cylinder, two, "s|cylinder cyl|10|64|10|2|3 mm|64|65"),
+            (Kind::Convex, &two[..1], "s|polyhedron p|0|10|64|10|1"),
+            (
+                Kind::Convex,
+                &four[..3],
+                "s|polyhedron p|0|0|0|0|15 p|1|4|0|0|15 p|2|0|4|0|15 poly|0|1|2",
+            ),
+            (Kind::Fuzzy, &[], "s|cuboid"),
+        ] {
+            let told = told(Some(&clicked(kind, points)), 3).join(" ");
+            assert_eq!(told, lines, "{kind:?}");
+        }
+        for &kind in SelectionKind::ALL {
+            let told = told(Some(&Selection::new(kind)), 3);
+            assert_eq!(told.len(), 1, "{kind:?}");
+        }
+        assert_eq!(told(None, 3), ["s|cuboid"]);
+        // A body with a corner clicked twice: four corners and four sides, each corner on three.
+        let mut points = four.to_vec();
+        points.push(four[0]);
+        let body = told(Some(&clicked(Kind::Convex, &points)), 3);
+        let of = |kind: &str| body.iter().filter(|line| line.starts_with(kind)).count();
+        assert_eq!((body.len(), of("p|"), of("poly|")), (9, 4, 4));
+        for corner in ["0", "1", "2", "3"] {
+            let sides = body.iter().filter_map(|line| line.strip_prefix("poly|"));
+            assert_eq!(sides.filter(|side| side.contains(corner)).count(), 3);
+        }
+        let found = FoundBlocks::new([(SectionPos::new(0, 4, 0), BlockSet::FULL)]);
+        let fuzzy = Selection::Fuzzy(FuzzySelection(found.map(Arc::new)));
+        let lines = ["s|cuboid", "p|0|0|64|0|4096", "p|1|15|79|15|4096"];
+        assert_eq!(told(Some(&fuzzy), 3), lines);
+    }
+
+    #[test]
+    fn an_older_client_mod_is_told_the_box_around_what_it_does_not_know() {
+        use SelectionKind as Kind;
+        let points = [[10, 64, 10], [12, 65, 13], [11, 70, 9], [10, 60, 10]];
+        for (kind, since) in [
+            (Kind::Cuboid, 0),
+            (Kind::Extend, 0),
+            (Kind::Polygon, 0),
+            (Kind::Ellipsoid, 1),
+            (Kind::Sphere, 1),
+            (Kind::Cylinder, 1),
+            (Kind::Convex, 3),
+        ] {
+            let selection = clicked(kind, &points);
+            let newest = told(Some(&selection), 9);
+            let area = selection.region().unwrap().bounds();
+            for version in 0..5 {
+                let lines = told(Some(&selection), version);
+                if version >= since {
+                    assert_eq!(lines, newest, "{kind:?} {version}");
+                } else {
+                    assert_eq!(lines, box_between(&area.into()), "{kind:?} {version}");
+                }
+            }
+        }
+        let far = |n: i32| [n * 37 % 50, n * 17 % 60, n * 23 % 70];
+        let many: Vec<_> = (0..300).map(far).collect();
+        for kind in [Kind::Convex, Kind::Polygon] {
+            assert_eq!(told(Some(&clicked(kind, &many)), 3).len(), 3);
+        }
+    }
+
+    #[test]
+    fn only_a_version_is_a_greeting() {
+        assert_eq!(greeting(b"v|3"), Some(3));
+        assert_eq!(greeting(b"v|0"), Some(0));
+        for other in [
+            "",
+            "v",
+            "v|",
+            "v|-1",
+            "v|+3",
+            "v|3|4",
+            "v|99999999999",
+            "s|cuboid",
+            "V|3",
+        ] {
+            assert_eq!(greeting(other.as_bytes()), None, "{other}");
+        }
+        assert_eq!(greeting(&[b'v', b'|', 0xff]), None);
+        assert_eq!(greeting(&[b"v|".as_slice(), &[b'0'; 9_000]].concat()), None);
     }
 
     #[test]

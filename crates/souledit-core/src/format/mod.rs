@@ -23,7 +23,7 @@ mod view;
 use std::fmt::Debug;
 
 pub use error::FormatError;
-pub use load::{LeftOut, LoadOrder, Loaded, Loading, SchematicFile};
+pub use load::{LeftOut, LoadOrder, Loaded, Loading, MOST_UNPACKED, SchematicFile};
 pub use outline::Outline;
 pub use save::{SaveOrder, Saving};
 

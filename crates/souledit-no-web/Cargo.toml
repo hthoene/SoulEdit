@@ -1,0 +1,20 @@
+[package]
+name = "souledit-no-web"
+description = "Stands in for souledit-web in the WASM build of SoulEdit, which cannot reach the web."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+# Takes the place of the other one, which has the documentation.
+name = "souledit_web"
+doc = false
+
+[dependencies]
+souledit-commands.workspace = true
+
+[lints]
+workspace = true

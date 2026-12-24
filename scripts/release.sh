@@ -32,6 +32,16 @@ zig() {
         python3 -m pip install --quiet --no-deps --target "$TOOLS/zig" ziglang==0.14.1
 }
 
+# Crates with C in them ask for clang-cl and llvm-ar when they are built for Windows. Both are in zig.
+clang() {
+    local at=$TOOLS/zig/ziglang
+    mkdir -p "$TOOLS/bin"
+    printf '#!/bin/sh\nexec "%s" clang --driver-mode=cl -Xclang -internal-isystem -Xclang "%s" "$@"\n' \
+        "$at/zig" "$at/lib/include" >"$TOOLS/bin/clang-cl" &&
+        printf '#!/bin/sh\nexec "%s" ar "$@"\n' "$at/zig" >"$TOOLS/bin/llvm-ar" &&
+        chmod +x "$TOOLS/bin/clang-cl" "$TOOLS/bin/llvm-ar"
+}
+
 targets() { rustup target add "${ZIG_TARGETS[@]%.2.28}" "$WINDOWS"; }
 
 # A library for macOS names itself, by default with the folder it was built in.
@@ -86,6 +96,7 @@ step "cargo-zigbuild" tool cargo-zigbuild 0.24.1 & pids+=($!)
 step "cargo-xwin" tool cargo-xwin 0.24.2 & pids+=($!)
 step "cargo-about" tool cargo-about 0.9.3 --features cli & pids+=($!)
 step "zig" zig & pids+=($!)
+step "clang" clang & pids+=($!)
 step "targets" targets & pids+=($!)
 all "${pids[@]}" || exit 1
 

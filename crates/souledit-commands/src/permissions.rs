@@ -57,7 +57,7 @@ pub const EXTRA: &[(&str, &str)] = &[
     ),
     (
         "souledit.nbt",
-        "Data of block entities in patterns, and seeing it with `/tool info`.",
+        "Data of block entities in patterns, and seeing it with `/tool info` and `//nbtinfo`.",
     ),
     (
         "souledit.schematic.others",
@@ -74,5 +74,9 @@ pub const EXTRA: &[(&str, &str)] = &[
     (
         "souledit.tool.cycler.any",
         "`/tool cycler` on blocks that `tools.cycler-blocks` does not name.",
+    ),
+    (
+        crate::web::PERMISSION,
+        "Loading schematics and images from the web addresses that `web.allowed-hosts` names.",
     ),
 ];

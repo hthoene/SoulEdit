@@ -18,9 +18,10 @@ use super::{Brush, Stroked, binds, checked_size};
 use crate::SoulEdit;
 use crate::blocks::BlockMask;
 use crate::limits::DEFAULT_BRUSH_RADIUS;
-use crate::schematic::{FileOrFolder, SchematicName};
+use crate::schematic::FileOrFolder;
 use crate::session::Loaded;
 use crate::sizes::within_brush;
+use crate::web::{OrWeb, Origin};
 
 /// The radius when none is typed.
 const RADIUS: f64 = 30.0;
@@ -28,7 +29,7 @@ const RADIUS: f64 = 30.0;
 arguments! {
     struct Input for SoulEdit {
         mask: MaskPlan = Required(BlockMask),
-        schematic: SchematicName = Required(FileOrFolder),
+        schematic: Origin = Required(OrWeb(FileOrFolder)),
         radius: f64 = Preset(within_brush(SIZE, 30.0), "30", "brush-populateschematic-radius", "The radius of /brush populateschematic."),
         points: usize = Preset(Whole(1_usize, 10_000), "5", "brush-populateschematic-points", "At how many places /brush populateschematic pastes."),
         at_random: bool = Switch('r'),

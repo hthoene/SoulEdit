@@ -46,13 +46,15 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 
 | WorldEdit, FastAsyncWorldEdit | SoulEdit |
 |---|---|
-| none needed: `//sel`, `/tool none`, `/brush none`, `/toggleplace`, `/we version` | `souledit.selection.sel`, `souledit.tool.none`, `souledit.brush.none`, `souledit.placement`, `souledit.version` |
+| none needed: `//sel`, `/tool none`, `/brush none`, `/toggleplace`, `/we version`, `/we cui` | `souledit.selection.sel`, `souledit.tool.none`, `souledit.brush.none`, `souledit.placement`, `souledit.version`, `souledit.cui` |
 | `worldedit.wand`, `worldedit.wand.toggle` | `souledit.selection.wand`, `souledit.selection.wand.toggle` |
 | `worldedit.setwand` | `souledit.tool.selwand`, `souledit.tool.navwand` |
 | `worldedit.analysis.count`, `worldedit.analysis.distr` | `souledit.selection.count`, `souledit.selection.distr` |
 | `worldedit.drawsel` | `souledit.selection.draw` |
 | `worldedit.revolve` | `souledit.region.revolve` |
 | `worldedit.clipboard.load`, `worldedit.clipboard.save` | `souledit.schematic.load`, `souledit.schematic.save` |
+| `worldedit.clipboard.share`, `worldedit.schematic.share` | `souledit.schematic.share` |
+| `worldedit.clipboard.download` | `souledit.clipboard.download` |
 | `worldedit.schematic.*.other` | `souledit.schematic.others` for folders of others, `souledit.schematic.overwrite` for their files |
 | `worldedit.generation.shape.biome` | `souledit.generation.biome` |
 | `worldedit.biome.set` for `//replacebiome` | `souledit.biome.replace` |
@@ -77,7 +79,8 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `fawe.worldguard`, `fawe.plotsquared` and the like | none: protection counts for everybody who has no `souledit.bypass.regions` |
 | `worldedit.snapshots.restore`, `worldedit.snapshots.list` | `souledit.snapshot.restore`, `souledit.snapshot.list` |
 | `worldedit.inventory.unrestricted` | `souledit.inventory.unrestricted` |
-| `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.report`, `worldedit.scripting.*` | none: what they were for is not here |
+| `worldedit.report` | `souledit.report` |
+| `worldedit.timeout`, `worldedit.reorder`, `worldedit.watchdog`, `worldedit.scripting.*` | none: what they were for is not here |
 
 All permissions with what they allow: [reference](reference.md#permissions).
 
@@ -96,8 +99,8 @@ They stand in `plugins/souledit/config.toml`, each with its default and an expla
 | `navigationUseGlass` | `navigation.hold` |
 | `allowedDataCycleBlocks` | `tools.cycler-blocks` |
 | `saveDir`, `allowSymlinks` | `schematics.folder`, `schematics.allow-symlinks` |
-| `butcherDefaultRadius`, `butcherMaxRadius` | `butcher.default-radius`; the most is `max-radius` |
-| `logCommands` | `log.commands`; they stand in the server's log |
+| `butcherDefaultRadius`, `butcherMaxRadius` | `butcher.default-radius`, `butcher.max-radius`; the latter also holds for operators and the brush |
+| `logCommands`, `logFile` | `log.commands`; they stand in the server's log, and also in the file of `log.file` if you name one |
 | `defaultLocale` | none: every player reads the language of their client, if there is a file for it |
 | `calculationTimeout`, `maxCalculationTimeout` | none: formulas stop after a number of steps |
 | `snapshotRepo` | `snapshots.folder`, here `backups` instead of none |
@@ -135,6 +138,8 @@ Everything else is meant to work as you know it. If something does not, please [
 | `/undo` and `/redo` leave out areas the player may not edit now | an old edit would overwrite what somebody has protected since |
 | `/butcher` without a radius reaches as far as `max-radius` for players with that limit; it and `/remove` spare what the player may not damage and NPCs of plugins | the limit would mean nothing; animals and shopkeepers of others |
 | Replacing, moving and deleting schematics of others needs `souledit.schematic.overwrite` | a file that is gone has no undo |
+| `/schem load <address>`, `//image` and brushes take web addresses only from servers the operator names, with `https` and the permission `souledit.web`, and not in the WASM build | players could make the server fetch any address, also inside its own network |
+| `/schem share` and `/download` send only to a [place of your own](for-operators.md#sharing-builds). None is set | WorldEdit's service is there for WorldEdit |
 | `perlin`, `voronoi`, `ridgedmulti` and the noise patterns give similar shapes, not the same ones | our own work |
 | Shares in noise patterns and in the mask `#simplex` are shares of the blocks | otherwise some blocks of a list would hardly show |
 | Colour patterns know the 61 tones of maps and are coarser, until you [make a table](for-operators.md#finer-colours-for-colour-patterns) | nothing extracted from Minecraft is in the plugin |
@@ -156,12 +161,10 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
-| Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
-| `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
-| `/schem share`, `/download`, loading from web addresses | open: players could make the server fetch any address |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |
 | `//setblocklight`, `//setskylight`, `//removelight` | not planned: the server computes light itself. The block `light` does it: `//replace air light[level=12]` |
+| `/asset` | not planned: it sends to a service of FastAsyncWorldEdit |
 | `/cfi`, `//reorder`, `//watchdog`, `//timeout`, `//tips`, `/we trace`, `threads` | not planned: not working there either, or for the inner workings of the other programs |
 
 Section 21 of the [specification](specification.md#21-after-the-first-version) gives the reasons.

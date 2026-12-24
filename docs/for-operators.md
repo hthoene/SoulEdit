@@ -7,6 +7,8 @@
 - [What is on the disk](#what-is-on-the-disk)
 - [Deleting chunks](#deleting-chunks)
 - [Finer colours for colour patterns](#finer-colours-for-colour-patterns)
+- [Files from the web](#files-from-the-web)
+- [Sharing builds](#sharing-builds)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
 - [Building with items from the inventory](#building-with-items-from-the-inventory)
 - [Other plugins that edit](#other-plugins-that-edit)
@@ -27,6 +29,7 @@ What is harmless on a creative server. A single permission for it will come once
 ```
 souledit.help
 souledit.version
+souledit.cui
 souledit.search
 souledit.limits
 souledit.limit
@@ -125,7 +128,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `brushes.json` | brushes saved for everybody with `/savebrush -g`, once there are any | with `/deletebrush -g` |
 | `sessions/edits.log` | the list of all edits for `/tool inspect` and `//frb`, some 80 bytes for each. If it is lost, it is made anew from the histories | nothing; lines of edits that are gone go by themselves |
 | `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
-| `temp/` | what running edits do not keep in memory, and what `/restore` unpacks | with the edit, or at the next start |
+| `temp/` | what running edits do not keep in memory, what `/restore` unpacks, and files on their way from the web or to it | with the edit, or at the next start |
 
 - **History:** each player keeps edits for `max-history-days` (7) and up to `max-history-mb` (1,024 MB), operators and the console too; the oldest go first. An edit of 10 million blocks takes about 2 to 14 MB. If the disk is full, an edit stops instead of going on without a history.
 - **Clipboards:** up to `clipboard.max-file-mb` (1,024 MB) for each.
@@ -177,6 +180,66 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 - **Room on the disk:** only the needed parts of packed backups are unpacked, up to `snapshots.max-unpacked-mb` (4,096 MB), and deleted again after the edit.
 - **Whom to give it to:** `souledit.snapshot.restore` brings back the content of chests too, so items can be doubled with it. Limits, protected areas and `/undo` hold as for every edit.
 - **With the WASM build** the folder has to lie in `plugins/wasm/souledit/`, since the sandbox shows the plugin nothing else.
+
+## Files from the web
+
+`/schem load`, `/schem loadall`, `//image` and the brushes for schematics and images can take a web address instead of a file. That is off until you name the servers:
+
+```toml
+[web]
+allowed-hosts = ["builds.example.com", "*.schematics.example.org"]
+```
+
+Players also need the permission `souledit.web`.
+
+- **Name only servers you trust**, best one of your own. Whoever can put files there can have your server read them. A big site where anybody can upload anything is one server too.
+- **A name means only itself.** `*.example.org` means everything below `example.org`, but not `example.org`. Only `https` works, on port 443 unless you name another one: `builds.example.com:8443`.
+- **Your own network stays out of reach.** If a name leads to a private or local address, the server is not asked, even if you have allowed it. Players read that it cannot be reached; the log says why.
+- **Bounds:** `max-file-mb`, `max-unpacked-mb`, `timeout-seconds` and `max-transfers`. `//cancel` ends a download. Nothing is kept: to have a schematic for longer, players save it with `/schem save`.
+- **A certificate of your own authority** needs `certificates = "authority.pem"`. The authorities of the system hold anyway. In a slim container there may be none: then install its package `ca-certificates`. On macOS those of `/etc/ssl/cert.pem` hold, not what was added to the keychain.
+
+## Sharing builds
+
+`/schem share` and `/download` send the clipboard to a program of yours, which stores the file and answers with a link. There is none by default, and SoulEdit knows no public service.
+
+```toml
+[web]
+destinations = { site = "https://builds.example.com/upload?key=a-long-secret" }
+```
+
+Players see the name `site` and the link, never the address, so a secret can stand in it. The address has the same rules as those above: `https`, and no server in your own network. With several places players choose one, `/schem share castle site`; without a choice the first one by name counts.
+
+**The request** is a single one:
+
+```http
+POST /upload?key=a-long-secret HTTP/1.1
+Host: builds.example.com
+User-Agent: SoulEdit
+Content-Type: application/octet-stream
+Content-Length: 18231
+SoulEdit-Name: castle.schem
+SoulEdit-Format: sponge.3
+
+<the file>
+```
+
+| Header | Value |
+|---|---|
+| `SoulEdit-Name` | name of the file with its extension. Everything but letters, digits, `-`, `_` and `.` is written as in URLs, in UTF-8: `B%C3%BCcherei.schem` |
+| `SoulEdit-Format` | `sponge.3`, `sponge.2` or `structure` |
+
+**The answer** has the status 200 or 201 and the link as its text, nothing else, with at most 2,048 bytes:
+
+```http
+HTTP/1.1 201 Created
+Content-Type: text/plain
+
+https://builds.example.com/castle-7f3a.schem
+```
+
+- The link has to begin with `https://`. Redirects are not followed. Players are told the number of any other status.
+- **Your program should** check the secret, refuse files above a size of its own, choose the file names itself instead of taking `SoulEdit-Name` as a path, and delete old files. The player's name stands in the name of the file if they give none.
+- To load shared builds again, name the server in `allowed-hosts` too.
 
 ## Protected areas and SoulGuard
 
@@ -250,6 +313,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
 - lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer 0.1.3 and is reported,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
+- **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
 - **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
 - needs version 0.1.4 of the WebAssembly layer. After a crash that starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
@@ -261,6 +325,7 @@ Install only one of the two builds. They keep their files in different folders: 
 - **Commands nobody shall use:** `permissions.off = ["souledit.brush.butcher", "souledit.superpickaxe.*"]` takes them from everybody, operators and the console included.
 - **Blocks nobody shall use:** `blocks.disallowed = ["bedrock", "#minecraft:beds"]`; `souledit.anyblock` is the exception.
 - **Names another plugin needs:** `commands.familiar-names = false` gives up the tools without `/tool`, such as `/tree`, with the next `/souledit reload`.
-- **Who types what:** `log.commands = true` writes every command into the server's log.
+- **Who types what:** `log.commands = true` writes every command into the server's log, and with `log.file = "commands.log"` also into this file in SoulEdit's folder. The file only grows; other programs may move it away while the server runs.
+- **When something is wrong:** `/souledit report` writes a file into `reports/` that you can attach when you ask for help: versions, changed settings, running edits and the last errors. It holds no names, addresses or paths, and it is not sent anywhere.
 - **Command blocks and functions** may use SoulEdit only with `senders.command-blocks = true`. They do so without any check of permissions.
 - **What runs now:** `/souledit status` lists the running edits, the longest first, with whose they are and how far, and says how many wait. Below stand their speed, their time per tick on the thread of the world where they take the most (`engine.tick-budget-ms` is the limit), their memory with its limit (`engine.memory-mb`), and the disk space of all sessions. The line `Server` is the server's whole tick, everything else in it included. `//cancel <player>` stops the edit of a player.

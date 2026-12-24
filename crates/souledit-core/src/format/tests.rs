@@ -9,7 +9,10 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 
-use super::{FORMATS, Format, FormatError, LeftOut, LoadOrder, Loaded, Loading, SaveOrder, Saving};
+use super::{
+    FORMATS, Format, FormatError, LeftOut, LoadOrder, Loaded, Loading, MOST_UNPACKED, SaveOrder,
+    Saving,
+};
 use crate::clipboard::{Clipboard, ContentBuilder, Filter, HeldClipboard, Room, Vault, put};
 use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{EncodedCompound, Limits, Tag, parse, read_named, write_named};
@@ -33,6 +36,7 @@ struct Server {
     biomes: Arc<BiomeTable>,
     room: Room,
     memory: Arc<Memory>,
+    max_unpacked: u64,
     max_volume: u64,
     max_block_entities: u64,
     upgraders: Option<Upgraders>,
@@ -46,6 +50,7 @@ impl Server {
             biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
             room: Room::of(Arc::clone(&memory)),
             memory,
+            max_unpacked: MOST_UNPACKED,
             max_volume: 1 << 20,
             max_block_entities: 1 << 12,
             upgraders: Some(Upgraders {
@@ -71,6 +76,7 @@ impl Server {
             states: Arc::clone(&self.states),
             biomes: Arc::clone(&self.biomes),
             room: self.room.clone(),
+            max_unpacked: self.max_unpacked,
             max_volume: self.max_volume,
             max_block_entities: self.max_block_entities,
             max_entities: 5,
@@ -712,6 +718,13 @@ fn limits_hold_before_anything_is_reserved() {
     let bomb = [&head[..at], &(1_i32 << 24).to_be_bytes(), &vec![0; 1 << 24]].concat();
     let result = server.load(pack(&bomb));
     assert!(matches!(result, Err(FormatError::Damaged)), "{result:?}");
+
+    // The same bytes are fine as long as so many may be unpacked.
+    let whole = pack(&head);
+    server.max_unpacked = head.len() as u64;
+    assert!(server.load(whole.clone()).is_ok());
+    server.max_unpacked /= 2;
+    assert!(server.load(whole).is_err());
     drop(held);
     assert_eq!(server.memory.used(), 0);
 }

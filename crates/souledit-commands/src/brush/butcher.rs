@@ -14,11 +14,11 @@ use super::shape::RADIUS;
 use super::{Brush, Stroked, binds, checked_size};
 use crate::mobs::Mobs;
 use crate::SoulEdit;
-use crate::sizes::within_brush;
+use crate::sizes::{Butchering, butcher_reach, within_brush};
 
 arguments! {
     struct Input for SoulEdit {
-        radius: f64 = Preset(within_brush(SIZE, 5.0), "5", "brush-butcher-radius", "The radius of /brush butcher."),
+        radius: f64 = Preset(Butchering(within_brush(SIZE, 5.0)), "5", "brush-butcher-radius", "The radius of /brush butcher."),
         pets: bool = Switch('p'),
         traders: bool = Switch('n'),
         golems: bool = Switch('g'),
@@ -42,6 +42,9 @@ pub const BRUSH: Brush = Brush::new(
     |given, call, target| {
         let input = Input::read(given)?;
         let radius = checked_size(call, input.radius, RADIUS)?;
+        if let Some(most) = butcher_reach(&call.settings).filter(|most| radius > *most) {
+            return Err(Message::new("brush.too-large").arg(most.to_string()).into());
+        }
         let starting = || Message::new("common.starting");
         let heights = call.host.heights(&target.world).ok_or_else(starting)?;
         let lowest = BlockPos {

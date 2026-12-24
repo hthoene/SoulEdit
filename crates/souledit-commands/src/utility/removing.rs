@@ -17,11 +17,11 @@ use crate::{Answer, Call, NewEdit, Outcome, Tell};
 pub const RADIUS: Decimal = Decimal(-1.0, 30_000_000.0);
 
 /// Removes the entities the filter takes from the bottom to the top of the world: around the
-/// placement position, or with a negative radius in all loaded chunks. For somebody whose radius
-/// is limited that is as far as they may.
+/// placement position, or with a negative radius in all loaded chunks. If there is a `bound` for
+/// everybody, or for somebody whose radius is limited, that is as far as they may.
 pub fn remove(
     call: &Call<'_>,
-    radius: f64,
+    (radius, bound): (f64, Option<f64>),
     filter: impl EntityFilter + 'static,
     done: &'static str,
 ) -> Answer {
@@ -30,7 +30,7 @@ pub fn remove(
     let heights = heights.ok_or_else(|| Message::new("common.edit.world-gone").arg(&*world))?;
     let (low, high) = (*heights.start(), *heights.end());
     let most = call.limits().get(Limit::Radius);
-    let shape: Arc<dyn Shape> = if radius < 0.0 && most == UNLIMITED {
+    let shape: Arc<dyn Shape> = if radius < 0.0 && most == UNLIMITED && bound.is_none() {
         Arc::new(BlockBox::new(
             BlockPos::new(-WORLD_EDGE, low, -WORLD_EDGE),
             BlockPos::new(WORLD_EDGE - 1, high, WORLD_EDGE - 1),
@@ -40,8 +40,16 @@ pub fn remove(
             clippy::cast_precision_loss,
             reason = "no world is so large that it matters"
         )]
-        let radius = if radius < 0.0 { most as f64 } else { radius };
+        let farthest = bound.unwrap_or(f64::INFINITY).min(most as f64);
+        let radius = if radius < 0.0 { farthest } else { radius };
         call.check_radius(radius)?;
+        if bound.is_some_and(|bound| radius > bound) {
+            let what = Message::new("common.edit.radius-too-large");
+            return Err(what
+                .arg(radius.to_string())
+                .arg(farthest.to_string())
+                .into());
+        }
         let at = call.placement(&world)?;
         let lowest = BlockPos { y: low, ..at };
         Arc::new(Cylinder::new(lowest, [radius; 2], high))

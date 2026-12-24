@@ -17,7 +17,7 @@ use crate::common::state::StateTable;
 use crate::upgrade::Upgraders;
 
 /// No file is larger once it is unpacked. Bounds the time that a hostile one takes.
-const MOST_UNPACKED: u64 = 1 << 33;
+pub const MOST_UNPACKED: u64 = 1 << 33;
 /// The bytes kept unpacked.
 const BUFFER: usize = 1 << 15;
 
@@ -41,6 +41,8 @@ pub struct LoadOrder {
     pub biomes: Arc<BiomeTable>,
     /// Where the clipboard goes, and what of the file has to wait.
     pub room: Room,
+    /// The most bytes of the file once it is unpacked, at most [`MOST_UNPACKED`].
+    pub max_unpacked: u64,
     /// The largest volume.
     pub max_volume: u64,
     /// The most block entities.
@@ -84,6 +86,7 @@ pub struct Loaded {
 pub struct Loading {
     format: Option<&'static Format>,
     bounds: Bounds,
+    max_unpacked: u64,
     /// `None` once it is over.
     stage: Option<Stage>,
 }
@@ -112,8 +115,10 @@ struct Reading {
 impl Loading {
     /// Begins to load a file.
     pub fn new(order: LoadOrder) -> Result<Self, FormatError> {
+        let max_unpacked = order.max_unpacked.min(MOST_UNPACKED);
         Ok(Self {
             format: order.format,
+            max_unpacked,
             bounds: Bounds {
                 states: order.states,
                 biomes: order.biomes,
@@ -124,7 +129,7 @@ impl Loading {
                 upgraders: order.upgraders,
             },
             stage: Some(Stage::Outline(Box::new((
-                open(order.file)?,
+                open(order.file, max_unpacked)?,
                 Outline::default(),
             )))),
         })
@@ -224,7 +229,7 @@ impl Loading {
         file.seek(SeekFrom::Start(0))?;
         Ok(Stage::Content(Box::new(Reading {
             format,
-            source: open(file)?,
+            source: open(file, self.max_unpacked)?,
             header,
             parts,
         })))
@@ -237,9 +242,9 @@ fn pack(format: &'static Format, parts: Parts) -> Result<Stage, FormatError> {
     Ok(Stage::Packing { packing, loaded })
 }
 
-fn open(file: Box<dyn SchematicFile>) -> Result<Source, FormatError> {
+fn open(file: Box<dyn SchematicFile>, max_unpacked: u64) -> Result<Source, FormatError> {
     let unpacked = BufReader::with_capacity(BUFFER, GzDecoder::new(file));
-    Stream::open(unpacked, MOST_UNPACKED).map_err(|error| match error.into() {
+    Stream::open(unpacked, max_unpacked).map_err(|error| match error.into() {
         // Whatever it is, it does not even begin like one.
         FormatError::Damaged => FormatError::Unknown,
         error => error,

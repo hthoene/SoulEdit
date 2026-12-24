@@ -9,15 +9,24 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::format;
 use soulkit::message::Message;
 
-use super::{Order, SchematicName, Shelf, failed, order, told, upgraded};
+use super::{Opened, Order, failed, order, told, upgraded};
 use crate::Call;
 use crate::limits::Limit;
+use crate::web::Incoming;
+
+/// A schematic to read.
+enum One {
+    /// It lies here.
+    Here(PathBuf),
+    /// It has come from the web and is called so.
+    Web(String, Opened),
+}
 
 /// Schematics on their way.
 pub(crate) struct Several {
-    /// Where they are looked for, until they are found. At most so many.
-    name: Option<(Shelf, SchematicName, usize)>,
-    paths: std::vec::IntoIter<PathBuf>,
+    /// Where they come from, until they are found. At most so many.
+    from: Option<(Incoming, usize)>,
+    coming: std::vec::IntoIter<One>,
     order: Order,
     now: Option<(String, Box<format::Loading>)>,
     /// Those that are read, with the names of their files.
@@ -27,13 +36,13 @@ pub(crate) struct Several {
 }
 
 impl Several {
-    /// The schematics that a name means, with the limits of a sender.
-    pub fn new(call: &Call<'_>, name: SchematicName) -> Result<Self, Message> {
+    /// The schematics that come from somewhere, with the limits of a sender.
+    pub fn new(call: &Call<'_>, from: Incoming) -> Result<Self, Message> {
         let most = call.settings.brush.max_schematics as usize;
         let context = call.context()?;
         Ok(Self {
-            name: Some((call.shelf(), name, most)),
-            paths: Vec::new().into_iter(),
+            from: Some((from, most)),
+            coming: Vec::new().into_iter(),
             order: order(
                 call.into(),
                 (&context.states, &context.biomes),
@@ -46,13 +55,34 @@ impl Several {
         })
     }
 
+    /// Whether [`wait`](Self::wait) has something to do.
+    pub fn is_away(&self) -> bool {
+        matches!(&self.from, Some((from, _)) if from.is_away())
+    }
+
+    /// Fetches the file if it is not here. Waits for others.
+    pub fn wait(&mut self, show: &mut dyn FnMut(Message)) {
+        if let Some((from, _)) = &mut self.from {
+            from.wait(show);
+        }
+    }
+
     /// Finds the files, goes on with one or begins with the next one; `true` once there are none left.
     /// Touches files.
     pub fn step(&mut self) -> Result<bool, Message> {
-        if let Some((shelf, name, most)) = self.name.take() {
-            let found = shelf.files(&name, (most, "brush.populateschematic.too-many"))?;
-            let paths: Vec<_> = found.into_iter().map(|(_, path)| path).collect();
-            self.paths = paths.into_iter();
+        if let Some((from, most)) = self.from.take() {
+            let found: Vec<_> = match from {
+                Incoming::Here(shelf, name) => {
+                    let most = (most, "brush.populateschematic.too-many");
+                    let found = shelf.files(&name, most)?.into_iter();
+                    found.map(|(_, path)| One::Here(path)).collect()
+                }
+                Incoming::Web(mut download) => {
+                    let name = download.name().to_owned();
+                    vec![One::Web(name, download.take()?)]
+                }
+            };
+            self.coming = found.into_iter();
             return Ok(false);
         }
         let about = |name: &str, error: &format::FormatError| {
@@ -69,13 +99,16 @@ impl Several {
             }
             return Ok(false);
         }
-        let Some(path) = self.paths.next() else {
-            return Ok(true);
+        let (name, file) = match self.coming.next() {
+            None => return Ok(true),
+            Some(One::Here(path)) => {
+                let name = path.file_name().unwrap_or_default();
+                let file = File::open(&path).map_err(|error| failed(&error))?;
+                (name.to_string_lossy().into_owned(), file.into())
+            }
+            Some(One::Web(name, file)) => (name, file),
         };
-        let name = path.file_name().unwrap_or_default();
-        let name = name.to_string_lossy().into_owned();
-        let file = File::open(&path).map_err(|error| failed(&error))?;
-        let loading = format::Loading::new((self.order)(Box::new(file), self.left));
+        let loading = format::Loading::new((self.order)(file, self.left));
         let loading = loading.map_err(|error| about(&name, &error))?;
         self.now = Some((name, Box::new(loading)));
         Ok(false)

@@ -1,7 +1,7 @@
 //! What lives as long as the plugin: settings and sessions.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
@@ -20,6 +20,7 @@ use crate::schematic::Schematics;
 use crate::session::{Saving, Sessions, SharedPresets, Slot};
 use crate::settings::{FILE, Settings};
 use crate::snapshot::Unpacking;
+use crate::web::Transfers;
 use crate::{COMMANDS, Handler, Shelf, SoulEdit, block_colors, blocks};
 
 /// What clipboards take, unless the settings say otherwise.
@@ -54,6 +55,8 @@ pub struct State {
     pub(crate) unpacking: Unpacking,
     /// The folder from which that of the snapshots counts.
     server: PathBuf,
+    /// What comes from the web and goes there.
+    pub(crate) transfers: Arc<Transfers>,
     /// Who is at work on which schematic.
     pub(crate) schematics: Arc<Schematics>,
 }
@@ -87,6 +90,7 @@ impl State {
             deleted: Records::new(folder.join("deleted-chunks.json")),
             presets: SharedPresets::new(folder.join("brushes.json")),
             schematics: Arc::default(),
+            transfers: Arc::new(Transfers::new(folder.join("temp/web"))),
             unpacking: Unpacking::new(folder.join("temp/backups")),
             server,
             settings,
@@ -210,6 +214,27 @@ impl State {
             folder: self.server.join(&self.settings().snapshots.folder),
             places: Places::new(world),
         }
+    }
+
+    /// The folder of the plugin.
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Ends the work of everybody on files, also what waits for a server in the web.
+    pub fn stop_files(&self) {
+        self.schematics.cancel_all();
+    }
+
+    /// The file for the commands that are typed; `None` if there shall be none.
+    pub fn command_log(&self) -> Option<PathBuf> {
+        let file = &self.settings().log.file;
+        (!file.is_empty()).then(|| self.folder.join(file))
+    }
+
+    /// Writes a file in the plugin's folder. Touches files.
+    pub fn write(&self, file: &str, text: &str) -> io::Result<()> {
+        soulkit::files::write(&self.folder.join(file), text.as_bytes())
     }
 
     /// The folder with the texts an admin has changed.

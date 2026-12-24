@@ -26,11 +26,13 @@ use soulkit::command::run::suggest;
 use soulkit::command::spec::{Root, all};
 use soulkit::files::Problem;
 use soulkit::message::Message;
+use soulkit::report::{AboutServer, Troubles};
 use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
 use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
+use crate::web::Web;
 use crate::{
     Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Hand,
     Host, Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, PlayerNames,
@@ -126,6 +128,8 @@ pub struct Server {
     pub activity: Activity,
     /// Whether the server got new first words.
     pub has_new_names: Cell<bool>,
+    /// Whether the player has the client mod for outlines.
+    pub has_client_mod: bool,
     /// Whose edits were cancelled.
     pub cancelled: Cell<Option<Sender>>,
     /// The item in the main hand.
@@ -166,6 +170,8 @@ pub struct Server {
     pub restorings: RefCell<Vec<NewRestoring>>,
     /// Whether the server can delete chunks.
     pub deletes_chunks: Option<bool>,
+    /// Who talks to the web.
+    pub web: Option<Arc<dyn Web>>,
     /// Whether the last task had to wait for edits.
     pub waited: Cell<bool>,
     own: OnceCell<Own>,
@@ -200,6 +206,7 @@ impl Server {
             activity: Activity::default(),
             cancelled: Cell::new(None),
             has_new_names: Cell::new(false),
+            has_client_mod: false,
             held: None,
             off_hand: None,
             items: Vec::new(),
@@ -219,6 +226,7 @@ impl Server {
             deletions: RefCell::default(),
             restorings: RefCell::default(),
             deletes_chunks: Some(true),
+            web: None,
             waited: Cell::new(false),
             own: OnceCell::new(),
             folder,
@@ -249,6 +257,14 @@ impl Server {
         let path = self.folder.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
+    }
+
+    /// The text of the only file in a folder of the plugin's.
+    pub fn written(&self, folder: &str) -> String {
+        let mut files = std::fs::read_dir(self.folder.join(folder)).unwrap();
+        let file = files.next().unwrap().unwrap().path();
+        assert!(files.next().is_none());
+        std::fs::read_to_string(file).unwrap()
     }
 
     /// Runs a command and returns the lines of its answer in English.
@@ -299,6 +315,11 @@ impl Server {
                 after_edits,
             } => {
                 self.waited.set(after_edits);
+                if task.waits() {
+                    task.wait(&mut |shown| {
+                        english(&shown);
+                    });
+                }
                 let lines = loop {
                     if let Some(lines) = task.step() {
                         break lines;
@@ -434,6 +455,10 @@ impl Host for Server {
         self.has_new_names.set(true);
     }
 
+    fn greet_client_mod(&self) -> bool {
+        self.has_client_mod
+    }
+
     fn seed(&self) -> u64 {
         self.seed.get()
     }
@@ -469,6 +494,33 @@ impl Host for Server {
             Registry::Items => &["minecraft:oak_log", "minecraft:oak_boat"],
         };
         ids.iter().map(|&id| id.to_owned()).collect()
+    }
+
+    fn registry(&self, name: &str, tags: bool) -> Option<Vec<String>> {
+        match (name, tags) {
+            ("minecraft:block", false) => Some(self.ids(Registry::Blocks)),
+            ("minecraft:block", true) => Some(vec!["minecraft:logs".to_owned()]),
+            ("minecraft:worldgen/biome", false) => Some(vec![
+                "minecraft:plains".to_owned(),
+                "minecraft:desert".to_owned(),
+            ]),
+            _ => None,
+        }
+    }
+
+    fn about_server(&self) -> AboutServer {
+        AboutServer {
+            system: "linux x86_64".to_owned(),
+            plugins: vec![("soulguard".to_owned(), "0.3.0".to_owned())],
+            players: 2,
+        }
+    }
+
+    fn troubles(&self) -> Troubles {
+        let mut troubles = Troubles::new();
+        let kind = "PermissionDenied".to_owned();
+        troubles.note("reading a session file", kind, SystemTime::UNIX_EPOCH);
+        troubles
     }
 
     fn target(&self, range: u32) -> Option<BlockPos> {
@@ -548,6 +600,10 @@ impl Host for Server {
 
     fn upgrade(&self) -> Option<Arc<dyn Upgrade>> {
         Some(Arc::new(Renaming::new(1)))
+    }
+
+    fn web(&self) -> Option<Arc<dyn Web>> {
+        self.web.clone()
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {

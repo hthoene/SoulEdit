@@ -7,6 +7,7 @@ use souledit_core::common::nbt::{
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::section::{BlockEntity, SectionContent};
 use soulkit_server::sdk::warn;
+use soulkit_server::trouble;
 
 /// The name of the list.
 const LIST: &str = "block_entities";
@@ -24,6 +25,7 @@ pub fn split(data: &[u8], sections: &mut [SectionContent]) -> Result<(), NbtErro
             continue;
         };
         let Some(pos) = take_position(&mut data) else {
+            trouble::note("reading a block entity", &"no position");
             warn!("a block entity without a position is left out: {data:?}");
             continue;
         };
@@ -41,6 +43,7 @@ pub fn split(data: &[u8], sections: &mut [SectionContent]) -> Result<(), NbtErro
 /// The data of a single block entity from its text in the server's form.
 pub fn data_of(text: &str) -> Option<EncodedCompound> {
     let Ok(Tag::Compound(mut data)) = parse(text, LIMITS) else {
+        trouble::note("reading a block entity", &"no data");
         warn!("the data of a block entity cannot be read: {text}");
         return None;
     };

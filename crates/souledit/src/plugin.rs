@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use souledit_commands::log::CommandLog;
 use souledit_commands::permissions::EXTRA;
 use souledit_commands::settings::Engine;
 use souledit_commands::{ClipboardRoom, RENAMED_TEXTS, State};
@@ -13,10 +14,11 @@ use souledit_core::engine::Settings;
 use souledit_world::{Config, Edits, read_tables};
 use soulkit_server::register::Names;
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{Concurrent, data_dir};
+use soulkit_server::sdk::{Concurrent, data_dir, warn};
 use soulkit_server::target::{by_target, default_workers, workers};
 use soulkit_server::{Soon, Texts, Wait};
 
+use crate::cui::{self, Mods};
 use crate::foreign::{self, Interface};
 use crate::input::{self, Commands};
 use crate::outline::Drawn;
@@ -43,6 +45,12 @@ const REACHES_OTHERS: bool = by_target(true, false);
 
 /// The time between a change of a session and its saving, so that many changes make one file.
 const SAVE_DELAY: Duration = Duration::from_secs(5);
+
+/// The same for the file of `log.file`.
+const LOG_WAIT: Wait = Wait {
+    quiet: Duration::from_secs(1),
+    most: Duration::from_secs(5),
+};
 
 /// The plugin while it is loaded.
 #[derive(Debug)]
@@ -93,15 +101,25 @@ impl ConcurrentPlugin for SoulEdit {
                     Ok::<_, Infallible>(())
                 })
             },
+            log: CommandLog::default(),
+            logging: {
+                let shared = Weak::clone(shared);
+                Soon::new("The file of log.file", LOG_WAIT, move || {
+                    let shared = shared.upgrade();
+                    shared.map_or(Ok(()), |shared| shared.write_log())
+                })
+            },
             foreign: Interface::new(&state, shared, plugins),
             names: Arc::new(Names::new(state.roots())),
             state,
             texts: Texts::new("souledit"),
             running: OnceLock::new(),
             drawn: Drawn::default(),
+            mods: Mods::default(),
             previews: Previews::default(),
             returns: Returns::default(),
             chunks: chunks::Work::default(),
+            web: souledit_web::web(|line| warn!("{line}")),
             started: Instant::now(),
         });
         shared.texts.register_own()?;
@@ -115,6 +133,7 @@ impl ConcurrentPlugin for SoulEdit {
         }
         input::register(load)?;
         players::register(load)?;
+        cui::register(load)?;
         exchange::register(load, &shared)?;
         foreign::register(load, &shared.foreign)?;
         load.on::<event::WorldUnload>()
@@ -154,6 +173,7 @@ impl ConcurrentPlugin for SoulEdit {
 
     fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
         self.shared.chunks.stop();
+        self.shared.state.stop_files();
         self.shared.previews.stop(ctx);
         // Before the edits, or each that ends would let the next one of its plugin begin.
         foreign::stop(&self.shared);
@@ -163,6 +183,7 @@ impl ConcurrentPlugin for SoulEdit {
         Returns::stop(&self.shared);
         self.shared.foreign.tell_all(ctx);
         self.shared.saving.finish();
+        self.shared.logging.finish();
         while !players::save_step(&self.shared) {}
         Ok(())
     }

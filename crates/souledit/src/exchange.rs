@@ -14,7 +14,7 @@ use soulkit_server::{Who, worlds};
 
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Server, Shared};
-use crate::{outline, players};
+use crate::{cui, outline, players};
 
 /// Asks us to set the selection of a player. We mark it as cancelled when that is done.
 const SELECT: &str = "souledit:select";
@@ -83,6 +83,7 @@ fn set(shared: &Arc<Shared>, request: Request, ctx: &Ctx<'_>) -> Result<bool> {
         Some(Selection::Other(_)) => return Ok(false),
     }
     outline::follow(shared, &slot)?;
+    cui::tell(shared, slot.sender())?;
     players::save_later(shared, &slot);
     Ok(true)
 }
