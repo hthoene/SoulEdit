@@ -51,17 +51,21 @@ Work packages have a number and often a letter (4, 6a, 14b, N1); section 10 list
 ```mermaid
 flowchart TD
     plugin["souledit (cdylib)<br/>commands and events of the server"]
+    api["souledit-api (rlib)<br/>what other plugins call"]
     world["souledit-world (rlib)<br/>world access, executor, order of edits"]
     commands["souledit-commands (rlib)<br/>commands, sessions, brushes, texts"]
     core["souledit-core (rlib)<br/>engine, data types, shapes, patterns, history, formats"]
     kit["soulkit (library)<br/>commands, settings, messages, files, positions"]
     server["soulkit-server (library)<br/>brings the SDK and, on wasm32 only, the guest"]
+    kitapi["soulkit-api (library)<br/>functions, orders and events between plugins"]
     plugin --> commands --> core --> kit
     plugin --> world --> core
     plugin --> core
     world --> server
     commands --> kit
     plugin --> server --> kit
+    plugin --> api --> kitapi
+    server --> kitapi
 ```
 
 | Crate | Responsibility | May depend on | Must not |
@@ -69,7 +73,8 @@ flowchart TD
 | `souledit-core` | Block data, shapes, masks, patterns, expressions, operations, the edit engine as a state machine, history, clipboard, schematic formats, NBT | small permissive crates: `soulkit` without its features; `lz4_flex`, `flate2` (pure Rust backend), `crc32fast`, `rustc-hash`, `png` | Soulshale, clocks, threads, global state; `unsafe` (`forbid`) |
 | `souledit-commands` | Commands and their logic, argument types of our own, sessions, brushes and tools, limits, settings, message keys | `souledit-core`, `soulkit`, `serde`, `serde_json` | Soulshale; `unsafe` (`forbid`) |
 | `souledit-world` | Implements the ports of the core with the SDK, for any plugin: world access, running edits, block tables, protection | `souledit-core`, `soulkit-server`, which hands on the SDK | `souledit-commands`; names, permissions, settings and texts of a plugin; game logic, parsing, algorithms |
-| `souledit` | Implements the ports of the commands: commands, clicks, placeholders, outline, orders for edits | the other three, `soulkit`, `soulkit-server` | game logic, parsing, algorithms |
+| `souledit-api` | For authors of other plugins: requests and answers of section 13, and the calls that send them. Its version is that of the interface, not that of SoulEdit | `soulkit-api`, the SDK | every other crate of this repository: whoever calls SoulEdit does not build its engine |
+| `souledit` | Implements the ports of the commands: commands, clicks, placeholders, outline, orders for edits, functions for other plugins | the other four, `soulkit`, `soulkit-server` | game logic, parsing, algorithms |
 
 Files are read and written with `std::fs` in all crates; it works natively and in the WASM folder `/data`. Paths come from the plugin crate.
 
@@ -113,6 +118,7 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `mobs`, `facts` | which entities are what kind of mob; what `//chunkinfo` tells |
 | `input`, `players` | commands and clicks; sessions that come and go |
 | `outline` | display of the selection |
+| `foreign` | functions and orders of other plugins, the event at the end of an edit (13.5) |
 
 ### What comes from SoulKit
 
@@ -141,7 +147,7 @@ SoulEdit uses the parts one by one and not `Kit`, because its commands need more
 | `Outcome` | commands and adapter | what a command wants: an edit, a query, a change of the session, a message, a teleport |
 | `Host` | commands and adapter | permissions, view, held item, online players, texts, protection |
 
-**Decision: four crates.**
+**Decision: four crates, and one for other plugins.**
 - *Two crates* (Soulshale's suggestion): works, but commands and engine then see each other's internals, and SoulGuard, which needs shapes and NBT, would pull in every command.
 - *Many small crates* (one per area): more manifests, slower full builds, and the borders are not proven yet.
 - Core, commands and plugin keep the layers honest because the compiler checks them. Splitting further later is cheap.
@@ -727,7 +733,7 @@ Restoring from backups is built, as a column operation whose new content comes f
 - **Setting:** the event `souledit:select`. Its handler sets the selection, starts the outline and the saving as a command does, and marks the event as cancelled, which here means "done".
 - **Where:** `soulkit::selection` reads and writes the texts, for both sides. `souledit-commands::exchange` translates them from and to a `Selection`, the module `exchange` of the plugin crate connects that to the server. Without a question nothing runs.
 
-**Edits, clipboards, patterns, masks and brushes, later.** Section 13 is the plan: functions that native, WASM and Java plugins call through the server, whole sections for patterns and masks. Until then other plugins can use our commands, read and set selections, ask for placeholders and hear about edits **[S2]**.
+**Edits, now; clipboards, patterns, masks and brushes, later.** Section 13: functions that native, WASM and Java plugins call through the server, later whole sections for patterns and masks. What there is stands in the [reference for authors](api.md).
 
 ---
 
@@ -776,6 +782,7 @@ No workarounds on our side: a command that waits is not registered.
 | Input from outside | command lines, schematics, NBT, history files | random and damaged input; no panic, no memory beyond the limit |
 | Commands without a server | every command: handler, errors, texts | tables of line and expected outcome |
 | On a real server | adapter, clicks, permissions, texts, sessions after restart, unloaded chunks, stop during an edit, two worlds | a script starts Soulshale in a temporary folder; console commands and bots (`soulshale-bots`) act, results are read from the world |
+| Interface for other plugins | functions, orders, history, limits, protection, plugins that go, stop during an edit | `scripts/interface.py`: SoulEdit and `examples/arena`, each native and WASM, and with `OPENBUKKIT` a plugin in Java |
 | Both formats | the same server tests with `.soul` and `.wasm` | |
 
 The quick check runs the first five in the affected crates. Server tests and benchmarks run before a release and by hand.
@@ -948,7 +955,7 @@ The figures marked **[M]** come from a busy machine (load 30 to 60 with 16 cores
 
 ## 13. The interface for other plugins
 
-*State: 2026-12-24. SE1 and SE2 of 13.6 are built, and nothing of them can be reached by other plugins yet; the rest is a plan.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
+*State: 2026-12-24. SE1, SE2 and SE3 of 13.6 are built: other plugins can check texts and have SoulEdit edit, undo and redo. The [reference for authors](api.md) is written from the code and says what there is; clipboards, foreign patterns, masks and brushes are a plan.* Names, versions, encoding, refusals, orders, extensions, crates and settings are the same for all plugins of this project: [SoulKit, section 13](https://github.com/hthoene/SoulKit/blob/main/docs/architecture.md#13-interfaces-for-other-plugins). Here is what SoulEdit offers with them.
 
 ### 13.1 What plugins use of the original
 
@@ -976,13 +983,13 @@ API `souledit`, version 1.0. All but the first are restricted.
 | Function | Request | Answer |
 |---|---|---|
 | `text.check` (open) | `kind` (`pattern`, `mask`), `text` | nothing, or `unreadable` with its place |
-| **`edit.start`** (order) | `id`, one step (below), and what is in 13.3 | `taken`, `waits`: how many are before it |
-| `edit.get` | `id` | `state` (`waiting`, `running`, `ended`), `changed`, `chunks`, `done`, and after the end what the event says |
+| **`edit.start`** (order) | `id`, one step (below), and what is in 13.3 | nothing; for an order that has ended already, what the event said |
+| `edit.get` | `id` | `state` (`waiting`, `running`, `ended`), `changed`, `chunks`, `chunks-done`, and after the end what the event says |
 | `edit.cancel` | `id` | as `edit.get` |
-| `edit.undo`, `edit.redo` (orders) | `id`, `edit`: which one | `taken` |
-| **`clipboard.load`** (order) | `id`, `name`, and `file` or `bytes` of a schematic | `taken`; the event tells `size`, `origin` |
-| `clipboard.save` (order) | `id`, `name`, `file`, `format`, `overwrite` | `taken` |
-| `clipboard.copy` (order) | `id`, `name`, `area`, `origin`, `mask`, `entities`, `biomes` | `taken` |
+| `edit.undo`, `edit.redo` (orders) | `id`, `edit`: which one | as `edit.start` |
+| **`clipboard.load`** (order) | `id`, `name`, and `file` or `bytes` of a schematic | as `edit.start`; the event tells `size`, `origin` |
+| `clipboard.save` (order) | `id`, `name`, `file`, `format`, `overwrite` | as `edit.start` |
+| `clipboard.copy` (order) | `id`, `name`, `area`, `origin`, `mask`, `entities`, `biomes` | as `edit.start` |
 | `clipboard.make`, `clipboard.put`, `clipboard.read` | `name`, `size`, `origin`; at most 100 sections and 1 MiB in a call | |
 | `clipboard.give`, `clipboard.take` | `name`, `player` | |
 | `clipboard.list`, `clipboard.drop` | `name` | |
@@ -1073,14 +1080,14 @@ flowchart LR
 
 | Part | Holds |
 |---|---|
-| `crates/souledit-api` (new) | requests, answers, `Edit`, `Clipboard`, `Selection`, `SoulEdit::extend` |
+| `crates/souledit-api` | `edit`: requests, answers, `Edit`, `undo`, `redo`. `selection`: a player's selection, over the placeholder and the event of 7.4. The test in `lib` writes `docs/api.md`. Clipboards and extensions follow |
 | `souledit-commands/src/foreign/` | without a server. `request`: from a request to the edit a command would give. `orders`: whose turn it is, what is known of each order. `replaying`: undo and redo. `plugin`: the UUID. Clipboards of plugins follow |
-| `souledit-core/src/foreign.rs` (new) | `ForeignPattern`, `ForeignMask`: `Pattern` and `Mask` over a trait `Ask` with one call for each section |
-| `souledit/src/foreign/` (new) | functions, orders, extensions, `Ask` through the server |
+| `souledit-core/src/foreign.rs` | `ForeignPattern`, `ForeignMask`: `Pattern` and `Mask` over a trait `Ask` with one call for each section |
+| `souledit/src/foreign/` | `mod`: the functions and when they are offered. `orders`: an order on its way to the engine and back. `words`: between the types of the interface and those of the commands. Extensions and `Ask` through the server follow |
 
 The grammar of patterns and masks gets the names of others with the `Context` it is given anyway (`foreign::Others`). `Reach` says that another plugin is asked (`foreign`), and only then does the engine keep what it needs to put a section off (`foreign::Later`). For every other edit nothing changes.
 
-**What SE3 has to connect.** `T` is what the server needs to carry an order out, `H` a `souledit_world::Handle`, a new one for each order.
+**How an order is carried out.** `T` is what the server needs to carry an order out, `H` a `souledit_world::Handle`, a new one for each order.
 
 ```mermaid
 sequenceDiagram
@@ -1109,11 +1116,12 @@ sequenceDiagram
 | **The end** | `Orders::finished` exactly once for each order that was taken, whatever became of it: from `Listener::finished`, or by hand for what `cancel` and `stop` give back. If it is missing, everything behind it waits for ever. It answers the `Ended` for the event. For undo and redo it gets `Replaying::problem`, which is why nothing could be done. |
 | **`edit.get`** | `Orders::status`. An edit in the history of a player counts as waiting until the first `progress`, for only that says that its turn has come. That is within a second. |
 | **Cancelling** | `Orders::cancel`. `Waiting(T)`: it never began; call `finished` with `End::Cancelled`. `HandedOn(session, H)`: `Edits::cancel_one(session, &H)`; its listener hears the rest. It meets the order wherever it is, also on its way, and never another one. `Edits::cancel` would drop the other edits of the player as well. |
-| **Stopping** | `Orders::stop` first, and `finished` with `End::Stopped` for each `T` it gives back; then `Edits::stop`, whose listeners call `finished` for the others. The other way round, each edit that ends would hand on the next. From then on `enter` answers `Refused::Stopping`. |
+| **Telling the end** | `souledit:done` goes out with the next tick, never from within the call that gave the order (`Tell` of SoulKit). |
+| **Stopping** | `Orders::stop` first, and `finished` with `End::Stopped` for each `T` it gives back; then `Edits::stop`, whose listeners call `finished` for the others; then the events that are left. `Edits::stop` works on the calling thread itself (`Background::work_here`): Soulshale starts no task of a plugin that is being switched off, so nobody else would come for the jobs. The other way round, each edit that ends would hand on the next. From then on `enter` answers `Refused::Stopping`. |
 | **The calling plugin goes** | Its orders go on. `sessions.quit(plugin.sender())`, then save as when a player leaves; it opens again with the next order. |
-| **Refusals** | `Refused::wrong_field`: `InvalidArgument` with this field. All others are answers with a word of SoulKit, 13.6; `TooMany` and `Around::max_changed` come from `[api]`, which is not in `config.toml` yet. |
+| **Refusals** | `Refused::wrong_field`: `InvalidArgument` with this field. All others are answers with a word of SoulKit, 13.6; `TooMany` and `Around::max_changed` come from `[api]`. |
 
-**Not solved, and to be known:** the ids are remembered in memory only, 1,024 for each plugin and for an hour. After a restart, `edit.start` with an id used before runs again; `edit.undo` then takes back the later of the two. AP3 of SoulKit plans a list of ended orders too; the one in `Orders` can then go, the queue stays.
+**Not solved, and to be known:** the ids are remembered in memory only, 1,024 for each plugin and for an hour. After a restart, `edit.start` with an id used before runs again; `edit.undo` then takes back the later of the two. SoulKit has a list of ended orders too (`Orders` in `soulkit_server::api`), but no queue that heeds chunks, so SoulEdit keeps its own.
 
 **What SE5 has to connect.**
 
@@ -1139,9 +1147,9 @@ flowchart LR
 
 | Package | Holds | On beta.38 |
 |---|---|---|
-| **SE1** | `souledit-commands::foreign`: types, 13.3, sessions of plugins, several edits side by side without a history | yes |
-| **SE2** | `souledit-core::foreign` with a test plugin as `Ask`; names in the grammar; faults of 13.4 | yes |
-| **SE3** | the crate; `text.check`, `edit.*`, the event, settings `[api]`; the example `examples/arena` | next beta |
+| **SE1**, built | `souledit-commands::foreign`: types, 13.3, sessions of plugins, several edits side by side without a history | yes |
+| **SE2**, built | `souledit-core::foreign` with a test plugin as `Ask`; names in the grammar; faults of 13.4 | yes |
+| **SE3**, built | the crate; `text.check`, `edit.*`, the event, settings `[api]`; the example `examples/arena` | next beta |
 | **SE4** | `clipboard.*`, `paste`, `blocks` | next beta |
 | **SE5** | the extension for patterns and masks | next beta |
 | **SE6** | brushes | next beta |

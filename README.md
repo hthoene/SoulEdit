@@ -46,6 +46,7 @@ You need to be an operator or have the [permissions](docs/for-operators.md#who-m
 | [Reference](docs/reference.md) | all commands, brushes, tools, patterns, masks, permissions and settings |
 | [Changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md) | permissions, settings, schematics, what is different and what is missing |
 | [For server operators](docs/for-operators.md) | who may do what, limits, tick time, memory, disk, protected areas, WASM |
+| [For authors of other plugins](docs/api.md) | having SoulEdit edit from Rust, WASM or Java |
 | [Specification](docs/specification.md) | what every command does in detail, the language of patterns, masks and formulas |
 
 Settings are in `plugins/souledit/config.toml`, each with its default and what it does. To change a text or add a language, put it into `plugins/souledit/lang/<language>.json`, for example `{"souledit.general.fast.off": "Fast mode is over."}` in `en_us.json`. `/souledit reload` reads both again.

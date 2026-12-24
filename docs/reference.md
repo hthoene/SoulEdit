@@ -2430,6 +2430,18 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `memory-mb` | `0` | Megabytes of blocks that all running edits hold together at most, however large they are. 0 means 256, in the WASM build 32. There it has to fit, together with the clipboards, into the memory of the plugin, 128 MiB unless plugins/wasm/permissions.toml allows more. |
 | `workers` | `0` | Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build always has one. |
 
+### `[api]`
+
+What other plugins may do with this one.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Whether other plugins may use the functions of this one, and add things to it. Without them it still answers whether something is allowed, fills in placeholders and tells its events. |
+| `denied-plugins` | `[]` | The ids of plugins that may not, each in quotes. |
+| `max-open-orders` | `64` | How many orders of one plugin may wait or run at a time. An order is what takes longer than a moment. |
+| `log-changes` | `false` | Whether each change another plugin makes is a line in the log. |
+| `max-changed-blocks` | `-1` | The most blocks that an edit of another plugin may change; then it stops. -1 means no limit. If the edit is for a player, the limits of that player hold instead. |
+
 ### `[clipboard]`
 
 | Setting | Default | What it does |

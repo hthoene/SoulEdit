@@ -86,6 +86,15 @@ fn set(id: u128, area: [[i32; 3]; 2], pattern: &str) -> EditRequest {
     }
 }
 
+/// The field with a mistake of the calling plugin.
+fn wrong_field(refused: &Refused) -> Option<&'static str> {
+    match refused {
+        Refused::NeedsPlayer(field) => Some(field),
+        Refused::BadArea(_) => Some("area"),
+        _ => None,
+    }
+}
+
 const SMALL: [[i32; 3]; 2] = [[0, 0, 0], [9, 9, 9]];
 
 fn small(id: u128) -> EditRequest {
@@ -390,7 +399,7 @@ fn without_a_player_the_edit_is_the_plugin_s() {
     assert!(made.keeping.is_none());
     assert_eq!(made.edit.limit, Some(20));
 
-    let refused = |request| sim.make(request).unwrap_err().wrong_field();
+    let refused = |request| wrong_field(&sim.make(request).unwrap_err());
     let protect = Some(true);
     assert_eq!(
         refused(EditRequest {
@@ -486,10 +495,12 @@ fn what_cannot_be_carried_out_is_refused_with_a_reason() {
     for (pattern, mask, field, place) in [
         ("dirt,nonsense", None, "pattern", 5..13),
         ("dirt", Some("stone,?"), "mask", 6..7),
+        // Characters, not bytes.
+        ("ä", None, "pattern", 0..1),
     ] {
         let refused = step(WORLD, area.clone(), pattern, mask);
-        assert_eq!(refused.unreadable_field(), Some(field));
-        assert!(matches!(refused, Refused::Unreadable { at, .. } if at == place));
+        assert!(matches!(refused, Refused::Unreadable { kind, at, .. }
+            if kind.field() == field && at == place));
     }
     // A plugin has no hands, not even with a player.
     let Refused::Unreadable { what, .. } = step(WORLD, area, "hand", None) else {
@@ -504,7 +515,8 @@ fn what_cannot_be_carried_out_is_refused_with_a_reason() {
             corners: vec![[0, 0]],
         },
     ] {
-        assert_eq!(step(WORLD, area, "dirt", None).wrong_field(), Some("area"));
+        let refused = step(WORLD, area, "dirt", None);
+        assert_eq!(wrong_field(&refused), Some("area"));
     }
     let around = Around {
         host: &sim.server,

@@ -180,7 +180,7 @@ similar_names = "allow"
 
 # Part 2: SoulEdit
 
-- **Crates:** `souledit-core`, `souledit-world`, `souledit-commands`, `souledit`. `souledit-world` belongs to the layer that knows Soulshale, but to no plugin: others use it as a library, so what is public there stays small and documented. Who may depend on what is in section 1 of the architecture plan.
+- **Crates:** `souledit-core`, `souledit-world`, `souledit-commands`, `souledit-api`, `souledit`. `souledit-world` belongs to the layer that knows Soulshale, but to no plugin: others use it as a library, so what is public there stays small and documented. Who may depend on what is in section 1 of the architecture plan.
 - **One place writes the world:** the module `world` of `souledit-world`. Every write goes through the engine and carries the id of its edit.
 - **History before world:** no code path changes blocks or entities before the old content is recorded, except with `//fast on`.
 - **An edit reads the world as it was before the edit.** An operation declares its reach and never reads beyond it.
@@ -190,4 +190,5 @@ similar_names = "allow"
 - **Every named mask, pattern, shape and brush** gets tests of its meaning; the general checks of the registries run by themselves.
 - **Commands** are described with `Command::with`, return an `Outcome` and never call the server.
 - **The specification** (`docs/specification.md`) decides on behaviour. Whoever deviates changes it in the same commit.
-- **Checks of our own:** `scripts/server.py test` tries both builds on a real server with players, with the checks of `scripts/scenarios.py`. `scripts/bench.py` runs the scenarios there against the targets, three times each, and writes every value with its conditions to `target/bench/`; `scripts/bench.sh` measures the core before. Only `scripts/scenarios.py` knows what the plugin does. `scripts/tester` holds the player and the probe that writes down every tick.
+- **The interface for other plugins** is `souledit-api`. A new field or function gets its description there, `UPDATE_REFERENCE=1 cargo test --package=souledit-api` writes `docs/api.md` again, and the crate's version follows SoulKit's rules for interfaces, not SoulEdit's version.
+- **Checks of our own:** `scripts/server.py test` tries both builds on a real server with players, with the checks of `scripts/scenarios.py`. `scripts/bench.py` runs the scenarios there against the targets, three times each, and writes every value with its conditions to `target/bench/`; `scripts/bench.sh` measures the core before. `scripts/interface.py` tries the interface for other plugins with `examples/arena`. Only `scripts/scenarios.py` and `scripts/interface.py` know what the plugin does. `scripts/tester` holds the player and the probe that writes down every tick.

@@ -1,0 +1,20 @@
+[package]
+name = "souledit-api"
+description = "What other plugins can do with SoulEdit: edits of any size, with undo, limits and protection."
+# That of the interface, not that of the plugin.
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+soulkit-api.workspace = true
+
+[dev-dependencies]
+soulkit = { workspace = true, features = ["testing"] }
+soulkit-api = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

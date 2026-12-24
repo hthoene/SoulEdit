@@ -11,6 +11,7 @@
 //!   a player's name goes into the request as it is.
 //! - `/probe grant <player> <permission>` answers `granted: <permission>`; it ends when the player
 //!   leaves
+//! - `/probe protect <x>` answers `protected: <x>`; from there on to the east nobody may change blocks
 
 use std::fs::File;
 use std::io::Write as _;
@@ -19,11 +20,25 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::services::{
-    ServicePriority, placeholder, register_placeholders, resolve_placeholders,
+    Action, Protection, ProtectionProvider, ServicePriority, placeholder, register_placeholders,
+    register_protection, resolve_placeholders,
 };
 use soulshale_plugin::{Concurrent, Owner, data_dir, error, raw, scheduler, server};
 
 struct Probe;
+
+/// Protects all blocks from this x on.
+struct East(i32);
+
+impl ProtectionProvider for East {
+    fn check(&self, _: Option<Uuid>, _: Action, _: World, at: BlockPos) -> Protection {
+        if at.x >= self.0 {
+            Protection::Deny
+        } else {
+            Protection::Abstain
+        }
+    }
+}
 
 impl ConcurrentPlugin for Probe {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
@@ -75,13 +90,22 @@ impl ConcurrentPlugin for Probe {
                 Ok(1)
             }),
         );
+        let protect = Command::literal("protect").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let from: i32 = given.string("line").and_then(|x| x.parse().ok()).unwrap_or(0);
+                register_protection(ServicePriority::Normal, East(from))?;
+                given.reply(&Text::plain(format!("protected: {from}")))?;
+                Ok(1)
+            }),
+        );
         load.command(
             Command::literal("probe")
                 .requires_level(2)
                 .then(read)
                 .then(ask)
                 .then(set)
-                .then(grant),
+                .then(grant)
+                .then(protect),
         )?;
         Ok(Self)
     }

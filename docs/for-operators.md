@@ -8,6 +8,7 @@
 - [Deleting chunks](#deleting-chunks)
 - [Finer colours for colour patterns](#finer-colours-for-colour-patterns)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
+- [Other plugins that edit](#other-plugins-that-edit)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
 - [Switching things off, keeping an eye on it](#switching-things-off-keeping-an-eye-on-it)
@@ -183,6 +184,17 @@ SoulEdit asks Soulshale before it changes anything, and Soulshale asks whatever 
 - **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
 
 Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
+
+## Other plugins that edit
+
+Plugins can have SoulEdit edit, for themselves or for a player. `[api]` in `config.toml` says what they may:
+
+- **Switching it off:** `api.enabled = false` for all, `api.denied-plugins = ["some-plugin"]` for some.
+- **Limits:** `api.max-changed-blocks` holds for each edit a plugin makes for itself, `api.max-open-orders` for how many it may have at a time. If the edit is for a player, that player's limits and protected areas hold, unless the plugin asks to leave protection aside.
+- **Who does what:** `api.log-changes = true` writes each order into the server's log. `/souledit status` lists the edits of plugins under the plugin's id.
+- **Plugins in the WASM build** need `/wasm grant <plugin> plugins.call.souledit` first.
+
+The [reference for authors](api.md) lists all functions.
 
 ## Placeholders
 

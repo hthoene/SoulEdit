@@ -329,6 +329,13 @@ impl<T, H: Clone> Orders<T, H> {
         }
     }
 
+    /// The id of the plugin with this [number](Plugin::uuid), if it has given orders.
+    pub fn plugin(&self, uuid: u128) -> Option<Arc<str>> {
+        let all = self.all();
+        let mut ids = all.plugins.keys();
+        ids.find(|id| Plugin::new(id).uuid() == uuid).cloned()
+    }
+
     /// Takes no more orders and hands none on. Answers those that have waited, which
     /// [`finished`](Self::finished) has to follow for.
     pub fn stop(&self) -> Vec<T> {

@@ -16,6 +16,7 @@ use soulkit_server::sdk::{Concurrent, data_dir};
 use soulkit_server::target::{by_target, default_workers, workers};
 use soulkit_server::{Soon, Texts, Wait};
 
+use crate::foreign::{self, Interface};
 use crate::input::{self, Commands};
 use crate::outline::Drawn;
 use crate::server::{Running, Shared};
@@ -84,6 +85,7 @@ impl ConcurrentPlugin for SoulEdit {
                     Ok::<_, Infallible>(())
                 })
             },
+            foreign: Interface::new(&state),
             names: Arc::new(Names::new(state.roots())),
             state,
             texts: Texts::new("souledit"),
@@ -104,6 +106,7 @@ impl ConcurrentPlugin for SoulEdit {
         input::register(load)?;
         players::register(load)?;
         exchange::register(load, &shared)?;
+        foreign::register(load, &shared.foreign)?;
         load.on::<event::WorldUnload>()
             .priority(Priority::MONITOR)
             .handle(|plugin, _, event| {
@@ -139,11 +142,14 @@ impl ConcurrentPlugin for SoulEdit {
         players::start(&self.shared)
     }
 
-    fn disable(&self, _ctx: &Ctx<'_>) -> Result<()> {
+    fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
         self.shared.chunks.stop();
+        // Before the edits, or each that ends would let the next one of its plugin begin.
+        foreign::stop(&self.shared);
         if let Some(running) = self.shared.running.get() {
             running.edits.stop();
         }
+        self.shared.foreign.tell_all(ctx);
         self.shared.saving.finish();
         while !players::save_step(&self.shared) {}
         Ok(())

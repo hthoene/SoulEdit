@@ -47,6 +47,14 @@ pub struct EditRequest {
     pub tell: Option<bool>,
 }
 
+impl EditRequest {
+    /// Who can take the edit back.
+    pub fn keeper(&self) -> Keeper {
+        let default = self.player.map_or(Keeper::Plugin, |_| Keeper::Player);
+        self.keeper.unwrap_or(default)
+    }
+}
+
 /// What an edit does. A new one is a variant here and an arm in [`Around::edit`].
 #[derive(Clone, Debug)]
 pub enum Step {
@@ -85,7 +93,7 @@ pub enum TextKind {
 
 impl TextKind {
     /// The field of a request with such a text.
-    const fn field(self) -> &'static str {
+    pub const fn field(self) -> &'static str {
         match self {
             Self::Pattern => "pattern",
             Self::Mask => "mask",
@@ -106,7 +114,7 @@ pub enum Refused {
     Unreadable {
         /// Which of the two.
         kind: TextKind,
-        /// The faulty bytes of the text; empty where something is missing.
+        /// The faulty characters of the text; empty where something is missing.
         at: Range<usize>,
         /// What is wrong there.
         what: Message,
@@ -203,6 +211,7 @@ impl Around<'_> {
         if let (None, Some((field, _))) = (&player, wrong) {
             return Err(Refused::NeedsPlayer(field));
         }
+        let keeper = request.keeper();
         let Step::Set {
             world,
             area,
@@ -227,8 +236,7 @@ impl Around<'_> {
         });
         let limit = request.limit.map_or(most, |asked| asked.min(most));
 
-        let default = player.as_ref().map_or(Keeper::Plugin, |_| Keeper::Player);
-        let keeper = match request.keeper.unwrap_or(default) {
+        let keeper = match keeper {
             Keeper::Nobody => None,
             Keeper::Plugin => {
                 let slot = self.state.sessions.join(plugin.sender());
@@ -301,12 +309,14 @@ impl Around<'_> {
         pattern: &str,
         mask: Option<&str>,
     ) -> Result<(Region, Operation), Refused> {
-        if self.host.heights(&world).is_none() {
-            return Err(Refused::NotLoaded(world));
-        }
         let shape = shape_of(&world, area)?;
         let context = self.context(Arc::clone(&shape));
-        let region = inside(self.host, world, shape).map_err(Refused::BadArea)?;
+        let region = match inside(self.host, world.clone(), shape) {
+            Ok(region) => region,
+            // Asked only now: each question about a world takes the server a moment.
+            Err(_) if self.host.heights(&world).is_none() => return Err(Refused::NotLoaded(world)),
+            Err(why) => return Err(Refused::BadArea(why)),
+        };
         // In the order of `//replace`, so that both make the same random choices.
         let mask = mask.map(|mask| read_mask(mask, &context)).transpose()?;
         let fill = Fill {
@@ -360,28 +370,13 @@ fn read<T>(
         let blocks = &context.captured.blocks;
         blocks.look_up(held, || Err(NoBlock::NoPlayer));
     }
+    let chars = |bytes: usize| {
+        let before = text.char_indices().take_while(|&(at, _)| at < bytes);
+        before.count()
+    };
     parse(text, context).map_err(|error| Refused::Unreadable {
         kind,
-        at: error.at,
+        at: chars(error.at.start)..chars(error.at.end),
         what: error.kind.text().into(),
     })
-}
-
-impl Refused {
-    /// The field of the request that is wrong, if the calling plugin has made a mistake.
-    pub const fn wrong_field(&self) -> Option<&'static str> {
-        match self {
-            Self::NeedsPlayer(field) => Some(field),
-            Self::BadArea(_) => Some("area"),
-            _ => None,
-        }
-    }
-
-    /// The field with the text that cannot be read.
-    pub const fn unreadable_field(&self) -> Option<&'static str> {
-        match self {
-            Self::Unreadable { kind, .. } => Some(kind.field()),
-            _ => None,
-        }
-    }
 }

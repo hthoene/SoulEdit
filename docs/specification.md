@@ -541,6 +541,8 @@ Worlds are named by their ids. Spaces, control characters and `%` in a name stan
 - **Reading:** the placeholder `souledit_selection` for the player answers with the selection in the world their commands work in, `souledit_world` with the id of the world chosen with `//world`, or with nothing. Both always answer while SoulEdit runs.
 - **Setting:** the plugin event `souledit:select`. Its data is the UUID of the player, a space and the text of the selection; without a text the selection is cleared. SoulEdit sets it at once and marks the event as cancelled, which here means "done". It stays unmarked, and nothing changes, if the player is not in the game, the world is not loaded or the text is not one of those above. `max-points` does not count here. The player gets no message from SoulEdit; the outline follows.
 
+**Edits:** other plugins have SoulEdit fill, replace, undo and redo with the functions of the interface `souledit`. The [reference for authors](api.md) describes them, section 13 of the [architecture plan](architecture.md#13-the-interface-for-other-plugins) the reasons.
+
 **The engine provides:** exact, fast "is this block inside" and "rows inside this chunk section" for each shape; reading any number of chunks off the tick; a client-only outline.
 
 ## 7. Region commands

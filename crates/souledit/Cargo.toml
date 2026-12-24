@@ -12,10 +12,12 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+souledit-api.workspace = true
 souledit-commands.workspace = true
 souledit-core.workspace = true
 souledit-world.workspace = true
 soulkit = { workspace = true, features = ["commands"] }
+soulkit-api.workspace = true
 soulkit-server.workspace = true
 
 [lints]

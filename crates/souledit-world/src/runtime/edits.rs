@@ -298,7 +298,8 @@ impl Edits {
                 error!("some edits did not end in time; their history may lack its last entry");
                 return;
             }
-            if !self.0.background.help() {
+            // No worker comes any more if only the plugin is switched off.
+            if !self.0.background.work_here() {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
