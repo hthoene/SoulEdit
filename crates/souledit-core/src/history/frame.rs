@@ -26,6 +26,8 @@ pub(super) const PREFACE: [u8; 8] = {
 pub(super) const HEAD: usize = 32;
 /// How much is read at once when a whole file is looked through.
 const READ_AHEAD: usize = 256 << 10;
+/// The same for a few records or only their heads.
+const LITTLE_AHEAD: usize = 4 << 10;
 /// LZ4 cannot make content smaller than this part of it, so a higher claim is damage.
 const MAX_RATIO: u64 = 255;
 
@@ -226,12 +228,23 @@ pub(super) struct Records<'a, F> {
     /// Where the buffer starts in the file, and how much of it is used up.
     start: u64,
     used: usize,
+    ahead: usize,
 }
 
 impl<'a, F: StoredFile> Records<'a, F> {
-    /// Fails if the file is none of ours.
+    /// To look through the whole file. Fails if it is none of ours.
     pub fn new(file: &'a mut F) -> Result<Self, HistoryError> {
+        Self::reading(file, READ_AHEAD)
+    }
+
+    /// The same for [heads](Self::next_head) or the first records.
+    pub fn few(file: &'a mut F) -> Result<Self, HistoryError> {
+        Self::reading(file, LITTLE_AHEAD)
+    }
+
+    fn reading(file: &'a mut F, ahead: usize) -> Result<Self, HistoryError> {
         let mut records = Self {
+            ahead,
             size: file.size()?,
             file,
             buffer: Vec::new(),
@@ -272,7 +285,7 @@ impl<'a, F: StoredFile> Records<'a, F> {
             self.used = 0;
             let from = self.buffer.len();
             let left = usize::try_from(self.size - self.start).unwrap_or(usize::MAX);
-            self.buffer.resize(count.max(READ_AHEAD).min(left), 0);
+            self.buffer.resize(count.max(self.ahead).min(left), 0);
             self.file
                 .read(self.start + from as u64, &mut self.buffer[from..])?;
         }
@@ -301,6 +314,42 @@ impl<'a, F: StoredFile> Records<'a, F> {
             return Ok(None);
         }
         self.used += length as usize;
+        let place = Place {
+            start,
+            length,
+            heights: head.heights,
+        };
+        Ok(Some((place, head)))
+    }
+
+    /// As [`next`](Self::next), but passes over the content of all other kinds without reading it.
+    /// Nobody has checked these: whoever [loads](Record::load) them finds out whether they are whole.
+    pub fn next_head(
+        &mut self,
+        wanted: impl Fn(Kind) -> bool,
+        raw: &mut Vec<u8>,
+    ) -> io::Result<Option<(Place, Head)>> {
+        let start = self.at();
+        let head = self.peek(HEAD)?.and_then(<[u8]>::first_chunk);
+        let Some((_, head)) = head.and_then(Head::read) else {
+            return Ok(None);
+        };
+        if wanted(head.kind) {
+            return self.next(wanted, raw);
+        }
+        let Ok(length) = u32::try_from(head.length()) else {
+            return Ok(None);
+        };
+        if self.size - start < u64::from(length) {
+            return Ok(None);
+        }
+        if self.buffer.len() - self.used >= length as usize {
+            self.used += length as usize;
+        } else {
+            self.buffer.clear();
+            self.start = start + u64::from(length);
+            self.used = 0;
+        }
         let place = Place {
             start,
             length,

@@ -233,10 +233,11 @@ impl State {
         self.sessions.load(slot, now, self.keep())
     }
 
-    /// Makes the session of the console usable and deletes those nobody uses any more. Touches
-    /// files.
+    /// Makes the session of the console usable, deletes those nobody uses any more and brings the list
+    /// of all edits up to date. Touches files.
     pub fn start(&self, now: SystemTime) -> io::Result<()> {
         self.load_session(&self.sessions.join(Sender::Console), now)?;
-        self.sessions.sweep(now, self.keep())
+        self.sessions.sweep(now, self.keep())?;
+        self.sessions.ledger().tidy()
     }
 }

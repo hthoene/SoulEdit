@@ -323,7 +323,7 @@ impl Contents {
     /// Reads what an edit was, without looking at the rest.
     pub fn read_info(file: &mut impl StoredFile) -> Result<EditInfo, HistoryError> {
         let mut raw = Vec::new();
-        let mut records = Records::new(file)?;
+        let mut records = Records::few(file)?;
         match records.next(|_| true, &mut raw)? {
             Some((
                 _,
@@ -344,10 +344,60 @@ impl Contents {
         intact: u64,
         tables: Option<&Tables>,
     ) -> Result<Self, HistoryError> {
-        let mut raw = Vec::new();
-        let mut contents = Self {
-            info: Self::read_info(file)?,
-            meaning: Meaning::default(),
+        let mut contents = Self::of(Self::read_info(file)?);
+        let mut records = Records::new(file)?;
+        let wanted = |kind| matches!(kind, Kind::Info | Kind::Names | Kind::End);
+        contents.collect(
+            &mut records,
+            tables,
+            |_, _| true,
+            |records, raw| records.next(wanted, raw),
+        )?;
+        if contents.size < intact {
+            return Err(HistoryError::Damaged);
+        }
+        Ok(contents)
+    }
+
+    /// Finds the records of sections in a box without reading the others; entities are left out.
+    /// Whether a record is whole turns out when it is read.
+    pub fn read_heads(
+        file: &mut impl StoredFile,
+        within: &BlockBox,
+        tables: &Tables,
+    ) -> Result<Self, HistoryError> {
+        let mut contents = Self::of(Self::read_info(file)?);
+        let mut records = Records::few(file)?;
+        let wanted = |kind| matches!(kind, Kind::Info | Kind::Names | Kind::End);
+        let (low, high) = (within.min().section(), within.max().section());
+        let (low_y, high_y) = (height(low.y), height(high.y));
+        let is_inside = |chunk: ChunkPos, [from, to]: [i16; 2]| {
+            (low.x..=high.x).contains(&chunk.x)
+                && (low.z..=high.z).contains(&chunk.z)
+                && from <= high_y
+                && low_y <= to
+        };
+        contents.collect(&mut records, Some(tables), is_inside, |records, raw| {
+            records.next_head(wanted, raw)
+        })?;
+        if let Some(ending) = &mut contents.ending {
+            let is_near = |at: &SectionPos| is_inside(at.chunk(), [height(at.y); 2]);
+            ending.unwritten.retain(is_near);
+            ending.unwritten.shrink_to_fit();
+        }
+        contents.entities = Vec::new();
+        contents.chunks.shrink_to_fit();
+        Ok(contents)
+    }
+
+    const fn of(info: EditInfo) -> Self {
+        Self {
+            info,
+            meaning: Meaning {
+                states: Vec::new(),
+                biomes: Vec::new(),
+                origins: Vec::new(),
+            },
             chunks: Vec::new(),
             corrections: Vec::new(),
             entities: Vec::new(),
@@ -355,15 +405,27 @@ impl Contents {
             ending: None,
             changed: 0,
             size: 0,
-        };
-        let mut records = Records::new(file)?;
-        let wanted = |kind| matches!(kind, Kind::Info | Kind::Names | Kind::End);
+        }
+    }
+
+    /// Takes in what `next` answers, sections only from `wanted` places.
+    fn collect<'a, F: StoredFile>(
+        &mut self,
+        records: &mut Records<'a, F>,
+        tables: Option<&Tables>,
+        wanted: impl Fn(ChunkPos, [i16; 2]) -> bool,
+        next: impl Fn(&mut Records<'a, F>, &mut Vec<u8>) -> io::Result<Option<(Place, Head)>>,
+    ) -> Result<(), HistoryError> {
+        let mut raw = Vec::new();
+        let contents = self;
         while !records.is_at_end() {
-            let Some((place, head)) = records.next(wanted, &mut raw)? else {
+            let Some((place, head)) = next(records, &mut raw)? else {
                 break;
             };
             let lowest = head.chunk.section(i32::from(head.heights[0]));
             match head.kind {
+                Kind::Sections | Kind::TrueOld | Kind::TrueNew
+                    if !wanted(head.chunk, head.heights) => {}
                 Kind::Info => {
                     let (_, version) = EditInfo::read(&raw).ok_or(HistoryError::Damaged)?;
                     let origin = match tables {
@@ -398,12 +460,9 @@ impl Contents {
             }
         }
         contents.size = records.at();
-        if contents.size < intact {
-            return Err(HistoryError::Damaged);
-        }
         // Stable, so the records of a chunk or section stay in the order they were written.
         contents.chunks.sort_by_key(|(at, _)| (at.x, at.z));
         contents.corrections.sort_by_key(|(at, ..)| section_key(at));
-        Ok(contents)
+        Ok(())
     }
 }

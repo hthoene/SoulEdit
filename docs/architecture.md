@@ -428,6 +428,8 @@ plugins/souledit/sessions/<uuid>/
   history/index         the list of edits and which are taken back; each change is appended
   history/000042.seh    one edit
   history/spare         16 KiB that are given back when the disk is full
+plugins/souledit/sessions/edits.log
+                        a line for each edit of all sessions, 3.5
 ```
 
 An edit file is only ever appended to. All numbers are little-endian.
@@ -508,6 +510,26 @@ The history must be on disk before the world changes, yet the old content must b
 - `each_section` gives the sections of a chunk between two heights, with later corrections, `lay_over` puts them over sections that an operation computes, `removed_entities` gives the entities. Several jobs can call them at once; they share the file only while one reads.
 - Sections that were recorded but never written are included, unlike with an undo: what was there is right for them too, and whoever has replaced the region in another way needs it. `is_complete` says whether the edit came to its end.
 - `KeepLimits::edits` limits how many files a history keeps. SoulEdit has no such limit.
+
+### 3.5 Rollback by player, place and time
+
+```mermaid
+flowchart LR
+    ledger["Ledger:<br/>one line for each edit"] -- "player, time, box" --> files["Edit files:<br/>heads of the records"]
+    files -- "chunk, height" --> inspect["Inspection:<br/>/tool inspect"]
+    files --> rollback["Rollback: a search"] --> op["RolledBack:<br/>an edit like any other"]
+```
+
+- **The ledger:** `sessions/edits.log`, one line of 76 bytes for each closed edit of all sessions: id, session, number of its file, time, world, box, how many edits were closed while it ran, CRC. Only appended to, by the job that closes the edit, after the index of the session. The tick does nothing for it, and an edit writes nothing else and waits for nothing. Session and world are hashes: the name of the session comes from its folder, and the info of the file has the id and the world.
+- **Not in memory:** a question reads it from the end in the background, 4,096 lines at once, and stops at the time asked for. *Alternative: an index by chunk.* Faster to ask, but each brush click would have to update it; asking is rare.
+- **Lost or partial:** the head of the file says whether all edits are in it. If not, or without a file, the first question reads the infos of all edit files, as does `//frb #import`. Lines that are there stay as they are. At its start the plugin adds edits that ended in a crash, and writes the file anew when most lines have no file any more.
+- **`Inspection`** goes through the edits whose box holds the block, the newest first. In each file it reads the heads of the records and then one record.
+- **`Rollback`** is a search (2.9) that begins once all earlier edits that touch the area are over and closed; later ones wait for it as for every search. It collects the edits that match and all newer ones of others in the area, then ends with the column operation `RolledBack`. A column, because a record holds a chunk.
+- **Peeling:** in each chunk `RolledBack` goes through these edits, the newest first, with the world as it is. Where a block with its data and biome is what a meant edit has left, it becomes what was there before, and the next older one is asked. Where it is something else, or what an edit of somebody else has left, the position is settled. So an emptied chest does not fill again, and what others have changed stays.
+- **Edits that ran at the same time** may have come first in one chunk and last in another. They are asked together, up to eight rounds, until none gets on.
+- **Undone in part, or ended by a crash:** where such an edit does not fit but the block is what was there before it, the older ones are asked. Undone edits are left out by the index of their session, without opening it for writing.
+- **Bounds:** 64 files open at once, the ones used last; 64 MiB for the places of the records, beyond that nothing is done and the message says so. A damaged file costs only its own edit.
+- **Speed** among 100,000 edits of ten players on an SSD (`benches/ledger.rs`): `/tool inspect` 4 ms, finding the edits for a rollback 10 ms with radius 20 and 63 ms with radius 100 (some 3,000 edits opened), reading the ledger anew 2.2 s. Closing an edit of 125 blocks takes 4.5 ms with the ledger and 4.6 ms without, nearly all of it waiting for the disk.
 
 ---
 
@@ -702,7 +724,6 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 | Package | Seam | Folders and files of its own | After | Design |
 |---|---|---|---|---|
 | **W4** Rest of the brush settings | bindings of brushes | `commands/brush` (settings), `souledit/input` | - | - |
-| **W3** Rollback, `/tool inspect` | history | `core/history`, `commands/history`, `commands/tool/inspect.rs` | - | 14.4 |
 | **W2** Any angle for `//rotate`, `//revolve` | `Tile` | `core/clipboard/slanted.rs`, `core/common/slant.rs`, `commands/region/revolve.rs` | - | 14.2 |
 | **W7** Small commands | command list | `commands/general`, `commands/utility` | - | - |
 | **W8** Rest of patterns and masks | lists of names | `core/pattern/named`, `core/mask/named` | finer block colours | - |
@@ -1219,22 +1240,7 @@ pub trait Transform: Debug + Send + Sync {
 
 ### 14.4 Rollback by player, place and time
 
-```mermaid
-flowchart LR
-    ledger["Ledger:<br/>one line for each edit"] -- "player, time, box" --> files["Edit files:<br/>heads of the records"]
-    files -- "chunk, height" --> inspect["/tool inspect"]
-    files --> op["Operation RolledBack"] --> edit["an edit like any other"]
-```
-
-- **The ledger:** `plugins/souledit/edits.log`, one line of about 100 bytes for each closed edit of all sessions: id, player, number of its file, time, world, box, CRC. Only appended to, by the job that writes the index of the session. An edit writes nothing else and waits for nothing, so brushes stay as fast as they are. Lines whose file is gone are left out when it is read, and the file is written anew when they are more than half.
-- **Not in memory:** 100,000 edits are 10 MB. A question reads through it in the background, some 10 ms **[A]**, and keeps only what matches. *Alternative: an index by chunk.* Faster to ask, but each brush click would have to update it; asking is rare.
-- **`//frb #import`** builds it from the heads of all edit files, as does the first question if there is none, so the edits from before it are there too.
-- **`/tool inspect`:** the edits whose box holds the block, newest first; in each file only the heads of the records are read, then one section. It ends after ten hits and tells how to see more.
-- **`RolledBack`** is a Block operation without reach that lists its chunks. For each section it goes through the edits that match, newest first, with the world as it is: where the block with its data and biome is what the edit left, it becomes what was there before the edit, and the next older one is asked; where not, the position is settled. So it never touches what somebody has changed since, an emptied chest does not fill again, and an edit of a third player in between ends the chain.
-- **Undone edits** are left out by the index of their session. Those undone in part need nothing special, because the world is compared.
-- **Files at once:** at most 64 open, the places of their records in memory (24 bytes each). With more edits than that the least used are closed and opened again.
-- **Recorder, protection, limits:** those of whoever types it. With `*` or the name of another player the permission is that of the command only.
-- **Tests:** two players alternately on the same blocks, rollback of one; a chest filled, emptied, filled by hand; an edit undone in part; an edit that ended in a crash; a lost ledger; 100,000 edits asked in below 1 s.
+It is built, see 3.5.
 
 ### 14.5 Paying from the inventory
 

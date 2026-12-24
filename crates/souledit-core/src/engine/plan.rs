@@ -73,6 +73,13 @@ impl ChunkArea {
         self.min.x <= at.x && at.x <= self.max.x && self.min.z <= at.z && at.z <= self.max.z
     }
 
+    const fn meets(&self, other: &Self) -> bool {
+        self.min.x <= other.max.x
+            && other.min.x <= self.max.x
+            && self.min.z <= other.max.z
+            && other.min.z <= self.max.z
+    }
+
     /// The number of chunks along x and z.
     fn size(&self) -> [u64; 2] {
         [(self.min.x, self.max.x), (self.min.z, self.max.z)]
@@ -116,6 +123,11 @@ impl ChunkArea {
 }
 
 impl Plan {
+    /// Whether both may change chunks of the same rectangle.
+    pub const fn meets(&self, other: &Self) -> bool {
+        self.chunks.meets(&other.chunks)
+    }
+
     pub fn new(operation: &Operation, world: &RangeInclusive<i32>) -> Self {
         let bounds = operation.bounds();
         let reach = operation.reach();

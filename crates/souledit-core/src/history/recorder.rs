@@ -30,6 +30,8 @@ pub struct EditRecorder<S: Storage> {
 #[derive(Debug)]
 struct Open<S: Storage> {
     number: u32,
+    /// When it was made, for the ledger.
+    since: u64,
     journal: Journal<S::File>,
     /// Whether the file has a place in its folder that survives a power failure.
     is_listed: bool,
@@ -56,6 +58,7 @@ impl<S: Storage> EditRecorder<S> {
 
     fn open(&mut self) -> Result<&mut Open<S>, RecordError> {
         if self.file.is_none() {
+            let since = self.history.now();
             let (number, file) = self.history.create()?;
             let mut journal = Journal::new(file);
             let version = self.tables.states.data_version();
@@ -63,6 +66,7 @@ impl<S: Storage> EditRecorder<S> {
             journal.add(Head::new(Kind::Info), &self.tables)?;
             self.file = Some(Open {
                 number,
+                since,
                 journal,
                 is_listed: false,
                 parts: 0,
@@ -184,10 +188,11 @@ impl<S: Storage> Recorder for EditRecorder<S> {
         let size = journal.size();
         let flushed = self.flush();
         // Without its ending the edit can be taken back all the same.
-        if let Some(Open { number, .. }) = self.file.take() {
+        if let Some(Open { number, since, .. }) = self.file.take() {
             let added = self
                 .history
                 .add(number, &self.info, size, &ending, self.limits);
+            self.history.note(&self.info, number, since);
             return written.and(flushed).and(added);
         }
         Ok(())

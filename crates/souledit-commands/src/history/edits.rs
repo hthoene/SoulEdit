@@ -1,7 +1,5 @@
 //! `//history`: lists the edits that can be undone.
 
-use std::time::SystemTime;
-
 use soulkit::arguments;
 use soulkit::command::caller::OnlinePlayer;
 use soulkit::command::kind::{OnePlayer, PAGE};
@@ -9,6 +7,7 @@ use soulkit::command::page::page;
 use soulkit::command::{Optional, Setting};
 use soulkit::message::{Click, Message, Tone};
 
+use super::now_ms;
 use super::steps::unusable;
 use crate::edit::{file_size, grouped};
 use crate::{Command, Outcome, SoulEdit};
@@ -39,8 +38,7 @@ pub const COMMAND: Command = Command::with(&["/history"], "souledit.history.list
             if edits.is_empty() {
                 return vec![Message::new("history.undo.nothing")];
             }
-            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-            let now = now.map_or(0, |now| u64::try_from(now.as_millis()).unwrap_or(u64::MAX));
+            let now = now_ms();
             let title = Message::new("history.edits.title").arg(edits.len());
             page(title, &edits, input.page, &format!("{command}{of}"), |(number, entry)| {
                 // Of a file that cannot be read the list still knows the rest.
