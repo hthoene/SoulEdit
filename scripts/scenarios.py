@@ -419,6 +419,130 @@ def transforms(server, tester):
     player.leave()
 
 
+def previews(server, tester):
+    """`/visualize` shows one player what the next click changes, nobody else, and leaves nothing false."""
+    player = builder(server, tester, name="Seer")
+    other = builder(server, tester, name="Other")
+    other.go(8.5, -60, 0.5)
+    # Far enough: a client gets no false blocks around its own body.
+    aim, glass = (0, -61, 4), None
+    player.slowly("look 0 20")
+
+    def seen(who=None):
+        who = who or player
+        start = len(who.heard)
+        who.do(f"seen {glass}")
+        return int(who.wait_for("seen", start)[0])
+
+    def sees(count, seconds=5):
+        """Waits until the player sees so many false blocks, and checks that it stays like that."""
+        until = time.monotonic() + seconds
+        while (now := seen()) != count:
+            assert time.monotonic() < until, f"{now} false blocks instead of {count}"
+            time.sleep(0.05)
+        time.sleep(0.5)
+        assert seen() == count, f"{seen()} false blocks instead of {count}"
+        assert seen(other) == 0, "the other player sees them too"
+
+    def clicks():
+        """What a click changes."""
+        start = len(player.heard)
+        player.do("use main")
+        # The click tells nothing, so the blocks are counted.
+        time.sleep(1)
+        answer = server.ask("//count gold_block,gold_ore", "Matching blocks")
+        assert player.heard[start:]
+        return int(re.search(r"Matching blocks: ([\d,]+)", answer)[1].replace(",", ""))
+
+    for line in ("//world overworld", "//pos1 -20,-64,-20", "//pos2 20,-50,20"):
+        server.say(line)
+    start = len(player.heard)
+    player.slowly("/brush sphere gold_block 2", "/visualize 1")
+    *at, glass = player.wait_for("block", start)
+    assert tuple(map(int, at)) == aim, at
+    sees(1)
+    player.slowly("/visualize")
+    time.sleep(1)
+    count = seen()
+    assert count > 20, count
+    sees(count)
+    stays(server, aim, "grass_block")
+    # Another target, and back again.
+    player.slowly("look 180 20")
+    time.sleep(0.5)
+    sees(count)
+    player.slowly("look 0 20")
+    sees(count)
+    assert (changed := clicks()) == count, f"{changed} blocks changed, {count} were shown"
+    player.slowly("/undo")
+    expect(server, aim, "grass_block")
+
+    # Random blocks, some of which stay as they are.
+    player.slowly("/mask %50", "/mat gold_block,gold_ore")
+    time.sleep(1)
+    some = seen()
+    assert 0 < some < count, some
+    assert (changed := clicks()) == some, f"{changed} blocks changed, {some} were shown"
+    player.slowly("/undo", "/mask")
+    sees(count)
+
+    # Another item, another click with the wheel, and none.
+    player.slowly("slot 4")
+    sees(0)
+    player.slowly("slot 0")
+    sees(count)
+    player.slowly("/size 60")
+    time.sleep(1)
+    assert seen() == 0
+    assert any(words[0] == "entity" for _, words in player.heard[-400:]), "no frame around a large click"
+    player.slowly("/size 2")
+    sees(count)
+    player.slowly("/visualize 0")
+    sees(0)
+    player.slowly("/visualize 2")
+    sees(count)
+    player.slowly("/none")
+    sees(0)
+
+    # Another world and back: the client begins anew.
+    player.slowly("/brush sphere gold_block 2", "/visualize 2")
+    sees(count)
+    server.say(f"execute in the_nether run tp {player.name} 0.5 200 0.5")
+    time.sleep(1)
+    assert seen() == 0
+    server.say(f"execute in overworld run tp {player.name} 0.5 -60 0.5")
+    time.sleep(1)
+    player.slowly("look 0 20")
+    sees(count)
+    # Who leaves and comes back sees it again.
+    player.leave()
+    player = builder(server, tester, name="Seer")
+    player.slowly("look 0 20")
+    sees(count)
+    # From here on it is protected: a part of the sphere.
+    server.ask("probe protect 1", "protected: 1")
+    player.slowly("//wea")
+    player.do("look 0 19")
+    time.sleep(1)
+    some = seen()
+    assert 0 < some < count, some
+    assert (changed := clicks()) == some, f"{changed} blocks changed, {some} were shown"
+    player.slowly("/undo")
+    expect(server, aim, "grass_block")
+    server.ask("probe protect 1000000", "protected: 1000000")
+    player.slowly("//wea", "look 0 20")
+    sees(count)
+
+    server.ask(f"soulshale plugins disable {ID}", "is disabled", 30)
+    sees(0)
+    server.ask(f"soulshale plugins enable {ID}", "is enabled", 30)
+    sees(count)
+    player.slowly("/none")
+    sees(0)
+    for who in (player, other):
+        who.leave()
+
+
 def blocks_of_the_player(server, tester):
     player = builder(server, tester, name="Holder")
 
@@ -1484,6 +1608,25 @@ def inventory(server, tester):
     player.slowly("//undo")
     has("stone", 192)
 
+    # A preview shows what there are items for, and takes none.
+    for node in ("brush.sphere", "brush.visualize"):
+        server.ask(f"probe grant Miner souledit.{node}", "granted")
+    player.give("inventory.25", "gold_block 5")
+    player.give("hotbar.7", "stick")
+    time.sleep(1)
+    player.slowly("slot 7", "look 0 60", "/brush sphere gold_block 2")
+    start = len(player.heard)
+    player.slowly("/visualize 1")
+    glass = player.wait_for("block", start)[-1]
+    player.slowly("/visualize 2")
+    for seen, line, left in ((5, "use main", 0), (0, "//undo", 5), (5, "/brush none", 5)):
+        time.sleep(1)
+        start = len(player.heard)
+        player.do(f"seen {glass}")
+        assert (told := player.wait_for("seen", start)) == [str(seen)], f"{told} instead of {seen} before {line}"
+        player.slowly(line)
+        has("gold_block", left)
+
     time.sleep(2)
     # They leave while a long undo runs, so the items wait for them in their session.
     server.ask("forceload add 848 848 975 975", "force loaded")
@@ -1542,7 +1685,8 @@ CHECKS = [
     ("paying for blocks from the inventory", inventory),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
-    # The last one, because what the console has chosen before is gone afterwards.
+    # The last ones, because what the console has chosen before is gone afterwards.
+    ("/visualize for one of two players", previews),
     ("switching the plugin off in the middle of an edit and a save", switched_off),
 ]
 

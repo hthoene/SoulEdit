@@ -455,6 +455,13 @@ settings! {
         max_saved: u32 = 50 => Whole(0, 1_000),
         /// The most brushes that can be saved for everybody with /savebrush -g.
         max_shared: u32 = 200 => Whole(0, 1_000),
+        /// How many ticks pass between two looks at where a player with /visualize aims.
+        preview_ticks: u32 = 4 => Whole(1, 100),
+        /// The block that shows them what the next click changes.
+        preview_block: String = "minecraft:glass".to_owned() => Id,
+        /// The most blocks they are shown at once. Of a click that changes more they see the box around it,
+        /// in the lines of [outline].
+        preview_blocks: u32 = 4_096 => Whole(1, 32_768),
         /// What /brush smooth -n takes for natural ground: blocks, and with # in front the tags of the
         /// game. It leaves out everything else, such as buildings.
         natural_blocks: Vec<String> = NATURAL.map(str::to_owned).into() => List(BlockOrTag, 1_000),
@@ -630,8 +637,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // 106 settings, 64 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 202);
+        // 109 settings, 64 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 205);
     }
 
     #[test]

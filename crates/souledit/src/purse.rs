@@ -4,7 +4,7 @@
 //! between. What goes back to a player is noted until it is handed over: if they have left or the
 //! plugin stops, it goes into their session file, and they get it when they are back.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
@@ -14,7 +14,7 @@ use souledit_commands::settings;
 use souledit_core::common::state::{StateId, StateTable};
 use souledit_core::engine::{Answer, Charge, Items, Payment, Purse, Terms};
 use souledit_core::history::{Gains, Paid, Payer, Replay, Settlement};
-use souledit_core::prices::Prices;
+use souledit_core::prices::{Item, Prices};
 use soulkit::command::caller::Caller as _;
 use soulkit_server::sdk::abi::{block_state, game_mode, item_stack};
 use soulkit_server::sdk::prelude::*;
@@ -88,6 +88,8 @@ struct Inventory {
     drops: bool,
     prices: Arc<Prices>,
     question: Arc<Mutex<Option<Question>>>,
+    /// Only for a rehearsal, which takes nothing: what it would have taken so far.
+    rehearsed: Option<Arc<Mutex<BTreeMap<Item, u64>>>>,
 }
 
 #[derive(Debug)]
@@ -187,9 +189,27 @@ impl Paying {
         }
     }
 
+    /// The payment of an edit that is only rehearsed: it looks what is there and takes nothing.
+    pub fn rehearsal(self, shared: &Arc<Shared>, running: &Running, drops: bool) -> Payment {
+        let (settlement, _) = self.settlement(running, drops);
+        let player = settlement.earner;
+        let mut purse = Inventory::new(shared, player, &settlement, false);
+        purse.rehearsed = Some(Arc::default());
+        Payment {
+            terms: settlement.terms,
+            purse: Box::new(purse),
+        }
+    }
+
     /// The payment of an edit, and what the history notes about it. If its blocks drop, nobody gets
     /// them a second time.
     pub fn edit(self, shared: &Arc<Shared>, running: &Running, drops: bool) -> (Payment, Paid) {
+        let (settlement, paid) = self.settlement(running, drops);
+        let player = settlement.earner;
+        (Inventory::payment(shared, player, settlement, false), paid)
+    }
+
+    fn settlement(self, running: &Running, drops: bool) -> (Settlement, Paid) {
         let payer = self.payer(running);
         let paid = Paid {
             payer: payer.player,
@@ -211,10 +231,7 @@ impl Paying {
             terms,
             earner: payer.player,
         };
-        (
-            Inventory::payment(shared, payer.player, settlement, false),
-            paid,
-        )
+        (settlement, paid)
     }
 }
 
@@ -236,17 +253,22 @@ pub fn replay(
 
 impl Inventory {
     fn payment(shared: &Arc<Shared>, player: u128, settlement: Settlement, drops: bool) -> Payment {
-        let purse = Self {
+        let purse = Self::new(shared, player, &settlement, drops);
+        Payment {
+            terms: settlement.terms,
+            purse: Box::new(purse),
+        }
+    }
+
+    fn new(shared: &Arc<Shared>, player: u128, settlement: &Settlement, drops: bool) -> Self {
+        Self {
             shared: Arc::clone(shared),
             player: Uuid::from_u128(player),
             earner: Uuid::from_u128(settlement.earner),
             drops,
             prices: Arc::clone(&settlement.terms.prices),
             question: Arc::default(),
-        };
-        Payment {
-            terms: settlement.terms,
-            purse: Box::new(purse),
+            rehearsed: None,
         }
     }
 
@@ -270,12 +292,16 @@ impl Purse for Inventory {
         *lock(&self.question) = Some(Question { wanted, answer });
         let asked = Asked(Arc::clone(&self.question));
         let (player, prices) = (self.player, Arc::clone(&self.prices));
+        let rehearsed = self.rehearsed.clone();
         // Fails only when the player has left, and then the closure is dropped.
         let _ = scheduler::owner_of_entity(player).and_then(|owner| {
             scheduler::run_on(owner, 0, move |ctx| {
                 let question = lock(&asked.0).take();
                 if let Some(Question { wanted, answer }) = question {
-                    answer.taken(take(ctx, player, &prices, &wanted));
+                    answer.taken(match rehearsed {
+                        Some(before) => look(ctx, player, &prices, &wanted, &before),
+                        None => take(ctx, player, &prices, &wanted),
+                    });
                 }
                 Ok(())
             })
@@ -289,6 +315,9 @@ impl Purse for Inventory {
     }
 
     fn settle(self: Box<Self>, back: Items, earned: Items) {
+        if self.rehearsed.is_some() {
+            return;
+        }
         self.give(self.player, &back, true);
         self.give(self.earner, &earned, self.drops);
     }
@@ -321,6 +350,39 @@ fn take(ctx: &Ctx<'_>, player: Uuid, prices: &Prices, wanted: &Items) -> Items {
         taken.push((item, count - left));
     }
     taken
+}
+
+/// The answer that [`take`] would give, if what was taken `before` were gone already.
+fn look(
+    ctx: &Ctx<'_>,
+    player: Uuid,
+    prices: &Prices,
+    wanted: &Items,
+    before: &Mutex<BTreeMap<Item, u64>>,
+) -> Items {
+    let body = ctx.player(player);
+    let mut before = lock(before);
+    let answer = |&(item, count): &(Item, u64)| {
+        let there = count_one(&body, prices.name(item)).unwrap_or(0);
+        let gone = before.entry(item).or_default();
+        let part = count.min(there.saturating_sub(*gone));
+        *gone += part;
+        (item, part)
+    };
+    wanted.iter().map(answer).collect()
+}
+
+/// How many of one kind of item there are to pay with.
+fn count_one(body: &EntityMut<'_>, name: &str) -> Result<u64> {
+    let plain = ItemStack::of(name, 1)?;
+    let mut count = 0;
+    for slot in slots() {
+        let stack = body.slot(&slot)?;
+        if !stack.is_empty() && stack.same(&plain)? {
+            count += u64::from(stack.count()?);
+        }
+    }
+    Ok(count)
 }
 
 /// Takes one kind of item and reduces `left` by what is taken.

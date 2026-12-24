@@ -8,10 +8,10 @@ use souledit_commands::session::{Sender, Session, Slot};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
 
-use crate::outline;
 use crate::plugin::SoulEdit;
 use crate::purse::Returns;
 use crate::server::Shared;
+use crate::{outline, preview};
 
 /// Follows players who come and leave.
 pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
@@ -41,12 +41,16 @@ fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
     if slot.is_ready() {
         let owed = Arc::clone(&slot);
         in_background(shared, move |_| Returns::hand_out(&all, &owed))?;
+        preview::follow(shared, &slot)?;
         return outline::follow(shared, &slot);
     }
     in_background(shared, move |shared| {
         let loaded = shared.state.load_session(&slot, SystemTime::now());
         if let Err(error) = outline::follow(&all, &slot) {
             warn!("The outline of a selection cannot be shown: {error}");
+        }
+        if let Err(error) = preview::follow(&all, &slot) {
+            warn!("The preview of a brush cannot be shown: {error}");
         }
         if expects_edits(&slot) {
             open_history(shared, &slot);

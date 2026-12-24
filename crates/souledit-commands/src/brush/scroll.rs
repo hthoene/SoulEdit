@@ -21,6 +21,7 @@ enum What {
     Size,
     Range,
     Target,
+    Visual,
     Pattern,
     Mask,
     Clipboard,
@@ -31,6 +32,7 @@ const WHAT: Choice<What> = Choice(&[
     (&["size"], What::Size),
     (&["range"], What::Range),
     (&["target"], What::Target),
+    (&["visual"], What::Visual),
     (&["pattern"], What::Pattern),
     (&["mask"], What::Mask),
     (&["clipboard"], What::Clipboard),
@@ -109,6 +111,7 @@ pub const COMMAND: Command = Command::with(
             What::Size => (Scroll::Size, "brush.scroll.size"),
             What::Range => (Scroll::Range, "brush.scroll.range"),
             What::Target => (Scroll::Target, "brush.scroll.target"),
+            What::Visual => (Scroll::Visual, "brush.scroll.visual"),
             What::Pattern => (Scroll::Pattern(values), "brush.scroll.pattern"),
             What::Mask => (Scroll::Mask(values), "brush.scroll.mask"),
         };

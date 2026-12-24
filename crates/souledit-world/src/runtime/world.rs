@@ -1,6 +1,7 @@
 //! The edits of one world.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
@@ -8,8 +9,8 @@ use std::time::Instant;
 use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::engine::{
-    Edit, EditId, End, Engine, Executor, Failure, Memory, Piece, Progress, SessionId, Settings,
-    Summary, Urgency,
+    Edit, EditId, End, Engine, Executor, Failure, Memory, Piece, Progress, Rehearsal, SessionId,
+    Settings, Summary, Urgency,
 };
 use souledit_core::world::WorldError;
 use soulkit::command::Sender;
@@ -29,6 +30,8 @@ pub struct WorldEdits {
     pub world: WorldHandle,
     arrivals: Arc<Arrivals>,
     board: Arc<Board>,
+    /// How many edits are over.
+    over: AtomicU64,
     state: Mutex<State>,
 }
 
@@ -60,6 +63,10 @@ struct Home {
 #[derive(Debug)]
 pub enum Message {
     Start(SessionId, Start, Box<dyn Listener>, Option<Handle>),
+    /// Finds out what the edit would change.
+    Rehearse(SessionId, Start, Rehearsal),
+    /// Ends that.
+    StopRehearsing(SessionId),
     Cancel(SessionId),
     CancelOne(Handle),
     End(End),
@@ -144,6 +151,7 @@ impl WorldEdits {
             world,
             arrivals: Arc::default(),
             board,
+            over: AtomicU64::new(0),
             state: Mutex::new(State {
                 inbox: Vec::new(),
                 home: Some(Box::new(Home {
@@ -179,6 +187,11 @@ impl WorldEdits {
     /// The world is unloaded: what follows runs without it.
     pub fn leave(&self) {
         self.state().gone = true;
+    }
+
+    /// How many edits are over.
+    pub fn over(&self) -> u64 {
+        self.over.load(Relaxed)
     }
 
     pub fn is_gone(&self) -> bool {
@@ -218,6 +231,7 @@ impl WorldEdits {
         }
         home.report_progress(waiting);
         let over = home.take_over();
+        self.over.fetch_add(over.len() as u64, Relaxed);
         let idle = home.engine.is_idle();
         if idle {
             home.buffers = Buffers::default();
@@ -281,23 +295,28 @@ impl WorldEdits {
     }
 }
 
+/// What the engine gets of an order.
+fn edit(session: SessionId, start: Start) -> Edit {
+    Edit {
+        session,
+        urgency: start.urgency,
+        operation: start.operation,
+        entities: start.entities,
+        limit: start.limit,
+        generate: start.generate,
+        allowed: start.allowed,
+        breaker: start.breaker,
+        payment: start.payment,
+        recorder: start.recorder,
+    }
+}
+
 impl Home {
     fn take(&mut self, message: Message) {
         match message {
             Message::Start(session, start, listener, handle) => {
                 let whose = start.whose;
-                let id = self.engine.submit(Edit {
-                    session,
-                    urgency: start.urgency,
-                    operation: start.operation,
-                    entities: start.entities,
-                    limit: start.limit,
-                    generate: start.generate,
-                    allowed: start.allowed,
-                    breaker: start.breaker,
-                    payment: start.payment,
-                    recorder: start.recorder,
-                });
+                let id = self.engine.submit(edit(session, start));
                 self.listeners.insert(id, (whose, listener));
                 if let Some(handle) = handle {
                     if handle.is_cancelled() {
@@ -306,6 +325,10 @@ impl Home {
                     self.handles.push((id, handle));
                 }
             }
+            Message::Rehearse(session, start, rehearsal) => {
+                self.engine.rehearse(edit(session, start), rehearsal);
+            }
+            Message::StopRehearsing(session) => self.engine.stop_rehearsing(session),
             Message::Cancel(session) => self.engine.cancel(session),
             Message::CancelOne(handle) => {
                 let known = self.handles.iter().find(|(_, other)| other.is(&handle));

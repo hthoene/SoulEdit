@@ -37,4 +37,5 @@ pub const BRUSH: Brush = Brush::new(
         };
         Ok((region, Operation::Block(Box::new(fill))).into())
     },
-);
+)
+.with_view();

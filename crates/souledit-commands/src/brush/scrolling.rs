@@ -4,7 +4,7 @@ use soulkit::message::Message;
 
 use super::held::{argument, change, change_argument, change_with, item};
 use super::target::{MODES, number};
-use super::{capture, choosing, scroll};
+use super::{capture, choosing, scroll, visualize};
 use crate::session::{Binding, Grip, Scroll, Session};
 use crate::{Answer, Call, Command, Hand, Outcome};
 
@@ -73,6 +73,7 @@ pub fn turn(call: &Call<'_>, hand: Hand, forward: bool) -> Answer {
                 .arg(mode)
                 .arg(Message::new(text)))
         }),
+        Scroll::Visual => change_with(call, hand, |binding| Ok(visualize::turn(binding, forward))),
         Scroll::Clipboard { .. } => {
             let grip = Grip { item, is_secondary };
             choosing::turn(call, &binding, &grip, forward)
