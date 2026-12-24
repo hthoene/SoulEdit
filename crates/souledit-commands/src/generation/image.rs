@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::engine::Memory;
 use souledit_core::op::{self, Operation};
 use souledit_core::picture::{Picture, PictureReading};
 use soulkit::arguments;
@@ -75,6 +76,8 @@ struct Laying {
     running: Running,
     stage: Stage,
     size: Option<[u32; 2]>,
+    /// The memory of all images that are read.
+    memory: Arc<Memory>,
     /// The most blocks the image may cover.
     most_blocks: u64,
     /// Lays the image over so many blocks.
@@ -98,7 +101,8 @@ impl Laying {
                 let size = self.size.unwrap_or(rows.size());
                 // Before any memory is taken for it.
                 check_volume(size.into_iter().map(u64::from).product(), self.most_blocks)?;
-                let reading = PictureReading::new(rows, size);
+                let reading = PictureReading::new(rows, size, &self.memory);
+                let reading = reading.map_err(|error| wrong(&error, most))?;
                 self.stage = Stage::Pixels(Box::new(reading), size);
             }
             Stage::Pixels(mut reading, size) => {
@@ -150,6 +154,7 @@ pub const COMMAND: Command = Command::with(&["/image"], "souledit.generation.ima
             running,
             stage: Stage::File(from, most),
             size: input.size,
+            memory: Arc::clone(&call.state.pictures),
             most_blocks: call.limits().get(Limit::Volume),
             then: Some(call.later(move |call, (picture, size)| {
                 let region = call.region_of(world, Arc::new(area(at, size)))?;

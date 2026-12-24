@@ -2,8 +2,12 @@
 
 use std::fmt;
 use std::io::{BufReader, Read, Seek};
+use std::sync::Arc;
 
 use png::{ColorType, Decoder, DecodingError, Limits, Reader, Transformations};
+
+use crate::common::harmless;
+use crate::engine::{Memory, Permit};
 
 /// The rows of an image that are read in one step.
 pub(crate) const ROWS_AT_ONCE: usize = 64;
@@ -22,11 +26,13 @@ pub enum PictureError {
     Damaged(String),
     /// It has more pixels along a side than allowed.
     TooLarge([u32; 2]),
+    /// Others are read that take the memory. Later there is room for it.
+    MemoryFull,
 }
 
 impl From<DecodingError> for PictureError {
     fn from(error: DecodingError) -> Self {
-        Self::Damaged(error.to_string())
+        Self::Damaged(harmless(&error.to_string()))
     }
 }
 
@@ -143,6 +149,11 @@ pub struct Picture {
 }
 
 impl Picture {
+    /// The memory for one of this size.
+    const fn bytes(size: [u32; 2]) -> usize {
+        size[0] as usize * size[1] as usize * size_of::<Pixel>()
+    }
+
     fn empty(size: [u32; 2]) -> Self {
         let count = size[0] as usize * size[1] as usize;
         Self {
@@ -192,20 +203,37 @@ pub struct PictureReading {
     /// whole first. With it the next of its rows to go on with.
     whole: Option<(Picture, u32)>,
     shrinking: Shrinking,
+    /// For the pixels of all of it.
+    _memory: Permit,
 }
 
 impl PictureReading {
     /// Reads an image that is needed with so many pixels along each side. Along a side that has
-    /// fewer it stays as it is.
-    pub fn new(rows: PixelRows, wanted: [u32; 2]) -> Self {
+    /// fewer it stays as it is. All that are read share the memory; one that needs more than all of
+    /// it has to be the only one.
+    pub fn new(
+        rows: PixelRows,
+        wanted: [u32; 2],
+        memory: &Arc<Memory>,
+    ) -> Result<Self, PictureError> {
         let from = rows.size;
         let to = [0, 1].map(|axis| wanted[axis].clamp(1, from[axis].max(1)));
         let is_first_read = rows.is_interlaced && to != from;
-        Self {
+        let bytes = Picture::bytes(to)
+            + if is_first_read {
+                Picture::bytes(from)
+            } else {
+                0
+            };
+        if memory.used() > 0 && !memory.has(bytes) {
+            return Err(PictureError::MemoryFull);
+        }
+        Ok(Self {
             rows,
+            _memory: memory.take(bytes),
             whole: is_first_read.then(|| (Picture::empty(from), 0)),
             shrinking: Shrinking::new(from, to),
-        }
+        })
     }
 
     /// Goes on for a millisecond or two. Answers the image once it is there. After that, and after
@@ -224,6 +252,7 @@ impl PictureReading {
             rows,
             whole,
             shrinking,
+            ..
         } = self;
         let Some((whole, next)) = whole else {
             return rows.read_row(|at, pixel| shrinking.add(at, pixel));
@@ -337,7 +366,7 @@ mod tests {
 
     fn read(bytes: Vec<u8>, wanted: [u32; 2]) -> Result<Picture, PictureError> {
         let rows = PixelRows::open(Box::new(Cursor::new(bytes)), 64)?;
-        let mut reading = PictureReading::new(rows, wanted);
+        let mut reading = PictureReading::new(rows, wanted, &Arc::new(Memory::new(0)))?;
         loop {
             if let Some(picture) = reading.step()? {
                 return Ok(picture);
@@ -385,6 +414,25 @@ mod tests {
             }
             assert!(seen.iter().all(|&count| count == 1), "{size:?}");
         }
+    }
+
+    #[test]
+    fn images_that_are_read_share_the_memory() {
+        let memory = Arc::new(Memory::new(6 * 6 * size_of::<Pixel>()));
+        let begin = |wanted| {
+            let bytes = png([4, 4], &[RED; 16]);
+            let mut rows = PixelRows::open(Box::new(Cursor::new(bytes)), 64).unwrap();
+            // Read as a whole before it is made smaller.
+            rows.is_interlaced = true;
+            PictureReading::new(rows, wanted, &memory)
+        };
+        let first = begin([2, 2]).unwrap();
+        assert_eq!(memory.used(), (16 + 4) * size_of::<Pixel>());
+        assert!(matches!(begin([2, 2]), Err(PictureError::MemoryFull)));
+        assert!(begin([4, 4]).is_ok());
+        drop(first);
+        assert_eq!(memory.used(), 0);
+        assert!(begin([2, 2]).is_ok());
     }
 
     #[test]

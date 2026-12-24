@@ -14,7 +14,7 @@ use soulkit::message::{Message, Tone};
 use super::choosing;
 use super::image::{open, wrong};
 use crate::limits::Limit;
-use crate::schematic::{Opened, Order, Running, failed, order, told, upgraded};
+use crate::schematic::{Opened, Order, Running, failed, lost_commands, order, told, upgraded};
 use crate::session::{Binding, Grip, Loaded, Scroll, Slot};
 use crate::web::{Incoming, Origin};
 use crate::{Answer, Call, Failure, Outcome, Task};
@@ -51,6 +51,8 @@ pub struct Loading {
     goal: Goal,
     /// What the player is told in the end.
     done: Option<Message>,
+    /// What else there is to tell then.
+    remarks: Vec<Message>,
     running: Running,
     stage: Stage,
 }
@@ -77,6 +79,8 @@ struct Files {
     context: Order,
     now: Option<(String, Box<format::Loading>)>,
     done: Vec<(String, HeldClipboard)>,
+    /// What did not come along of files from the web.
+    remarks: Vec<Message>,
     /// The blocks that all of them together may still have.
     left: u64,
 }
@@ -110,6 +114,7 @@ impl Loading {
                     ),
                     now: None,
                     done: Vec::new(),
+                    remarks: Vec::new(),
                     left: call.limits().get(Limit::Clipboard),
                 };
                 let most = call.settings.brush.max_schematics as usize;
@@ -122,6 +127,7 @@ impl Loading {
             mark,
             goal,
             done: Some(done),
+            remarks: Vec::new(),
             running,
             stage,
         })
@@ -156,6 +162,7 @@ impl Loading {
             }
             Stage::Files(mut files) => {
                 if files.step()? {
+                    self.remarks = files.remarks;
                     return Ok(Some(Loaded::Schematics(files.done.into())));
                 }
                 self.stage = Stage::Files(files);
@@ -201,7 +208,7 @@ impl Loading {
                 _ => {}
             }
         });
-        told.into_iter().collect()
+        told.into_iter().chain(self.remarks.drain(..)).collect()
     }
 }
 
@@ -244,6 +251,7 @@ impl Files {
         };
         if let Some((name, loading)) = &mut self.now {
             if let Some(loaded) = loading.step().map_err(|error| about(name, &error))? {
+                self.remarks.extend(lost_commands(&loaded));
                 let volume = loaded.clipboard.bounds().volume();
                 self.left = self.left.saturating_sub(volume);
                 let held = HeldClipboard::new(Arc::new(loaded.clipboard));

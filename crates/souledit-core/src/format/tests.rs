@@ -40,6 +40,7 @@ struct Server {
     max_volume: u64,
     max_block_entities: u64,
     upgraders: Option<Upgraders>,
+    without_commands: bool,
 }
 
 impl Server {
@@ -58,6 +59,7 @@ impl Server {
                 workers: usize::MAX,
                 room: upgrade_room(1 << 30),
             }),
+            without_commands: false,
         }
     }
 
@@ -81,6 +83,7 @@ impl Server {
             max_block_entities: self.max_block_entities,
             max_entities: 5,
             upgraders: self.upgraders.clone(),
+            without_commands: self.without_commands,
         })?;
         let mut place = None;
         loop {

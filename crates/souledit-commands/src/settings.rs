@@ -350,7 +350,8 @@ settings! {
         max_unpacked_mb: u32 = 1_024 => Whole(1, 8_192),
         /// Seconds that a file may take on its way.
         timeout_seconds: u32 = 60 => Whole(1, 600),
-        /// How many files may be on their way at once, for all players together. Everybody has one at a time.
+        /// How many files may be on their way or, once they have come, be read at once, for all players
+        /// together. Everybody has one at a time.
         max_transfers: u32 = 4 => Whole(1, 64),
         /// A PEM file with certificates of authorities to trust besides those of the system, from the
         /// folder of this file. "" means only those of the system.

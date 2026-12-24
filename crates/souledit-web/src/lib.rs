@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustls::crypto::{CryptoProvider, ring};
-use souledit_commands::web::{Address, Bounds, Upload, Web, WebError, is_public};
+use souledit_commands::web::{Address, Bounds, Upload, Web, WebError, harmless, is_public};
 use ureq::config::Config;
 use ureq::http::{HeaderMap, Response, header};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
@@ -263,7 +263,8 @@ impl Client {
         }
         result.map_err(|fault| {
             if let Some(why) = fault.why {
-                self.log(server, &why);
+                // Certificates and answers have texts of others in them.
+                self.log(server, &harmless(&why));
             }
             fault.told
         })

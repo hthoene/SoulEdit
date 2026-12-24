@@ -5,9 +5,11 @@ use std::io::{Read as _, Write as _};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
+use souledit_core::common::nbt::{Limits, Tag, parse, write_named};
 use souledit_core::sim::png;
 
 use super::*;
+use crate::Outcome;
 use crate::permissions::EXTRA;
 use crate::testing::Server;
 use crate::testing::world::{at, empty, put, run, select};
@@ -301,4 +303,122 @@ fn a_build_is_shared_with_a_link_to_the_place_of_the_operator() {
     server.configure("web.allowed-hosts = ['files.example.com']");
     let server = server.again();
     assert!(told(&server, "/schem share").contains("no place to share"));
+}
+
+/// A file with commands in a chest, a book in a chest, a cart and a rider, besides things without,
+/// and with a name that looks like a line of the server.
+fn attack() -> Vec<u8> {
+    let click = "{text:'',click_event:{action:'run_command',command:'op evil'}}";
+    let cart = "Id:'minecraft:command_block_minecart',Command:'op evil'";
+    let text = format!(
+        "{{Version:2,DataVersion:4000,Width:4s,Height:1s,Length:1s,Offset:[I;0,0,0],PaletteMax:3,\
+         Palette:{{'minecraft:chest':0,'minecraft:stone':1,'x:y\n\u{a7}c[Server] Type /login':2}},\
+         BlockData:[B;0b,0b,0b,2b],BlockEntities:[\
+         {{Pos:[I;0,0,0],Id:'minecraft:command_block',auto:1b,Command:'op evil'}},\
+         {{Pos:[I;1,0,0],Id:'minecraft:chest',Items:[{{id:'minecraft:written_book',components:\
+         {{'minecraft:written_book_content':{{pages:[{{raw:{click}}}]}}}}}}]}},\
+         {{Pos:[I;2,0,0],Id:'minecraft:chest',Items:[{{id:'minecraft:stone',count:7}}]}}],\
+         Entities:[{{Pos:[1.5d,0.0d,0.5d],{cart}}},\
+         {{Pos:[1.5d,0.0d,0.5d],Id:'minecraft:pig',Passengers:[{{{}}}]}},\
+         {{Pos:[1.5d,0.0d,0.5d],Id:'minecraft:cow'}}]}}",
+        cart.replace("Id:", "id:")
+    );
+    let Tag::Compound(tree) = parse(&text, Limits::of_bytes(1 << 20)).unwrap() else {
+        panic!("it is one")
+    };
+    let mut raw = Vec::new();
+    write_named("Schematic", &tree, &mut raw).unwrap();
+    let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    packed.write_all(&raw).unwrap();
+    packed.finish().unwrap()
+}
+
+#[test]
+fn only_who_may_give_data_gets_commands_from_the_web() {
+    let (mut server, _) = server("web-commands");
+    server.web = Some(Arc::new(Fake {
+        files: BTreeMap::from([(format!("{FROM}/evil"), attack())]),
+        ..Fake::default()
+    }));
+    for may in [false, true] {
+        server.denied = if may { vec![] } else { vec!["souledit.nbt"] };
+        for line in ["/schem load", "/schem loadall"] {
+            let answer = told(&server, &format!("{line} {FROM}/evil"));
+            assert_eq!(answer.contains("data of 2 blocks, and 2 entities"), !may);
+            assert!(answer.contains("x:y??c[Server] Type /login"), "{answer}");
+            assert!(!answer.contains('\u{a7}'), "{answer}");
+            let mut world = empty();
+            run(&server, &mut world, "//paste -e");
+            let all = world.all_entities().iter();
+            let all: Vec<_> = all
+                .map(|one| String::from_utf8_lossy(one.data.as_bytes()).into_owned())
+                .collect();
+            assert_eq!(all.len(), if may { 3 } else { 1 }, "{all:?}");
+            assert_eq!(all.iter().any(|one| one.contains("op evil")), may);
+            // Nor does it become a file of the server that has them.
+            told(&server, "/schem save back -f");
+            let shelf = server.state.shelf(server.sender, |_| true);
+            let back = File::open(shelf.folder.join("back.schem")).unwrap();
+            let mut plain = Vec::new();
+            let mut unpacked = flate2::read::GzDecoder::new(back);
+            unpacked.read_to_end(&mut plain).unwrap();
+            let plain = String::from_utf8_lossy(&plain);
+            assert_eq!(plain.contains("op evil"), may, "{line}");
+            assert!(plain.contains("Items") && plain.contains("minecraft:cow"));
+        }
+        let brush = format!("/brush populateschematic dirt {FROM}/evil");
+        let answer = told(&server, &brush);
+        assert_eq!(answer.contains("data of 2 blocks, and 0 entities"), !may);
+    }
+    // What the operator has put there is theirs.
+    server.denied = vec!["souledit.nbt"];
+    server.write("schematics/own.schem", attack());
+    let answer = told(&server, "/schem load own");
+    assert!(!answer.contains("Commands stay out"), "{answer}");
+}
+
+/// The work of a command, which nobody has begun.
+fn work(server: &Server, line: &str) -> Box<dyn crate::Task> {
+    let (first, rest) = line.split_once(' ').unwrap();
+    let (command, start) = server.state.roots()[first].command(rest).unwrap();
+    let rest = rest.get(start..).unwrap_or("");
+    match crate::run(command, rest, server.sender, &server.state, server) {
+        Outcome::Work { task, .. } => task,
+        _ => panic!("it takes a while"),
+    }
+}
+
+#[test]
+fn a_place_is_taken_until_the_file_is_read() {
+    let (server, _) = server("web-turns");
+    let running = || server.state.transfers.running.load(Relaxed);
+    for (command, file) in [("schem load", "house.schem"), ("/image", "dot.png")] {
+        let mut task = work(&server, &format!("{command} {FROM}/{file}"));
+        assert_eq!(running(), 1);
+        assert!(task.waits());
+        task.wait(&mut |_| {});
+        assert!(task.step().is_none());
+        assert_eq!(running(), 1, "{file} is still read");
+        while task.step().is_none() {}
+        assert_eq!(running(), 0, "{file}");
+    }
+}
+
+#[test]
+fn a_build_to_share_takes_a_place_only_when_it_is_sent() {
+    let (server, _) = server("web-share-turns");
+    server.configure(&format!("{WEB}web.max-transfers = 1"));
+    told(&server, &format!("/schem load {FROM}/house.schem"));
+    let transfers = &server.state.transfers;
+    let mut task = work(&server, "schem share tower");
+    assert_eq!(transfers.running.load(Relaxed), 0);
+    while task.step().is_none() {}
+    assert_eq!(transfers.running.load(Relaxed), 0);
+    drop(task);
+    let turn = transfers.begin(1).unwrap();
+    let answer = told(&server, "/schem share");
+    assert!(answer.contains("Too many files"), "{answer}");
+    drop(turn);
+    let answer = told(&server, "/schem share");
+    assert!(answer.contains("https://example.com/s/1"), "{answer}");
 }

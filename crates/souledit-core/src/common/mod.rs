@@ -23,3 +23,16 @@ pub mod tables;
 pub mod testing;
 
 pub use soulkit::pos;
+
+/// A text of somebody else as it can be shown and logged: without line breaks, colour codes and
+/// whatever else no name in the game has.
+pub fn harmless(text: &str) -> String {
+    let shown = |c: char| {
+        if c == ' ' || c.is_ascii_graphic() {
+            c
+        } else {
+            '?'
+        }
+    };
+    text.chars().map(shown).collect()
+}

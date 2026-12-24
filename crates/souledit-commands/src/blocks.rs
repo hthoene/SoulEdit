@@ -18,8 +18,8 @@ use crate::State;
 use crate::run::context_of;
 use crate::settings::{FILE, Settings};
 
-/// Lets a player give data of block entities in patterns.
-const DATA: &str = "souledit.nbt";
+/// Lets a player give data of block entities, such as commands, in patterns and in files from the web.
+pub const DATA: &str = "souledit.nbt";
 /// Lets a player use the blocks the settings forbid.
 const ANY_BLOCK: &str = "souledit.anyblock";
 

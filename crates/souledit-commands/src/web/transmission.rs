@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use soulkit::message::Message;
 
-use super::{Address, Bounds, Transfers, Turn, Upload, Web, WebError, bounds, web};
+use super::{Address, Bounds, Transfers, Upload, Web, WebError, bounds, web};
 use crate::schematic::Running;
 use crate::{Call, Failure};
 
@@ -17,11 +17,11 @@ pub(crate) struct Transmission {
     bounds: Bounds,
     web: Arc<dyn Web>,
     transfers: Arc<Transfers>,
-    _turn: Turn,
+    max_transfers: u32,
 }
 
 impl Transmission {
-    /// To the place with a name or to the first one, if not too many files are on their way.
+    /// To the place with a name or to the first one.
     pub fn new(
         call: &Call<'_>,
         destination: Option<&str>,
@@ -40,7 +40,7 @@ impl Transmission {
             bounds: bounds(settings, call.state.folder(), running.stop()),
             web,
             transfers: Arc::clone(transfers),
-            _turn: transfers.begin(settings.max_transfers)?,
+            max_transfers: settings.max_transfers,
         })
     }
 
@@ -54,10 +54,13 @@ impl Transmission {
         self.bounds.bytes
     }
 
-    /// Sends a file and answers what the server says to it. Waits for the server.
-    pub fn send(&self, name: String, format: &'static str, file: File) -> Result<String, WebError> {
+    /// Sends a file and answers what the server says to it, if not too many are on their way. Waits
+    /// for the server.
+    pub fn send(&self, name: String, format: &'static str, file: File) -> Result<String, Message> {
+        let _turn = self.transfers.begin(self.max_transfers)?;
         let what = Upload { name, format, file };
-        self.web.send(&self.to, &self.bounds, what)
+        let answer = self.web.send(&self.to, &self.bounds, what);
+        answer.map_err(|error| self.told(&error))
     }
 
     /// What a player is told about an error.

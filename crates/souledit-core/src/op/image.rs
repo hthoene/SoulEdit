@@ -131,6 +131,7 @@ mod tests {
 
     use crate::common::pos::BlockPos;
     use crate::common::state::StateSet;
+    use crate::engine::Memory;
     use crate::picture::{PictureReading, Pixel, PixelRows};
     use crate::sim::{SimClock, SimWorld, png, states};
 
@@ -142,7 +143,12 @@ mod tests {
 
     fn picture(size: [u32; 2], pixels: &[Pixel]) -> Picture {
         let file = Box::new(Cursor::new(png(size, pixels)));
-        let mut reading = PictureReading::new(PixelRows::open(file, 64).unwrap(), size);
+        let mut reading = PictureReading::new(
+            PixelRows::open(file, 64).unwrap(),
+            size,
+            &Arc::new(Memory::new(0)),
+        )
+        .unwrap();
         reading.step().unwrap().unwrap()
     }
 

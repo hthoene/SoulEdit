@@ -3,6 +3,7 @@
 use super::FormatError;
 use super::filling::NOTHING;
 use crate::common::biome::{BiomeId, BiomeTable};
+use crate::common::harmless;
 use crate::common::nbt::{Compound, Tag};
 use crate::common::state::{StateId, StateTable};
 use crate::upgrade::Origin;
@@ -37,11 +38,13 @@ pub struct Strange {
     pub unknown_count: u32,
     /// Whether a block has a number without a name.
     pub is_damaged: bool,
+    /// How many blocks have lost their data because it could run commands.
+    pub with_commands: u64,
 }
 
 impl<T> Entry<T> {
     fn new(known: Option<T>, name: &str) -> Self {
-        let told = || name.chars().take(LONGEST_TOLD).collect();
+        let told = || harmless(name).chars().take(LONGEST_TOLD).collect();
         known.map_or_else(|| Self::Unknown(told()), Self::Known)
     }
 }

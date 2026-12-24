@@ -28,6 +28,8 @@ pub(crate) struct Opened {
     pub file: Box<dyn SchematicFile>,
     /// The most bytes of it once it is unpacked.
     pub max_unpacked: u64,
+    /// Whether everything in it that could run commands stays out.
+    pub without_commands: bool,
 }
 
 impl<F: SchematicFile + 'static> From<F> for Opened {
@@ -36,6 +38,7 @@ impl<F: SchematicFile + 'static> From<F> for Opened {
         Self {
             file: Box::new(file),
             max_unpacked: MOST_UNPACKED,
+            without_commands: false,
         }
     }
 }
@@ -78,6 +81,7 @@ pub(crate) fn order(
     Box::new(move |opened, max_volume| LoadOrder {
         file: opened.file,
         max_unpacked: opened.max_unpacked,
+        without_commands: opened.without_commands,
         format: None,
         states: Arc::clone(&states),
         biomes: Arc::clone(&biomes),
@@ -272,6 +276,15 @@ impl First {
     }
 }
 
+/// That something stayed out since it could run commands, if anything did.
+pub(crate) fn lost_commands(loaded: &Loaded) -> Option<Message> {
+    let [blocks, entities] = loaded.left_out.with_commands;
+    (blocks + entities > 0).then(|| {
+        let what = Message::new("schematic.load.lost-commands").tone(Tone::Error);
+        what.arg(grouped(blocks)).arg(grouped(entities))
+    })
+}
+
 /// What of a file did not come along.
 pub(crate) fn remarks(loaded: &Loaded) -> Vec<Message> {
     let mut lines = Vec::new();
@@ -300,6 +313,9 @@ pub(crate) fn remarks(loaded: &Loaded) -> Vec<Message> {
     if left_out.entities > 0 {
         let what = Message::new("schematic.load.lost-entities");
         tell(what.arg(grouped(left_out.entities)));
+    }
+    if let Some(what) = lost_commands(loaded) {
+        tell(what);
     }
     if loaded.is_newer {
         tell(Message::new("schematic.load.newer"));

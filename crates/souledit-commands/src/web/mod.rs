@@ -11,7 +11,11 @@
 //!    the server.
 //! 3. Size and time have bounds, and `//cancel` ends it at once.
 //! 4. The file has no name on the disk any more when the first byte comes.
-//! 5. It is read as one a player has put on the server, with a lower bound for what is unpacked.
+//! 5. It is read as one a player has put on the server, with a lower bound for what is unpacked. If
+//!    the player lacks `souledit.nbt`, all that could run commands stays out ([`Opened`] says so).
+//! 6. Others can come once it is read, so that its memory counts.
+//!
+//! [`Opened`]: crate::schematic::Opened
 
 mod address;
 mod download;
@@ -29,6 +33,8 @@ use std::time::Duration;
 use std::{fmt, io};
 
 use soulkit::message::{Message, Tone};
+
+pub use souledit_core::common::harmless;
 
 pub use address::{Address, AddressRule, AllowedHost, HostRule, is_public};
 pub(crate) use origin::{Incoming, OrWeb, Origin};

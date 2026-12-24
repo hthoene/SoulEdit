@@ -157,6 +157,7 @@ impl Around<'_> {
             let opened = Opened {
                 file,
                 max_unpacked: MOST_UNPACKED,
+                without_commands: false,
             };
             order(opened, limits.get(Limit::Clipboard))
         });

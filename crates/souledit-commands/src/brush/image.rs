@@ -73,6 +73,7 @@ pub fn wrong(error: &PictureError, most: u32) -> Message {
             .arg(*width)
             .arg(*height)
             .arg(most),
+        PictureError::MemoryFull => Message::new("brush.image.memory-full"),
     }
 }
 

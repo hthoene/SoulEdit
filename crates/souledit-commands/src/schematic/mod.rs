@@ -29,7 +29,9 @@ use crate::{Command, Failure, Group, Host, SoulEdit, settings};
 pub use list::quoted;
 pub(crate) use name::with_extension;
 pub use name::{FileOrFolder, SchematicName};
-pub(crate) use reading::{Asker, Opened, Order, Reading, Source, Unread, order, remarks};
+pub(crate) use reading::{
+    Asker, Opened, Order, Reading, Source, Unread, lost_commands, order, remarks,
+};
 pub(crate) use save::{Save, Saved};
 pub use shelf::Shelf;
 
