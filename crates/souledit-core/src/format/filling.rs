@@ -9,7 +9,7 @@ use std::io;
 use super::FormatError;
 use crate::clipboard::{Grid, Room, Swap};
 use crate::common::bytes::Bytes;
-use crate::common::pos::{BlockBox, BlockPos, SECTION_BLOCKS};
+use crate::common::pos::{BlockBox, BlockIndex, BlockPos, SECTION_BLOCKS, SectionPos};
 use crate::common::section::{BlockSet, Section};
 use crate::engine::Permit;
 
@@ -31,8 +31,52 @@ pub struct Filling {
     swap: Option<Swap>,
     /// Places in it that are free again, for each of the three wider forms.
     free: [Vec<u64>; 3],
-    /// How many blocks [`append`](Self::append) has got.
-    appended: u64,
+    /// How far [`append`](Self::append) is.
+    whole: Rows,
+}
+
+/// A box that is filled with the next numbers first along x, then z, then y.
+#[derive(Clone, Copy, Debug)]
+pub struct Rows {
+    bounds: BlockBox,
+    /// How many blocks have come.
+    done: u64,
+    /// This number leaves alone what is there already.
+    weak: Option<u16>,
+}
+
+impl Rows {
+    /// Nothing yet of a box. `weak` is a number that only counts where nothing is so far.
+    pub const fn new(bounds: BlockBox, weak: Option<u16>) -> Self {
+        Self {
+            bounds,
+            done: 0,
+            weak,
+        }
+    }
+
+    /// The box.
+    pub const fn bounds(&self) -> &BlockBox {
+        &self.bounds
+    }
+
+    /// How many blocks are still to come.
+    pub fn left(&self) -> u64 {
+        self.bounds.volume() - self.done
+    }
+
+    /// Whether all blocks of a section that are in `all` come with these rows.
+    fn fill_section(&self, section: SectionPos, all: &BlockBox) -> bool {
+        let (min, max) = (self.bounds.min(), self.bounds.max());
+        let corner = section.block(BlockIndex::at(0, 0, 0));
+        let within = |corner: i32, all: [i32; 2], own: [i32; 2]| {
+            own[0] <= corner.max(all[0]) && own[1] >= (corner | 15).min(all[1])
+        };
+        let (from, to) = (all.min(), all.max());
+        within(corner.x, [from.x, to.x], [min.x, max.x])
+            && within(corner.y, [from.y, to.y], [min.y, max.y])
+            && within(corner.z, [from.z, to.z], [min.z, max.z])
+    }
 }
 
 /// A section. The palettes hold each number once.
@@ -77,7 +121,7 @@ impl Filling {
             here: VecDeque::new(),
             swap: None,
             free: Default::default(),
-            appended: 0,
+            whole: Rows::new(bounds, None),
         })
     }
 
@@ -93,25 +137,40 @@ impl Filling {
 
     /// Whether [`append`](Self::append) has got every block.
     pub fn is_whole(&self) -> bool {
-        self.appended == self.bounds.volume()
+        self.whole.left() == 0
     }
 
-    /// Takes the next numbers, first along x, then z, then y.
-    pub fn append(&mut self, mut numbers: &[u16]) -> Result<(), FormatError> {
-        let [width, _, length] = self.bounds.size().map(u64::from);
-        let min = self.bounds.min();
-        if self.appended.saturating_add(numbers.len() as u64) > self.bounds.volume() {
+    /// Takes the next numbers of the whole box, first along x, then z, then y.
+    pub fn append(&mut self, numbers: &[u16]) -> Result<(), FormatError> {
+        let mut whole = self.whole;
+        let appended = self.append_to(&mut whole, numbers);
+        self.whole = whole;
+        appended
+    }
+
+    /// Takes the next numbers of a box in this one.
+    pub fn append_to(&mut self, rows: &mut Rows, mut numbers: &[u16]) -> Result<(), FormatError> {
+        let [width, _, length] = rows.bounds.size().map(u64::from);
+        let min = rows.bounds.min();
+        if numbers.len() as u64 > rows.left() {
             return Err(FormatError::Damaged);
         }
+        let is_whole = rows.bounds == self.bounds;
         while !numbers.is_empty() {
-            let (row, x) = (self.appended / width, self.appended % width);
+            let (row, x) = (rows.done / width, rows.done % width);
             let at = min.offset([x, row / length, row % length].map(steps));
             let until_edge = 16 - (at.x & 15).unsigned_abs() as usize;
             let left = usize::try_from(width - x).unwrap_or(usize::MAX);
             let count = until_edge.min(left).min(numbers.len());
             let (run, rest) = numbers.split_at(count);
-            self.put(at, run, run[0])?;
-            self.appended += count as u64;
+            if let Some(weak) = rows.weak {
+                self.put_over(at, run, weak)?;
+            } else if is_whole || rows.fill_section(at.section(), &self.bounds) {
+                self.put(at, run, run[0])?;
+            } else {
+                self.put(at, run, NOTHING)?;
+            }
+            rows.done += count as u64;
             numbers = rest;
         }
         Ok(())
@@ -125,21 +184,43 @@ impl Filling {
         self.put(at, &[number], NOTHING)
     }
 
+    /// Puts numbers in a row of a section, `weak` only where nothing is.
+    fn put_over(&mut self, at: BlockPos, run: &[u16], weak: u16) -> Result<(), FormatError> {
+        let place = self.grid.number(at.section());
+        let place = place.ok_or(FormatError::Damaged)?;
+        self.bring(place)?;
+        let mut merged = [weak; 16];
+        let there = (at.index().get()..).map(|block| self.sections[place].get(block));
+        for ((into, &number), there) in merged.iter_mut().zip(run).zip(there) {
+            *into = if number == weak && there != NOTHING {
+                there
+            } else {
+                number
+            };
+        }
+        self.put(at, &merged[..run.len().min(16)], NOTHING)
+    }
+
+    /// Takes a section back from disk if it is there.
+    fn bring(&mut self, place: usize) -> Result<(), FormatError> {
+        if let Part::Away(form, at) = self.sections[place] {
+            let part = self.fetch(form, at)?;
+            self.free[form].push(at);
+            self.reserve(part.bytes(), place)?;
+            self.here.push_back(place);
+            self.sections[place] = part;
+        }
+        Ok(())
+    }
+
     /// Puts numbers in a row of a section. If they are the first of the section, `first` is what
     /// it is filled with.
     fn put(&mut self, at: BlockPos, run: &[u16], first: u16) -> Result<(), FormatError> {
         let place = self.grid.number(at.section());
         let place = place.ok_or(FormatError::Damaged)?;
-        match &mut self.sections[place] {
-            part @ Part::Empty => *part = Part::Uniform(first),
-            &mut Part::Away(form, at) => {
-                let part = self.fetch(form, at)?;
-                self.free[form].push(at);
-                self.reserve(part.bytes(), place)?;
-                self.here.push_back(place);
-                self.sections[place] = part;
-            }
-            _ => {}
+        self.bring(place)?;
+        if let part @ Part::Empty = &mut self.sections[place] {
+            *part = Part::Uniform(first);
         }
         if let Part::Uniform(only) = &self.sections[place]
             && run.iter().all(|number| number == only)
@@ -297,6 +378,19 @@ impl Part {
             Self::Full(numbers) => numbers[block] = number,
         }
         true
+    }
+
+    /// The number of a block, [`NOTHING`] for one on disk.
+    fn get(&self, block: usize) -> u16 {
+        match self {
+            Self::Empty | Self::Away(..) => NOTHING,
+            Self::Uniform(only) => *only,
+            Self::Half(palette, packed) => {
+                palette[usize::from(packed[block / 2] >> (block % 2 * 4) & 15)]
+            }
+            Self::Byte(palette, packed) => palette[usize::from(packed[block])],
+            Self::Full(numbers) => numbers[block],
+        }
     }
 
     /// Changes to the next wider form.

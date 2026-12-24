@@ -8,10 +8,10 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 - **Selections** of eight shapes, with a wand, by coordinates or by view, and an outline that needs no client mod.
 - **Edits** of any size run beside the game: set, replace, walls, smooth, move, stack, shapes from formulas, trees, ores and more. A brush works at once, also in the middle of a huge edit.
 - **Undo** reaches back over a relog, a restart and a crash, with the contents of chests, entities and biomes.
-- **Clipboard and schematics** with rotating and mirroring, in the formats other editors read.
+- **Clipboard and schematics** with rotating and mirroring, in the formats other editors read, and files of Litematica.
 - **Limits** for each permission group, and other players' protected areas stay as they are.
 
-**State:** ready for a first release, 0.1.0; there is none yet. **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
+**State:** ready for a first release, 0.1.0; there is none yet. **Not there yet:** `.schematic` files, `//regen`, `//feature`, `//structure` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
 
 **Java plugins that need WorldEdit** do not find it with SoulEdit. More in [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md).
 

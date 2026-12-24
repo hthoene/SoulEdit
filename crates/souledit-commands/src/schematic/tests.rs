@@ -397,7 +397,7 @@ fn files_are_listed_and_suggested() {
 fn formats_are_listed() {
     let server = Server::new("schem-formats");
     let lines = server.type_line("/schem formats");
-    assert_eq!(lines.len(), 5);
+    assert_eq!(lines.len(), 6);
     assert!(lines[1].starts_with("sponge.3"), "{lines:?}");
 }
 
