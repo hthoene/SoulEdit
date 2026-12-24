@@ -1111,6 +1111,31 @@ def older_files(server, _):
     run(server, "//undo")
 
 
+def litematica(server, _):
+    """A file of Litematica: listed, loaded, with its regions, data and entities in their places."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    old_files.litematic(folder / "builds" / "two.litematic")
+    server.ask("forceload add 320 320 351 351", "force loaded")
+    for line in ("//world overworld", "//pos1 320,-60,340", "//placement pos1"):
+        server.say(line)
+    server.ask("/schem list builds", "two.litematic")
+    answer = server.ask("/schem load builds/two", "is in your clipboard", 30)
+    assert "litematic" in answer, answer
+    run(server, "//paste -e")
+    expect(server, (320, -60, 340), "chest")
+    expect(server, (321, -60, 340), "dirt_path")
+    # The first, one whose number lies in two longs, and the last.
+    for at, block in (((320, -58, 343), "glass"), ((321, -58, 347), "gold_block"), ((324, -58, 347), "gold_block")):
+        expect(server, at, block)
+    items = server.ask("data get block 320 -60 340 Items", "block data|no block entity|No elements")
+    for part in ("Slot: 3b", "diamond_sword", '"minecraft:damage": 7'):
+        assert part in items, f"no {part} in {items}"
+    pig = server.ask("data get entity @e[type=pig,name=Hugo,limit=1] Pos", "entity data|No entity")
+    assert "[321.5d, -60.0d, 340.5d]" in pig, pig
+    run(server, "//undo")
+    assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -1137,6 +1162,7 @@ CHECKS = [
     ("placeholders, ours and those of another plugin", placeholders),
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
+    ("a file of Litematica", litematica),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
 ]

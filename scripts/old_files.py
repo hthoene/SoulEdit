@@ -1,4 +1,4 @@
-"""Schematics as older versions of the game wrote them, for the scenarios. All of them are made here."""
+"""Schematics of older versions of the game and of other programs, for the scenarios. All are made here."""
 
 import gzip
 import struct
@@ -14,6 +14,10 @@ class Short(int):
 
 class Ints(list):
     """An array of numbers of 32 bits, no list."""
+
+
+class Longs(list):
+    """An array of numbers of 64 bits without a sign."""
 
 
 class Long(int):
@@ -43,6 +47,8 @@ def tag(value):
         return 8, text(value)
     if kind is Ints:
         return 11, struct.pack(f">i{len(value)}i", len(value), *value)
+    if kind is Longs:
+        return 12, struct.pack(f">i{len(value)}Q", len(value), *value)
     if kind is list:
         entries = [tag(entry) for entry in value]
         head = struct.pack(">bi", entries[0][0] if entries else 0, len(entries))
@@ -145,6 +151,42 @@ def structure_of_1_13(path):
         ],
         "entities": [{"pos": [0.5, 0.5, 0.5], "blockPos": [0, 0, 0], "nbt": stand}],
     }
+    write(path, "", file)
+
+
+def region(position, size, palette, blocks, **more):
+    """A region of a file of Litematica; `blocks` are numbers of the palette."""
+    bits = max(2, (len(palette) - 1).bit_length())
+    # One large number, cut into longs, the lowest one first.
+    whole = sum(number << at * bits for at, number in enumerate(blocks))
+    longs = [whole >> at & (1 << 64) - 1 for at in range(0, len(blocks) * bits, 64)]
+    return {
+        "Position": dict(zip("xyz", position)),
+        "Size": dict(zip("xyz", size)),
+        "BlockStatePalette": [{"Name": f"minecraft:{name}"} for name in palette],
+        "BlockStates": Longs(longs),
+        **more,
+    }
+
+
+def litematic(path):
+    """Two regions of 1.16.5: 3 blocks in a row, named from the last one, and 5 x 5 blocks above."""
+    stack = {"Slot": Byte(3), "id": "minecraft:diamond_sword", "Count": Byte(1), "tag": {"Damage": 7}}
+    chest = {"id": "minecraft:chest", "x": 0, "y": 0, "z": 0, "Items": [stack]}
+    pig = {
+        "id": "minecraft:pig",
+        "Pos": [-0.5, 0.0, 0.5],
+        "UUID": Ints([1, 2, 3, 5]),
+        "CustomName": '{"text":"Hugo"}',
+        "NoAI": Byte(1),
+        "NoGravity": Byte(1),
+    }
+    row = region(
+        (2, 0, 0), (-3, 1, 1), ["air", "chest", "grass_path"], [1, 2, 0], TileEntities=[chest], Entities=[pig]
+    )
+    palette = ["air", "stone", "glass", "gold_block", "lapis_block"]
+    above = region((0, 2, 3), (5, 1, 5), palette, [(at * at + 2) % 5 for at in range(25)])
+    file = {"MinecraftDataVersion": 2586, "Version": 5, "Regions": {"Row": row, "Above/2": above}}
     write(path, "", file)
 
 
