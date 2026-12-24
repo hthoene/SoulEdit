@@ -2,6 +2,7 @@
 //! its name in the first list below.
 
 mod action;
+mod choosing;
 mod heights;
 pub mod held;
 mod image;
@@ -20,12 +21,13 @@ mod terrain_tests;
 #[cfg(test)]
 mod tests;
 
+pub use preset::GLOBAL as GLOBAL_PRESETS;
 pub use shape::whole;
 
 use std::sync::Arc;
 
 use image::ImageFrom;
-use loading::Wanted;
+use loading::{Goal, Wanted};
 
 use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::{Captured, Context};
@@ -46,8 +48,8 @@ use crate::limits::{Limit, UNLIMITED};
 use crate::run::context_of;
 use crate::session::{Aim, Binding, Grip, Loaded, Points};
 use crate::{
-    Answer, Call, Command, CommandsAt, Failure, Group, NewEdit, Outcome, Param, Reader, SoulEdit,
-    Tell,
+    Answer, Call, Command, CommandsAt, Failure, Group, Hand, NewEdit, Outcome, Param, Reader,
+    SoulEdit, Tell,
 };
 
 /// `/brush …`
@@ -66,6 +68,8 @@ pub struct Brush {
     uses_points: bool,
     /// What it needs from files before a click can do something.
     loads: Option<Loads>,
+    /// Lets it paste a schematic, for `/scroll clipboard`.
+    chooses: Option<Chooses>,
     /// What a click with it does.
     stroke: Stroke,
     /// What a left click does, for a brush that needs both.
@@ -74,6 +78,9 @@ pub struct Brush {
 
 /// Reads the arguments a brush was bound with and answers what has to be read for them.
 type Loads = fn(&mut Reader<'_>, &Call<'_>) -> Result<Option<Wanted>, Failure>;
+
+/// Lets a binding paste a schematic from now on; the direction is the one the player looks in.
+type Chooses = fn(&mut Binding, HeldClipboard, Direction);
 
 /// Reads the arguments a brush was bound with and answers what a click does and where.
 type Stroke = fn(&mut Reader<'_>, &Call<'_>, &Target<'_>) -> Result<Stroked, Failure>;
@@ -112,6 +119,7 @@ impl Brush {
             uses_clipboard: false,
             uses_points: false,
             loads: None,
+            chooses: None,
             stroke,
             left: None,
         }
@@ -120,6 +128,12 @@ impl Brush {
     /// The same, but it needs something from files.
     const fn with_files(mut self, loads: Loads) -> Self {
         self.loads = Some(loads);
+        self
+    }
+
+    /// The same, but the mouse wheel can choose which schematic it pastes.
+    const fn with_choice(mut self, chooses: Chooses) -> Self {
+        self.chooses = Some(chooses);
         self
     }
 
@@ -167,6 +181,8 @@ struct Target<'a> {
     grip: Option<&'a Grip>,
     /// Which blocks it may change, if it was told. Holds for its edit in any case.
     mask: Option<Arc<dyn Mask>>,
+    /// Whether what it pastes has to be read first.
+    awaits_choice: bool,
 }
 
 impl Target<'_> {
@@ -223,7 +239,7 @@ brushes! {
     apply, biome, blendball, butcher, catenary, circle, cliff, clipboard, command, copypaste, cylinder, deform, dilate, erode, extinguish,
     flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
     smooth, snow, snowsmooth, sphere, spline, splatter, stencil, surface, surfacespline, sweep;
-    mask, material, primary, range, scroll, secondary, size, smask, target, tracemask;
+    mask, material, primary, range, scroll, secondary, size, smask, target, targetoffset, tracemask;
     deletebrush, listbrush, loadbrush, none, savebrush
 }
 
@@ -248,15 +264,15 @@ pub fn named(name: &str) -> Option<&'static Brush> {
 }
 
 fn bind(_: &mut Reader<'_>, call: &Call<'_>) -> Answer {
-    bind_to(call, None)
+    bind_to(call, Hand::Main, None)
 }
 
-/// Binds the brush of a command to the item in the hand: to both buttons, or to the right (`false`)
+/// Binds the brush of a command to the item in a hand: to both buttons, or to the right (`false`)
 /// or left one (`true`), which leaves the brush of the other one.
-fn bind_to(call: &Call<'_>, side: Option<bool>) -> Answer {
+fn bind_to(call: &Call<'_>, hand: Hand, side: Option<bool>) -> Answer {
     let name = call.command.names.first().copied().unwrap_or_default();
     let brush = named(name).ok_or_else(|| Message::new("brush.gone").arg(name))?;
-    let item = held::free(call)?;
+    let item = held::free(call, hand)?;
     let clipboard = || call.session.with(|session| session.clipboard().cloned());
     let mut new = Binding {
         clipboard: brush.uses_clipboard.then(clipboard).flatten(),
@@ -306,7 +322,12 @@ fn bind_to(call: &Call<'_>, side: Option<bool>) -> Answer {
         item: item.clone(),
         is_secondary: side == Some(true),
     };
-    let task = loading::Loading::new(call, wanted, (grip, mark), (before, Some(done)))?;
+    let task = loading::Loading::new(
+        call,
+        wanted,
+        (grip, mark),
+        (Goal::Brush(before.map(Box::new)), done),
+    )?;
     call.session
         .change(|session| session.bindings.insert(item, binding));
     Ok(Outcome::now(task))
@@ -401,6 +422,7 @@ pub fn stroke(
             call.session.change(|session| {
                 if let Some(binding) = session.brush_mut(grip) {
                     binding.loaded = None;
+                    binding.forget_choice();
                 }
             });
             return Ok(Outcome::Hint(Message::new("brush.copypaste.forgotten")));
@@ -412,6 +434,9 @@ pub fn stroke(
     }
     if is_busy(call) {
         return Ok(Outcome::nothing());
+    }
+    if !is_left && choosing::is_missing(binding) {
+        return choosing::again(call, binding, grip);
     }
     match binding.loaded {
         Some(Loaded::Pending(_)) => return Ok(Outcome::Hint(Message::new("brush.loading"))),
@@ -426,6 +451,7 @@ pub fn stroke(
     let world = call.host.world();
     let world = world.ok_or_else(|| Message::new("common.players-only"))?;
     let (sight, mut context) = aim(call, binding)?;
+    let sight = above(call, sight, binding.target_offset);
     context.clicked = sight.state.or(context.clicked);
     let stroke = if is_left { brush.left } else { None };
     let stroke = stroke.unwrap_or(brush.stroke);
@@ -512,6 +538,20 @@ fn aim(call: &Call<'_>, binding: &Binding) -> Result<(Sight, Context), Failure> 
     Ok((sight, context.ok_or_else(|| missing(range))?))
 }
 
+/// The place so many blocks above the one a view has found, or below it.
+fn above(call: &Call<'_>, sight: Sight, blocks: i32) -> Sight {
+    if blocks == 0 {
+        return sight;
+    }
+    let at = sight.at.offset([0, blocks, 0]);
+    Sight {
+        at,
+        before: sight.before.offset([0, blocks, 0]),
+        state: call.host.state(at),
+        ..sight
+    }
+}
+
 /// How many free blocks are below the player.
 fn height_above_ground(call: &Call<'_>) -> Result<u32, Message> {
     let feet = call.host.position();
@@ -566,6 +606,7 @@ fn paint(
         side: side_of(sight),
         grip,
         mask,
+        awaits_choice: choosing::is_missing(binding),
     };
     let mut stroked = stroke(&mut given, call, &target)?;
     if stroked.reads.is_none()

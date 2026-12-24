@@ -1,4 +1,4 @@
-//! The item in the hand and its brush.
+//! The item in a hand and its brush.
 
 use std::sync::Arc;
 
@@ -7,14 +7,18 @@ use soulkit::command::args::Role;
 use soulkit::message::Message;
 
 use crate::session::{Binding, Session};
-use crate::{Answer, Call, Failure, Outcome, Registry, tool};
+use crate::{Answer, Call, Failure, Hand, Outcome, Registry, tool};
 
 use super::{capture, names_buffer, names_clipboard, try_out};
 
-/// The item in the hand.
-pub fn item(call: &Call<'_>) -> Result<String, Message> {
-    let held = call.host.held();
-    held.ok_or_else(|| Message::new("brush.empty-hand"))
+/// The item in a hand.
+pub fn item(call: &Call<'_>, hand: Hand) -> Result<String, Message> {
+    call.host.held(hand).ok_or_else(|| {
+        Message::new(match hand {
+            Hand::Main => "brush.empty-hand",
+            Hand::Off => "brush.empty-off-hand",
+        })
+    })
 }
 
 /// Whether an item is one of the wands and works as one.
@@ -25,9 +29,9 @@ fn is_wand(call: &Call<'_>, item: &str) -> bool {
     (item == wands.item && !wand_off) || (item == wands.navigation_item && !navigation_off)
 }
 
-/// The item in the hand if a brush or tool can be bound to it.
-pub fn free(call: &Call<'_>) -> Result<String, Message> {
-    let item = item(call)?;
+/// The item in a hand if a brush or tool can be bound to it.
+pub fn free(call: &Call<'_>, hand: Hand) -> Result<String, Message> {
+    let item = item(call, hand)?;
     if is_wand(call, &item) {
         return Err(Message::new("brush.wand").arg(item));
     }
@@ -37,21 +41,23 @@ pub fn free(call: &Call<'_>) -> Result<String, Message> {
     Ok(item)
 }
 
-/// Changes the brush in the hand if it still works then, and says so.
+/// Changes the brush in a hand if it still works then, and says so.
 pub fn change(
     call: &Call<'_>,
+    hand: Hand,
     done: Message,
     change: impl FnOnce(&mut Binding) -> Result<(), Message>,
 ) -> Answer {
-    change_with(call, |binding| change(binding).map(|()| done))
+    change_with(call, hand, |binding| change(binding).map(|()| done))
 }
 
 /// The same for a change that knows only then what to say.
 pub fn change_with(
     call: &Call<'_>,
+    hand: Hand,
     change: impl FnOnce(&mut Binding) -> Result<Message, Message>,
 ) -> Answer {
-    let item = item(call)?;
+    let item = item(call, hand)?;
     let bound = call
         .session
         .with(|session| session.bindings.get(&item).cloned());
@@ -74,14 +80,15 @@ pub fn change_with(
     Ok(Outcome::reply(done))
 }
 
-/// Changes an argument of the brush in the hand. `missing` is told if it has none like that.
+/// Changes an argument of the brush in a hand. `missing` is told if it has none like that.
 pub fn change_argument(
     call: &Call<'_>,
+    hand: Hand,
     (name, value): (&str, &str),
     done: Message,
     missing: &'static str,
 ) -> Answer {
-    change(call, done, |binding| {
+    change(call, hand, done, |binding| {
         let missing = || Message::new(missing).arg(binding.brush.clone());
         let brush = super::named(&binding.brush).ok_or_else(missing)?;
         let params = brush.command.params;

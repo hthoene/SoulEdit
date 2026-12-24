@@ -67,6 +67,7 @@ fn copy(
             let brush = session.brush_mut(&grip);
             if let Some(brush) = brush.filter(|brush| brush.brush == "copypaste") {
                 brush.loaded = Some(object);
+                brush.forget_choice();
             }
         });
         vec![Message::new("brush.copypaste.copied").arg(grouped(blocks))]
@@ -112,4 +113,5 @@ pub const BRUSH: Brush = Brush::new(
         Ok((region, operation).into())
     },
 )
-.with_left(copy);
+.with_left(copy)
+.with_choice(|binding, held, facing| binding.loaded = Some(Loaded::Object(held, facing)));

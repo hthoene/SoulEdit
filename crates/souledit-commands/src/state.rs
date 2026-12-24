@@ -15,7 +15,7 @@ use soulkit::files::Problem;
 
 use crate::deletion::Records;
 use crate::schematic::Schematics;
-use crate::session::{Saving, Sessions, Slot};
+use crate::session::{Saving, Sessions, SharedPresets, Slot};
 use crate::settings::{FILE, Settings};
 use crate::{COMMANDS, Handler, Shelf, SoulEdit};
 
@@ -44,6 +44,8 @@ pub struct State {
     saving: Mutex<SaveAll>,
     /// The chunks that were deleted.
     pub deleted: Records,
+    /// The brushes saved for everybody.
+    pub presets: SharedPresets,
     /// Who is at work on which schematic.
     pub(crate) schematics: Arc<Schematics>,
 }
@@ -74,6 +76,7 @@ impl State {
             copies,
             saving: Mutex::default(),
             deleted: Records::new(folder.join("deleted-chunks.json")),
+            presets: SharedPresets::new(folder.join("brushes.json")),
             schematics: Arc::default(),
             settings,
             sessions: Sessions::new(folder.join("sessions"), Arc::clone(&clipboards)),
@@ -189,10 +192,12 @@ impl State {
         self.sessions.load(slot, now, self.keep())
     }
 
-    /// Makes the session of the console usable and deletes those nobody uses any more. Touches
-    /// files.
+    /// Reads the brushes of everybody, makes the session of the console usable and deletes those
+    /// nobody uses any more. Touches files.
     pub fn start(&self, now: SystemTime) -> io::Result<()> {
+        let presets = self.presets.load();
         self.load_session(&self.sessions.join(Sender::Console), now)?;
-        self.sessions.sweep(now, self.keep())
+        self.sessions.sweep(now, self.keep())?;
+        presets
     }
 }

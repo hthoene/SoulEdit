@@ -1,6 +1,7 @@
 //! What SoulEdit remembers about each player and the console.
 
 mod binding;
+mod presets;
 mod selection;
 mod store;
 
@@ -19,7 +20,8 @@ use crate::Command;
 use crate::global_mask::GlobalMasks;
 use crate::selection::Distribution;
 
-pub use binding::{Aim, Binding, Grip, Loaded, Points, Scroll};
+pub use binding::{Aim, Binding, Grip, Loaded, Points, Preset, Scroll};
+pub use presets::SharedPresets;
 pub use selection::{Selections, Which, explain as explain_selection};
 pub use soulkit::command::Sender;
 pub use store::{History, Saving, Sessions, Slot, uuid};
@@ -51,7 +53,7 @@ pub struct Session {
     /// The brushes and tools, by the ids of the items they are bound to.
     pub bindings: BTreeMap<String, Binding>,
     /// Brushes that were saved, by their names.
-    pub presets: BTreeMap<String, Binding>,
+    pub presets: BTreeMap<String, Preset>,
     /// Whether the item of the wand to move with works like any other.
     pub navigation_off: bool,
     /// The super pickaxe.
@@ -86,9 +88,12 @@ impl Session {
         self.pickaxe.is_on || !self.bindings.is_empty()
     }
 
-    /// The names of the saved brushes.
-    pub fn preset_names(&self) -> Vec<String> {
-        self.presets.keys().cloned().collect()
+    /// The names of the saved brushes, also of those `shared` by all.
+    pub fn preset_names(&self, shared: &BTreeMap<String, Preset>) -> Vec<String> {
+        let others = shared
+            .keys()
+            .filter(|name| !self.presets.contains_key(*name));
+        self.presets.keys().chain(others).cloned().collect()
     }
 
     /// The brush that a click with this grip uses.

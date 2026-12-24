@@ -32,8 +32,8 @@ use crate::blocks::narrow;
 use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
-    Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Host,
-    Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, RENAMED_TEXTS, Reader,
+    Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Hand,
+    Host, Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, RENAMED_TEXTS, Reader,
     Registry, RunningEdit, SoulEdit, State, click, run, taker,
 };
 
@@ -108,8 +108,10 @@ pub struct Server {
     pub has_new_names: Cell<bool>,
     /// Whose edits were cancelled.
     pub cancelled: Cell<Option<Sender>>,
-    /// The item in the hand.
+    /// The item in the main hand.
     pub held: Option<&'static str>,
+    /// The one in the other hand.
+    pub off_hand: Option<&'static str>,
     /// The blocks of the items in the slots.
     pub items: Vec<(&'static str, &'static str)>,
     /// Which slots and blocks were read.
@@ -172,6 +174,7 @@ impl Server {
             cancelled: Cell::new(None),
             has_new_names: Cell::new(false),
             held: None,
+            off_hand: None,
             items: Vec::new(),
             read: RefCell::default(),
             sight: None,
@@ -371,7 +374,10 @@ impl Caller<SoulEdit> for Server {
                 context: Some(context),
                 shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.state.images()),
-                presets: session.with(Session::preset_names),
+                presets: self
+                    .state
+                    .presets
+                    .with(|shared| session.with(|session| session.preset_names(shared))),
             }
         })
     }
@@ -444,8 +450,12 @@ impl Host for Server {
         self.deletes_chunks
     }
 
-    fn held(&self) -> Option<String> {
-        self.held.map(str::to_owned)
+    fn held(&self, hand: Hand) -> Option<String> {
+        let held = match hand {
+            Hand::Main => self.held,
+            Hand::Off => self.off_hand,
+        };
+        held.map(str::to_owned)
     }
 
     fn item_block(&self, slot: &str) -> Result<BlockContent, NoBlock> {

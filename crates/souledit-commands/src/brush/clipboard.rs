@@ -36,6 +36,10 @@ pub const BRUSH: Brush = Brush::new(
     ),
     |given, call, target| {
         let input = Input::read(given)?;
+        if target.awaits_choice {
+            // It is only tried out; before a click it is read.
+            return Ok(Stroked::default());
+        }
         let held = target.clipboard.as_ref();
         let mut held = held
             .ok_or_else(|| Message::new("clipboard.empty"))?
@@ -79,4 +83,4 @@ pub const BRUSH: Brush = Brush::new(
             ..(region, operation).into()
         })
     },
-).with_clipboard();
+).with_clipboard().with_choice(|binding, held, _| binding.clipboard = Some(held));

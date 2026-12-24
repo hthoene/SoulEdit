@@ -52,7 +52,7 @@ pub const BRUSH: Brush = Brush::new(
         };
         let states = &target.context.states;
         let turns = if input.at_random { 0..4 } else { 0..1 };
-        let turned = all.iter().flat_map(|held| {
+        let turned = all.iter().flat_map(|(_, held)| {
             let turns = turns.clone();
             turns.map(|quarters| held.turned(Turn::around(Axis::Y, quarters)))
         });

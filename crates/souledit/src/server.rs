@@ -14,8 +14,8 @@ use souledit_commands::mobs::MobKinds;
 use souledit_commands::session::{History, Sender, Session, Slot};
 use souledit_commands::settings::Spot;
 use souledit_commands::{
-    Activity, ChunkFacts, Handler, Host, Look, Move, NewEdit, NewReplay, Own, Recording, Registry,
-    RunningEdit, SoulEdit, State, Task, Tell, edit,
+    Activity, ChunkFacts, Hand, Handler, Host, Look, Move, NewEdit, NewReplay, Own, Recording,
+    Registry, RunningEdit, SoulEdit, State, Task, Tell, edit,
 };
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
@@ -703,7 +703,11 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 context: self.shared.running.get().map(context),
                 shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.shared.state.images()),
-                presets: session.with(Session::preset_names),
+                presets: self
+                    .shared
+                    .state
+                    .presets
+                    .with(|shared| session.with(|session| session.preset_names(shared))),
             }
         })
     }
@@ -904,9 +908,9 @@ impl<P: Place> Host for Server<P> {
         })
     }
 
-    fn held(&self) -> Option<String> {
+    fn held(&self, hand: Hand) -> Option<String> {
         let (ctx, player) = (self.place.owner()?, self.player()?);
-        let held = ctx.player(player.uuid()).slot("weapon.mainhand").ok()?;
+        let held = ctx.player(player.uuid()).slot(hand.slot()).ok()?;
         // An empty hand has no kind.
         held.kind().ok()?.name().ok()
     }

@@ -115,6 +115,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `config.toml`, `lang/` | settings and your own texts | never by itself |
 | `schematics/` | saved builds | never by itself; `max-schematics` and `max-schematic-mb` limit what a player saves |
 | `sessions/<uuid>/` | selection, brushes, clipboard and history of a player | `session.keep-days` (14) after the last visit |
+| `brushes.json` | brushes saved for everybody with `/savebrush -g`, once there are any | with `/deletebrush -g` |
 | `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
 | `temp/` | what running edits do not keep in memory | with the edit, or at the next start |
 
