@@ -137,6 +137,14 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 - **After a crash or a stop in the middle** Soulshale puts the files in order when the world opens, so no chunk is lost and none is both in the world and in the store. Which of the last region are gone shows only there; `/restorechunks` brings them back like the others.
 - **How many at once:** `max-delete-chunks` (1,000) in `[limits.default]`, no limit for operators. `confirm.delete-chunks = false` stops asking for `//confirm`.
 
+## Generating chunks anew, features and structures
+
+`//regen` makes the blocks of the selection as the world's generator makes them, `//feature` and `//structure` place a geode or a village. Unlike `/delchunks` these are edits: history, limits, masks and protected areas count, and `//undo` takes them back. They need a Soulshale with worldgen areas, which is not released yet, and the native build; without them they say so.
+
+- **Load:** the server generates beside its ticks, a square of `chunks.regen-side` (16) chunks after the other, some seconds each. Even a small selection takes one whole square.
+- **How many at once:** `max-regen-chunks` (4,096) in `[limits.default]`, no limit for operators. `max-block-entities` counts for all three commands, `max-entities` for the entities of features, structures and `//regen -c`.
+- **What differs from before:** single blocks where features of neighbouring chunks meet, and the loot of chests. Springs stand still at first, and fences, walls and vines at the edge do not join what stands there.
+
 ## Protected areas and SoulGuard
 
 SoulEdit asks Soulshale before it changes anything, and Soulshale asks whatever protection plugins there are. [SoulGuard](https://github.com/hthoene/SoulGuard) needs no setting for it, in either plugin.
@@ -181,6 +189,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
 - lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer 0.1.3 and is reported,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
+- **cannot use the generator:** `//regen`, `//feature`, `//structure` and `/brush feature` say so,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
 - stays off after a crash until somebody types `/wasm reload souledit`, with layer 0.1.3. With the native build it takes a restart of the server.
 

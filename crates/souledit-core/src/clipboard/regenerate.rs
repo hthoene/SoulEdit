@@ -416,7 +416,7 @@ mod tests {
             seen = now;
             match step {
                 SearchStep::Again => {}
-                SearchStep::Read(chunks) => assert!(chunks.is_empty()),
+                SearchStep::Read(chunks) => assert_eq!(chunks.len(), 0),
                 SearchStep::Go(_) => unreachable!(),
                 SearchStep::Done => return seen,
             }

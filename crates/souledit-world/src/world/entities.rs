@@ -225,7 +225,7 @@ pub fn add(ctx: &Ctx<'_>, world: WorldHandle, entities: &[Entity]) -> Vec<Result
                         Err(Error::new(ErrorCode::NotLoaded, "the chunk is not loaded"))
                     }
                     Some(spawn_result::REFUSED) => {
-                        warn!("the server does not take back an entity");
+                        warn!("the server does not take an entity");
                         Ok(false)
                     }
                     _ => Ok(false),
@@ -239,7 +239,7 @@ pub fn add(ctx: &Ctx<'_>, world: WorldHandle, entities: &[Entity]) -> Vec<Result
     let is_about_one = matches!(error.code(), ErrorCode::InvalidArgument | ErrorCode::Limit);
     match entities {
         [_] if is_about_one => {
-            warn!("the server does not take back an entity: {error}");
+            warn!("the server does not take an entity: {error}");
             vec![Ok(false)]
         }
         [_, _, ..] if is_about_one => {

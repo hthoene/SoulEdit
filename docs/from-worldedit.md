@@ -146,7 +146,8 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `.schematic`, from before Minecraft 1.13 | waits for Soulshale |
 | `.litematic` | planned later |
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
-| `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
+| `//regen`, `//feature`, `//structure`, `/brush feature` | there, but need a Soulshale that is not released yet, and the native build |
+| Springs that flow, and fences, walls and vines that join, after `//regen` | wait for Soulshale, as `//update` does |
 | Restoring from backups: `/restore`, `/snapshot` | planned later |
 | The action `item` of `/brush paint` and `/brush apply` | waits for Soulshale |
 | `/scroll clipboard`, `/scroll visual`, `/visualize`, `/savebrush -g`, `-h` of the brush settings for the off hand | planned later |

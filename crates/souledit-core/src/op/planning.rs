@@ -542,7 +542,7 @@ mod tests {
             let (operation, mut entities, outcome) = order.into_operation();
             assert!(run(operation, &world()).0.is_none());
             assert_eq!(outcome.trouble.get(), Some(&trouble));
-            assert!(entities.added().unwrap().is_empty());
+            assert_eq!(entities.added().unwrap().len(), 0);
         }
     }
 }
