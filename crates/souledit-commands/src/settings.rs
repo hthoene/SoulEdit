@@ -86,8 +86,8 @@ settings! {
 
 settings! {
     pub struct Commands {
-        /// Whether SoulEdit also answers to names builders know from elsewhere: /worldedit, /we, /fawe and
-        /// the tools without /tool, such as /tree. A name another plugin has already taken stays with it.
+        /// Whether the tools also answer without /tool, such as /tree. A name another plugin has already
+        /// taken stays with it.
         familiar_names: bool = true => Switch,
     }
 }

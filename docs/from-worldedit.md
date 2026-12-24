@@ -1,6 +1,6 @@
 # Changing over from WorldEdit or FastAsyncWorldEdit
 
-Commands, aliases, arguments, patterns and masks are the ones you know, `/we`, `/worldedit` and `/fawe` included. Permissions begin with `souledit` instead of `worldedit`, settings are in a new file, and schematics are copied by hand.
+Commands, aliases, arguments, patterns and masks are the ones you know. Only `/we`, `/worldedit` and `/fawe` do not exist: type `/souledit` or `/se`, such as `/se reload`. Permissions begin with `souledit` instead of `worldedit`, settings are in a new file, and schematics are copied by hand.
 
 **Stay with the Java plugin for now if** you
 
@@ -117,6 +117,7 @@ Everything else is meant to work as you know it. If something does not, please [
 
 | Difference | Reason |
 |---|---|
+| `/souledit` or `/se` instead of `/worldedit`, `/we` and `/fawe` | SoulEdit goes by its own name |
 | Permissions are called `souledit.*`, and commands that need none elsewhere have one | it is a plugin of its own |
 | Settings in TOML instead of YAML | a mistake is named with its line, and all our plugins share one way |
 | Limits for everybody but operators, among them 10 million changed blocks and radius 256 | tick time, memory and disk of the server |
