@@ -2397,7 +2397,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.navigation.thru.wand` | operators | Right clicks with the wand of `//wand -n`. |
 | `souledit.navigation.unstuck` | operators | `/unstuck` |
 | `souledit.navigation.up` | operators | `/up` |
-| `souledit.nbt` | operators | Data of block entities in patterns, and seeing it with `/tool info` and `//nbtinfo`. |
+| `souledit.nbt` | operators | Data of block entities in patterns, seeing it with `/tool info` and `//nbtinfo`, and what could run commands in files from the web. |
 | `souledit.perf` | operators | `//perf` |
 | `souledit.placement` | operators | `/placement`, `/toggleplace` |
 | `souledit.region.center` | operators | `//center` |
@@ -2698,7 +2698,7 @@ What other plugins may do with this one.
 | `max-file-mb` | `50` | The most megabytes of a file that is loaded or shared. |
 | `max-unpacked-mb` | `1024` | The most megabytes of a loaded schematic once it is unpacked. |
 | `timeout-seconds` | `60` | Seconds that a file may take on its way. |
-| `max-transfers` | `4` | How many files may be on their way at once, for all players together. Everybody has one at a time. |
+| `max-transfers` | `4` | How many files may be on their way or, once they have come, be read at once, for all players together. Everybody has one at a time. |
 | `certificates` | `""` | A PEM file with certificates of authorities to trust besides those of the system, from the folder of this file. "" means only those of the system. |
 
 ### `[snapshots]`

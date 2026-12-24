@@ -68,7 +68,8 @@ souledit.schematic.delete
 | `souledit.bypass.regions` | edits in protected areas |
 | `souledit.bypass.regions.switch` | the same, switched on with `//wea` |
 | `souledit.inventory.unrestricted` | blocks for nothing where others [pay with items](#building-with-items-from-the-inventory) |
-| `souledit.nbt` | data in patterns: chests with any items, command blocks with commands |
+| `souledit.nbt` | data in patterns: chests with any items, command blocks with commands. With `souledit.web` also commands in files from the web |
+| `souledit.web` | loading files that others have made, once you name servers for it: chests in them are full of whatever items their authors wanted. [What stays out](#files-from-the-web) |
 | `souledit.fast` | edits that cannot be undone |
 | `souledit.history.*.others`, `souledit.cancel.others` | taking back and stopping what others do |
 | `souledit.tool.inspect`, `souledit.history.rollback` | seeing who has changed a block with SoulEdit, and taking back with `//frb <player> <radius> <time>` what somebody has changed in an area |
@@ -192,11 +193,14 @@ allowed-hosts = ["builds.example.com", "*.schematics.example.org"]
 
 Players also need the permission `souledit.web`.
 
-- **Name only servers you trust**, best one of your own. Whoever can put files there can have your server read them. A big site where anybody can upload anything is one server too.
+- **Name only servers whose files you trust.** What counts is who can put files there, not whose server it is. A big site where anybody can upload anything is one server too, and so is your own [place for shared builds](#sharing-builds) if it takes files from others.
+- **Commands stay out** of files from the web for players without `souledit.nbt`: command blocks and signs lose their data, and so does everything else that has a command somewhere inside, such as a spawner, a hive or a chest with such an item. Entities of that kind are left out, and structure, jigsaw and test blocks are empty. The rest of the build stays, and the player reads how many blocks and entities it was about. Items, however rare, do come along.
+- **Files in the folder `schematics` are not looked through.** What you put there yourself comes as it is, commands included.
 - **A name means only itself.** `*.example.org` means everything below `example.org`, but not `example.org`. Only `https` works, on port 443 unless you name another one: `builds.example.com:8443`.
-- **Your own network stays out of reach.** If a name leads to a private or local address, the server is not asked, even if you have allowed it. Players read that it cannot be reached; the log says why.
-- **Bounds:** `max-file-mb`, `max-unpacked-mb`, `timeout-seconds` and `max-transfers`. `//cancel` ends a download. Nothing is kept: to have a schematic for longer, players save it with `/schem save`.
+- **Your own network stays out of reach.** If a name leads to a private or local address, the server is not asked, even if you have allowed it. Players read that it cannot be reached; the log says why. SoulEdit can only judge the address, though: it does not know that a machine with a public IPv4 or IPv6 address is yours. So name none that answers your own network differently from strangers.
+- **Bounds:** `max-file-mb`, `max-unpacked-mb`, `timeout-seconds` and `max-transfers`, which counts a file until it is read. `//cancel` ends a download. Nothing is kept: to have a schematic for longer, players save it with `/schem save`.
 - **A certificate of your own authority** needs `certificates = "authority.pem"`. The authorities of the system hold anyway. In a slim container there may be none: then install its package `ca-certificates`. On macOS those of `/etc/ssl/cert.pem` hold, not what was added to the keychain.
+- **Addresses in brushes are no secret.** `//listbrush` shows the whole line of a saved brush, and that of one saved for everybody (`/savebrush -g`) to all who may list them. So no key should stand in such an address.
 
 ## Sharing builds
 
@@ -208,6 +212,12 @@ destinations = { site = "https://builds.example.com/upload?key=a-long-secret" }
 ```
 
 Players see the name `site` and the link, never the address, so a secret can stand in it. The address has the same rules as those above: `https`, and no server in your own network. With several places players choose one, `/schem share castle site`; without a choice the first one by name counts.
+
+**Before you set one,** three things to know:
+
+- **Who can share:** `/schem share` needs `souledit.schematic.share`, `/download` needs `souledit.clipboard.download`. The latter is part of `souledit.clipboard.*`, which the [list for builders](#a-set-for-builders) contains: with a destination, all of them can share. Take `souledit.clipboard.download` from those who should not.
+- **What a file reveals:** where in the world the build stood, what is in its chests and other blocks, and with entities their data and ids. If the player types no name, the file is called after the player.
+- **Nobody can take a build back in the game.** There is no command for it; only your program can delete a file.
 
 **The request** is a single one:
 
@@ -239,7 +249,7 @@ https://builds.example.com/castle-7f3a.schem
 
 - The link has to begin with `https://`. Redirects are not followed. Players are told the number of any other status.
 - **Your program should** check the secret, refuse files above a size of its own, choose the file names itself instead of taking `SoulEdit-Name` as a path, and delete old files. The player's name stands in the name of the file if they give none.
-- To load shared builds again, name the server in `allowed-hosts` too.
+- **To load shared builds again,** the server has to stand in `allowed-hosts` too. Do that only if nobody but your own server can upload there, which is what the secret is for. If the program also takes files from strangers, for example through a page of its own, every one of them can have your players load what they made. Then keep those files under another name or port that you do not allow.
 
 ## Protected areas and SoulGuard
 

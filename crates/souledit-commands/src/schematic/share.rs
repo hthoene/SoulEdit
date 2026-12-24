@@ -232,7 +232,7 @@ impl Task for Packing {
         let sending = Sending {
             parcel: self.parcel.take()?,
             file: Some(file),
-            answer: Err(WebError::Unreachable),
+            answer: None,
         };
         Some(Box::new(move |_| Outcome::now(sending)))
     }
@@ -242,16 +242,18 @@ impl Task for Packing {
 struct Sending {
     parcel: Parcel,
     file: Option<File>,
-    answer: Result<String, WebError>,
+    answer: Option<Result<String, Message>>,
 }
 
 impl Sending {
-    fn told(&self) -> Result<Message, Message> {
+    fn told(&mut self) -> Result<Message, Message> {
         let Parcel {
             name, to, running, ..
         } = &self.parcel;
         running.check()?;
-        let answer = self.answer.as_ref().map_err(|error| to.told(error))?;
+        // Nobody has waited: there is no thread for it.
+        let answer = self.answer.take();
+        let answer = answer.unwrap_or_else(|| Err(to.told(&WebError::Unreachable)))?;
         // Players are to click on it, so it has to be an address and nothing else.
         let link = Address::parse(answer.trim()).map_err(|_| to.told(&WebError::Cut))?;
         let link = link.to_string();
@@ -272,7 +274,7 @@ impl Task for Sending {
                 name, format, to, ..
             } = &self.parcel;
             show(Message::new("schematic.share.sending"));
-            self.answer = to.send(name.clone(), format.name(), file);
+            self.answer = Some(to.send(name.clone(), format.name(), file));
         }
     }
 

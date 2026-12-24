@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
 use crate::common::biome::{BiomeId, BiomeTable};
+use crate::common::harmless;
 use crate::common::nbt::{Compound, EncodedCompound, NbtError, Tag};
 use crate::common::pos::{BlockPos, ChunkPos, SECTION_BLOCKS};
 use crate::common::section::Section;
@@ -100,7 +101,7 @@ impl<'a> Names<'a> {
         }
         let state = self.origin.state(text, self.states);
         if state.is_none() {
-            self.unknown.push(text.to_owned());
+            self.unknown.push(harmless(text));
         }
         let state = state.unwrap_or(StateId::KEEP);
         self.known_states.insert(text.to_owned(), state);
@@ -114,7 +115,7 @@ impl<'a> Names<'a> {
         }
         let biome = self.origin.biome(name, self.biomes);
         if biome.is_none() {
-            self.unknown.push(name.to_owned());
+            self.unknown.push(harmless(name));
         }
         let biome = biome.unwrap_or(BiomeId::KEEP);
         self.known_biomes.insert(name.to_owned(), biome);

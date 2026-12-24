@@ -9,7 +9,7 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::format;
 use soulkit::message::Message;
 
-use super::{Opened, Order, failed, order, told, upgraded};
+use super::{Opened, Order, failed, lost_commands, order, told, upgraded};
 use crate::Call;
 use crate::limits::Limit;
 use crate::web::Incoming;
@@ -31,6 +31,8 @@ pub(crate) struct Several {
     now: Option<(String, Box<format::Loading>)>,
     /// Those that are read, with the names of their files.
     pub done: Vec<(String, HeldClipboard)>,
+    /// That commands stayed out of a file from the web.
+    pub remarks: Vec<Message>,
     /// The blocks that all of them together may still have.
     left: u64,
 }
@@ -51,6 +53,7 @@ impl Several {
             ),
             now: None,
             done: Vec::new(),
+            remarks: Vec::new(),
             left: call.limits().get(Limit::Clipboard),
         })
     }
@@ -91,6 +94,7 @@ impl Several {
         };
         if let Some((name, loading)) = &mut self.now {
             if let Some(loaded) = loading.step().map_err(|error| about(name, &error))? {
+                self.remarks.extend(lost_commands(&loaded));
                 let volume = loaded.clipboard.bounds().volume();
                 self.left = self.left.saturating_sub(volume);
                 let held = HeldClipboard::new(Arc::new(loaded.clipboard));
