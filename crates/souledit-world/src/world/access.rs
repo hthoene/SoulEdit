@@ -11,6 +11,7 @@ use souledit_core::common::state::StateSet;
 use souledit_core::world::{Entity, WorldAccess, WorldError};
 use soulkit_server::sdk::abi::chunks::chunk_state;
 use soulkit_server::sdk::{ChunkHold, Ctx, Error, ErrorCode, Uuid, World, WorldHandle, error, raw};
+use soulkit_server::trouble;
 
 use super::block_entities;
 use super::chunks::{self, Buffers};
@@ -133,6 +134,7 @@ impl WorldAccess for LiveWorld<'_> {
         if changed >= REFRESH_FROM {
             // The blocks are written, whatever becomes of this; players get each of them then.
             if let Err(e) = raw::chunks::refresh(self.ctx, self.world, chunk.x, chunk.z) {
+                trouble::note("sending a chunk", &e);
                 error!(
                     "the server does not send chunk {} {} again: {e}",
                     chunk.x, chunk.z
@@ -156,6 +158,7 @@ impl WorldAccess for LiveWorld<'_> {
         let changed = self.write(chunk, sections)?;
         // The blocks are gone, whatever becomes of their items.
         if let Err(e) = drops.fall(self.ctx, self.world) {
+            trouble::note("dropping items", &e);
             error!("the server does not take all items that blocks drop: {e}");
         }
         Ok(changed)
@@ -187,6 +190,7 @@ impl WorldAccess for LiveWorld<'_> {
             Err(e) => Err(e),
         };
         if let Err(e) = asked {
+            trouble::note("loading a chunk", &e);
             error!(
                 "the server does not load chunk {} {}: {e}",
                 chunk.x, chunk.z
@@ -213,6 +217,7 @@ impl WorldAccess for LiveWorld<'_> {
         let unpack = |packed: i64| ChunkPos::new(packed as i32, (packed >> 32) as i32);
         raw::values(|out| raw::chunks::loaded(self.ctx, self.world, out))
             .unwrap_or_else(|e| {
+                trouble::note("listing loaded chunks", &e);
                 error!("the server does not tell the loaded chunks: {e}");
                 Vec::new()
             })
@@ -254,6 +259,7 @@ impl WorldAccess for LiveWorld<'_> {
             None => raw::chunks::unload(self.ctx, self.world, chunk.x, chunk.z, true).map(drop),
         };
         if let Err(e) = unloaded {
+            trouble::note("unloading a chunk", &e);
             error!(
                 "the server does not unload chunk {} {}: {e}",
                 chunk.x, chunk.z

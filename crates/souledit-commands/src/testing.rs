@@ -26,6 +26,7 @@ use soulkit::command::run::suggest;
 use soulkit::command::spec::{Root, all};
 use soulkit::files::Problem;
 use soulkit::message::Message;
+use soulkit::report::{AboutServer, Troubles};
 use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
 
 use crate::blocks::narrow;
@@ -251,6 +252,14 @@ impl Server {
         std::fs::write(path, content).unwrap();
     }
 
+    /// The text of the only file in a folder of the plugin's.
+    pub fn written(&self, folder: &str) -> String {
+        let mut files = std::fs::read_dir(self.folder.join(folder)).unwrap();
+        let file = files.next().unwrap().unwrap().path();
+        assert!(files.next().is_none());
+        std::fs::read_to_string(file).unwrap()
+    }
+
     /// Runs a command and returns the lines of its answer in English.
     pub fn run(&self, command: &'static Command, line: &str) -> Vec<String> {
         self.lines(run(command, line, self.sender, &self.state, self))
@@ -469,6 +478,33 @@ impl Host for Server {
             Registry::Items => &["minecraft:oak_log", "minecraft:oak_boat"],
         };
         ids.iter().map(|&id| id.to_owned()).collect()
+    }
+
+    fn registry(&self, name: &str, tags: bool) -> Option<Vec<String>> {
+        match (name, tags) {
+            ("minecraft:block", false) => Some(self.ids(Registry::Blocks)),
+            ("minecraft:block", true) => Some(vec!["minecraft:logs".to_owned()]),
+            ("minecraft:worldgen/biome", false) => Some(vec![
+                "minecraft:plains".to_owned(),
+                "minecraft:desert".to_owned(),
+            ]),
+            _ => None,
+        }
+    }
+
+    fn about_server(&self) -> AboutServer {
+        AboutServer {
+            system: "linux x86_64".to_owned(),
+            plugins: vec![("soulguard".to_owned(), "0.3.0".to_owned())],
+            players: 2,
+        }
+    }
+
+    fn troubles(&self) -> Troubles {
+        let mut troubles = Troubles::new();
+        let kind = "PermissionDenied".to_owned();
+        troubles.note("reading a session file", kind, SystemTime::UNIX_EPOCH);
+        troubles
     }
 
     fn target(&self, range: u32) -> Option<BlockPos> {

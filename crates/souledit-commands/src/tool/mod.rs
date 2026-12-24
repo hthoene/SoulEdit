@@ -110,7 +110,7 @@ macro_rules! tools {
 
 tools! {
     cycler, deltree, farwand, floodfill, info, inspect, lrbuild, navwand, repl, selwand, stacker, tree;
-    none
+    getlighting, nbtinfo, none
 }
 
 /// The command that binds a tool.

@@ -30,13 +30,8 @@ pub const COMMAND: Command = Command::with(&["searchitem", "/search", "/l"], "so
             if input.items || !input.blocks {
                 ids.extend(host.ids(Registry::Items));
             }
-            let text = input.text.to_lowercase().replace('_', " ");
-            let words: Vec<&str> = text.split_whitespace().collect();
-            ids.retain(|id| {
-                let id = id.replace('_', " ");
-                words.iter().all(|word| id.contains(word))
-            });
-            let found: Vec<String> = ids.into_iter().collect();
+            let mut found: Vec<String> = ids.into_iter().collect();
+            keep_with_words(&mut found, &input.text);
             let mut again = command.typed();
             for (flag, letter) in [(input.blocks, " -b"), (input.items, " -i")] {
                 if flag {
@@ -53,6 +48,17 @@ pub const COMMAND: Command = Command::with(&["searchitem", "/search", "/l"], "so
     })
 .text("general.searchitem")
 .takes(Input::PARAMS);
+
+/// Leaves only the ids that contain all words of a text, whatever their order. `_` counts as a
+/// space.
+pub fn keep_with_words(ids: &mut Vec<String>, text: &str) {
+    let text = text.to_lowercase().replace('_', " ");
+    let words: Vec<&str> = text.split_whitespace().collect();
+    ids.retain(|id| {
+        let id = id.replace('_', " ");
+        words.iter().all(|word| id.contains(word))
+    });
+}
 
 #[cfg(test)]
 mod tests {

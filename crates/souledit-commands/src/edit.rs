@@ -13,6 +13,7 @@ use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
 use souledit_core::world::WorldError;
 use soulkit::command::Fault;
+use soulkit::files::Problem;
 use soulkit::message::{Message, Tone};
 
 use crate::global_mask::KeptOut;
@@ -430,6 +431,14 @@ fn listed<'a>(all: impl Iterator<Item = &'a Missing>) -> Option<String> {
         names.push(format!("+{more}"));
     }
     Some(names.join(", "))
+}
+
+/// Why an edit has failed, if it has.
+pub fn problem(summary: &Summary) -> Option<Problem> {
+    match &summary.end {
+        End::Failed(failure) => Some(Problem::of("", why(failure))),
+        _ => None,
+    }
 }
 
 /// Why an edit could not go on.

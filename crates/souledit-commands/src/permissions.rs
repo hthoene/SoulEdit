@@ -57,7 +57,7 @@ pub const EXTRA: &[(&str, &str)] = &[
     ),
     (
         "souledit.nbt",
-        "Data of block entities in patterns, and seeing it with `/tool info`.",
+        "Data of block entities in patterns, and seeing it with `/tool info` and `//nbtinfo`.",
     ),
     (
         "souledit.schematic.others",

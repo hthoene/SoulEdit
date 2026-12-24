@@ -212,6 +212,17 @@ impl State {
         }
     }
 
+    /// The file for the commands that are typed; `None` if there shall be none.
+    pub fn command_log(&self) -> Option<PathBuf> {
+        let file = &self.settings().log.file;
+        (!file.is_empty()).then(|| self.folder.join(file))
+    }
+
+    /// Writes a file in the plugin's folder. Touches files.
+    pub fn write(&self, file: &str, text: &str) -> io::Result<()> {
+        soulkit::files::write(&self.folder.join(file), text.as_bytes())
+    }
+
     /// The folder with the texts an admin has changed.
     pub fn texts(&self) -> PathBuf {
         self.folder.join("lang")

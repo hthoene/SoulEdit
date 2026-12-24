@@ -19,6 +19,7 @@ use soulkit::command::caller::Caller as _;
 use soulkit_server::sdk::abi::{block_state, game_mode, item_stack};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{EntityMut, Key, item_type, registry_entries, scheduler, warn};
+use soulkit_server::trouble;
 
 use crate::server::{Place, Running, Server, Shared};
 
@@ -120,6 +121,7 @@ impl PriceLists {
             return prices;
         }
         let items = placing(table).unwrap_or_else(|error| {
+            trouble::note("reading the items", &error);
             warn!("Nobody can pay for blocks, because the items cannot be read: {error}");
             Vec::new()
         });
@@ -345,6 +347,7 @@ fn take(ctx: &Ctx<'_>, player: Uuid, prices: &Prices, wanted: &Items) -> Items {
         let mut left = count;
         let result = take_one(&body, prices.name(item), &mut left);
         if let Err(error) = result {
+            trouble::note("taking items", &error);
             warn!("The items of a player cannot be taken: {error}");
         }
         taken.push((item, count - left));
@@ -474,6 +477,7 @@ impl Returns {
         let loaded = shared.state.load_session(&slot, SystemTime::now());
         slot.change(|session| session.owe(parcel.items));
         if let Err(error) = loaded.and_then(|()| sessions.save(&slot)) {
+            trouble::note("saving a session file", &error);
             warn!("Items that a player gets back are not in the session file yet: {error}");
         }
     }
@@ -524,6 +528,7 @@ impl Delivery {
                 });
             }
             if let Err(error) = result {
+                trouble::note("giving items back", &error);
                 warn!("{left} {name} cannot be given back to a player: {error}");
             }
         }

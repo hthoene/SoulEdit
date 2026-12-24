@@ -20,6 +20,7 @@ pub mod global_mask;
 pub mod global_transform;
 mod host;
 pub mod limits;
+pub mod log;
 pub mod mobs;
 mod ores;
 pub mod outline;
