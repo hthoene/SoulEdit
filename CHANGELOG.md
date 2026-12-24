@@ -11,6 +11,7 @@ The first version: world editing with the commands builders know from WorldEdit 
 - **Take the native build, `souledit.soul`.** The WASM build does the same, but computes on one thread and with less memory.
 - **Not there yet:** `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
 - **Known problem: black patches after large edits.** On Soulshale 0.1.0-beta.39, players who watch a large edit can keep patches of black light, above all where something is built into a large pit later. Only what they see is wrong, not the world: leave the server and join again. The fault is Soulshale's and is fixed after beta.39.
+- **Known problem: `//copy` and `//count` right after an edit in new terrain.** If the edit has just generated chunks far from all players, Soulshale 0.1.0-beta.39 can take some of them for never generated for a few moments, until they are saved. They are left out then, and a message says how many. Wait a few seconds and repeat the command. The world itself is right, and edits are not affected.
 - **Known problem of the WASM build:** when a scoreboard or another plugin asks for a placeholder SoulEdit does not have, such as a misspelt one, the console shows `a callback failed: status 3` each time. It does no harm. The fault is the WebAssembly layer's and is reported.
 
 ### Commands in general
