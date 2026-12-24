@@ -92,7 +92,9 @@ impl Kind<SoulEdit> for OneShape {
             .ok_or_else(|| {
                 let lines = SelectionKind::ALL.iter().flat_map(|&kind| {
                     let click = Click::Run(format!("//sel {}", kind.name()));
-                    [Message::text("\n"), line(kind, Tone::Accent).tone(Tone::Neutral).click(click)]
+                    let explained = Message::new("selection.sel.choose").arg(kind.name());
+                    let line = line(kind, Tone::Accent).tone(Tone::Neutral);
+                    [Message::text("\n"), line.click(click).hover(explained)]
                 });
                 let first = Message::new("selection.sel.unknown");
                 Fault::all(text, Message::join([first].into_iter().chain(lines)))
