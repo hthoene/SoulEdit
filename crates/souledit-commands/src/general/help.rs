@@ -42,10 +42,10 @@ mod tests {
         let shown = server.type_line("//help");
         assert_eq!(shown.len(), 10);
         assert!(server.type_line("//help -p 99")[0].starts_with("The last page is "));
-        assert_eq!(server.type_line("/souledit").len(), 7);
-        assert_eq!(server.type_line("//help -s se").len(), 7);
+        assert_eq!(server.type_line("/souledit").len(), 8);
+        assert_eq!(server.type_line("//help -s se").len(), 8);
         server.denied.push("souledit.status");
-        assert_eq!(server.type_line("/souledit").len(), 6);
+        assert_eq!(server.type_line("/souledit").len(), 7);
         assert_eq!(server.type_line("//help se status"), ["Unknown command."]);
         assert_eq!(server.type_line("//help moon")[1], "//help moon ← here");
     }
