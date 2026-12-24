@@ -6,7 +6,7 @@ use crate::parse::{Named, ParseError, Reader};
 use crate::pattern::{PatternPlan, pattern};
 
 pub const NAMED: Named<PatternPlan> = Named {
-    names: &["#relative"],
+    names: &["#relative", "#~"],
     usage: "[pattern]",
     example: "#relative[#linear3d[stone,dirt]]",
     text: "pattern-mask.pattern.relative",

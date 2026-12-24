@@ -145,7 +145,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 
 ## Finer colours for colour patterns
 
-`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate` and `#averagecolor` choose blocks by the colours of maps. Those are 61 tones, so many blocks count as equal. With a table of measured colours the patterns tell nearly all full blocks apart, and `max-complexity` in `#lighten[true][40]` leaves out blocks that look uneven. SoulEdit does not come with that table, since it is made from the textures of the game. You make it from your own copy, once for each version of the game:
+`#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor` and `#anglecolor` choose blocks by the colours of maps. Those are 61 tones, so many blocks count as equal. With a table of measured colours the patterns tell nearly all full blocks apart, and `max-complexity` in `#lighten[true][40]` leaves out blocks that look uneven. SoulEdit does not come with that table, since it is made from the textures of the game. You make it from your own copy, once for each version of the game:
 
 1. Download [`block-colors.py`](../scripts/block-colors.py), a single file. It needs Python 3.9 or newer and nothing else.
 2. Find a client of the version your server runs: `versions/<version>/<version>.jar` in the folder `.minecraft` of a computer where that version has been started. The file of a server has no textures.

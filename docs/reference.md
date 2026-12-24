@@ -2086,7 +2086,7 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `#voronoi[scale=10][pattern,pattern]` | `#voronoi[10][stone,dirt]` | The blocks in cells with straight borders |
 | `#rmf[scale=10][pattern,pattern]` | `#rmf[10][stone,dirt]` | The blocks along winding ridges |
 | `=expression` | `=y%2<1?1:3` | The block with the old number that a formula over x, y and z gives |
-| `#relative[pattern]` | `#relative[#linear3d[stone,dirt]]` | A pattern that counts from the clicked block or from where you build |
+| `#relative[pattern]`, `#~[pattern]` | `#relative[#linear3d[stone,dirt]]` | A pattern that counts from the clicked block or from where you build |
 | `#!x[pattern]` | `#!x[stone,dirt]` | A pattern that is the same all along x |
 | `#!y[pattern]` | `#!y[stone,dirt]` | A pattern that is the same all along y, in columns |
 | `#!z[pattern]` | `#!z[stone,dirt]` | A pattern that is the same all along z |
@@ -2095,9 +2095,10 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `#color[r][g][b] or [#rrggbb]` | `#color[255][128][0]` | The block with the nearest colour |
 | `#lighten[randomize=true][max-complexity=100]` | `#lighten[false][50]` | A lighter block than the one that is there, at most as uneven as max-complexity |
 | `#darken[randomize=true][max-complexity=100]` | `#darken[false][50]` | A darker block than the one that is there, at most as uneven as max-complexity |
-| `#saturate[r][g][b] or [#rrggbb]` | `#saturate[255][128][0]` | The block that is there in another colour |
+| `#saturate[r][g][b][a=255] or [#rrggbb][a=255]` | `#saturate[255][128][0]` | The block that is there in another colour; a is how strongly it counts, 0 to 255 |
 | `#desaturate[percent]` | `#desaturate[50]` | The block that is there with less colour |
-| `#averagecolor[r][g][b] or [#rrggbb]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one |
+| `#averagecolor[r][g][b][a=255] or [#rrggbb][a=255]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one; a is how strongly that one counts, 0 to 255 |
+| `#anglecolor[distance=1]` | `#anglecolor[2]` | The ground darker the steeper it is, measured over so many blocks; level ground stays |
 
 ## Masks
 
@@ -2128,11 +2129,13 @@ Besides these: blocks and tags as in patterns, `!` for what does not match, a co
 | `#blocklight[min][max]` | `#blocklight[8][15]` | Blocks with this much light from torches and the like, 0 to 15 |
 | `#haslight` | `#haslight` | Blocks with any light |
 | `#nolight` | `#nolight` | Blocks without any light |
+| `#brightness[min][max]` | `#brightness[1][15]` | Blocks that give this much light themselves, 0 to 15 |
 | `{[min][max]` | `{[2][8]` | Blocks this far from the clicked block or from where you build |
 | `#xaxis` | `#xaxis` | The line along x through the clicked block or where you build |
 | `#yaxis` | `#yaxis` | The line along y through the clicked block or where you build |
 | `#zaxis` | `#zaxis` | The line along z through the clicked block or where you build |
 | `/[min][max][-o] or [min d][max d][-o]` | `/[0d][45d]` | Ground this steep in degrees, or with ground so many blocks lower next to it; with [-o] only its top |
+| `#surfaceangle[min][max][depth=1]` | `#surfaceangle[30][90][3]` | The top blocks of ground this steep in degrees, depth counted from its surface down |
 | `=expression` | `=x^2+z^2<100` | Blocks for which a formula over x, y and z is above 0 |
 
 ## Permissions
