@@ -455,9 +455,9 @@ Replaces the blocks of the selection that match a mask, without one all but air.
 
 ### `//revolve <count> [-r] [-e] [-b] [-m <mask>]`
 
-Repeats the selection around you or your /placement: 1 copy opposite or 3 in all directions. Air is not copied.
+Repeats the selection around you or your /placement in as many copies as you like, evenly spread over the circle. Air is not copied.
 
-- `count` – a whole number from 1 to 1000
+- `count` – a whole number from 1 to 360
 - `-r` – Goes counter-clockwise.
 - `-e` – Also copies entities.
 - `-b` – Also copies the biomes.
@@ -589,9 +589,9 @@ Pastes the clipboard as it was copied, whatever //rotate and //flip have done.
 
 Turns the clipboard around the place you copied it from: clockwise seen from above, then from the east, then from the south.
 
-- `y` – degrees in steps of 90, clockwise
-- `x` – degrees in steps of 90, clockwise
-- `z` – degrees in steps of 90, clockwise
+- `y` – degrees, clockwise; multiples of 90 are exact
+- `x` – degrees, clockwise; multiples of 90 are exact
+- `z` – degrees, clockwise; multiples of 90 are exact
 - Permission: `souledit.clipboard.rotate`
 
 ## Schematics
@@ -763,6 +763,22 @@ Takes back the last edits, the newest first.
 - Permission: `souledit.history.undo`
 
 ## Generation
+
+### `//caves [size=8] [frequency=40] [rarity=7] [min_y=8] [max_y=127] [systems=1] [system_rarity=25] [pocket_rarity=0] [pocket_min=0] [pocket_max=3]`
+
+Digs a network of caves into the selection. Water, lava and the blocks next to them stay.
+
+- `size` – a whole number from 1 to 16, default in the setting `caves-size`
+- `frequency` – a whole number from 0 to 200, default in the setting `caves-frequency`
+- `rarity` – a whole number from 1 to 10000, default in the setting `caves-rarity`
+- `min_y` – a whole number from -10000 to 10000, default in the setting `caves-min-y`
+- `max_y` – a whole number from -10000 to 10000, default in the setting `caves-max-y`
+- `systems` – a whole number from 0 to 16, default in the setting `caves-systems`
+- `system_rarity` – a number from 0 to 100, default in the setting `caves-system-rarity`
+- `pocket_rarity` – a number from 0 to 100, default in the setting `caves-pocket-rarity`
+- `pocket_min` – a whole number from 0 to 16, default in the setting `caves-pocket-min`
+- `pocket_max` – a whole number from 0 to 16, default in the setting `caves-pocket-max`
+- Permission: `souledit.generation.caves`
 
 ### `//cone <pattern> <radii> [height=1] [-h] [thickness=1]`
 
@@ -2096,7 +2112,7 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `#voronoi[scale=10][pattern,pattern]` | `#voronoi[10][stone,dirt]` | The blocks in cells with straight borders |
 | `#rmf[scale=10][pattern,pattern]` | `#rmf[10][stone,dirt]` | The blocks along winding ridges |
 | `=expression` | `=y%2<1?1:3` | The block with the old number that a formula over x, y and z gives |
-| `#relative[pattern]` | `#relative[#linear3d[stone,dirt]]` | A pattern that counts from the clicked block or from where you build |
+| `#relative[pattern]`, `#~[pattern]` | `#relative[#linear3d[stone,dirt]]` | A pattern that counts from the clicked block or from where you build |
 | `#!x[pattern]` | `#!x[stone,dirt]` | A pattern that is the same all along x |
 | `#!y[pattern]` | `#!y[stone,dirt]` | A pattern that is the same all along y, in columns |
 | `#!z[pattern]` | `#!z[stone,dirt]` | A pattern that is the same all along z |
@@ -2105,9 +2121,10 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `#color[r][g][b] or [#rrggbb]` | `#color[255][128][0]` | The block with the nearest colour |
 | `#lighten[randomize=true][max-complexity=100]` | `#lighten[false][50]` | A lighter block than the one that is there, at most as uneven as max-complexity |
 | `#darken[randomize=true][max-complexity=100]` | `#darken[false][50]` | A darker block than the one that is there, at most as uneven as max-complexity |
-| `#saturate[r][g][b] or [#rrggbb]` | `#saturate[255][128][0]` | The block that is there in another colour |
+| `#saturate[r][g][b][a=255] or [#rrggbb][a=255]` | `#saturate[255][128][0]` | The block that is there in another colour; a is how strongly it counts, 0 to 255 |
 | `#desaturate[percent]` | `#desaturate[50]` | The block that is there with less colour |
-| `#averagecolor[r][g][b] or [#rrggbb]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one |
+| `#averagecolor[r][g][b][a=255] or [#rrggbb][a=255]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one; a is how strongly that one counts, 0 to 255 |
+| `#anglecolor[distance=1]` | `#anglecolor[2]` | The ground darker the steeper it is, measured over so many blocks; level ground stays |
 
 ## Masks
 
@@ -2138,11 +2155,13 @@ Besides these: blocks and tags as in patterns, `!` for what does not match, a co
 | `#blocklight[min][max]` | `#blocklight[8][15]` | Blocks with this much light from torches and the like, 0 to 15 |
 | `#haslight` | `#haslight` | Blocks with any light |
 | `#nolight` | `#nolight` | Blocks without any light |
+| `#brightness[min][max]` | `#brightness[1][15]` | Blocks that give this much light themselves, 0 to 15 |
 | `{[min][max]` | `{[2][8]` | Blocks this far from the clicked block or from where you build |
 | `#xaxis` | `#xaxis` | The line along x through the clicked block or where you build |
 | `#yaxis` | `#yaxis` | The line along y through the clicked block or where you build |
 | `#zaxis` | `#zaxis` | The line along z through the clicked block or where you build |
 | `/[min][max][-o] or [min d][max d][-o]` | `/[0d][45d]` | Ground this steep in degrees, or with ground so many blocks lower next to it; with [-o] only its top |
+| `#surfaceangle[min][max][depth=1]` | `#surfaceangle[30][90][3]` | The top blocks of ground this steep in degrees, depth counted from its surface down |
 | `=expression` | `=x^2+z^2<100` | Blocks for which a formula over x, y and z is above 0 |
 
 ## Permissions
@@ -2231,6 +2250,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.confirm` | operators | `//confirm` |
 | `souledit.fast` | operators | `//fast` |
 | `souledit.generation.biome` | operators | `//generatebiome` |
+| `souledit.generation.caves` | operators | `//caves` |
 | `souledit.generation.cone` | operators | `//cone` |
 | `souledit.generation.cylinder` | operators | `//cyl`, `//hcyl` |
 | `souledit.generation.forest` | operators | `/forestgen` |
@@ -2633,6 +2653,12 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 | `pumpkin-density` | `2.0` | In how many percent of the columns with grass /pumpkins starts a patch. |
 | `left-out` | `["minecraft:wither_rose"]` | Flowers that //flora does not plant. |
 
+### `[caves]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keep` | `["minecraft:bedrock"]` | What //caves leaves where it is, besides water, lava and the blocks next to them: blocks, and with # in front the tags of the game. |
+
 ### `[defaults]`
 
 What commands take for an argument that is left out. The help shows the values from here.
@@ -2678,6 +2704,16 @@ What commands take for an argument that is left out. The help shows the values f
 | `brush-splatter-radius` | `5` | The radius of /brush splatter. |
 | `brush-stencil-radius` | `5` | The radius of /brush stencil. |
 | `brush-surface-radius` | `5` | The radius of /brush surface. |
+| `caves-size` | `8` | How many chunks a cave of //caves can lead away from its start. |
+| `caves-frequency` | `40` | The most caves of //caves that start in a chunk; mostly there are far fewer. |
+| `caves-rarity` | `7` | Caves of //caves start in one of so many chunks. |
+| `caves-min-y` | `8` | The lowest height of the caves of //caves. |
+| `caves-max-y` | `127` | The highest height of the caves of //caves. |
+| `caves-systems` | `1` | The rooms of a cave system of //caves. |
+| `caves-system-rarity` | `25` | How many percent of the caves of //caves are systems: rooms with several tunnels. |
+| `caves-pocket-rarity` | `0` | How many percent of the other caves of //caves are pockets: groups of short tunnels. |
+| `caves-pocket-min` | `0` | The fewest tunnels of a pocket of //caves. |
+| `caves-pocket-max` | `3` | The most tunnels of a pocket of //caves. |
 | `forestgen-size` | `10` | How far around you /forestgen plants, in blocks. |
 | `forestgen-tree` | `"oak"` | The kind of tree of /forestgen. |
 | `forestgen-density` | `5` | In how many percent of the columns /forestgen plants a tree. |

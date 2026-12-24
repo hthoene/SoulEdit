@@ -1,4 +1,5 @@
 {
+  "souledit.generation.caves.help": "Digs a network of caves into the selection. Water, lava and the blocks next to them stay.",
   "souledit.generation.cone.flag-h": "Only a wall of the given thickness, open below.",
   "souledit.generation.cone.help": "Builds a cone from where you are upwards, with a negative height downwards.",
   "souledit.generation.cyl.flag-h": "Only the wall, open above and below.",

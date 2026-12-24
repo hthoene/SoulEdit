@@ -256,13 +256,14 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
 | `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
 | `#simplex`, `#perlin`, `#voronoi`, `#rmf` | `[scale=10][p…]` | Picks from the list by a smooth noise; neighbours tend to get the same block, and each choice gets its share of the blocks. Larger scale, larger patches. `patterns.fixed-noise = false` gives each edit patches of its own. | common |
-| `#relative` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. Holds for `=`, `#linear`, `#linear2d`, `#linear3d`, `#clipboard` and noise. | rare |
+| `#relative`, `#~` | `[p]` | Coordinates count from the clicked block (brushes, tools) or the placement position. Holds for `=`, `#linear`, `#linear2d`, `#linear3d`, `#clipboard` and noise. | rare |
 | `#!x`, `#!y`, `#!z` | `[p]` | Hides one coordinate from `p`: the same result along that axis. `#!y[…]` gives columns. | rare |
 | `#buffer`, `#buffer2d` | `[p]` | Per tool binding, changes each position (each column) at most once until the tool is bound again or gets another `#buffer` with `/material`. A position that the mask of the brush kept out counts as changed. In commands the same as `p`. | rare |
 | `#color` | `[r][g][b]` or `[#hex]` | The full, opaque block whose colour is nearest. | rare |
 | `#lighten`, `#darken` | `[randomize=true][max-complexity=100]` | Swaps the existing block for a slightly lighter (darker) one of similar colour: one of the three nearest at random, or always the nearest. | rare |
-| `#saturate`, `#averagecolor` | `[r][g][b]` or `[#hex]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. | rare |
+| `#saturate`, `#averagecolor` | `[r][g][b][a=255]` or `[#hex][a=255]` | Swaps the existing block for one of this colour and its own lightness, or for one halfway to this colour. `a`, 0 to 255, is how strongly the colour counts: with 128 the block goes half as far, with 0 it stays. | rare |
 | `#desaturate` | `[percent]` | Swaps the existing block for one with so much less colour. | rare |
+| `#anglecolor` | `[distance=1]` | Swaps the ground for darker blocks of similar colour the steeper its surface is there, as if the light came from straight above. The slope is that of the steepest of the eight directions, measured over so many blocks, 1 to 16. All blocks below a surface follow it, as with the mask `/` (4.2). Level ground stays, as does what is no ground. | rare |
 
 An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20).
 
@@ -341,6 +342,8 @@ group   = "[" , mask , "]" ;
 | `#simplex[scale=10][min=0][max=100]` | Noise value in the range: connected patches instead of single blocks. | common |
 | `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range, 0 to 15: the higher of the two, that from the sky (whatever the time of day), or that from blocks. The server computes light a moment after an edit; until then the old levels count. Blocks of a clipboard have none. | rare |
 | `#haslight`, `#nolight` | Light level above 0, or 0. | rare |
+| `#brightness[min][max]` | The light the block itself gives, 0 to 15, whatever the light around it. | rare |
+| `#surfaceangle[min][max][depth=1]` | The top `depth` blocks of the ground, 1 to 128, where its surface is this steep in degrees: with 1 the same as `/[min d][max d][-o]` (4.2). | rare |
 | `#id`, `#data`, `#iddata` | Same kind, same state values, or both, as the clicked block (tools and brushes). | common |
 | `{[min][max]` | Distance from the clicked block or the placement position. | rare |
 | `#xaxis`, `#yaxis`, `#zaxis` | The line along x, y or z through the clicked block or the placement position. | rare |
@@ -637,7 +640,7 @@ Runs neighbour and shape updates for every block of the region: water flows, san
 
 > **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
 
-Repeats the region around the vertical axis through the placement position, `count` copies at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Angles must be multiples of 90, so `count` is 1 or 3. Copies turn as with `//rotate`. Air is not copied, so that copies which meet at the axis do not cut into each other; where they overlap, the later wins. `-m` copies only matching blocks; `-e` and `-b` as for `//move`. Other counts come later (section 21).
+Repeats the region around the vertical axis through the placement position, `count` copies (1 to 360) at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Copies turn as with `//rotate`: those at quarter turns are exact, the others take the nearest blocks. Air is not copied, so that copies which meet at the axis do not cut into each other; where they overlap, the later wins. `-m` copies only matching blocks; `-e` and `-b` as for `//move`.
 
 **The engine provides:** the state of the world before the edit for neighbours and overlapping sources across chunk borders; column access from top to bottom over the full height (smooth, overlay, naturalize, fall); a flood fill over any number of sections (hollow); several passes on an intermediate result (smooth); block entities, entities and biomes in the same history entry; planned trees as a list of blocks; neighbour updates as a separate pass (`//update`); generation apart from the world (`//regen`).
 
@@ -667,7 +670,9 @@ As `//copy` and `//cut`, except that `-e` leaves the entities **out**. In FAWE t
 
 > **`//rotate <y> [x=0] [z=0]`** · `souledit.clipboard.rotate` · core · any · no undo
 
-Turns the clipboard around its origin, clockwise seen from above, from east, from south. First around the vertical axis, then around x, then around z. Only multiples of 90; other angles come later (section 21). Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
+Turns the clipboard around its origin, clockwise seen from above, from east, from south. First around the vertical axis, then around x, then around z. Any number of degrees, also with a point; several turns add up, so four times 45 is exactly 180. Block states turn along (facing, axis, sign rotation, rails, connections, shape of stairs); for turns around x or z, states that have no such direction keep their value. Entities and biomes turn too.
+
+Multiples of 90 are exact. At any other angle every block of the turned box takes the block that lies nearest to it, so there are no gaps. Edges get steps, thin walls become uneven, and here and there a single block comes twice or not at all. Blocks face the nearest quarter turn, signs, banners and heads the nearest sixteenth; entities turn exactly, item frames and paintings go to the nearest block and quarter. The data of a chest or sign goes to one block only: where it would come twice, the second has none, and a block with items in it becomes air there. The clipboard itself keeps all blocks, so turning on or back loses nothing. `max-volume` counts the box around the turned box, and `/schem save` writes the blocks as they would be pasted.
 
 > **`//flip [direction=me]`** (`//mirror`) · `souledit.clipboard.flip` · core · any (console with a direction) · no undo
 
@@ -804,6 +809,18 @@ Veins in the selection: per chunk `frequency` attempts, each with a chance of `r
 > **`//image <image> [randomize=true] [complexity=100] [size]`** · `souledit.generation.image` · rare · world · undo
 
 Lays a PNG file from the folder of the brush images (section 11) flat on the ground, one block a pixel, its middle at the placement position and its upper edge to the north. Each pixel gets a block by the block colours of section 3.3: with `randomize` one of the three nearest at random, otherwise always the nearest, and none more uneven than `complexity`, as with `#lighten`. `size` is `width,height` in blocks: where the image has more pixels a block gets their mean, where it has fewer they repeat. Pixels that cover less than half leave the block. The file is read in the background, and the edit takes its place among the others when that is done. The volume counts for the limits as with any edit and is checked before memory is taken for the image. Without the operator's table the answer says that the image would look much better with one. Images from the web: section 21.3.
+
+> **`//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
+
+Digs caves into the selection: they become air.
+
+- **How many:** they start in one of `rarity` chunks, there up to `frequency`, mostly far fewer, and more of them deep down than high up.
+- **What they are:** `system rarity` percent are `systems` rooms with two to four tunnels each. Of the others `pocket rarity` percent are pockets, groups of `pocket min` to `pocket max` short tunnels, and the rest a single winding tunnel. Long tunnels can have a side branch.
+- **How large:** nothing of a cave lies more than `size` chunks from the chunk it starts in. `size` goes up to 16, `frequency` up to 200, `systems` and the pockets up to 16, and after 256 tunnels no further cave starts in a chunk.
+- **Where:** all caves keep to the heights and end at the selection. Those that start outside lead into it.
+- **What stays:** water, lava, waterlogged blocks and all blocks next to one of them, so that nothing runs out, and what `caves.keep` lists, by default bedrock. `//gmask` leaves out more.
+
+The numbers are those of the documentation, the shapes our own. All ten are settings of `[defaults]`.
 
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
@@ -1273,6 +1290,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |
 | **A default above the player's limit is cut to it** (18), such as the 50 of `/removenear` with `max-radius = 30`. WorldEdit refuses the command. | Defaults are settings here and limits differ by group; nobody has typed the number that would be refused. |
+| **No gaps at angles between quarter turns** (7, 8). WorldEdit takes such angles for `//rotate` but advises against them, since blocks are missing in the result. | The gaps are a flaw nobody wants. It costs nothing at quarter turns. |
 | **`/butcher` without a radius reaches as far as `max-radius` for players with that limit** (13), and so does -1 there and in `/remove`. Without the limit, as for operators, it is all loaded chunks, as in the originals. | The limit would mean nothing if leaving out the radius lifted it. |
 | **`/butcher` and `/remove` leave out what the player may not damage** (13), and NPCs of plugins. | Loss of data: animals in protected areas, shopkeepers and the like. |
 | **Expressions stop after a number of steps**, not after a time (5.4), so `//timeout` has no use. | The same formula gives the same result on a slow and a busy server. |
@@ -1286,6 +1304,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`pos1` needs a block that can be read at once** (3.2): in a loaded chunk that the player's surroundings reach. The originals load the chunk. | Tick time: loading a chunk for one word of a command would hold up the server. |
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
+| **`//caves` has upper limits** for its numbers (10.2). The originals name none. | Speed: every chunk computes the caves of its neighbours that reach into it. |
 | **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.vwr`. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. Of the others only `/schem delete *` asks. | Loss of data: `//undo` does not bring the chunks back, only `/restorechunks`, for some days and only where nobody has been since. |
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
@@ -1311,6 +1330,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 - `//image`: what happens to half see-through pixels and how it is scaled is not documented; a pixel counts if it covers at least half, and a smaller image has the mean of its pixels.
 - `#lighten` and `#darken`: how far is not documented; we take the nearest colour that is lighter or darker at all, about a twentieth of the way from black to white.
+- `#anglecolor`: how dark a slope gets is not documented. We take the light that falls on it from straight above, so 45 degrees make a block about an eighth darker; very gentle slopes stay. A distance above 16 is refused, because all columns within it have to be kept as they were before the edit.
+- `#averagecolor` with a fourth value: how much it does is not documented. With 255 the block goes halfway, as without it.
 - `/[min][max]`: the distance over which degrees are measured is not documented; we take two blocks, as for the difference in height.
 - Two forms of a command: WorldEdit's current one. So `//sphere … -r` instead of the word for "raised", `-p <page>` for pages, `//regen [seed] -b` instead of a biome as first argument, `/brush splatter` with `decay` as third argument, FAWE's form only from four on.
 - `//chunk`: WorldEdit documents sections of 256 blocks, FAWE no height at all. We follow WorldEdit, with a setting for the full height.
@@ -1322,6 +1343,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/toggleeditwand`: switches the wand, as FAWE documents it; WorldEdit only shows a hint, which our message includes.
 - `//pyramid`: a side of 2 × size - 1 at the bottom, so that the tip is one block.
 - `//cone`: the last layer is no point but as wide as the slope has it there, so that all layers shrink alike.
+- `//caves`: what the numbers mean in detail is not documented. `size` is the distance in chunks a cave can lead, the heights hold for whole caves and not only for their starts, and the shapes are our own.
 - `//ores` and `/pumpkins`: the numbers of the default table and the look of the patches are our own.
 - `//fill` with a horizontal direction: the first layer stands upright, across the direction, so that it fills a tunnel. `//fillr` with a `depth` beyond the radius goes that deep.
 - `/snow`, `/thaw` and `/green`: `height` counts up and down from the position, and only the cylinder decides what is the surface, so they also work below a high roof. `/green` leaves out dirt below water.
@@ -1330,7 +1352,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `/unstuck`: the nearest free place above, not the highest of the column.
 - `/up` and `/ceil` where the glass may not be placed: the player stays, instead of falling from up there.
 - `//hollow 0`: the same as 1.
-- `//revolve` leaves out air, and the later copy wins where two overlap.
+- `//revolve` leaves out air, and the later copy wins where two overlap. At most 360 copies.
 - `//fall`: the pattern goes where a block left and none came to lie, not into all air.
 - `//snowsmooth`: snow does not lie under water and takes the place of plants.
 - `//forest`: the ground has to be inside the selection, not the trunk, so that a selection up to the surface gets trees, as with `//overlay`.
@@ -1348,11 +1370,6 @@ Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](ht
 The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
 
 ### 21.1 To be built
-
-**W2 Any angle**
-
-- **`//rotate <y> [x] [z]`** takes any number of degrees. WorldEdit allows them but advises against it, since it leaves gaps. Here every block of the turned box takes the block that lies nearest to it, so there are none; edges get steps and thin walls uneven. Blocks face the nearest quarter turn, signs, banners and heads the nearest sixteenth. Entities turn exactly.
-- **`//revolve <count>`** takes any count up to 360. Copies at quarter turns are exact, the others as above.
 
 **W5 Paying blocks from the inventory**
 
@@ -1377,20 +1394,6 @@ Players with the mod WorldEdit CUI see their selection drawn by it, in all shape
 | `log.file` | a file for the lines of `log.commands`, besides the server's log |
 | `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
 
-**W8 The rest of the patterns and masks**
-
-| Entry | Meaning |
-|---|---|
-| `#anglecolor[distance=1]` | the existing block darkened by the slope of the ground there, measured over so many blocks; level ground stays |
-| `#saturate`, `#averagecolor` with a fourth `[a]` | how strongly the colour counts, 0 to 255 |
-| `#~[p]` | short for `#relative[p]`; stands only in an example of the documentation |
-| mask `#brightness[min][max]` | the light the block itself gives, 0 to 15 |
-| mask `#surfaceangle[min][max][depth=1]` | as `/[min d][max d]`, for the top `depth` blocks of the ground |
-
-**W9 `//caves [size=8] [frequency=40] [rarity=7] [minY=8] [maxY=127] [systems=1] [system rarity=25] [pocket rarity=0] [pocket min=0] [pocket max=3]`** · `souledit.generation.caves` · rare · world · undo
-
-Digs caves into the selection. Per chunk up to `frequency` starts, in one of `rarity` chunks; each is a winding tunnel of `size`, or with a chance of `system rarity` percent `systems` rooms with several tunnels, or `pocket rarity` percent a group of `pocket min` to `pocket max` short ones. Tunnels end at the selection. Blocks next to water or lava stay, bedrock too. The defaults are settings. The numbers are those of the documentation, the shapes our own.
-
 **W11 Transforms**
 
 > **`//gtransform [transform]`** · `souledit.global-transform` · rare · any · no undo
@@ -1405,7 +1408,7 @@ A transform changes where and how the blocks of an edit are placed: for all edit
 |---|---|
 | `#offset[dx][dy][dz]` | shifted, at most 128 blocks |
 | `#spread[dx][dy][dz]` | each block shifted at random within these distances |
-| `#rotate[x][y][z]` | turned around the clicked block or the placement position, in degrees (as W2) |
+| `#rotate[x][y][z]` | turned around the clicked block or the placement position, in degrees (as `//rotate`) |
 | `#scale[x][y][z]` | larger or smaller from there, 0.1 to 16; a block becomes several |
 | `#pattern[p]` | always this pattern |
 | `#linear[t1,t2,…]`, `#linear3d[…]` | in turn, as the patterns of these names |
@@ -1565,6 +1568,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Generation | `//ore` | `souledit.generation.ore` | rare | world | undo |
 | Generation | `//ores` | `souledit.generation.ore` | rare | world | undo |
 | Generation | `//image` | `souledit.generation.image` | rare | world | undo |
+| Generation | `//caves` | `souledit.generation.caves` | rare | world | undo |
 | Generation | `//feature` | `souledit.generation.feature` | rare | world | undo |
 | Generation | `//structure` | `souledit.generation.structure` | rare | world | undo |
 | Tools and super pickaxe | `//` | `souledit.superpickaxe` | rare | player | no undo |

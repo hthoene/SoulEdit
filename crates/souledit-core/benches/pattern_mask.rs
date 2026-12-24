@@ -69,6 +69,7 @@ fn patterns(c: &mut Criterion) {
         ("ridged", "#rmf[stone,dirt,sand]"),
         ("perlin_formula", "=perlin(0,x/10,y/10,z/10,1,1,0.5)>0?1:3"),
         ("lighten", "#lighten"),
+        ("angle_color", "#anglecolor"),
         ("surface_spread", "#surfacespread[3][#existing]"),
     ] {
         let pattern = pattern::parse(text, &context).expect("a pattern");

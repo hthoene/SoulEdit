@@ -8,7 +8,7 @@ mod building;
 mod formula;
 
 area! { Command:
-    cone, cyl, forestgen, generate, generatebiome, hcyl, hpyramid, hsphere, image, ore, ores, pumpkins,
+    caves, cone, cyl, forestgen, generate, generatebiome, hcyl, hpyramid, hsphere, image, ore, ores, pumpkins,
     pyramid, sphere,
 }
 

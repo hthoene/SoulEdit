@@ -94,6 +94,9 @@ fn what_is_too_large_or_impossible_is_refused() {
         ("//cone stone 3 0", "height"),
         ("//generate stone x", "//wand"),
         ("//ores", "//wand"),
+        ("//caves", "//wand"),
+        ("//caves 17", "16"),
+        ("//caves 8 40 0", "1"),
     ] {
         let told = server.type_line(line).join(" ");
         assert!(told.contains(part), "{line}: {told}");
@@ -101,6 +104,9 @@ fn what_is_too_large_or_impossible_is_refused() {
     select(&server, [0, 60, 0], [4, 64, 4]);
     let told = server.type_line("//g -rc stone x");
     assert!(told[0].contains("-r, -o and -c"), "{told:?}");
+    select(&server, [0, 0, 0], [999, 200, 999]);
+    let told = server.type_line("//caves");
+    assert!(told[0].contains("50,000,000"), "{told:?}");
     assert!(server.edits.borrow().is_empty());
 }
 
@@ -283,4 +289,41 @@ fn an_image_that_is_too_large_or_damaged_is_refused() {
     // The last one only asked.
     server.type_line("//confirm");
     assert_eq!(server.edits.borrow().len(), 1);
+}
+
+#[test]
+fn caves_leave_what_the_settings_name_and_what_holds_water() {
+    let server = Server::new("caves");
+    let mut world = empty();
+    select(&server, [0, 60, 0], [47, 90, 47]);
+    run(&server, &mut world, "//set stone");
+    for (corners, state) in [
+        (([0, 70, 0], [47, 70, 47]), "red_wool"),
+        (
+            ([0, 80, 0], [47, 80, 47]),
+            "spruce_stairs[waterlogged=true]",
+        ),
+        (([0, 85, 0], [47, 85, 47]), "kelp"),
+    ] {
+        select(&server, corners.0, corners.1);
+        run(&server, &mut world, &format!("//set {state}"));
+    }
+    select(&server, [0, 60, 0], [47, 90, 47]);
+    server.configure("caves.keep = [\"#wool\"]");
+    let layer = 48 * 48;
+    let count =
+        |world: &SimWorld, kind, y: [i32; 2]| found(world, kind, [0, y[0], 0], [47, y[1], 47]).0;
+    run(&server, &mut world, "//caves 4 200 1 90 62");
+    let dug = count(&world, "air", [60, 90]);
+    assert!(dug > 1_000, "{dug}");
+    assert_eq!(count(&world, "air", [60, 61]), 0);
+    assert_eq!(count(&world, "red_wool", [70, 70]), layer);
+    assert_eq!(count(&world, "stone", [79, 79]), layer);
+    assert_eq!(count(&world, "spruce_stairs", [80, 80]), layer);
+    assert_eq!(count(&world, "stone", [84, 84]), layer);
+    assert_eq!(count(&world, "stone", [86, 86]), layer);
+
+    server.configure("caves.keep = [\"#mod:rock\"]");
+    let told = server.type_line("//caves");
+    assert!(told[0].contains("#mod:rock"), "{told:?}");
 }
