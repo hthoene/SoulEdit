@@ -140,6 +140,8 @@ settings! {
         seconds: u32 = 30 => Whole(1, 3_600),
         /// Edits that cover more blocks than this ask for it. 0 means that none does.
         blocks: u64 = 0 => Whole(0, 1_000_000_000_000),
+        /// Whether /delchunks asks for it.
+        delete_chunks: bool = true => Switch,
     }
 }
 
@@ -198,6 +200,18 @@ settings! {
         /// Whether edits generate chunks that nobody has ever been to. With false they leave them out and
         /// tell their number. Commands that only read never generate any.
         generate_missing: bool = true => Switch,
+        /// Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as
+        /// much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back.
+        restore_days: u32 = 14 => Whole(0, 36_500),
+        /// Megabytes of disk for that. The oldest deletions go first; the last one stays whatever its size.
+        restore_mb: u32 = 4_096 => Whole(0, 100_000_000),
+        /// /delchunks stops when fewer megabytes than this are free on the disk.
+        min_free_mb: u32 = 1_024 => Whole(0, 100_000_000),
+        /// Chunks around the spawn of the world that /delchunks leaves alone, in each direction. In the End it
+        /// is the exit portal, which does not come back. -1 means that it leaves none alone.
+        keep_spawn: i32 = 2 => Whole(-1, 64),
+        /// The same around beds, respawn anchors and the places where players have died or left the game.
+        keep_homes: i32 = -1 => Whole(-1, 64),
     }
 }
 
@@ -466,8 +480,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Seventy-five settings, 54 defaults of commands, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 159);
+        // Eighty-one settings, 54 defaults of commands, sixteen ores and fifteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 166);
     }
 
     #[test]

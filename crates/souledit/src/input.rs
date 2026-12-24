@@ -21,7 +21,7 @@ use soulkit_server::sdk::{Concurrent, event, info, scheduler, server};
 
 use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Place, Server, Shared};
-use crate::{outline, players};
+use crate::{chunks, outline, players};
 
 /// Runs our commands.
 #[derive(Debug)]
@@ -249,6 +249,8 @@ fn carry_out(server: &Server<impl Place>, outcome: Outcome) -> Result<()> {
         Outcome::Hint(line) => server.tell_click(line),
         Outcome::Edit(edit) => server.start(edit),
         Outcome::Replay(replay) => server.replay(replay),
+        Outcome::DeleteChunks(order) => chunks::delete(server, order),
+        Outcome::RestoreChunks(order) => chunks::restore(server, order),
         Outcome::ClearHistory(whose) => server.clear_history(whose),
         Outcome::Give { item, done, full } => {
             let given = server.give(&item)?;

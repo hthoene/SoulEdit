@@ -20,7 +20,7 @@ use soulkit_server::{Soon, Texts, Wait};
 use crate::input::{self, Commands};
 use crate::outline::Drawn;
 use crate::server::{Running, Shared};
-use crate::{exchange, players, reload};
+use crate::{chunks, exchange, players, reload};
 
 /// The memory for all running edits together, in bytes, unless configured.
 const DEFAULT_MEMORY: usize = by_target(256 << 20, 32 << 20);
@@ -83,6 +83,7 @@ impl ConcurrentPlugin for SoulEdit {
             texts: Texts::new("souledit"),
             running: OnceLock::new(),
             drawn: Drawn::default(),
+            chunks: chunks::Work::default(),
             started: Instant::now(),
         });
         shared.texts.register_own()?;
@@ -126,10 +127,12 @@ impl ConcurrentPlugin for SoulEdit {
         if let Some(running) = self.shared.running.get() {
             self.shared.state.sessions.know(running.names());
         }
+        chunks::start(&self.shared);
         players::start(&self.shared)
     }
 
     fn disable(&self, _ctx: &Ctx<'_>) -> Result<()> {
+        self.shared.chunks.stop();
         if let Some(running) = self.shared.running.get() {
             running.edits.stop();
         }

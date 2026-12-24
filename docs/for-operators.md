@@ -5,6 +5,7 @@
 - [Tick time](#tick-time)
 - [Memory](#memory)
 - [What is on the disk](#what-is-on-the-disk)
+- [Deleting chunks](#deleting-chunks)
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
@@ -113,6 +114,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `config.toml`, `lang/` | settings and your own texts | never by itself |
 | `schematics/` | saved builds | never by itself; `max-schematics` and `max-schematic-mb` limit what a player saves |
 | `sessions/<uuid>/` | selection, brushes, clipboard and history of a player | `session.keep-days` (14) after the last visit |
+| `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
 | `temp/` | what running edits do not keep in memory | with the edit, or at the next start |
 
 - **History:** each player keeps edits for `max-history-days` (7) and up to `max-history-mb` (1,024 MB), operators and the console too; the oldest go first. An edit of 10 million blocks takes about 2 to 14 MB. If the disk is full, an edit stops instead of going on without a history.
@@ -120,6 +122,19 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 - **With many players or a small disk** lower `max-history-mb`, `clipboard.max-file-mb` and `max-schematic-mb`. At worst, every player who was there within `keep-days` takes all three.
 - **After a crash** a player can still take back what an edit had written: the history reaches the disk before the world changes.
 - **Moving to another server:** copy the whole folder while the server is stopped.
+
+## Deleting chunks
+
+`/delchunks` deletes the chunks of the selection with everything in them, and the server generates them anew. It needs a Soulshale after 0.1.0-beta.38 and the native build, and works in no world whose chunks a plugin generates. The permission `souledit.chunk.delete` should go to few.
+
+- **Bringing them back:** `/restorechunks`, not `//undo`. The server keeps what was deleted in the folder `trim/` beside the worlds, for `chunks.restore-days` (14) and up to `chunks.restore-mb` (4,096 MB); the last deletion stays whatever its size. Chunks somebody has visited since exist again and are not replaced.
+- **The disk gets no freer at first:** until then the chunks take as much as before. `restore-days = 0` frees it at once, and nothing brings them back. Below `chunks.min-free-mb` (1,024 MB) nothing more is deleted.
+- **What stays:** chunks near players, chunks something keeps loaded, chunks with a running edit, protected ones, and those near the spawn (`chunks.keep-spawn`). The answer tells how many for each reason.
+- **What is not looked after:** beds, respawn anchors, portals and lodestones. `chunks.keep-homes = 2` keeps the surroundings of beds and of places where players have died or left the game; portals and lodestones go in any case.
+- **New terrain fits the old** only where neither the seed nor the generator has changed since; otherwise there are edges.
+- **`//undo` and `//redo`** leave out chunks that were deleted after the edit, and say so.
+- **After a crash or a stop in the middle** Soulshale puts the files in order when the world opens, so no chunk is lost and none is both in the world and in the store. Which of the last region are gone shows only there; `/restorechunks` brings them back like the others.
+- **How many at once:** `max-delete-chunks` (1,000) in `[limits.default]`, no limit for operators. `confirm.delete-chunks = false` stops asking for `//confirm`.
 
 ## Protected areas and SoulGuard
 
@@ -164,6 +179,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
 - lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer 0.1.3 and is reported,
+- **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
 - stays off after a crash until somebody types `/wasm reload souledit`, with layer 0.1.3. With the native build it takes a restart of the server.
 

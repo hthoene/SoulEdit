@@ -157,10 +157,13 @@ impl Running {
         for _ in 0..replay.times {
             assert_eq!(told, None);
             let history = Ok(self.history.clone());
-            let summary = match steps.prepare(history, &self.tables, |_| true) {
-                Some(replay) => self.finish((replay.operation, replay.entities), replay.recorder),
-                None => NOTHING,
-            };
+            let summary =
+                match steps.prepare(history, &self.tables, &self.server.state.deleted, |_| true) {
+                    Some(replay) => {
+                        self.finish((replay.operation, replay.entities), replay.recorder)
+                    }
+                    None => NOTHING,
+                };
             told = steps.finished(&summary);
         }
         texts(&told.unwrap())
@@ -299,10 +302,15 @@ fn an_edit_of_a_missing_world_stays_as_it_is_and_stops_the_steps() {
         let steps = Steps::new(direction, 2);
         for told in [None, Some(1)] {
             let history = Ok(running.history.clone());
-            let next = steps.prepare(history, &running.tables, |world| {
-                assert_eq!(world, OVERWORLD);
-                false
-            });
+            let next = steps.prepare(
+                history,
+                &running.tables,
+                &running.server.state.deleted,
+                |world| {
+                    assert_eq!(world, OVERWORLD);
+                    false
+                },
+            );
             assert!(next.is_none());
             let lines = steps.finished(&NOTHING);
             assert_eq!(lines.as_ref().map(Vec::len), told);
@@ -312,6 +320,20 @@ fn an_edit_of_a_missing_world_stays_as_it_is_and_stops_the_steps() {
         }
         assert_eq!(running.history.entries(), before);
     }
+}
+
+#[test]
+fn an_undo_leaves_out_chunks_that_were_deleted_after_the_edit() {
+    let mut running = Running::new("deleted-chunks");
+    running.edit("//set dirt");
+    let dirt = running.block();
+    let deleted = &running.server.state.deleted;
+    let chunk = BlockPos::new(5, 5, 5).section().chunk();
+    deleted.begin("run", OVERWORLD, 1, &[chunk]).unwrap();
+    let told = running.replay("//undo");
+    assert_eq!(running.block(), dirt);
+    assert!(told[0].starts_with("Edits undone: 1. 0 blocks"), "{told:?}");
+    assert!(told[1].starts_with("1 chunks"), "{told:?}");
 }
 
 #[test]

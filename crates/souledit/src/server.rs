@@ -39,6 +39,7 @@ use soulkit_server::sdk::{
 };
 use soulkit_server::{Soon, Texts, Who, who, worlds};
 
+use crate::chunks;
 use crate::facts;
 use crate::input::Commands;
 use crate::items;
@@ -60,6 +61,8 @@ pub struct Shared {
     pub running: OnceLock<Running>,
     /// Who is shown an outline.
     pub drawn: Drawn,
+    /// Deletes chunks.
+    pub chunks: chunks::Work,
     /// The beginning of our clock.
     pub started: Instant,
 }
@@ -235,7 +238,11 @@ impl Replaying {
             found.set(worlds::find(world));
             found.get().is_some()
         };
-        let replay = self.steps.prepare(history, &running.names(), is_loaded)?;
+        let replay = {
+            let deleted = &self.shared.state.deleted;
+            self.steps
+                .prepare(history, &running.names(), deleted, is_loaded)?
+        };
         let world = found.get()?;
         Some(Start {
             whose: self.whose,
@@ -396,12 +403,17 @@ impl<P: Place> Server<P> {
         Ok(())
     }
 
-    /// Where the sender may change something in a world; `None` for everywhere. Every edit asks.
+    /// The same as an edit takes it. Every edit asks.
     fn allowed(&self, world: World) -> Option<Box<dyn Allowed>> {
+        Some(Box::new(self.protection(world)?))
+    }
+
+    /// Where the sender may change something in a world; `None` for everywhere.
+    pub fn protection(&self, world: World) -> Option<Protection> {
         let protection = Protection::of(self.player()?.uuid(), world)?;
         let settings = self.shared.state.settings();
         let is_restricted = edit::is_restricted(&settings, |node| self.may(node));
-        is_restricted.then(|| Box::new(protection) as _)
+        is_restricted.then_some(protection)
     }
 
     /// Orders an edit. It tells its result itself.
@@ -679,6 +691,16 @@ fn block_pos(at: BlockPos) -> soulkit_server::sdk::BlockPos {
     }
 }
 
+/// The lowest and the highest block of a world, `None` if it is gone.
+pub fn heights(world: World) -> Option<RangeInclusive<i32>> {
+    let mut heights = None;
+    let info = world.info(|info| {
+        let height = i32::try_from(info.height).unwrap_or(0);
+        heights = Some(info.min_y..=info.min_y.saturating_add(height) - 1);
+    });
+    info.ok().and(heights)
+}
+
 fn world_id(world: WorldHandle) -> String {
     worlds::name(World(world)).map_or_else(String::new, |world| world.id)
 }
@@ -902,12 +924,11 @@ impl<P: Place> Host for Server<P> {
     }
 
     fn heights(&self, world: &str) -> Option<RangeInclusive<i32>> {
-        let mut heights = None;
-        let info = worlds::find(world)?.info(|info| {
-            let height = i32::try_from(info.height).unwrap_or(0);
-            heights = Some(info.min_y..=info.min_y.saturating_add(height) - 1);
-        });
-        info.ok().and(heights)
+        heights(worlds::find(world)?)
+    }
+
+    fn can_delete_chunks(&self) -> Option<bool> {
+        self.shared.chunks.is_possible()
     }
 
     fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts> {
@@ -925,6 +946,8 @@ impl<P: Place> Host for Server<P> {
     }
 
     fn cancel(&self, whose: Sender) -> Option<usize> {
-        self.shared.running.get()?.edits.cancel(session(whose))
+        let dropped = self.shared.running.get()?.edits.cancel(session(whose));
+        let is_deleting = self.shared.chunks.cancel(whose);
+        dropped.or(is_deleting.then_some(0))
     }
 }

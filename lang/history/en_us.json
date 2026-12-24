@@ -1,4 +1,5 @@
 {
+  "souledit.history.chunks-gone": "%s chunks were left out because they were deleted after the edit.",
   "souledit.history.clearhistory.done": "The history is deleted.",
   "souledit.history.clearhistory.help": "Deletes the history: no edit before this can be undone or redone.",
   "souledit.history.damaged": "The history of an edit is damaged. This edit is passed over from now on.",

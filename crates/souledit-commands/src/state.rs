@@ -13,6 +13,7 @@ use soulkit::command::spec::{Familiar, Roots, Slashes, all, roots};
 use soulkit::config::Current;
 use soulkit::files::Problem;
 
+use crate::deletion::Records;
 use crate::schematic::Schematics;
 use crate::session::{Saving, Sessions, Slot};
 use crate::settings::{FILE, Settings};
@@ -41,6 +42,8 @@ pub struct State {
     /// The blocks of edits such as `//move` that do not fit into the memory.
     copies: Arc<Vault>,
     saving: Mutex<SaveAll>,
+    /// The chunks that were deleted.
+    pub deleted: Records,
     /// Who is at work on which schematic.
     pub(crate) schematics: Arc<Schematics>,
 }
@@ -70,6 +73,7 @@ impl State {
             room,
             copies,
             saving: Mutex::default(),
+            deleted: Records::new(folder.join("deleted-chunks.json")),
             schematics: Arc::default(),
             settings,
             sessions: Sessions::new(folder.join("sessions"), Arc::clone(&clipboards)),

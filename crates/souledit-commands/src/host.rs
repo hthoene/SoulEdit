@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
+use souledit_core::common::shape::Shape;
 use souledit_core::common::state::StateId;
 use souledit_core::engine::{Summary, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
@@ -83,11 +84,14 @@ pub trait Host: Caller<SoulEdit> {
     /// not loaded.
     fn chunk(&self, at: ChunkPos) -> Option<ChunkFacts>;
 
+    /// Whether the server can delete chosen chunks; `None` while it starts.
+    fn can_delete_chunks(&self) -> Option<bool>;
+
     /// How many edits of a sender wait behind the running one.
     fn waiting(&self, whose: Sender) -> usize;
 
-    /// Ends the running edit of a sender and drops those that wait behind it. Answers how many
-    /// it dropped, `None` if nothing was running.
+    /// Ends the running edit of a sender, or the deletion of chunks, and drops those that wait
+    /// behind it. Answers how many it dropped, `None` if nothing was running.
     fn cancel(&self, whose: Sender) -> Option<usize>;
 
     /// Lets the server know the first words of the commands that the settings ask for now. Takes
@@ -205,6 +209,10 @@ pub enum Outcome {
     Edit(NewEdit),
     /// Take edits back or repeat them. The result is told when the last one is over.
     Replay(NewReplay),
+    /// Delete chunks. The result is told when they are gone.
+    DeleteChunks(NewDeletion),
+    /// Bring deleted chunks back. The result is told then.
+    RestoreChunks(NewRestoring),
     /// Delete the history of a sender when their edits before this are over.
     ClearHistory(Sender),
     /// Give the player an item.
@@ -341,6 +349,26 @@ pub struct NewReplay {
     pub times: u32,
 }
 
+/// Chunks to delete.
+#[derive(Clone, Debug)]
+pub struct NewDeletion {
+    /// The id of the world.
+    pub world: String,
+    /// All chunks in which it has blocks.
+    pub shape: Arc<dyn Shape>,
+    /// Only those that were not saved for so many milliseconds.
+    pub unsaved_ms: Option<u64>,
+}
+
+/// Deleted chunks to bring back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewRestoring {
+    /// The id of the world.
+    pub world: String,
+    /// Those of which deletion: 1 for the last one of the world.
+    pub number: usize,
+}
+
 /// Work in the background: files, long computing.
 pub type Job = Box<dyn FnOnce(&dyn Host) -> Vec<Message> + Send>;
 
@@ -382,6 +410,8 @@ impl std::fmt::Debug for Outcome {
             Self::Commands(all) => f.debug_tuple("Commands").field(all).finish(),
             Self::Edit(edit) => f.debug_tuple("Edit").field(edit).finish(),
             Self::Replay(replay) => f.debug_tuple("Replay").field(replay).finish(),
+            Self::DeleteChunks(chunks) => f.debug_tuple("DeleteChunks").field(chunks).finish(),
+            Self::RestoreChunks(chunks) => f.debug_tuple("RestoreChunks").field(chunks).finish(),
             Self::ClearHistory(whose) => f.debug_tuple("ClearHistory").field(whose).finish(),
         }
     }

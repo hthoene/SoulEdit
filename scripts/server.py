@@ -105,6 +105,7 @@ class Server:
     """
 
     def __init__(self, wasm, console=False, settings=None, probe=None, package="", solid=False):
+        self.wasm = wasm
         kind = "wasm" if wasm else "native"
         self.folder = ROOT / "target/server" / kind
         # Minecraft's data stays unpacked for the next start, everything else is new.

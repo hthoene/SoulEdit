@@ -1,11 +1,13 @@
 //! An undo or redo of several edits: each is an edit of its own, all together have one answer.
 
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use souledit_core::engine::{End, Failure, Summary};
 use souledit_core::history::{Direction, History, HistoryError, Replay, Storage, Tables};
 use soulkit::message::{Message, Tone};
 
+use crate::deletion::Records;
 use crate::edit::{grouped, missing, result, seconds};
 
 /// The steps of a `//undo` or `//redo`. For each of them [`prepare`](Self::prepare) is called at
@@ -26,6 +28,8 @@ struct State {
     done: u32,
     /// All steps together. Its end is the first one that was none as planned.
     sum: Summary,
+    /// Chunks left out because they were deleted after the edit.
+    gone: usize,
     /// Why a step could not start.
     problem: Option<Message>,
     /// There were fewer edits than asked for.
@@ -49,6 +53,7 @@ impl Steps {
                     not_loaded: 0,
                     took_ns: 0,
                 },
+                gone: 0,
                 problem: None,
                 is_exhausted: false,
             }),
@@ -65,6 +70,7 @@ impl Steps {
         &self,
         history: Result<History<S>, HistoryError>,
         tables: &Tables,
+        deleted: &Records,
         is_loaded: impl FnOnce(&str) -> bool,
     ) -> Option<Replay> {
         {
@@ -75,11 +81,12 @@ impl Steps {
         }
         let next = history
             .map_err(|error| unusable(&error))
-            .and_then(|history| self.next(&history, tables, is_loaded));
+            .and_then(|history| self.next(&history, tables, deleted, is_loaded));
         let mut state = self.state();
         match next {
             Ok(Some(replay)) => {
                 state.is_running = true;
+                state.gone += replay.gone;
                 return Some(replay);
             }
             Ok(None) => state.is_exhausted = true,
@@ -92,6 +99,7 @@ impl Steps {
         &self,
         history: &History<S>,
         tables: &Tables,
+        deleted: &Records,
         is_loaded: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Replay>, Message> {
         let Some(entry) = history.next(self.direction) else {
@@ -99,13 +107,16 @@ impl Steps {
         };
         // From `replay` on the edit counts as begun, so the world has to be there before.
         // Of a damaged file `replay` finds out what is wrong and notes it.
-        if let Ok(info) = history.info(entry.number)
-            && !is_loaded(&info.world)
-        {
-            return Err(Message::new("history.world-gone").arg(info.world));
+        let mut gone = HashSet::new();
+        if let Ok(info) = history.info(entry.number) {
+            if !is_loaded(&info.world) {
+                return Err(Message::new("history.world-gone").arg(info.world));
+            }
+            let known = deleted.gone(&info.world, info.time_ms);
+            gone = known.map_err(|error| unusable(&error.into()))?;
         }
         history
-            .replay(self.direction, tables)
+            .replay_without(self.direction, tables, gone)
             .map_err(|error| unusable(&error))
     }
 
@@ -169,6 +180,10 @@ impl Steps {
             lines.push(Message::new("history.entities").arg(grouped(sum.entities)));
         }
         lines.extend(missing(sum));
+        if state.gone > 0 {
+            let gone = Message::new("history.chunks-gone").arg(grouped(state.gone as u64));
+            lines.push(gone.tone(Tone::Error));
+        }
         lines
     }
 }

@@ -59,6 +59,8 @@ limits! {
     BlockEntities "max-block-entities" "general.limits.block-entities" = 50_000,
     /// Points of polygon, convex and curve selections.
     Points "max-points" "general.limits.points" = 20,
+    /// Chunks that /delchunks deletes at once.
+    DeletedChunks "max-delete-chunks" "general.limits.delete-chunks" = 1_000,
     /// Days of history kept per player.
     HistoryDays "max-history-days" "general.limits.history-days" = 7,
     /// Megabytes of history kept per player.
@@ -194,6 +196,15 @@ impl LimitGroups {
         let groups = self.groups.iter().map(|(_, group)| group);
         let all = groups.chain([&self.default]);
         all.map(|limits| limits.get(limit)).min().unwrap_or(0)
+    }
+
+    /// The most generous value that a limit has in any group.
+    pub fn most(&self, limit: Limit) -> u64 {
+        let groups = self.groups.iter().map(|(_, group)| group);
+        let all = groups.chain([&self.default]);
+        all.map(|limits| limits.get(limit))
+            .max()
+            .unwrap_or(UNLIMITED)
     }
 
     /// The names of the groups [`of`](Self::of) goes by.
