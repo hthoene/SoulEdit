@@ -3,6 +3,7 @@
 mod biomes;
 mod blend;
 mod blots;
+mod caves;
 mod collapse;
 mod connected;
 mod cracks;
@@ -43,6 +44,7 @@ mod whole;
 pub use biomes::{BiomeCount, BiomeShares};
 pub use blend::Blend;
 pub use blots::Blots;
+pub use caves::{CaveNetwork, Caves, MAX_CAVE_PARTS, MAX_CAVE_SIZE, MAX_CAVES};
 pub use collapse::Collapse;
 pub use connected::Connected;
 pub use cracks::Cracks;
