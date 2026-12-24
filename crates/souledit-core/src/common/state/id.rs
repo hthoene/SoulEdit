@@ -8,10 +8,34 @@ impl StateId {
     /// In content to be written: leave the block that is there.
     pub const KEEP: Self = Self(u16::MAX);
 
+    /// The first number that stands for a [stamp](Self::stamp).
+    const FIRST_STAMP: u16 = 0xff00;
+
+    /// What a pattern puts where a whole build is to come: the number of the stamp of the edit, up to
+    /// 254. [`Operation::stamped`](crate::op::Operation::stamped) puts the build there, so none of
+    /// these ever reaches the world.
+    pub(crate) const fn stamp(number: u8) -> Option<Self> {
+        if number < u8::MAX {
+            Some(Self(Self::FIRST_STAMP | number as u16))
+        } else {
+            None
+        }
+    }
+
+    /// The counterpart of [`stamp`](Self::stamp).
+    pub(crate) const fn as_stamp(self) -> Option<u8> {
+        let [high, number] = self.0.to_be_bytes();
+        if high == 0xff && number < u8::MAX {
+            Some(number)
+        } else {
+            None
+        }
+    }
+
     /// The state with the server's number, if it fits.
     #[allow(clippy::cast_possible_truncation, reason = "checked to fit")]
     pub const fn new(id: u32) -> Option<Self> {
-        if id < Self::KEEP.0 as u32 {
+        if id < Self::FIRST_STAMP as u32 {
             Some(Self(id as u16))
         } else {
             None
@@ -170,6 +194,15 @@ mod tests {
     #[test]
     fn keep_is_no_state() {
         assert_eq!(StateId::new(65535), None);
+        assert_eq!(
+            (StateId::KEEP.as_stamp(), StateId::stamp(255)),
+            (None, None)
+        );
+        let stamp = StateId::stamp(254).unwrap();
+        assert_eq!(
+            (stamp.as_stamp(), StateId::new(stamp.get().into())),
+            (Some(254), None)
+        );
         assert!(set(&[65535]).is_empty());
         assert_eq!(
             set(&[65534, 0])

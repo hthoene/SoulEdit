@@ -93,7 +93,7 @@ fn too_many_blocks_failures_and_later_rehearsals_end_it() {
     sim.engine
         .rehearse(edit(1, random(), None), asks(&heard, 20));
     sim.finish();
-    assert_eq!(*heard.lock().unwrap(), [Rehearsed::TooMany]);
+    assert_eq!(*heard.lock().unwrap(), [Rehearsed::TooMany(area(MIN, MAX))]);
     // One that has not begun and one that has are called off by the next.
     sim.engine
         .rehearse(edit(1, random(), None), asks(&dropped, 1000));

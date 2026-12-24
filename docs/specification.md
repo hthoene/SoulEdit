@@ -253,6 +253,7 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#spread` | `[dx][dy][dz][p]` | Asks `p` at a random position within these distances, at most 128 each. | common |
 | `#surfacespread` | `[distance][p]` | As `#spread`, but only among exposed blocks: from one with air on a side to another. Blocks that are not exposed stay. | rare |
 | `#solidspread` | `[dx][dy][dz][p]` | As `#spread`, but only results that are solid; otherwise the block stays. | rare |
+| `#fullcopy` | `[schematic\|folder\|#copy=#copy][rotate=false][flip=false]` | Puts a whole build at each block: the clipboard, a schematic, or for each block a random one of a folder. `rotate` and `flip` turn and mirror each one at random. See below. | rare |
 | `#linear` | `[p1,p2,…]` | Takes the choices in turn, counted by the position in the edit's box (x, then z, then y). Weights count as repetitions and are whole numbers, together at most 10,000. | common |
 | `#linear2d`, `#l2d` | `[p…][sx=1][sz=1]` | Choice from floor(x/sx) + floor(z/sz). | rare |
 | `#linear3d`, `#l3d` | `[p…][sx=1][sy=1][sz=1]` | The same with y: diagonal stripes. | common |
@@ -267,6 +268,17 @@ Two choices side by side can combine block and biome: `#all[stone][$desert]` app
 | `#anglecolor` | `[distance=1]` | Swaps the ground for darker blocks of similar colour the steeper its surface is there, as if the light came from straight above. The slope is that of the steepest of the eight directions, measured over so many blocks, 1 to 16. All blocks below a surface follow it, as with the mask `/` (4.2). Level ground stays, as does what is no ground. | rare |
 
 An argument that has only one meaning may stand without inner brackets: `#simplex[20][stone,dirt]`. Nested patterns and masks together look at most 128 blocks away, and brackets and prefixes go at most 32 levels deep (section 20).
+
+**Whole builds with `#fullcopy`:**
+
+- **Where they stand:** at each block that changes, one build, its origin on that block as with `//paste`. Air is left out, and so are biomes and entities **[A]**. `rotate` turns around the vertical axis, `flip` mirrors along x and along z.
+- **Overlaps:** of several on one block the later one in the order x, z, y wins. Single blocks of the same pattern (`90%#fullcopy,10%stone`) count in the same order **[A]**.
+- **Which one:** several clipboards at once (section 8) give one of them for each edit or click, a folder another one for each block. A brush keeps the clipboard and the files of its first click until it is bound again. A file that is missing or damaged is reported when the edit runs, with a brush at the click.
+- **Data:** each build comes with its chests and signs complete and once, as if the player had typed `//paste` there. So `#fullcopy` gives a player nothing that repeated pasting would not. A transform that makes several blocks of one keeps the data once, as always (section 25).
+- **Size:** at most 128 blocks a side, and none of it further than 128 blocks from its block. With brushes it is as large as `/brush clipboard` may paste. All builds of an edit together have at most `max-volume` blocks, air included; an edit that comes to more stops with a message.
+- **What the edit does with them:** the pattern and the mask of the command decide where builds stand. `/transform` and `//gtransform` move what was built. `/mask`, `/smask`, the global masks, protection, the change limit and the history see each single block, so `//undo` takes back all of it.
+- **Files** need `souledit.schematic.load`; a folder has at most `brush.max-schematics`.
+- **Not possible** inside patterns that ask another position (`#offset`, `#spread`, `#surfacespread`, `#solidspread`), in the transform `#pattern`, with a formula with `gmegabuf`, which works in a fixed order, and in orders of other plugins. Each is an error with its reason.
 
 **Block colours** come from two places:
 
@@ -528,6 +540,8 @@ Table of block kinds with number and percentage (three digits), most frequent fi
 
 Shows the outline of the selection to this player only, for every shape and size: cuboids as a frame, others as a grid of lines, `fuzzy` as the box around it, points marked. The outline is purely visual on that client, follows changes at once and is hidden beyond the view distance. Without argument it switches. Off until the player turns it on, unless `selection.draw-default = true`. Off also hides points. `[outline]` names the blocks it is made of and the width of its lines.
 
+**With the client mod WorldEdit CUI** players see their selection drawn by it, in every shape and without `//drawsel`, unless `outline.client-mod = false`. The mod is told each change at once, also what `//trim` and `fuzzy` find later, and the selection of the other world after a change of world. `fuzzy` goes out as the box around it, and so does a `poly` or `convex` with more than 256 points, or a shape that an older version of the mod does not know. The mod takes whole numbers only, so an ellipsoid or a cylinder an even number of blocks wide shows one block too wide on one side. Clients without the mod are sent nothing.
+
 Reading commands (`//count`, `//distr`, `//trim`) run off the tick, respect `max-volume`, and load chunks but never generate them; chunks that were never generated or cannot be loaded count as air and are named in the message. Edits that run at the same time are not waited for, except those of the same player. `//cancel` ends them.
 
 ### 6.3 For other plugins
@@ -776,7 +790,7 @@ The same as `/schem share` without a name, for whoever knows it from FAWE.
 
 Decided on 2026-12-24: yes, but only from servers the operator names, off by default, and only in the native build. The WASM build says that it cannot, and has none of the code.
 
-**Where an address stands for a file:** `/schem load`, `/schem loadall`, `/brush populateschematic`, `//image` and the image of `/brush heightmap`, `height`, `flatten`, `cliff` and `stencil`. It needs `souledit.web` besides the permission of the command. What comes is read like a file a player has put on the server, with the same limits, and is not kept. Without `souledit.nbt` everything that could run commands stays out: blocks lose their data, entities do not come along, and the player is told how many. The whole data is searched for commands, clicks that are not known to be harmless, and signs with `allow_op_features`, however deep they are, instead of a list of kinds; only the blocks that work without a command in their data (structure, jigsaw and test blocks) are listed. WorldEdit loads such files as they are; the difference is there because strangers write them. `#fullcopy` takes one too as soon as it is there.
+**Where an address stands for a file:** `/schem load`, `/schem loadall`, `/brush populateschematic`, `//image` and the image of `/brush heightmap`, `height`, `flatten`, `cliff` and `stencil`. It needs `souledit.web` besides the permission of the command. What comes is read like a file a player has put on the server, with the same limits, and is not kept. Without `souledit.nbt` everything that could run commands stays out: blocks lose their data, entities do not come along, and the player is told how many. The whole data is searched for commands, clicks that are not known to be harmless, and signs with `allow_op_features`, however deep they are, instead of a list of kinds; only the blocks that work without a command in their data (structure, jigsaw and test blocks) are listed. WorldEdit loads such files as they are; the difference is there because strangers write them. `#fullcopy` does not take one yet: it reads its files while the edit runs, which must not wait for a server.
 
 **Which addresses:**
 - Only `https`, with a certificate that is valid for the name. `web.certificates` names more authorities than the system knows.
@@ -885,7 +899,7 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 - The permission is checked again at every click. Losing it makes the brush do nothing, with a message.
 - Clicks within one tick count once (some clients send both the click on the block and in the air).
 - Brush edits have no result message; errors appear in the action bar.
-- **Preview:** with `/visualize 2` the player alone sees which blocks the next right click would change, as glass, with the same random choices, limits and protection; blocks at their own body are left out. After every click, change of the brush, selection or target it is made out anew, and nothing is left when the item is put away. It shows only the target block for brushes that run commands or change entities, for a click with which `/brush copypaste` copies, and while the trial would fail; the frame around the change if that has more than `brush.preview-blocks` blocks. How often it looks and which block it shows is set by `brush.preview-ticks` and `brush.preview-block`.
+- **Preview:** with `/visualize 2` the player alone sees which blocks the next right click would change, as glass, with the same random choices, limits and protection; blocks at their own body are left out. After every click, change of the brush, selection or target it is made out anew, and nothing is left when the item is put away. It shows only the target block for brushes that run commands or change entities, for a click with which `/brush copypaste` copies, and while the trial would fail; the frame around the change if that has more than `brush.preview-blocks` blocks. With `#fullcopy` it shows all blocks of the builds the click would place, or the frame around them. How often it looks and which block it shows is set by `brush.preview-ticks` and `brush.preview-block`.
 - **Off hand:** `-h` binds and changes the brush on the item there (11.2). It works with right clicks, since the game knows no left click of that hand, and only while the main hand holds nothing that has a click of its own: no bound brush or tool, no wand, no block to place. Sneaking, limits and the history are the same as with the main hand. The game asks for both hands at a click; one click stays one edit.
 
 ### 11.2 Settings of the held brush
@@ -998,6 +1012,16 @@ Bound as brushes (11.1), to the kind of item in the hand. All `player`; those th
 | `/tool inspect [-p <page>]` (`//inspect`) | `souledit.tool.inspect` | tells which edits have changed the block | the same for the free place at the clicked side | rare |
 | `/tool none` (`unbind`) | none | removes the binding; for the wand items until the next `//wand` or `/tool selwand` | | core |
 
+Two commands tell about the block one looks at without a tool, up to `trace.max-range` away:
+
+> **`//nbtinfo`** · `souledit.tool.info` with `souledit.nbt` · rare · player · no undo
+
+The data of its block entity in colours, as far as `tools.info-max-length` allows. A click copies all of it, unless it has more than 32,000 bytes, which the client would not take. Without `souledit.nbt` it shows nothing of the data and names the permission.
+
+> **`//getlighting`** · `souledit.tool.info` · rare · player · no undo
+
+The light where the player stands, in the target block and above it, from the sky and from blocks.
+
 `tree`, `repl`, `cycler`, `floodfill`, `deltree`, `stacker`, `info` and `inspect` work within normal reach; `farwand`, `lrbuild` and brushes from afar. `tools.cycler-blocks` may name the blocks the cycler works on (default: empty, all); `souledit.tool.cycler.any` lifts that. The ranges of `floodfill` and `stacker` are radii for the limits (2.9). `deltree` looks at most 64 blocks away in each direction; a tree beyond that or beyond 10,000 blocks stays, with a message (`tools.deltree-range`, `tools.deltree-max-blocks`). The right to a tool is asked at every click.
 
 `/tool inspect` lists the edits whose blocks are in a history and that are not undone, the newest first, `tools.inspect-lines` (10) a page: age, player, the block before and after, the command. Where only the biome was changed it names this. `/tool inspect -p 2` shows the next page about the same block, and so does a click on the last line. A click on an edit fills in the `//frb` (17) for its player and a time that reaches it, with the radius `tools.inspect-radius` (10). It only knows what SoulEdit has changed; what players change by hand is the job of a logging plugin.
@@ -1068,7 +1092,7 @@ Removes fire and soul fire in the cube of `/removenear`.
 
 Removes hostile mobs in a cylinder over the full height; with the radius -1 in all loaded chunks of the world. `butcher.default-radius` sets the default. More with flags: `-p` tamed animals, `-n` villagers and wandering traders, `-g` golems, `-a` animals, `-b` ambient mobs (bats), `-w` water creatures, `-t` also mobs with a name tag, `-r` armour stands; `-f` equals `-pngabt`. No drops, no death effects. Players stay, and so do NPCs that a plugin has spawned (nobody can take them away), and mobs a protection plugin does not let the player damage (2.6.9); the message gives the number of the latter. Something that carries a rider which is not meant stays as well. Undo restores the mobs with their data.
 
-For a player whose `max-radius` is limited, no radius and -1 mean that radius instead of all loaded chunks. A larger one is an error.
+For a player whose `max-radius` is limited, no radius and -1 mean that radius instead of all loaded chunks. A larger one is an error. `butcher.max-radius` (default -1, none) does the same for everybody, operators included, and also holds for `/brush butcher`.
 
 > **`/remove <type> <radius>`** (`/rem`, `/rement`) · `souledit.utility.remove` · common · world · undo
 
@@ -1257,15 +1281,21 @@ World in which commands work, instead of the player's own. Commands that need th
 
 Finds blocks and items whose id contains all words; `-b` only blocks, `-i` only items. A click copies the id.
 
+> **`//registry <registry> [text] [-p <page>]`** · `souledit.registry` · rare · any · no undo
+
+The ids of a registry of the server that contain all words, such as `//registry sound_event wood`; a click copies one. `_tag` behind the name lists the registry's tags: `block_tag`. The common names are suggested, all others of the server work too, those below `worldgen/` also without that.
+
 > **`/patterns [name|search] [-p <page>]`**, **`/masks [name|search] [-p <page>]`** · `souledit.help` · common · any · no undo
 >
 > **`/transforms [name|search] [-p <page>]`** · `souledit.help` · rare · any · no undo
 
 Lists the named patterns, masks or transforms with their arguments and what they do. A click on one, or a name that fits only one, shows an example as well, which a click copies.
 
-> **`/souledit <help|version|reload|status>`** (`/se`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` · core · any · no undo
+> **`/souledit <help|version|reload|status|report>`** (`/se`) · `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status`, `souledit.report` · core · any · no undo
 
 `version` shows version, format (native or WASM) and server; `reload` reads configuration, language files and the table of block colours (3.3) again, an invalid file leaves the old settings in force and names the line, and blocks or tags the server does not have are named; `status` lists running and waiting edits, blocks per second, time per tick, memory and disk of all sessions.
+
+`report` writes a file into `reports/` for whoever helps with a problem: versions, format, system, plugins, the number of players, settings that differ from the default, running edits, and the last 20 kinds of errors with how often and when. It is not sent anywhere. It holds no names of players, worlds and groups, no addresses and no paths: of settings only switches, numbers and ids of the game are shown, all others as `"changed"`, and of errors only their kind.
 
 **`config.toml`** explains each setting. A new version of SoulEdit adds its new settings with their defaults to the file at the start and names them in the log; everything else in the file stays as it is.
 
@@ -1275,7 +1305,11 @@ Lists the named patterns, masks or transforms with their arguments and what they
 
 The time zone of the dates one types and reads with `/snapshot` (24): a name such as `Europe/Berlin` or a distance such as `+02:00`. Kept with the session.
 
-With `log.commands = true` the server's log names every command with its sender.
+> **`/souledit cui`** · `souledit.cui` · rare · player · no undo
+
+Greets the client mod for outlines (6.2) again and sends it the selection anew; says so if the client has never reported the mod. Only needed if the mod shows nothing.
+
+With `log.commands = true` the server's log names every command with its sender. `log.file` names a file that gets the same lines with their time, counted from SoulEdit's folder; they are written in the background.
 
 ### Paying for blocks from the inventory
 
@@ -1406,6 +1440,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `[inventory]`: not documented are whether removed blocks give their items, so `give-back` is off; which slots pay; and what a double slab costs. The setting, the hotbar with the inventory, and what the block drops are our reading.
 - `#anglecolor`: how dark a slope gets is not documented. We take the light that falls on it from straight above, so 45 degrees make a block about an eighth darker; very gentle slopes stay. A distance above 16 is refused, because all columns within it have to be kept as they were before the edit.
 - `#averagecolor` with a fourth value: how much it does is not documented. With 255 the block goes halfway, as without it.
+- `#fullcopy`: only its arguments are documented. We put the origin of the build on the block, as `//paste` does, leave out air, biomes and entities, and let the last place win where builds overlap.
 - `/[min][max]`: the distance over which degrees are measured is not documented; we take two blocks, as for the difference in height.
 - Two forms of a command: WorldEdit's current one. So `//sphere … -r` instead of the word for "raised", `-p <page>` for pages, `//regen [seed] -b` instead of a biome as first argument, `/brush splatter` with `decay` as third argument, FAWE's form only from four on.
 - `//chunk`: WorldEdit documents sections of 256 blocks, FAWE no height at all. We follow WorldEdit, with a setting for the full height.
@@ -1443,29 +1478,9 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 
 Compared on 2026-12-24 with the public documentation of WorldEdit ([commands](https://worldedit.enginehub.org/en/latest/commands/), [permissions](https://worldedit.enginehub.org/en/latest/permissions/), [configuration](https://worldedit.enginehub.org/en/latest/config/) and the usage pages) and of FastAsyncWorldEdit ([command overview](https://intellectualsites.gitbook.io/fastasyncworldedit/features/main-commands-and-permissions), [brushes](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/brushes), [masks](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/masks), [patterns](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/patterns), [transforms](https://intellectualsites.gitbook.io/fastasyncworldedit/command-utilities/transforms)): commands, aliases, arguments, flags, patterns, masks, brushes, settings and permissions. **What is not named here is there**, or differs as section 20 says.
 
-The order and the folders of each package are in section 7.3 of the [architecture plan](architecture.md), the designs in its section 14. Whoever builds an entry moves it from here to the section of its area.
+How new parts fit in is in section 7.3 of the [architecture plan](architecture.md), the designs are in its section 14. Whoever builds an entry moves it from here to the section of its area.
 
 ### 21.1 To be built
-
-**W6 Outlines through the client mod**
-
-Players with the mod WorldEdit CUI see their selection drawn by it, in all shapes, without `//drawsel`. `outline.client-mod = true` (default). `/souledit cui` exists because the mod may type it, and only repeats the greeting.
-
-**W7 Small things for the game and the console**
-
-| Entry | What it does |
-|---|---|
-| `//nbtinfo` · `souledit.tool.info` with `souledit.nbt` | the data of the target block, coloured, a click copies it |
-| `//getlighting` · `souledit.tool.info` | the light at the player and at the target block, from the sky and from blocks |
-| `//registry <registry> [text] [-p <page>]` · `souledit.registry` | the ids of a registry of the server (`block`, `item`, `biome`, `entity_type`, `block_tag` …) that contain all words; a click copies |
-| `/souledit report` · `souledit.report` | writes versions, format, settings that differ from the default, running edits and the last errors into `reports/`, without names of players, addresses or paths. It is not sent anywhere |
-| `log.file` | a file for the lines of `log.commands`, besides the server's log |
-| `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
-
-
-**W14 `#fullcopy[schematic|folder|#copy][rotate=false][flip=false]`**
-
-A pattern that puts the whole clipboard, or a schematic, or a random one of a folder, at each block that changes; `rotate` and `flip` turn each at random. Air is left out. At most 128 blocks a side. Where two overlap, the later one in the order x, z, y wins. A web address takes the place of the schematic (9.1); the loading for that is built (`web::OrWeb` and `web::Incoming`).
 
 **With plans of their own:** finer colours for the colour patterns, the interface for other plugins.
 
@@ -1510,7 +1525,7 @@ The recommendations hold for the first version.
 
 1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.* Built since, section 24.
 2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* `.litematic` is there since then (section 9). The same table serves `query`, `type` and `data` in expressions.
-3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.*
+3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.* Built since, section 6.2.
 4. **Existing permissions:** should servers that change over be able to keep their `worldedit.*` permissions through a setting? *Recommendation: no, only `souledit.*`; a table in the documentation helps with changing over.*
 5. **Limits for everybody else:** operators may do everything; are 10 million changed blocks per edit for others who get the permission a sensible default? *Recommendation: yes, adjustable per group.*
 
@@ -1665,12 +1680,16 @@ All commands, from the entries above; what is built already is in the [reference
 | General and session | `//confirm` | `souledit.confirm` | common | any | no undo |
 | General and session | `//world` | `souledit.world` | common | any | no undo |
 | General and session | `/searchitem` | `souledit.search` | common | any | no undo |
+| General and session | `//registry` | `souledit.registry` | rare | any | no undo |
 | General and session | `/patterns`, `/masks` | `souledit.help` | common | any | no undo |
 | General and session | `/transforms` | `souledit.help` | rare | any | no undo |
+| General and session | `/souledit cui` | `souledit.cui` | rare | player | no undo |
 | General and session | `/souledit tz` | `souledit.timezone` | rare | any | no undo |
-| General and session | `/souledit` | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status` | core | any | no undo |
+| General and session | `/souledit` | `souledit.help`, `souledit.version`, `souledit.reload`, `souledit.status`, `souledit.report` | core | any | no undo |
 | Brushes | `/brush <type>` and settings | section 11 | section 11 | player | undo |
 | Tools | `/tool <name>`, bare names | section 12 | section 12 | player | undo |
+| Tools | `//nbtinfo` | `souledit.tool.info`, `souledit.nbt` | rare | player | no undo |
+| Tools | `//getlighting` | `souledit.tool.info` | rare | player | no undo |
 
 ## 24. Snapshots
 

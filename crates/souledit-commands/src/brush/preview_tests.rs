@@ -9,7 +9,7 @@ use super::terrain_tests::{STICK, click, count, plain, server};
 use crate::preview::{Next, Watch};
 use crate::session::{Preview, Session};
 use crate::testing::Server;
-use crate::testing::world::{block, carry_out, put, select};
+use crate::testing::world::{block, carry_out, put, run, select};
 use crate::{NewEdit, scroll};
 
 const TARGET: [i32; 3] = [0, 63, 0];
@@ -113,6 +113,35 @@ fn the_preview_is_what_the_click_changes() {
                 );
             }
             last = Some(clicked);
+        }
+    }
+}
+
+#[test]
+fn whole_builds_are_seen_as_the_click_places_them() {
+    let mut server = server("preview-builds");
+    let mut world = plain();
+    // Where the player stands.
+    put(&mut world, [10, 64, -5], "red_wool");
+    put(&mut world, [10, 66, -4], "white_wool");
+    select(&server, [10, 64, -5], [10, 66, -4]);
+    run(&server, &mut world, "//copy");
+    server = server.again();
+    server.type_line("/schem save posts/one");
+    for pattern in ["#fullcopy[#copy][true][true]", "#fullcopy[posts/one][true]"] {
+        let bound = server.type_line(&format!("/brush scatter {pattern} 6 7 2"));
+        assert!(bound[0].contains("is now the brush"), "{bound:?}");
+        server.type_line("/visualize 2");
+        // The first look at a file reads it, the second one has it.
+        for _ in 0..2 {
+            aims(&mut server, TARGET);
+            server = server.again();
+            let (mut seen, mut clicked) = (plain(), plain());
+            let edit = shown(&server, &mut Watch::default()).unwrap();
+            carry_out(edit, &mut seen);
+            assert!(count(&seen, "white_wool") > 3, "{pattern}");
+            click(&mut server, &mut clicked, TARGET);
+            assert!(is_same(&seen, &clicked), "{pattern}");
         }
     }
 }

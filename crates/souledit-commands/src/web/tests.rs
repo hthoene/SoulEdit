@@ -344,7 +344,10 @@ fn only_who_may_give_data_gets_commands_from_the_web() {
         server.denied = if may { vec![] } else { vec!["souledit.nbt"] };
         for line in ["/schem load", "/schem loadall"] {
             let answer = told(&server, &format!("{line} {FROM}/evil"));
-            assert_eq!(answer.contains("data of 2 blocks, and 2 entities"), !may);
+            assert_eq!(
+                answer.contains("2 blocks came without their data, and 2 entities"),
+                !may
+            );
             assert!(answer.contains("x:y??c[Server] Type /login"), "{answer}");
             assert!(!answer.contains('\u{a7}'), "{answer}");
             let mut world = empty();
@@ -368,13 +371,23 @@ fn only_who_may_give_data_gets_commands_from_the_web() {
         }
         let brush = format!("/brush populateschematic dirt {FROM}/evil");
         let answer = told(&server, &brush);
-        assert_eq!(answer.contains("data of 2 blocks, and 0 entities"), !may);
+        let wanted = "2 blocks came without their data, and 0 entities";
+        assert_eq!(answer.contains(wanted), !may, "{answer}");
+        // After a restart it is read again.
+        let session = server.state.sessions.get(server.sender);
+        session.change(|session| {
+            let saved = session.bindings["minecraft:stick"].to_save();
+            session.bindings.insert("minecraft:stick".to_owned(), saved);
+        });
+        let answer = server.click("minecraft:stick").join("\n");
+        assert!(answer.contains("once more"), "{answer}");
+        assert_eq!(answer.contains(wanted), !may, "{answer}");
     }
     // What the operator has put there is theirs.
     server.denied = vec!["souledit.nbt"];
     server.write("schematics/own.schem", attack());
     let answer = told(&server, "/schem load own");
-    assert!(!answer.contains("Commands stay out"), "{answer}");
+    assert!(!answer.contains("bring no commands"), "{answer}");
 }
 
 /// The work of a command, which nobody has begun.

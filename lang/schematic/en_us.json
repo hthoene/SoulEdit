@@ -42,7 +42,7 @@
   "souledit.schematic.list.title": "Schematics",
   "souledit.schematic.load.done": "%s is in your clipboard: %s blocks, format %s. Paste it with %s.",
   "souledit.schematic.load.help": "Loads a schematic as your clipboard. The format is found by itself.",
-  "souledit.schematic.load.lost-commands": "Commands stay out of files from the web. Without what could run them: the data of %s blocks, and %s entities. An operator can give you souledit.nbt.",
+  "souledit.schematic.load.lost-commands": "Files from the web bring no commands without souledit.nbt: %s blocks came without their data, and %s entities were left out.",
   "souledit.schematic.load.lost-data": "The data of %s chests, signs and other blocks could not be upgraded. They are in your clipboard without it.",
   "souledit.schematic.load.lost-entities": "%s entities could not be upgraded and were left out.",
   "souledit.schematic.load.many-entities": "The %s entities in the file were left out: your limit is %s.",

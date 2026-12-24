@@ -12,6 +12,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::{Rehearsal, Rehearsed};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{BlockState, WorldHandle, scheduler, warn};
+use soulkit_server::trouble;
 
 use crate::outline::{Lines, Spot};
 use crate::server::{Server, Shared, block_pos, session};
@@ -61,7 +62,6 @@ struct Asked {
     /// Nobody else has it once the rehearsal is over.
     answer: Arc<Mutex<Option<Rehearsed>>>,
     target: BlockPos,
-    area: BlockBox,
 }
 
 impl Previews {
@@ -198,10 +198,10 @@ impl Following {
             wanted = match answer {
                 Some(Rehearsed::Blocks(blocks)) => Some(blocks),
                 Some(Rehearsed::Failed) => Some(vec![asked.target]),
-                Some(Rehearsed::TooMany) => {
+                Some(Rehearsed::TooMany(area)) => {
                     self.draw(ctx, &mut screen, Vec::new(), &body)?;
                     let (spot, settings) = (Spot::of(&at), self.place.shared.state.settings());
-                    let marks = spot.frame(asked.area);
+                    let marks = spot.frame(area);
                     let player = &self.place.player;
                     self.frame.draw(marks, player, spot, &settings.outline);
                     None
@@ -248,7 +248,6 @@ impl Following {
         self.asked = Some(Asked {
             answer: Arc::clone(&answer),
             target,
-            area: edit.operation.bounds(),
         });
         let shared = &self.place.shared;
         let most = shared.state.settings().brush.preview_blocks as usize;
@@ -330,7 +329,10 @@ impl Screen {
                 Ok(state) => {
                     blocks.extend(changes.show.iter().map(|&at| (block_pos(at), state)));
                 }
-                Err(error) => warn!("The block of a preview, {block}, is unknown: {error}"),
+                Err(error) => {
+                    trouble::note("showing a preview", &error);
+                    warn!("The block of a preview, {block}, is unknown: {error}");
+                }
             }
         }
         player.view().blocks(&blocks)

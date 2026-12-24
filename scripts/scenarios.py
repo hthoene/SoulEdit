@@ -419,6 +419,50 @@ def transforms(server, tester):
     player.leave()
 
 
+def whole_builds(server, tester):
+    """`#fullcopy` with a brush and a command, from the clipboard, a file and a folder, and its undo."""
+    server.ask("forceload add 272 208 303 239", "force loaded")
+    chest = "chest[facing=west]{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}"
+    player = builder(server, tester, name="Settler")
+    server.ask("setblock 0 -60 0 gold_block", "Changed")
+    server.ask("setblock 0 -58 0 chest[facing=west]{Items:[{Slot:0b,id:diamond,count:3}]}", "Changed")
+    player.slowly("//pos1 0,-60,0", "//pos2 0,-58,0", "//copy")
+    player.slowly("/schem save posts/chest", "/brush scatter #fullcopy 4 5 2")
+    server.ask("fill 0 -60 0 0 -58 0 air", "filled")
+    # The lowest layer is a surface too.
+    for line in ("//world overworld", "//pos1 -6,-64,-3", "//pos2 6,-58,9"):
+        server.say(line)
+
+    def standing(count):
+        until = time.monotonic() + 5
+        for block in ("gold_block", "chest"):
+            while f" {count} of " not in f" {(told := server.ask(f'//count {block}', ' of [0-9,]+'))}":
+                assert time.monotonic() < until, told
+                time.sleep(0.05)
+
+    player.slowly("use main")
+    standing(5)
+    player.slowly("/undo")
+    standing(0)
+    expect(server, AIM, "grass_block")
+    player.leave()
+
+    # Over the edges of chunks, and turned.
+    for line in ("//pos1 285,-60,221", "//pos2 290,-60,226"):
+        server.say(line)
+    assert " 72 " in f" {run(server, '//set #fullcopy[posts/chest]')}"
+    expect(server, (288, -60, 224), "gold_block")
+    expect(server, (288, -58, 224), chest)
+    assert server.is_block((288, -59, 224), "air")
+    run(server, "/undo")
+    expect(server, (288, -58, 224), "air")
+    assert " 72 " in f" {run(server, '//set #fullcopy[posts/][true][true]')}"
+    expect(server, (290, -58, 226), "chest{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}")
+    run(server, "/undo")
+    expect(server, (290, -58, 226), "air")
+    server.ask("//set #fullcopy[posts/gone]", "posts/gone")
+
+
 def previews(server, tester):
     """`/visualize` shows one player what the next click changes, nobody else, and leaves nothing false."""
     player = builder(server, tester, name="Seer")
@@ -541,6 +585,62 @@ def previews(server, tester):
     sees(0)
     for who in (player, other):
         who.leave()
+
+
+def client_mod(server, tester):
+    """A client with the mod for outlines is told each selection, one without it nothing."""
+    channel = "worldedit:cui"
+    player = builder(server, tester, name="Drawer")
+    other = builder(server, tester, name="Plain")
+
+    def told(who, start=0):
+        return [w[1:] for _, w in who.heard[start:] if w[0] == "message" and w[1] != "minecraft:brand"]
+
+    def tells(line, *lines):
+        """What the mod hears after a command, and that nothing more comes."""
+        start = len(player.heard)
+        player.do(line)
+        until = time.monotonic() + 5
+        while len(told(player, start)) < len(lines) and time.monotonic() < until:
+            time.sleep(0.02)
+        time.sleep(0.3)
+        heard = told(player, start)
+        assert heard == [[channel, one] for one in lines], f"{line}: {heard}"
+
+    for who in (player, other):
+        who.slowly("//sel cuboid", "//pos1 0,-61,0", "//pos2 3,-60,1")
+    time.sleep(0.3)
+    assert not told(player), told(player)
+    # Only a client whose mods listen is told that we do.
+    player.do("message minecraft:register some:mod")
+    start = len(player.heard)
+    player.do(f"message minecraft:register some:mod\0{channel}")
+    assert player.wait_for("message", start) == ["minecraft:register", channel]
+    for nonsense in ("x", "v|", "v|-1", "v|" + "9" * 20_000, "s|cuboid"):
+        player.do(f"message {channel} {nonsense}")
+    tells("//size")
+    box = ("s|cuboid", "p|0|0|-61|0|16", "p|1|3|-60|1|16")
+    # A client that greets again and again is answered once.
+    player.do(*[f"message {channel} v|3"] * 200)
+    tells("//size", *box)
+    tells("/souledit cui", *box)
+    tells("//expand 1 up", "s|cuboid", "p|0|0|-61|0|24", "p|1|3|-59|1|24")
+    tells("//sel cyl", "s|cylinder", "cyl|1|-60|0|2|1", "mm|-61|-59")
+    # These two change the selection in the background.
+    tells("//sel cuboid", "s|cuboid", "p|0|0|-61|0|24", "p|1|3|-59|1|24")
+    tells("//trim grass_block", "s|cuboid", "p|0|0|-61|0|8", "p|1|3|-61|1|8")
+    tells("//sel fuzzy=bedrock", "s|cuboid")
+    server.say("fill 0 -40 0 2 -40 0 minecraft:gold_block")
+    tells("//sel fuzzy=gold_block", "s|cuboid")
+    tells("//pos1 0,-40,0", "s|cuboid", "p|0|0|-40|0|3", "p|1|2|-40|0|3")
+    # Each world has its own selection.
+    start = len(player.heard)
+    server.say(f"execute in the_nether run tp {player.name} 0 100 0")
+    player.wait_for("message", start)
+    assert told(player, start) == [[channel, "s|cuboid"]], told(player, start)
+    player.leave()
+    assert not told(other), told(other)
+    other.leave()
 
 
 def blocks_of_the_player(server, tester):
@@ -1661,6 +1761,7 @@ CHECKS = [
     ("hand, offhand, slots and pos1 in patterns and masks", blocks_of_the_player),
     ("//gmask with a command, a brush and //paste, //gsmask, //history and /patterns", global_masks),
     ("//gtransform for commands and brushes, /transform", transforms),
+    ("whole builds with #fullcopy", whole_builds),
     ("noise, colours, light, slope and other rare patterns and masks", rare_patterns),
     ("biomes and chunks from the console", biomes),
     ("removing mobs and things, and bringing them back", entities),
@@ -1672,6 +1773,7 @@ CHECKS = [
     ("limits of two groups", limit_groups),
     ("defaults of commands from the settings", defaults),
     ("tools", tools),
+    ("the client mod for outlines", client_mod),
     ("the super pickaxe", pickaxe),
     ("/thru and /jumpto", walls),
     ("/up, /ceil, /ascend, /descend and /unstuck", heights),

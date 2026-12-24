@@ -1,20 +1,15 @@
 //! What brushes read from files, such as images and schematics, in the background.
 
-use std::fs::File;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::context::Tile;
 use souledit_core::common::state::Direction;
-use souledit_core::format;
 use souledit_core::relief::{ReliefError, ReliefReading};
 use soulkit::message::{Message, Tone};
 
 use super::choosing;
 use super::image::{open, wrong};
-use crate::limits::Limit;
-use crate::schematic::{Opened, Order, Running, failed, lost_commands, order, told, upgraded};
+use crate::schematic::{Running, Several};
 use crate::session::{Binding, Grip, Loaded, Scroll, Slot};
 use crate::web::{Incoming, Origin};
 use crate::{Answer, Call, Failure, Outcome, Task};
@@ -60,29 +55,8 @@ pub struct Loading {
 enum Stage {
     Image(Incoming, u32),
     Relief(ReliefReading),
-    Folder(Incoming, usize, Files),
-    Files(Files),
+    Schematics(Box<Several>),
     Over,
-}
-
-/// A schematic to read.
-enum One {
-    /// It lies here.
-    Here(PathBuf),
-    /// It has come from the web and is called so.
-    Web(String, Opened),
-}
-
-/// Schematics that are read one after the other.
-struct Files {
-    coming: std::vec::IntoIter<One>,
-    context: Order,
-    now: Option<(String, Box<format::Loading>)>,
-    done: Vec<(String, HeldClipboard)>,
-    /// What did not come along of files from the web.
-    remarks: Vec<Message>,
-    /// The blocks that all of them together may still have.
-    left: u64,
 }
 
 impl Loading {
@@ -102,23 +76,7 @@ impl Loading {
             Wanted::Heights(tile) => Stage::Relief(ReliefReading::tile(tile)),
             Wanted::Schematics(from) => {
                 let from = Incoming::new(call, from, call.shelf(), &running)?;
-                let context = call.context()?;
-                let files = Files {
-                    coming: Vec::new().into_iter(),
-                    // Brushes set blocks only.
-                    context: order(
-                        call.into(),
-                        (&context.states, &context.biomes),
-                        call.state.room_for_copies(),
-                        0,
-                    ),
-                    now: None,
-                    done: Vec::new(),
-                    remarks: Vec::new(),
-                    left: call.limits().get(Limit::Clipboard),
-                };
-                let most = call.settings.brush.max_schematics as usize;
-                Stage::Folder(from, most, files)
+                Stage::Schematics(Box::new(Several::new(call, from)?))
             }
         };
         Ok(Self {
@@ -145,27 +103,13 @@ impl Loading {
                 }
                 self.stage = Stage::Relief(reading);
             }
-            Stage::Folder(from, most, mut files) => {
-                let found: Vec<_> = match from {
-                    Incoming::Here(shelf, name) => {
-                        let most = (most, "brush.populateschematic.too-many");
-                        let found = shelf.files(&name, most)?.into_iter();
-                        found.map(|(_, path)| One::Here(path)).collect()
-                    }
-                    Incoming::Web(mut download) => {
-                        let name = download.name().to_owned();
-                        vec![One::Web(name, download.take()?)]
-                    }
-                };
-                files.coming = found.into_iter();
-                self.stage = Stage::Files(files);
-            }
-            Stage::Files(mut files) => {
-                if files.step()? {
-                    self.remarks = files.remarks;
-                    return Ok(Some(Loaded::Schematics(files.done.into())));
+            Stage::Schematics(mut several) => {
+                if several.step()? {
+                    self.remarks = std::mem::take(&mut several.remarks);
+                    let done = std::mem::take(&mut several.done);
+                    return Ok(Some(Loaded::Schematics(done.into())));
                 }
-                self.stage = Stage::Files(files);
+                self.stage = Stage::Schematics(several);
             }
             Stage::Over => {}
         }
@@ -215,14 +159,17 @@ impl Loading {
 impl Task for Loading {
     fn waits(&self) -> bool {
         match &self.stage {
-            Stage::Image(from, _) | Stage::Folder(from, ..) => from.is_away(),
+            Stage::Image(from, _) => from.is_away(),
+            Stage::Schematics(several) => several.is_away(),
             _ => false,
         }
     }
 
     fn wait(&mut self, show: &mut dyn FnMut(Message)) {
-        if let Stage::Image(from, _) | Stage::Folder(from, ..) = &mut self.stage {
-            from.wait(show);
+        match &mut self.stage {
+            Stage::Image(from, _) => from.wait(show),
+            Stage::Schematics(several) => several.wait(show),
+            _ => {}
         }
     }
 
@@ -233,46 +180,9 @@ impl Task for Loading {
 
     fn progress(&self) -> Option<Message> {
         match &self.stage {
-            Stage::Files(files) => files
-                .now
-                .as_ref()
-                .and_then(|(_, loading)| upgraded(loading)),
+            Stage::Schematics(several) => several.progress(),
             _ => None,
         }
-    }
-}
-
-impl Files {
-    /// Goes on with a file or begins with the next one; `true` once there are none left.
-    fn step(&mut self) -> Result<bool, Message> {
-        let about = |name: &str, error: &format::FormatError| {
-            let what = Message::new("brush.populateschematic.unread");
-            what.arg(name.to_owned()).arg(told(error))
-        };
-        if let Some((name, loading)) = &mut self.now {
-            if let Some(loaded) = loading.step().map_err(|error| about(name, &error))? {
-                self.remarks.extend(lost_commands(&loaded));
-                let volume = loaded.clipboard.bounds().volume();
-                self.left = self.left.saturating_sub(volume);
-                let held = HeldClipboard::new(Arc::new(loaded.clipboard));
-                self.done.push((std::mem::take(name), held));
-                self.now = None;
-            }
-            return Ok(false);
-        }
-        let (name, file) = match self.coming.next() {
-            None => return Ok(true),
-            Some(One::Here(path)) => {
-                let name = path.file_name().unwrap_or_default();
-                let file = File::open(&path).map_err(|error| failed(&error))?;
-                (name.to_string_lossy().into_owned(), file.into())
-            }
-            Some(One::Web(name, file)) => (name, file),
-        };
-        let loading = format::Loading::new((self.context)(file, self.left));
-        let loading = loading.map_err(|error| about(&name, &error))?;
-        self.now = Some((name, Box::new(loading)));
-        Ok(false)
     }
 }
 

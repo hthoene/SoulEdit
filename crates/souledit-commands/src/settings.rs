@@ -152,6 +152,9 @@ settings! {
     pub struct Log {
         /// Whether the server's log names every command of SoulEdit with who typed it.
         commands: bool = false => Switch,
+        /// A file that gets the same lines, each with its time, such as "commands.log". It counts from the
+        /// folder of this file and only grows. Empty means the server's log alone.
+        file: String = String::new() => Text,
     }
 }
 
@@ -410,6 +413,9 @@ settings! {
         point_block: String = "minecraft:light_blue_stained_glass".to_owned() => Id,
         /// How thick the lines are, in blocks.
         line_width: f64 = 0.06 => Decimal(0.01, 1.0),
+        /// Whether players with the client mod WorldEdit CUI see their selection through it, without typing
+        /// //drawsel. Nothing is sent to players without it.
+        client_mod: bool = true => Switch,
     }
 }
 
@@ -504,6 +510,9 @@ settings! {
     pub struct Butcher {
         /// The radius of /butcher when none is typed. -1 means all loaded chunks of the world.
         default_radius: i32 = -1 => Whole(-1, 30_000_000),
+        /// How far /butcher and /brush butcher reach at most, for everybody. -1 means no limit but
+        /// max-radius and max-brush-radius of the player.
+        max_radius: i32 = -1 => Whole(-1, 30_000_000),
     }
 }
 
@@ -669,8 +678,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // 116 settings, 66 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 214);
+        // 119 settings, 66 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 217);
     }
 
     #[test]

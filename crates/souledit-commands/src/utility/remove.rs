@@ -52,7 +52,7 @@ arguments! {
 
 pub const COMMAND: Command = Command::with(&["remove", "rem", "rement"], "souledit.utility.remove", |given, call| {
         let input = Input::read(given)?;
-        removing::remove(call, input.radius, input.things, "utility.remove.done")
+        removing::remove(call, (input.radius, None), input.things, "utility.remove.done")
     })
 .text("utility.remove")
 .takes(Input::PARAMS);

@@ -7,11 +7,12 @@ use std::time::SystemTime;
 use souledit_commands::session::{Sender, Session, Slot};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
+use soulkit_server::trouble;
 
 use crate::plugin::SoulEdit;
 use crate::purse::Returns;
 use crate::server::Shared;
-use crate::{outline, preview};
+use crate::{cui, outline, preview};
 
 /// Follows players who come and leave.
 pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
@@ -47,9 +48,14 @@ fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
     in_background(shared, move |shared| {
         let loaded = shared.state.load_session(&slot, SystemTime::now());
         if let Err(error) = outline::follow(&all, &slot) {
+            trouble::note("showing an outline", &error);
             warn!("The outline of a selection cannot be shown: {error}");
         }
+        if let Err(error) = cui::tell(&all, slot.sender()) {
+            warn!("The client mod for outlines cannot be told: {error}");
+        }
         if let Err(error) = preview::follow(&all, &slot) {
+            trouble::note("showing a preview", &error);
             warn!("The preview of a brush cannot be shown: {error}");
         }
         if expects_edits(&slot) {
@@ -97,6 +103,7 @@ pub fn save_step(shared: &Shared) -> bool {
         .state
         .save(SystemTime::now())
         .unwrap_or_else(|error| {
+            trouble::note("saving a session file", &error);
             warn!("A session file could not be written: {error}");
             false
         })
@@ -116,6 +123,7 @@ fn in_background(
     let shared = Arc::clone(shared);
     scheduler::run_async(move || {
         if let Err(error) = work(&shared) {
+            trouble::note("reading or saving a session file", &error);
             warn!("A session file could not be read or written: {error}");
         }
     })?;

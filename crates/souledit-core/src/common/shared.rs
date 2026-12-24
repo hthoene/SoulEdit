@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-pub use soulkit::message::Text;
+pub use soulkit::message::{Message, Text};
 
 use super::memory::Memory;
 
@@ -24,6 +24,8 @@ pub enum Failure {
     Formula(Mistake),
     /// The part of the clipboard that lies on disk could not be read; the reason.
     Clipboard(String),
+    /// The builds of a pattern could not be read or are too large; what a player is told.
+    Builds(Box<Message>),
     /// Old content could not be read from the history or a backup; the reason.
     Backup(String),
     /// A pattern or mask of another plugin.

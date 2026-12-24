@@ -6,6 +6,7 @@ mod grammar;
 pub mod named;
 
 use std::fmt::Debug;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::common::pos::{BlockBox, ChunkPos};
@@ -44,6 +45,12 @@ pub trait Transform: Debug + Send + Sync {
     /// What went wrong while it was asked.
     fn failure(&self) -> Option<&Failure> {
         None
+    }
+
+    /// Does a part of what [`gather`](Self::gather) would do for a chunk and keeps it for that. Asked
+    /// until the answer is `false`, where jobs have to be short. `heights` are those of the sections.
+    fn prepare(&self, _at: ChunkPos, _from: &Changes, _heights: RangeInclusive<i32>) -> bool {
+        false
     }
 
     /// Puts what lands in a chunk into its sections, which start as [`SectionContent::keep`].

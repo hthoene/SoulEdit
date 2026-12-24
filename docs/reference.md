@@ -26,6 +26,13 @@ Runs the command that waits for confirmation.
 
 - Permission: `souledit.confirm`
 
+### `/souledit cui`
+
+Greets the client mod WorldEdit CUI again, which shows your selection.
+
+- Permission: `souledit.cui`
+- Only for players in the game
+
 ### `//fast [on]`
 
 Switches fast mode for your edits.
@@ -111,11 +118,26 @@ Chooses where commands build that build where you are.
 - `offset` – a direction, x,y,z or ^left,up,forward
 - Permission: `souledit.placement`
 
+### `//registry <registry> [-p <page>] [text]`
+
+Lists the ids of a registry of the server, such as block, biome or block_tag, that contain all words.
+
+- `registry` – a registry such as block, or block_tag for its tags
+- `-p` – Shows another page. (a whole number from 1 to 100000)
+- `text` – a text up to the end of the line
+- Permission: `souledit.registry`
+
 ### `/souledit reload`
 
 Reads settings, texts and the table of block colours again.
 
 - Permission: `souledit.reload`
+
+### `/souledit report`
+
+Writes a file for whoever helps you with a problem: versions, changed settings, running edits and the last errors.
+
+- Permission: `souledit.report`
 
 ### `/searchitem [-b] [-i] [-p <page>] <text>`
 
@@ -1839,6 +1861,20 @@ Lets a tree grow on the block you right click.
 - Permission: `souledit.tool.tree`
 - Only for players in the game
 
+### `//getlighting`
+
+Tells the light where you stand and at the block you look at.
+
+- Permission: `souledit.tool.info`
+- Only for players in the game
+
+### `//nbtinfo`
+
+Shows the data of the block you look at, such as what a chest holds. A click copies it.
+
+- Permission: `souledit.tool.info`
+- Only for players in the game
+
 ### `/tool none`
 
 Lets the item in your hand work as usual again, whatever tool or brush it was.
@@ -2168,6 +2204,7 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `^block[state=value]` | `^stone` | Another kind of block or another state value, the rest stays |
 | `$biome`, `#biomebiome` | `$plains` | Another biome, the block stays |
 | `#clipboard@[x,y,z]`, `#copy@[x,y,z]` | `#clipboard` | The clipboard over and over |
+| `#fullcopy[schematic\|folder\|#copy][rotate=false][flip=false]` | `#fullcopy` | The whole clipboard, a schematic or a random one of a folder at each block, without its air; true turns or mirrors each at random |
 | `#all[pattern][pattern]` | `#all[stone][$plains]` | Several patterns together, such as a block and a biome |
 | `#mask[mask][pattern][pattern]` | `#mask[#air][stone][dirt]` | The first pattern where the mask matches, else the second |
 | `#offset[dx][dy][dz][pattern]` | `#offset[0][3][0][#existing]` | What a pattern gives some blocks further on |
@@ -2321,6 +2358,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.clipboard.place` | operators | `//place` |
 | `souledit.clipboard.rotate` | operators | `//rotate` |
 | `souledit.confirm` | operators | `//confirm` |
+| `souledit.cui` | operators | `/souledit cui` |
 | `souledit.fast` | operators | `//fast` |
 | `souledit.generation.biome` | operators | `//generatebiome` |
 | `souledit.generation.caves` | operators | `//caves` |
@@ -2359,7 +2397,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.navigation.thru.wand` | operators | Right clicks with the wand of `//wand -n`. |
 | `souledit.navigation.unstuck` | operators | `/unstuck` |
 | `souledit.navigation.up` | operators | `/up` |
-| `souledit.nbt` | operators | Data of block entities in patterns, seeing it with `/tool info`, and what could run commands in files from the web. |
+| `souledit.nbt` | operators | Data of block entities in patterns, seeing it with `/tool info` and `//nbtinfo`, and what could run commands in files from the web. |
 | `souledit.perf` | operators | `//perf` |
 | `souledit.placement` | operators | `/placement`, `/toggleplace` |
 | `souledit.region.center` | operators | `//center` |
@@ -2382,7 +2420,9 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.region.snowsmooth` | operators | `//snowsmooth` |
 | `souledit.region.stack` | operators | `//stack` |
 | `souledit.region.walls` | operators | `//walls` |
+| `souledit.registry` | operators | `//registry` |
 | `souledit.reload` | operators | `/souledit reload` |
+| `souledit.report` | operators | `/souledit report` |
 | `souledit.schematic.delete` | operators | `/schem delete` |
 | `souledit.schematic.formats` | operators | `/schem formats` |
 | `souledit.schematic.list` | operators | `/schem list` |
@@ -2423,7 +2463,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.tool.deltree` | operators | `/tool deltree` |
 | `souledit.tool.farwand` | operators | `/tool farwand` |
 | `souledit.tool.floodfill` | operators | `/tool floodfill` |
-| `souledit.tool.info` | operators | `/tool info` |
+| `souledit.tool.info` | operators | `/tool info`, `//getlighting`, `//nbtinfo` |
 | `souledit.tool.inspect` | operators | `/tool inspect` |
 | `souledit.tool.lrbuild` | operators | `/tool lrbuild` |
 | `souledit.tool.navwand` | operators | `/tool navwand` |
@@ -2502,6 +2542,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 | Setting | Default | What it does |
 |---|---|---|
 | `commands` | `false` | Whether the server's log names every command of SoulEdit with who typed it. |
+| `file` | `""` | A file that gets the same lines, each with its time, such as "commands.log". It counts from the folder of this file and only grows. Empty means the server's log alone. |
 
 ### `[messages]`
 
@@ -2692,6 +2733,7 @@ What other plugins may do with this one.
 | `first-block` | `"minecraft:lime_stained_glass"` | The block around the first point. |
 | `point-block` | `"minecraft:light_blue_stained_glass"` | The block around all other points. |
 | `line-width` | `0.06` | How thick the lines are, in blocks. |
+| `client-mod` | `true` | Whether players with the client mod WorldEdit CUI see their selection through it, without typing //drawsel. Nothing is sent to players without it. |
 
 ### `[trace]`
 
@@ -2723,6 +2765,7 @@ What other plugins may do with this one.
 | Setting | Default | What it does |
 |---|---|---|
 | `default-radius` | `-1` | The radius of /butcher when none is typed. -1 means all loaded chunks of the world. |
+| `max-radius` | `-1` | How far /butcher and /brush butcher reach at most, for everybody. -1 means no limit but max-radius and max-brush-radius of the player. |
 
 ### `[tools]`
 

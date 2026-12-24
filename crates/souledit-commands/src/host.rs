@@ -15,6 +15,7 @@ use souledit_core::trace::Sight;
 use souledit_core::upgrade::Upgrade;
 use soulkit::command::{self, Caller, Fault, Sender};
 use soulkit::message::Message;
+use soulkit::report::{AboutServer, Troubles};
 use soulkit::selection::Selection;
 
 use crate::edit::finished;
@@ -48,6 +49,16 @@ pub trait Host: Caller<SoulEdit> {
 
     /// The ids in a registry of the game.
     fn ids(&self, registry: Registry) -> Vec<String>;
+
+    /// The ids of any registry, by its whole name, or with `tags` those of its tags; `None` if the
+    /// server has none of this name. Not for a tick.
+    fn registry(&self, name: &str, tags: bool) -> Option<Vec<String>>;
+
+    /// The server and its plugins, for a report.
+    fn about_server(&self) -> AboutServer;
+
+    /// What went wrong last.
+    fn troubles(&self) -> Troubles;
 
     /// The first block a player looks at within `range` blocks; blocks without collision such as
     /// grass count.
@@ -119,6 +130,10 @@ pub trait Host: Caller<SoulEdit> {
     /// Lets the server know the first words of the commands that the settings ask for now. Takes
     /// effect with the next tick.
     fn change_names(&self);
+
+    /// Greets the player's client mod for outlines again and sends it the selection. Whether it has
+    /// said before that it is there.
+    fn greet_client_mod(&self) -> bool;
 }
 
 /// A hand of a player.

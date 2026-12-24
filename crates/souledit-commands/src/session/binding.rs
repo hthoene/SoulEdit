@@ -9,6 +9,7 @@ use souledit_core::common::marks::Marks;
 use souledit_core::common::pos::BlockPos;
 use souledit_core::common::shape::Outline;
 use souledit_core::common::state::Direction;
+use souledit_core::op::Builds;
 use souledit_core::relief::Relief;
 
 use super::Clipboards;
@@ -59,9 +60,13 @@ pub struct Binding {
     /// click counts then.
     #[serde(skip)]
     pub captured: Option<Captured>,
-    /// What was in the clipboards when it was bound, for brushes that paste them. As `captured`.
+    /// What was in the clipboards when it was bound, for brushes and
+    /// patterns that paste them. As `captured`.
     #[serde(skip)]
     pub clipboards: Option<Clipboards>,
+    /// The builds from files that its patterns place, once they are read. As `captured`.
+    #[serde(skip)]
+    pub builds: Builds,
     /// What it has done so far, for `#buffer` in its arguments.
     #[serde(skip)]
     pub marks: Arc<Marks>,
