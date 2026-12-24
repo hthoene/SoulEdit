@@ -55,6 +55,7 @@ pub fn block_states(name: &str, facts: &[Fact], properties: &[(&str, &[&str])]) 
         },
         facts: facts.to_vec(),
         map_color: 0,
+        light: 0,
     };
     lists.into_iter().map(info).collect()
 }

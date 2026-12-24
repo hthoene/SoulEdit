@@ -455,9 +455,9 @@ Replaces the blocks of the selection that match a mask, without one all but air.
 
 ### `//revolve <count> [-r] [-e] [-b] [-m <mask>]`
 
-Repeats the selection around you or your /placement: 1 copy opposite or 3 in all directions. Air is not copied.
+Repeats the selection around you or your /placement in as many copies as you like, evenly spread over the circle. Air is not copied.
 
-- `count` – a whole number from 1 to 1000
+- `count` – a whole number from 1 to 360
 - `-r` – Goes counter-clockwise.
 - `-e` – Also copies entities.
 - `-b` – Also copies the biomes.
@@ -589,9 +589,9 @@ Pastes the clipboard as it was copied, whatever //rotate and //flip have done.
 
 Turns the clipboard around the place you copied it from: clockwise seen from above, then from the east, then from the south.
 
-- `y` – degrees in steps of 90, clockwise
-- `x` – degrees in steps of 90, clockwise
-- `z` – degrees in steps of 90, clockwise
+- `y` – degrees, clockwise; multiples of 90 are exact
+- `x` – degrees, clockwise; multiples of 90 are exact
+- `z` – degrees, clockwise; multiples of 90 are exact
 - Permission: `souledit.clipboard.rotate`
 
 ## Schematics
@@ -997,7 +997,7 @@ Binds a brush that puts a disc at right angles to your view.
 Binds a brush that brings the terrain to the height of the block you look at, with a steep edge.
 
 - `radius` – a number from 0 to 4294967295, default in the setting `brush-flatten-radius`
-- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `image` – an image in the folder heightmaps, #clipboard for the heights of what you have copied, or a web address that begins with https://
 - `rotation` – a number from -360 to 360
 - `yscale` – a number from 0 to 1000
 - `-r` – Turns the image at random with every click.
@@ -1095,7 +1095,7 @@ Binds a brush that puts out fires.
 Binds a brush that brings the terrain to the height of the block you look at, less towards the edge.
 
 - `radius` – a number from 0 to 4294967295, default in the setting `brush-flatten-radius`
-- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `image` – an image in the folder heightmaps, #clipboard for the heights of what you have copied, or a web address that begins with https://
 - `rotation` – a number from -360 to 360
 - `yscale` – a number from 0 to 1000
 - `-r` – Turns the image at random with every click.
@@ -1131,7 +1131,7 @@ Binds a brush that raises a hill, or lowers the terrain with a negative yscale.
 
 - `radius` – a number from 0 to 4294967295, default in the setting `brush-height-radius`
 - `yscale` – a number from -1000 to 1000
-- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `image` – an image in the folder heightmaps, #clipboard for the heights of what you have copied, or a web address that begins with https://
 - `rotation` – a number from -360 to 360
 - `-l` – Shows the fraction of the heights with layers of snow.
 - `-r` – Turns the image at random with every click.
@@ -1143,7 +1143,7 @@ Binds a brush that raises a hill, or lowers the terrain with a negative yscale.
 
 Binds a brush that raises the terrain as high as an image is bright.
 
-- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `image` – an image in the folder heightmaps, #clipboard for the heights of what you have copied, or a web address that begins with https://
 - `radius` – a number from 0 to 4294967295, default in the setting `brush-heightmap-radius`
 - `intensity` – a number from 0 to 1000
 - `-e` – Lowers the terrain instead.
@@ -1374,7 +1374,7 @@ Binds a brush that paints an image on the surface.
 
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - `radius` – a number from 0 to 4294967295, default in the setting `brush-stencil-radius`
-- `image` – an image in the folder heightmaps, or #clipboard for the heights of what you have copied
+- `image` – an image in the folder heightmaps, #clipboard for the heights of what you have copied, or a web address that begins with https://
 - `rotation` – a number from -360 to 360
 - `yscale` – a number from 0 to 1000
 - `-w` – Only paints where the image is white.
@@ -2112,7 +2112,7 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `#voronoi[scale=10][pattern,pattern]` | `#voronoi[10][stone,dirt]` | The blocks in cells with straight borders |
 | `#rmf[scale=10][pattern,pattern]` | `#rmf[10][stone,dirt]` | The blocks along winding ridges |
 | `=expression` | `=y%2<1?1:3` | The block with the old number that a formula over x, y and z gives |
-| `#relative[pattern]` | `#relative[#linear3d[stone,dirt]]` | A pattern that counts from the clicked block or from where you build |
+| `#relative[pattern]`, `#~[pattern]` | `#relative[#linear3d[stone,dirt]]` | A pattern that counts from the clicked block or from where you build |
 | `#!x[pattern]` | `#!x[stone,dirt]` | A pattern that is the same all along x |
 | `#!y[pattern]` | `#!y[stone,dirt]` | A pattern that is the same all along y, in columns |
 | `#!z[pattern]` | `#!z[stone,dirt]` | A pattern that is the same all along z |
@@ -2121,9 +2121,10 @@ Besides these: blocks (`stone`, `oak_log[axis=x]`), lists of them (`stone,dirt`)
 | `#color[r][g][b] or [#rrggbb]` | `#color[255][128][0]` | The block with the nearest colour |
 | `#lighten[randomize=true][max-complexity=100]` | `#lighten[false][50]` | A lighter block than the one that is there, at most as uneven as max-complexity |
 | `#darken[randomize=true][max-complexity=100]` | `#darken[false][50]` | A darker block than the one that is there, at most as uneven as max-complexity |
-| `#saturate[r][g][b] or [#rrggbb]` | `#saturate[255][128][0]` | The block that is there in another colour |
+| `#saturate[r][g][b][a=255] or [#rrggbb][a=255]` | `#saturate[255][128][0]` | The block that is there in another colour; a is how strongly it counts, 0 to 255 |
 | `#desaturate[percent]` | `#desaturate[50]` | The block that is there with less colour |
-| `#averagecolor[r][g][b] or [#rrggbb]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one |
+| `#averagecolor[r][g][b][a=255] or [#rrggbb][a=255]` | `#averagecolor[255][128][0]` | The block halfway between the colour that is there and another one; a is how strongly that one counts, 0 to 255 |
+| `#anglecolor[distance=1]` | `#anglecolor[2]` | The ground darker the steeper it is, measured over so many blocks; level ground stays |
 
 ## Masks
 
@@ -2154,11 +2155,13 @@ Besides these: blocks and tags as in patterns, `!` for what does not match, a co
 | `#blocklight[min][max]` | `#blocklight[8][15]` | Blocks with this much light from torches and the like, 0 to 15 |
 | `#haslight` | `#haslight` | Blocks with any light |
 | `#nolight` | `#nolight` | Blocks without any light |
+| `#brightness[min][max]` | `#brightness[1][15]` | Blocks that give this much light themselves, 0 to 15 |
 | `{[min][max]` | `{[2][8]` | Blocks this far from the clicked block or from where you build |
 | `#xaxis` | `#xaxis` | The line along x through the clicked block or where you build |
 | `#yaxis` | `#yaxis` | The line along y through the clicked block or where you build |
 | `#zaxis` | `#zaxis` | The line along z through the clicked block or where you build |
 | `/[min][max][-o] or [min d][max d][-o]` | `/[0d][45d]` | Ground this steep in degrees, or with ground so many blocks lower next to it; with [-o] only its top |
+| `#surfaceangle[min][max][depth=1]` | `#surfaceangle[30][90][3]` | The top blocks of ground this steep in degrees, depth counted from its surface down |
 | `=expression` | `=x^2+z^2<100` | Blocks for which a formula over x, y and z is above 0 |
 
 ## Permissions

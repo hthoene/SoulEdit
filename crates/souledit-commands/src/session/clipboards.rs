@@ -9,6 +9,7 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 use souledit_core::clipboard::{Clipboard, HeldClipboard, Missing};
 use souledit_core::common::pos::{BlockBox, BlockPos};
+use souledit_core::common::slant::{Pose, Slant};
 use souledit_core::common::state::{Axis, Direction, Turn};
 
 /// What a player has in the clipboard. All of it is shared, so a copy costs nothing.
@@ -31,7 +32,7 @@ pub struct Shelved {
     /// Where it comes from.
     pub file: Arc<FromFile>,
     /// How it is turned.
-    pub turn: Turn,
+    pub pose: Pose,
 }
 
 /// A schematic of which place and size are known, but the blocks only while they are needed.
@@ -122,11 +123,11 @@ impl Clipboards {
     }
 
     /// Turns or mirrors all of them further.
-    pub fn turn(&mut self, turn: Turn) {
-        self.first = self.first.turned(turn);
+    pub fn turn(&mut self, further: Pose) {
+        self.first = self.first.turned(further);
         let turned = |shelved: &Shelved| Shelved {
             file: Arc::clone(&shelved.file),
-            turn: shelved.turn.then(turn),
+            pose: shelved.pose.then(further),
         };
         self.more = self.more().map(turned).collect();
     }
@@ -142,10 +143,10 @@ impl Clipboards {
     /// file is not among them.
     pub fn with_first(&self, file: &Arc<FromFile>, blocks: Arc<Clipboard>) -> Option<Self> {
         let is_it = |shelved: &&Shelved| Arc::ptr_eq(&shelved.file, file);
-        let turn = self.more().find(is_it)?.turn;
+        let pose = self.more().find(is_it)?.pose;
         let first = HeldClipboard {
             clipboard: blocks,
-            turn,
+            pose,
         };
         let others = self.more().filter(|shelved| !is_it(shelved));
         let first = Self::one(first, Some(file.key.clone()));
@@ -166,10 +167,10 @@ impl Clipboards {
         let number = usize::try_from((random & (u64::MAX >> 2)) % count).unwrap_or(0);
         let chosen = number.checked_sub(1).and_then(|n| self.more().nth(n));
         let mut pick = match chosen {
-            Some(Shelved { file, turn }) => Pick {
+            Some(Shelved { file, pose }) => Pick {
                 held: HeldClipboard {
                     clipboard: file.clipboard(),
-                    turn: *turn,
+                    pose: *pose,
                 },
                 key: Some(file.key.clone()),
                 file: Some(Arc::clone(file)),
@@ -251,7 +252,7 @@ impl Stamp {
 }
 
 /// All clipboards but the first one, as the file of a session names them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(super) struct StoredMore {
     /// Whether each paste turns at random.
@@ -260,7 +261,7 @@ pub(super) struct StoredMore {
 }
 
 /// A schematic whose blocks stay in its file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct StoredFile {
     key: String,
@@ -269,20 +270,32 @@ struct StoredFile {
     min: [i32; 3],
     max: [i32; 3],
     origin: [i32; 3],
+    #[serde(flatten)]
+    pose: StoredPose,
+}
+
+/// How a clipboard is turned.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) struct StoredPose {
+    /// The sides that east, up and south come closest to.
     turn: [String; 3],
+    /// Where they really point to, if not there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slant: Option<[[f64; 3]; 3]>,
 }
 
 impl StoredMore {
     /// What there is to name besides the first one.
     pub fn of(all: &Clipboards) -> Option<Self> {
         let numbers = |at: BlockPos| [at.x, at.y, at.z];
-        let files = all.more().map(|Shelved { file, turn }| StoredFile {
+        let files = all.more().map(|Shelved { file, pose }| StoredFile {
             key: file.key.clone(),
             stamp: file.stamp,
             min: numbers(file.place.0.min()),
             max: numbers(file.place.0.max()),
             origin: numbers(file.place.1),
-            turn: written(*turn),
+            pose: StoredPose::of(pose),
         });
         let files: Vec<_> = files.collect();
         (!files.is_empty() || all.at_random).then_some(Self {
@@ -295,30 +308,37 @@ impl StoredMore {
     pub fn behind(self, first: Clipboards) -> Clipboards {
         let block = |[x, y, z]: [i32; 3]| BlockPos::new(x, y, z);
         let files = self.files.into_iter().filter_map(|file| {
-            let turn = read(&file.turn)?;
+            let pose = file.pose.read()?;
             let place = (
                 BlockBox::new(block(file.min), block(file.max)),
                 block(file.origin),
             );
             Some(Shelved {
                 file: Arc::new(FromFile::new(file.key, file.stamp, place)),
-                turn,
+                pose,
             })
         });
         first.with(files.collect(), self.at_random)
     }
 }
 
-/// Where east, up and south point to.
-pub(super) fn written(turn: Turn) -> [String; 3] {
-    turn.images().map(|side| side.name().to_owned())
-}
-
-/// The turn that was written so.
-pub(super) fn read(sides: &[String; 3]) -> Option<Turn> {
-    let mut images = [Direction::East; 3];
-    for (image, name) in images.iter_mut().zip(sides) {
-        *image = Direction::parse(name)?;
+impl StoredPose {
+    pub fn of(pose: &Pose) -> Self {
+        Self {
+            turn: pose.turn().images().map(|side| side.name().to_owned()),
+            slant: pose.slant().map(Slant::images),
+        }
     }
-    Turn::from_images(images)
+
+    /// The pose that was written so.
+    pub fn read(&self) -> Option<Pose> {
+        if let Some(images) = self.slant {
+            return Slant::from_images(images).map(Pose::from);
+        }
+        let mut images = [Direction::East; 3];
+        for (image, name) in images.iter_mut().zip(&self.turn) {
+            *image = Direction::parse(name)?;
+        }
+        Turn::from_images(images).map(Pose::from)
+    }
 }

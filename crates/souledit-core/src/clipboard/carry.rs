@@ -137,7 +137,7 @@ impl EntityOperation for PastedEntities {
             return Ok(Vec::new());
         }
         let way = Way {
-            turn: self.held.turn,
+            pose: self.held.pose,
             from: clipboard.origin(),
             to: self.at,
             area: clipboard.bounds(),

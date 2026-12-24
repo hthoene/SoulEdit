@@ -97,6 +97,17 @@ impl Color {
         }
     }
 
+    /// The colour that far on the way to another one, from 0 for this one to 1 for the other.
+    #[must_use]
+    pub fn towards(self, other: Self, share: f32) -> Self {
+        let between = |own: f32, other: f32| own + (other - own) * share;
+        Self {
+            lightness: between(self.lightness, other.lightness),
+            red: between(self.red, other.red),
+            yellow: between(self.yellow, other.yellow),
+        }
+    }
+
     /// How different two colours look, squared.
     pub fn distance(self, other: Self) -> f32 {
         let lightness = self.lightness - other.lightness;

@@ -31,10 +31,12 @@ crate::parse::named! {
     block_light,
     has_light,
     no_light,
+    brightness,
     distance,
     x_axis,
     y_axis,
     z_axis,
     slope,
+    surface_angle,
     expression,
 }

@@ -6,7 +6,7 @@ use std::io::Seek as _;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use souledit_core::clipboard::{HeldClipboard, Missing};
+use souledit_core::clipboard::{HeldClipboard, Missing, Room};
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::state::StateTable;
 use souledit_core::format::{Format, FormatError, SaveOrder, Saving};
@@ -103,6 +103,7 @@ pub(super) fn share(
         states: Arc::clone(&context.states),
         biomes: Arc::clone(&context.biomes),
         time_ms,
+        room: call.state.room_for_copies(),
     };
     Ok(Outcome::Work {
         task: Box::new(Packing {
@@ -148,6 +149,7 @@ struct Begin {
     states: Arc<StateTable>,
     biomes: Arc<BiomeTable>,
     time_ms: i64,
+    room: Room,
 }
 
 enum Stage {
@@ -184,6 +186,7 @@ impl Packing {
                     states: begin.states,
                     biomes: begin.biomes,
                     time_ms: begin.time_ms,
+                    room: begin.room,
                 });
                 Stage::Write(Box::new(saving.map_err(|error| wrong(&error))?), file)
             }

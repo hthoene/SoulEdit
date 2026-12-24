@@ -55,6 +55,19 @@ pub fn tint(
     recolor(reader, 1, None, move |old| (change(old), anything))
 }
 
+/// Swaps each block for one that looks as it does with so much less light, from 1 for all of it to
+/// 0 for none. One that is lighter never comes.
+pub fn shadow(reader: &Reader<'_>, light: f32) -> PatternPlan {
+    recolor(reader, 1, None, move |old| {
+        let color = Color {
+            lightness: old.lightness * light,
+            red: old.red * light,
+            yellow: old.yellow * light,
+        };
+        (color, (f32::NEG_INFINITY, old.lightness))
+    })
+}
+
 fn recolor(
     reader: &Reader<'_>,
     count: usize,
@@ -63,12 +76,10 @@ fn recolor(
 ) -> PatternPlan {
     let context = reader.context();
     let table = &context.states;
-    let mut found = Vec::new();
-    found.resize_with(table.blocks().len(), OnceLock::new);
     let recolor = Arc::new(Recolor {
         matching: context.matching(max_unevenness.unwrap_or(100)),
         wanted: Box::new(wanted),
-        found,
+        found: OnceLock::new(),
     });
     let choice = |number| {
         let recolor = Arc::clone(&recolor);
@@ -83,12 +94,14 @@ fn recolor(
 
 type Rule = dyn Fn(Color) -> (Color, (f32, f32)) + Send + Sync;
 
+type Found = OnceLock<[Option<BlockId>; CHOICES]>;
+
 struct Recolor {
     matching: Matching,
     /// The colour a block should have, and the range of its lightness.
     wanted: Box<Rule>,
-    /// What was found for each kind of block, the best first.
-    found: Vec<OnceLock<[Option<BlockId>; CHOICES]>>,
+    /// What was found for each kind of block, the best first. Empty until the first one is asked.
+    found: OnceLock<Box<[Found]>>,
 }
 
 impl Recolor {
@@ -96,7 +109,11 @@ impl Recolor {
     fn change(&self, old: StateId, number: usize) -> Option<StateId> {
         let table = &self.matching.table;
         let id = table.id_of(old)?;
-        let found = self.found.get(id.get())?.get_or_init(|| self.find(old));
+        let all = self.found.get_or_init(|| {
+            let blocks = table.blocks().iter();
+            blocks.map(|_| OnceLock::new()).collect()
+        });
+        let found = all.get(id.get())?.get_or_init(|| self.find(old));
         let new = found[number].or(found[0]).filter(|&new| new != id)?;
         as_kind(table, old, new)
     }
@@ -125,6 +142,13 @@ impl Debug for Recolor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Recolor").finish_non_exhaustive()
     }
+}
+
+/// Reads how strongly a colour counts, `[128]` of 255, as a share of 1. Without it all of it.
+pub fn strength(reader: &mut Reader<'_>) -> Result<f32, ParseError> {
+    let given = reader.optional_bracket(|r| r.integer(0..=i32::from(u8::MAX)))?;
+    let given = given.and_then(|given| u8::try_from(given).ok());
+    Ok(f32::from(given.unwrap_or(u8::MAX)) / f32::from(u8::MAX))
 }
 
 /// Reads a colour: `[255][128][0]` or `[#ff8000]`, there also without `#`.

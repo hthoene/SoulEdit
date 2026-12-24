@@ -14,7 +14,9 @@ mod held;
 mod late;
 mod paste;
 mod pieces;
+mod slanted;
 mod store;
+mod straight;
 mod survey;
 #[cfg(test)]
 mod tests;
@@ -33,4 +35,5 @@ pub use paste::Paste;
 pub(crate) use paste::put;
 pub use pieces::{Pieces, Strew};
 pub use store::{Opening, Storing};
+pub(crate) use straight::Straightening;
 pub use survey::ClipboardSurvey;

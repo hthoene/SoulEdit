@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 use super::{StateId, StateSet};
 
@@ -43,6 +43,7 @@ pub struct StateTable {
     owners: Vec<BlockId>,
     facts: [StateSet; FACTS],
     map_colors: Vec<u8>,
+    light: Vec<u8>,
     tags: HashMap<Box<str>, Box<[BlockId]>>,
 }
 
@@ -110,6 +111,8 @@ pub struct StateInfo {
     pub facts: Vec<Fact>,
     /// The number of its colour on maps.
     pub map_color: u8,
+    /// How much light it gives, 0 to 15.
+    pub light: u8,
 }
 
 /// Collects what the server tells for a [`StateTable`].
@@ -129,6 +132,7 @@ impl StateTableBuilder {
                 owners: Vec::new(),
                 facts: [const { StateSet::new() }; FACTS],
                 map_colors: Vec::new(),
+                light: Vec::new(),
                 tags: HashMap::new(),
             },
         }
@@ -156,6 +160,7 @@ impl StateTableBuilder {
                 table.facts[fact as usize].insert(state);
             }
             table.map_colors.push(info.map_color);
+            table.light.push(info.light);
             table.owners.push(id);
             texts.push(info.text);
         }
@@ -278,6 +283,13 @@ impl StateTable {
             .get(usize::from(state.get()))
             .copied()
             .unwrap_or(0)
+    }
+
+    /// The states that give so much light themselves.
+    pub fn giving_light(&self, levels: &RangeInclusive<u8>) -> StateSet {
+        let states = self.states().zip(&self.light);
+        let lit = states.filter(|(_, light)| levels.contains(light));
+        lit.map(|(state, _)| state).collect()
     }
 
     /// The state of a text such as `oak_log[axis=x]`. Properties that are not named have the

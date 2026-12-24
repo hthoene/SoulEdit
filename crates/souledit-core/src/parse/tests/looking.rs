@@ -175,15 +175,23 @@ fn slope(world: &SimWorld, table: &StateTable, at: BlockPos) -> Option<(f64, i32
     let y = surface(world, table, at);
     let top = BlockPos { y, ..at };
     let drop = |x, z| y - surface(world, table, top.offset([x, 0, z]));
-    let (mut steepest, mut lowest) = (0.0_f64, 0);
+    let mut lowest = 0;
     for (x, z) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))) {
         lowest = lowest.max(drop(x, z));
-        if x % 2 == 0 && z % 2 == 0 && (x, z) != (0, 0) {
-            let run = f64::from(x * x + z * z).sqrt();
-            steepest = steepest.max((f64::from(drop(x, z).abs()) / run).atan().to_degrees());
-        }
     }
-    Some((steepest, lowest))
+    Some((steepness(world, table, top, 2), lowest))
+}
+
+/// How steep the surface at a block is, measured over so many blocks.
+fn steepness(world: &SimWorld, table: &StateTable, top: BlockPos, away: i32) -> f64 {
+    let sides = (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x * away, z * away)));
+    let steep = sides.filter(|&side| side != (0, 0)).map(|(x, z)| {
+        let drop = top.y - surface(world, table, top.offset([x, 0, z]));
+        (f64::from(drop.abs()) / f64::from(x * x + z * z).sqrt())
+            .atan()
+            .to_degrees()
+    });
+    steep.fold(0.0, f64::max)
 }
 
 fn biome(world: &SimWorld, at: BlockPos) -> u16 {
@@ -316,6 +324,14 @@ const MASKS: &[(&str, Matches)] = &[
     ("/[0][4][-o]", |w, t, p| {
         let is_top = !fact(w, t, p.offset([0, 1, 0]), Fact::Solid);
         is_top && slope(w, t, p).is_some_and(|(_, lowest)| lowest <= 4)
+    }),
+    ("#surfaceangle[50][62.5]", |w, t, p| {
+        let is_top = !fact(w, t, p.offset([0, 1, 0]), Fact::Solid);
+        is_top && slope(w, t, p).is_some_and(|(steepest, _)| (50.0..=62.5).contains(&steepest))
+    }),
+    ("#surfaceangle[60][90][3]", |w, t, p| {
+        let is_high = surface(w, t, p) < p.y + 3;
+        is_high && slope(w, t, p).is_some_and(|(steepest, _)| steepest >= 60.0)
     }),
     ("#id", |w, t, p| is(w, t, p, "spruce_stairs")),
     ("#iddata", |w, t, p| {
@@ -483,7 +499,7 @@ const PATTERNS: &[(&str, Gives)] = &[
         let layer = (p.y - ORIGIN.y) * 32 + p.z - ORIGIN.z;
         in_turn(&["stone", "dirt", "sand"], layer * 34 + p.x - ORIGIN.x)
     }),
-    ("#relative[=x==0?1:3]", |_, _, p| {
+    ("#~[=x==0?1:3]", |_, _, p| {
         if p.x == ORIGIN.x { "stone" } else { "dirt" }.into()
     }),
     ("#!y[#l3d[stone,dirt]]", |_, _, p| {
@@ -499,6 +515,8 @@ const PATTERNS: &[(&str, Gives)] = &[
     ("#color[#993333]", |_, _, _| "red_wool".into()),
     ("#color[153][51][51]", |_, _, _| "red_wool".into()),
     ("#desaturate[0]", |w, t, p| old(w, t, p)),
+    ("#saturate[255][0][0][0]", |w, t, p| old(w, t, p)),
+    ("#averagecolor[#ff0000][0]", |w, t, p| old(w, t, p)),
     ("#solidspread[0][0][0][#existing]", |w, t, p| old(w, t, p)),
     ("#surfacespread[0][dirt]", |w, t, p| {
         let is_exposed = around(p, 6, |p| fact(w, t, p, Fact::Air)) > 0;
@@ -775,6 +793,79 @@ fn colours_and_spreads_give_what_their_names_say() {
     compare("#solidspread[4][4][4][#existing]", &|_, _, new| {
         assert!(table.with_fact(Fact::Solid).contains(new));
     });
+}
+
+#[test]
+fn steep_ground_gets_darker_and_level_ground_stays() {
+    let (mut world, context) = context(3);
+    let table = &context.states;
+    // A plain of oak logs, from x = 8 on a slope that gets steeper.
+    let [log, air] = ["oak_log", "air"].map(|text| table.parse(text).unwrap());
+    let height = |x: i32| 10 + (x - 8).max(0) * (x - 7).max(0) / 2;
+    for (x, z) in (-20..=35).flat_map(|x| (-20..=35).map(move |z| (x, z))) {
+        for y in 0..48 {
+            let state = if y <= height(x) { log } else { air };
+            world.set_state(BlockPos::new(x, y, z), state);
+        }
+    }
+    let lightness = |state| context.colors.of(table, state).unwrap().lightness;
+    for (text, away) in [("#anglecolor", 1), ("#anglecolor[3]", 3)] {
+        let pattern = pattern::parse(text, &context).unwrap();
+        let mut found = Vec::new();
+        for y in 0..=2 {
+            let at = SectionPos::new(0, y, 0);
+            let old = watched(&world, at, pattern.reach(), text);
+            let new = filled(&*pattern, at, &old, &BlockSet::FULL);
+            for block in BlockIndex::all() {
+                let pos = at.block(block);
+                let state = match new.blocks.get(block) {
+                    StateId::KEEP => world.state(pos).unwrap(),
+                    state => state,
+                };
+                if pos.y > height(pos.x) {
+                    assert_eq!(state, air, "{text} at {pos:?}");
+                    continue;
+                }
+                let top = BlockPos {
+                    y: surface(&world, table, pos),
+                    ..pos
+                };
+                let angle = steepness(&world, table, top, away);
+                if angle == 0.0 {
+                    assert_eq!(state, log, "{text} at {pos:?}");
+                }
+                found.push((angle, lightness(state)));
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(found.is_sorted_by(|a, b| a.1 >= b.1), "{text}");
+        let (level, steep) = (found[0], found[found.len() - 1]);
+        assert!(
+            level.0 < 1.0 && level.1 > steep.1,
+            "{text}: {level:?}, {steep:?}"
+        );
+    }
+}
+
+#[test]
+fn brightness_is_the_light_a_block_gives() {
+    let (mut world, context) = context(1);
+    let at = SectionPos::new(0, 1, 0);
+    let places = [(1, "lava"), (2, "soul_fire"), (3, "stone")];
+    for (x, name) in places {
+        let state = context.states.parse(name).unwrap();
+        world.set_state(at.block(BlockIndex::at(x, 0, 0)), state);
+    }
+    let count = |text| {
+        let mut set = BlockSet::FULL;
+        let mask = mask::parse(text, &context).unwrap();
+        mask.retain(at, &world, &mut set);
+        set.count()
+    };
+    assert_eq!(count("#brightness[1][15]"), 2);
+    assert_eq!(count("#brightness[10][14]"), 1);
+    assert_eq!(count("#brightness[0][0]"), 4094);
+    assert_eq!(count("#brightness[0][15]"), 4096);
 }
 
 #[test]

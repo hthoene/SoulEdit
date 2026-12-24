@@ -13,11 +13,12 @@ use super::{
     FORMATS, Format, FormatError, LeftOut, LoadOrder, Loaded, Loading, MOST_UNPACKED, SaveOrder,
     Saving,
 };
-use crate::clipboard::{Clipboard, ContentBuilder, HeldClipboard, Room, Vault};
+use crate::clipboard::{Clipboard, ContentBuilder, Filter, HeldClipboard, Room, Vault, put};
 use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{EncodedCompound, Limits, Tag, parse, read_named, write_named};
 use crate::common::pos::{BlockBox, BlockIndex, BlockPos};
-use crate::common::section::{BlockEntity, BlockSet, Section};
+use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
+use crate::common::slant::Pose;
 use crate::common::state::{Axis, DataVersion, Fact, StateId, StateTable, Turn};
 use crate::common::storage::Storage as _;
 use crate::common::testing::{Rng, side_by_side};
@@ -102,6 +103,7 @@ impl Server {
             states: Arc::clone(&self.states),
             biomes: Arc::clone(&self.biomes),
             time_ms: 5,
+            room: self.room.clone(),
         })?;
         while saving.step()?.is_none() {}
         Ok(bytes.0.lock().unwrap().clone())
@@ -222,7 +224,7 @@ fn building(server: &Server, seed: u64) -> HeldClipboard {
 /// The entities as they are pasted at 0 0 0, but with their old ids: place and data.
 fn standing(held: &HeldClipboard) -> Vec<(u128, [f64; 3], Vec<Option<Tag>>)> {
     let way = Way {
-        turn: held.turn,
+        pose: held.pose,
         from: held.clipboard.origin(),
         to: BlockPos::new(0, 0, 0),
         area: held.clipboard.bounds(),
@@ -261,13 +263,52 @@ fn cells(held: &HeldClipboard, states: &StateTable) -> Vec<([i32; 3], Cell)> {
                     found.next().map(|entity| entity.data.clone())
                 };
                 let biome = super::view::View::biome(section.as_deref(), block);
-                let cell = (states.turned(state, held.turn), find(block), biome);
-                cells.push((held.turn.offset(from), cell));
+                let cell = (states.turned(state, held.pose.turn()), find(block), biome);
+                cells.push((held.pose.offset(from), cell));
             }
         }
     }
     cells.sort_by_key(|cell| cell.0);
     cells
+}
+
+#[test]
+fn what_stands_at_an_angle_is_saved_as_it_would_be_pasted() {
+    let server = Server::new();
+    let void = server.state("structure_void");
+    let held = building(&server, 4).turned(Pose::around(Axis::Y, 30.0));
+    let bounds = held.bounds_at(held.clipboard.origin());
+    for name in ["sponge.3", "sponge.2"] {
+        let format = Format::named(name).unwrap();
+        let loaded = server.load(server.save(&held, format).unwrap()).unwrap();
+        let loaded = HeldClipboard::new(Arc::new(loaded.clipboard));
+        assert_eq!(loaded.clipboard.bounds(), bounds);
+        let pairs = standing(&loaded).into_iter().zip(standing(&held));
+        for ((id, pos, data), (expected, place, own)) in pairs {
+            // Places in the file count from the corner, which rounds.
+            assert!(pos.iter().zip(place).all(|(a, b)| (a - b).abs() < 1e-9));
+            assert_eq!((id, data), (expected, own));
+        }
+        let [held, loaded] = [&held, &loaded].map(|held| {
+            let tile = held.tile(&server.states, Filter::default());
+            let sections = bounds
+                .chunks()
+                .flat_map(|chunk| bounds.section_heights().map(move |y| chunk.section(y)));
+            let sections = sections.map(|at| {
+                let mut new = SectionContent::keep(at.y);
+                let set = BlockSet::from_box(at, &bounds);
+                put(&*tile, bounds.min(), (at, &set), &mut new).unwrap();
+                new.block_entities.sort_by_key(|entity| entity.block);
+                let states = BlockIndex::all().map(|block| new.blocks.get(block));
+                let states = states.map(|s| if s == void { StateId::KEEP } else { s });
+                (states.collect::<Vec<_>>(), new.block_entities)
+            });
+            sections.collect::<Vec<_>>()
+        });
+        assert_eq!(held, loaded);
+    }
+    drop(held);
+    assert_eq!(server.memory.used(), 0);
 }
 
 #[test]

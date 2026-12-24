@@ -40,4 +40,5 @@ crate::parse::named! {
     saturate,
     desaturate,
     average_color,
+    angle_color,
 }
