@@ -44,7 +44,7 @@ pub trait WorldAccess {
 
     /// Asks for a chunk without waiting, and has it generated if `generate` and it never was. The
     /// request ends in [`arrived`](Self::arrived), also one that the server refuses. The world
-    /// keeps the chunk for a while after that, not forever.
+    /// keeps the chunk until [`release`](Self::release), as far as it can.
     fn request(&mut self, chunk: ChunkPos, generate: bool);
 
     /// The requests that have ended since the last call, and whether the chunk was there then.
@@ -68,8 +68,8 @@ pub trait WorldAccess {
     /// is one with this id or the server does not take it.
     fn add_entities(&mut self, entities: &[Entity]) -> Vec<Result<bool, WorldError>>;
 
-    /// A requested chunk is no longer needed: the world saves and unloads it soon, unless
-    /// something else keeps it.
+    /// A requested chunk is no longer needed, whether it has arrived or not: the world saves and
+    /// unloads it soon, unless something else keeps it.
     fn release(&mut self, chunk: ChunkPos);
 }
 

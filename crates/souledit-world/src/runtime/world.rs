@@ -49,6 +49,8 @@ struct Home {
     buffers: Buffers,
     /// Whose edit it is and who hears of it.
     listeners: HashMap<EditId, (Sender, Box<dyn Listener>)>,
+    /// Who wants to reserve chunks and has no answer yet.
+    reserving: Vec<(Vec<ChunkPos>, mpsc::Sender<Vec<ChunkPos>>)>,
     meter: Meter,
     slices: u32,
 }
@@ -153,6 +155,7 @@ impl WorldEdits {
                     ),
                     buffers: Buffers::default(),
                     listeners: HashMap::new(),
+                    reserving: Vec::new(),
                     meter: Meter::new(0),
                     slices: 0,
                 })),
@@ -294,12 +297,7 @@ impl Home {
             }
             Message::Cancel(session) => self.engine.cancel(session),
             Message::End(end) => self.engine.end_all(&end),
-            Message::Reserve(chunks, answer) => {
-                // Whoever has asked may have given up.
-                if answer.send(self.engine.reserve(chunks)).is_err() {
-                    self.engine.release();
-                }
-            }
+            Message::Reserve(chunks, answer) => self.reserving.push((chunks, answer)),
             Message::Release => self.engine.release(),
         }
     }
@@ -313,6 +311,15 @@ impl Home {
             &mut self.buffers,
             &edits.arrivals,
         )?;
+        for (chunks, answer) in self.reserving.drain(..) {
+            // Whoever has asked may have given up.
+            if answer
+                .send(self.engine.reserve(&mut world, chunks))
+                .is_err()
+            {
+                self.engine.release();
+            }
+        }
         self.engine
             .slice(&mut world, u64::try_from(left.as_nanos()).unwrap_or(0));
         Ok(())

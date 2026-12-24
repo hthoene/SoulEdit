@@ -3,6 +3,7 @@
 use super::*;
 use crate::common::shape::Region;
 use crate::op::{Flood, StateCounts, Steps, Survey, Through};
+use crate::world::WorldAccess as _;
 
 /// Ticks until everything is over, while chunks that nobody looks at may go at any time.
 fn finish_while_unloading(sim: &mut Sim, around: BlockBox, seed: u64) -> Summary {
@@ -183,7 +184,11 @@ fn an_edit_that_waits_for_chunks_can_be_cancelled_and_holds_up_no_other() {
     sim.engine.cancel(SessionId(1));
     assert!(sim.engine.is_idle());
     assert_eq!(sim.engine.take_finished()[0].summary.end, End::Cancelled);
-    // What was under way comes when another edit runs.
+    // Nobody would let go of what is still under way.
+    sim.tick(16);
+    sim.world.loads_per_slice = 64;
+    assert_eq!(sim.world.arrived(), []);
+    assert_eq!(sim.world.kept(), (0, 0));
     sim.world.loads_per_slice = 8;
     sim.submit(1, Urgency::Bulk, fill(far, None, "sand"));
     assert_eq!(sim.finish()[0].summary.changed, far.volume());
@@ -239,9 +244,15 @@ fn reserved_chunks_are_not_in_use_and_new_edits_wait_for_them() {
     sim.submit(1, Urgency::Bulk, fill(near, None, "dirt"));
     let chunks = [0, 1, 2, 3, 4].map(|x| ChunkPos::new(x, 0));
     // One that is ordered counts, whether it runs or not.
-    assert_eq!(sim.engine.reserve(chunks.into()), chunks[2..]);
+    assert_eq!(
+        sim.engine.reserve(&mut sim.world, chunks.into()),
+        chunks[2..]
+    );
     sim.tick(0);
-    assert_eq!(sim.engine.reserve(chunks.into()), chunks[2..]);
+    assert_eq!(
+        sim.engine.reserve(&mut sim.world, chunks.into()),
+        chunks[2..]
+    );
     sim.submit(2, Urgency::Interactive, fill(far, None, "sand"));
     for _ in 0..100 {
         sim.tick(16);

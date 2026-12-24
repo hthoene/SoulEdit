@@ -71,10 +71,18 @@ impl<E: Executor> Engine<E> {
     /// Keeps the chunks that no edit needs for somebody else and answers which these are. Edits that
     /// come later and need one of them wait for [`release`](Self::release). Only one reservation
     /// at a time.
-    pub fn reserve(&mut self, mut chunks: Vec<ChunkPos>) -> Vec<ChunkPos> {
+    pub fn reserve(
+        &mut self,
+        world: &mut impl WorldAccess,
+        mut chunks: Vec<ChunkPos>,
+    ) -> Vec<ChunkPos> {
         chunks.retain(|&chunk| !self.running.iter().any(|edit| edit.uses(chunk)));
         for (_, edit) in &self.new {
             retain_unused(&edit.operation, &mut chunks);
+        }
+        // An edit that is over may have left them loaded.
+        for &chunk in &chunks {
+            self.tools.loading.give_up(world, chunk);
         }
         self.reserved.clone_from(&chunks);
         chunks

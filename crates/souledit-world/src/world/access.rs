@@ -1,5 +1,6 @@
 //! A world of the server as the engine sees it.
 
+use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -9,7 +10,7 @@ use souledit_core::common::section::SectionContent;
 use souledit_core::common::state::StateSet;
 use souledit_core::world::{Entity, WorldAccess, WorldError};
 use soulkit_server::sdk::abi::chunks::chunk_state;
-use soulkit_server::sdk::{Ctx, Error, ErrorCode, Uuid, World, WorldHandle, error, raw};
+use soulkit_server::sdk::{ChunkHold, Ctx, Error, ErrorCode, Uuid, World, WorldHandle, error, raw};
 
 use super::block_entities;
 use super::chunks::{self, Buffers};
@@ -21,9 +22,14 @@ use super::entities;
 /// server's work is the same.
 const REFRESH_FROM: u32 = 6_144;
 
-/// Requests that have ended between slices, and whether the chunk was there.
+/// Chunks that edits have asked for.
 #[derive(Debug, Default)]
-pub struct Arrivals(Mutex<Vec<(ChunkPos, bool)>>);
+pub struct Arrivals {
+    /// Requests that have ended between slices, and whether the chunk was there.
+    ended: Arc<Mutex<Vec<(ChunkPos, bool)>>>,
+    /// Each keeps its chunk loaded, without letting it tick, from the end of the request on.
+    holds: Mutex<HashMap<ChunkPos, ChunkHold>>,
+}
 
 /// A world during a call on its owner.
 #[derive(Debug)]
@@ -38,9 +44,13 @@ pub struct LiveWorld<'a> {
 }
 
 impl Arrivals {
-    fn lock(&self) -> MutexGuard<'_, Vec<(ChunkPos, bool)>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    fn holds(&self) -> MutexGuard<'_, HashMap<ChunkPos, ChunkHold>> {
+        lock(&self.holds)
     }
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl<'a> LiveWorld<'a> {
@@ -156,23 +166,43 @@ impl WorldAccess for LiveWorld<'_> {
     }
 
     fn request(&mut self, chunk: ChunkPos, generate: bool) {
-        let (world, arrivals) = (self.world, Arc::clone(self.arrivals));
-        let ended = move |ctx: &Ctx<'_>| {
-            let is_there = is_loaded(ctx, world, chunk);
-            arrivals.lock().push((chunk, is_there));
-            Ok(())
+        let world = self.world;
+        let tell = || {
+            let ended = Arc::clone(&self.arrivals.ended);
+            move |ctx: &Ctx<'_>| {
+                let is_there = is_loaded(ctx, world, chunk);
+                lock(&ended).push((chunk, is_there));
+                Ok(())
+            }
         };
-        if let Err(e) = World(world).request_chunk(chunk.x, chunk.z, generate, ended) {
+        let asked = match World(world).hold_chunk(chunk.x, chunk.z, generate, tell()) {
+            Ok(hold) => {
+                self.arrivals.holds().insert(chunk, hold);
+                Ok(())
+            }
+            // Edits in other worlds have all holds. Without one the chunk stays for a few ticks.
+            Err(e) if e.code() == ErrorCode::Limit => {
+                World(world).request_chunk(chunk.x, chunk.z, generate, tell())
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = asked {
             error!(
                 "the server does not load chunk {} {}: {e}",
                 chunk.x, chunk.z
             );
-            self.arrivals.lock().push((chunk, false));
+            lock(&self.arrivals.ended).push((chunk, false));
         }
     }
 
     fn arrived(&mut self) -> Vec<(ChunkPos, bool)> {
-        std::mem::take(&mut *self.arrivals.lock())
+        let ended = std::mem::take(&mut *lock(&self.arrivals.ended));
+        let mut holds = self.arrivals.holds();
+        for (chunk, _) in ended.iter().filter(|(_, is_there)| !is_there) {
+            holds.remove(chunk);
+        }
+        drop(holds);
+        ended
     }
 
     fn loaded_chunks(&self) -> Vec<ChunkPos> {
@@ -217,8 +247,13 @@ impl WorldAccess for LiveWorld<'_> {
     }
 
     fn release(&mut self, chunk: ChunkPos) {
-        // Without this it goes by itself, only later.
-        if let Err(e) = raw::chunks::unload(self.ctx, self.world, chunk.x, chunk.z, true) {
+        let hold = self.arrivals.holds().remove(&chunk);
+        let unloaded = match hold {
+            Some(hold) => hold.unload(),
+            // Without this it goes by itself, only later.
+            None => raw::chunks::unload(self.ctx, self.world, chunk.x, chunk.z, true).map(drop),
+        };
+        if let Err(e) = unloaded {
             error!(
                 "the server does not unload chunk {} {}: {e}",
                 chunk.x, chunk.z

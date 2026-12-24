@@ -286,6 +286,7 @@ impl WorldAccess for SimWorld {
     }
 
     fn release(&mut self, chunk: ChunkPos) {
+        self.requests.retain(|&(requested, _)| requested != chunk);
         self.kept.remove(&chunk);
         self.unloaded.insert(chunk);
     }

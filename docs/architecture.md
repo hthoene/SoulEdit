@@ -335,13 +335,14 @@ A brush waits as before, and tries again each tick, for: searches (they have see
 
 ### 2.8 Loading chunks
 
-An edit simply tries to read. Only when a chunk is not there does it ask for it and for the next ones, 64 chunks ahead; so loaded chunks cost nothing extra. At most 64 requests per world are in flight (WASM 16) through `World::request_chunk`; edits that load at the same time share them. Meanwhile the edit writes what it has, and other edits go on.
+An edit simply tries to read. Only when a chunk is not there does it ask for it and for the next ones, 64 chunks ahead; so loaded chunks cost nothing extra. At most 64 requests per world are in flight (WASM 16) through `World::hold_chunk`; edits that load at the same time share them. Meanwhile the edit writes what it has, and other edits go on.
 
-- **No tickets.** The server promises a chunk only for the callback of the request. With players in the world it keeps it for `unload-delay` (40 to 100 ticks); without any, it lets go of a chunk after a few ticks while requests are open, often before the edit has recorded and written it. The edit then asks once more for all chunks that wait to be written, together, and goes on when they are there. So nothing has to be taken back when an edit ends, and no chunk starts to tick for us: a plugin ticket makes a chunk tick its entities and pulls its neighbours in. Loading these chunks a second time costs speed; a hold without ticking is asked for (S17).
-- **Letting go.** A written chunk that was loaded for an edit is saved and unloaded at once instead of after the delay. At most 512 such chunks stay for other reasons, for example because they were only read.
+- **Holds, no tickets.** The server keeps a requested chunk until the edit lets go of it, so it is loaded once, also without a player in the world. No chunk starts to tick for us: a plugin ticket would make a chunk tick its entities and pull its neighbours in. The server gives a plugin 512 holds in all worlds together. The edits of one world stay within that; if those of several worlds need more, the rest is requested without a hold and stays only for a few ticks.
+- **Chunks that go all the same**, for example because a player had loaded them and left. The edit asks once more for all chunks that wait to be written, together, and goes on when they are there.
+- **Letting go.** A written chunk that was loaded for an edit is saved and unloaded at once instead of after the delay. At most 448 such chunks stay for other reasons, for example because they were only read; with the 64 under way these are all holds. When no edit is left, everything goes, also what is still under way. Chunks reserved for `/delchunks` go at once, since the server deletes none that is held.
 - **Chunks that do not come.** Without `chunks.generate-missing`, and always for reading commands, a chunk that never was is left out after one request; one that cannot be loaded after three. The message gives their number.
 - **New chunks** come at the server's speed, 138 per second in the measurement **[M]**, on a flat world.
-- **Whole edits**, 1,024 chunks with 2,048 changed blocks each, flat world, a player elsewhere, machine at a load of 35 to 50 **[M]**: 100 chunks per second if they are new, 110 for `//set` and 160 for `/undo` if they come from disk, p95 of the ticks 14 to 20 ms (72 ms for the undo right after generating). Without a player 84 per second from disk. At a load of 60 to 100 it takes two to five times as long.
+- **Whole edits**, 1,024 chunks with 2,048 changed blocks each, flat world, a player elsewhere, machine at a load of 35 to 50 **[M]**: 100 chunks per second if they are new, 110 for `//set` and 160 for `/undo` if they come from disk, p95 of the ticks 14 to 20 ms (72 ms for the undo right after generating). Without a player 84 per second from disk. At a load of 60 to 100 it takes two to five times as long. All this is from before the holds, when chunks without a player near were often loaded twice; to be measured again.
 
 ### 2.9 Memory model
 
@@ -388,7 +389,7 @@ flowchart LR
 | Part | Bound |
 |---|---|
 | Chunks held by our tickets | the columns in the pool plus the requests in flight (64, WASM 16) |
-| Chunks we loaded and finished | asked to unload with saving (`chunks::unload`) instead of waiting for the usual delay, if this costs no noticeable tick time **[A]**. At most 512 such chunks at a time; beyond that no new ones are requested. |
+| Chunks we loaded and finished | asked to unload with saving (`chunks::unload`) instead of waiting for the usual delay, if this costs no noticeable tick time **[A]**. At most 512 such chunks at a time, those under way among them; beyond that the oldest goes. |
 | Captures | none, the engine does not use them |
 | Changed positions for sending | one tick's worth, about 140,000 |
 
@@ -741,7 +742,6 @@ No workarounds on our side: a command that waits is not registered.
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
 | **S4** | WASM layer and guest built against beta.37 | block entities in the WASM build | not reported | Native first |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
-| **S17** | Hold a requested chunk until it is let go, without making it tick | speed of edits in chunks that are not loaded, while no player is in the world | on `dev` since `chunks` 1.8 (`HOLD`), in no build yet | such chunks are loaded twice |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
