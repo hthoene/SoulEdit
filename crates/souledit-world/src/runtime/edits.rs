@@ -3,13 +3,15 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::common::storage::Folder;
 use souledit_core::engine::{
-    End, Failure, Memory, Progress, SessionId, Sessions, Settings, Summary,
+    End, Failure, Memory, Progress, SessionId, Sessions, Settings, Summary, retain_unused,
 };
 use souledit_core::world::WorldError;
 use soulkit::command::Sender;
@@ -37,6 +39,24 @@ pub struct Config {
     pub memory_bytes: usize,
     /// The time per tick.
     pub settings: Settings,
+}
+
+/// How often somebody who waits for a world looks whether the server stops.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+/// Chunks of a world that no edit touches until this is dropped. Edits that need one of them wait.
+#[derive(Debug)]
+pub struct Reservation {
+    edits: Edits,
+    world: Arc<WorldEdits>,
+    /// The chunks, some of those that were asked for: no edit runs or waits there.
+    pub chunks: Vec<ChunkPos>,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.edits.tell(&self.world, Message::Release);
+    }
 }
 
 /// Takes orders and runs them. Clones share the same edits.
@@ -132,6 +152,37 @@ impl Edits {
                 }
             }
         });
+    }
+
+    /// Reserves the chunks of a world that no edit needs, neither a running nor a waiting one. An
+    /// order whose edit is still to be prepared, such as a waiting undo, does not count: it finds
+    /// the world as it is then. Only one reservation of a world at a time. Waits for the next tick of the
+    /// world, so it needs a thread that nobody waits for. `None` if the server stops.
+    pub fn reserve(&self, world: WorldHandle, mut chunks: Vec<ChunkPos>) -> Option<Reservation> {
+        for order in lock(&self.0.sessions).all_waiting() {
+            if let Work::Ready(start) = &order.work
+                && key(start.world) == key(world)
+            {
+                retain_unused(&start.operation, &mut chunks);
+            }
+        }
+        let world = self.world(world);
+        let (sender, answer) = channel();
+        self.tell(&world, Message::Reserve(chunks, sender));
+        loop {
+            match answer.recv_timeout(PATIENCE) {
+                Ok(chunks) => {
+                    let edits = self.clone();
+                    return Some(Reservation {
+                        edits,
+                        world,
+                        chunks,
+                    });
+                }
+                Err(RecvTimeoutError::Timeout) if !self.0.stopping.load(Relaxed) => {}
+                Err(_) => return None,
+            }
+        }
     }
 
     /// How many edits of a session wait behind the running one.
@@ -255,8 +306,12 @@ impl Edits {
     }
 
     fn start(&self, session: SessionId, start: Start, listener: Box<dyn Listener>) {
-        let world = start.world;
-        let world = Arc::clone(lock(&self.0.worlds).entry(key(world)).or_insert_with(|| {
+        let world = self.world(start.world);
+        self.tell(&world, Message::Start(session, start, listener));
+    }
+
+    fn world(&self, world: WorldHandle) -> Arc<WorldEdits> {
+        Arc::clone(lock(&self.0.worlds).entry(key(world)).or_insert_with(|| {
             WorldEdits::new(
                 world,
                 self.0.background.clone(),
@@ -264,8 +319,7 @@ impl Edits {
                 self.0.settings,
                 Arc::clone(&self.0.board),
             )
-        }));
-        self.tell(&world, Message::Start(session, start, listener));
+        }))
     }
 
     fn tell(&self, world: &Arc<WorldEdits>, message: Message) {

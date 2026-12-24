@@ -27,6 +27,7 @@
   "souledit.general.limits.brush-radius": "Size of brushes: %s",
   "souledit.general.limits.changes": "Blocks changed by an edit: %s",
   "souledit.general.limits.clipboard": "Blocks in the clipboard: %s",
+  "souledit.general.limits.delete-chunks": "Chunks to delete at once: %s",
   "souledit.general.limits.entities": "Entities created by an edit: %s",
   "souledit.general.limits.global-mask": "Only changed, set with //gmask: %s",
   "souledit.general.limits.global-source-mask": "Only placed, set with //gsmask: %s",

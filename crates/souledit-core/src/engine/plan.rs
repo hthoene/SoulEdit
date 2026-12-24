@@ -260,6 +260,12 @@ impl Plan {
     }
 }
 
+/// Takes out of `chunks` those that an operation reads or changes, in a world of any height.
+pub fn retain_unused(operation: &Operation, chunks: &mut Vec<ChunkPos>) {
+    let plan = Plan::new(operation, &(i32::MIN..=i32::MAX));
+    chunks.retain(|&chunk| !plan.holds(chunk, Position::default()));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

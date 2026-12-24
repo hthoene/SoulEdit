@@ -962,6 +962,48 @@ def defaults(server, tester):
     player.leave()
 
 
+def deleted_chunks(server, _):
+    """Deletes 8 chunks but the one that stays loaded, and brings them back."""
+    server.say("//world overworld")
+    if server.wasm:
+        server.say("//pos1 640,-50,640")
+        server.say("//pos2 703,-50,671")
+        server.ask("delchunks", "cannot be deleted here")
+        return
+    corner, kept = (703, -50, 671), (640, -50, 640)
+
+    def load():
+        server.ask("forceload add 640 640 703 671", "force loaded")
+
+    def delete():
+        """Lets go of all chunks but the first and deletes the selection."""
+        server.ask("forceload remove 656 640 703 671", "force loaded")
+        server.ask("forceload remove 640 656 655 671", "force loaded")
+        server.ask("delchunks", "That deletes 8 chunks")
+        start = len(server.lines)
+        server.ask("//confirm", "7 chunks deleted", 60)
+        server.wait_for("1 stay because something keeps them loaded", 5, start)
+
+    load()
+    for line in ("//pos1 640,-50,640", "//pos2 703,-50,671"):
+        server.say(line)
+    run(server, "//set stone")
+    delete()
+    server.ask("delchunks -o 30d", "up to 8 chunks")
+    server.ask("//confirm", "stay because they were saved more recently", 60)
+    load()
+    expect(server, corner, "air", 60)
+    server.ask("//undo", "7 chunks were left out", 60)
+    expect(server, kept, "air")
+    # They are there again, so the old ones come back only once the new ones are gone.
+    server.ask("restorechunks", "7 stay as they are", 60)
+    delete()
+    server.ask("restorechunks 2", "7 chunks brought back", 60)
+    load()
+    expect(server, corner, "stone", 60)
+    run(server, "//set air")
+
+
 CHECKS = [
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
@@ -993,6 +1035,7 @@ CHECKS = [
 # there they move up to CHECKS.
 WAITING = [
     ("tags of data packs that are reloaded", reloaded_tags, "tag_entries answers with the tags of the start"),
+    ("deleting chunks and bringing them back", deleted_chunks, "remove_chosen comes with the beta after beta.38"),
 ]
 
 # Runs: each gets a `Bench` (bench.py) and calls `bench.record(target, what, value)`.

@@ -1,6 +1,6 @@
 //! Where a player may edit, as protection plugins say.
 
-use souledit_core::common::pos::{BlockPos, SectionPos};
+use souledit_core::common::pos::{BlockBox, BlockPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::engine::Allowed;
 use souledit_core::world::Entity;
@@ -22,6 +22,12 @@ impl Protection {
         let providers = services::providers(Contract::Protection);
         let is_free = providers.is_ok_and(|providers| providers.is_empty());
         (!is_free).then_some(Self { player, world })
+    }
+
+    /// Whether every block of a box may be edited.
+    pub fn allows(&self, within: &BlockBox) -> bool {
+        let [min, max] = [within.min(), within.max()].map(on_server);
+        self.may_edit(sdk::BlockBox { min, max }, None) == AreaAnswer::Allow
     }
 
     /// Whether a box may be edited; `denied` gets the blocks that may not.

@@ -32,8 +32,8 @@ use crate::mobs::{MobKind, MobKinds};
 use crate::session::Session;
 use crate::{
     Activity, COMMANDS, ChunkFacts, ChunkState, Click, ClipboardRoom, Command, CommandsAt, Host,
-    Look, NewEdit, NewReplay, Outcome, Own, RENAMED_TEXTS, Reader, Registry, RunningEdit, SoulEdit,
-    State, click, run, taker,
+    Look, NewDeletion, NewEdit, NewReplay, NewRestoring, Outcome, Own, RENAMED_TEXTS, Reader,
+    Registry, RunningEdit, SoulEdit, State, click, run, taker,
 };
 
 pub static ENGLISH: LazyLock<English> = LazyLock::new(|| {
@@ -135,6 +135,12 @@ pub struct Server {
     pub commands: RefCell<Vec<CommandsAt>>,
     /// Whose history was deleted.
     pub cleared: Cell<Option<Sender>>,
+    /// The chunks that were to be deleted.
+    pub deletions: RefCell<Vec<NewDeletion>>,
+    /// Which were to be brought back.
+    pub restorings: RefCell<Vec<NewRestoring>>,
+    /// Whether the server can delete chunks.
+    pub deletes_chunks: Option<bool>,
     /// Whether the last task had to wait for edits.
     pub waited: Cell<bool>,
     own: OnceCell<Own>,
@@ -176,6 +182,9 @@ impl Server {
             replays: RefCell::default(),
             commands: RefCell::default(),
             cleared: Cell::new(None),
+            deletions: RefCell::default(),
+            restorings: RefCell::default(),
+            deletes_chunks: Some(true),
             waited: Cell::new(false),
             own: OnceCell::new(),
             folder,
@@ -278,6 +287,14 @@ impl Server {
             }
             Outcome::Commands(all) => {
                 self.commands.borrow_mut().extend(all);
+                Vec::new()
+            }
+            Outcome::DeleteChunks(chunks) => {
+                self.deletions.borrow_mut().push(chunks);
+                Vec::new()
+            }
+            Outcome::RestoreChunks(chunks) => {
+                self.restorings.borrow_mut().push(chunks);
                 Vec::new()
             }
             Outcome::ClearHistory(whose) => {
@@ -417,6 +434,10 @@ impl Host for Server {
             biome: "minecraft:plains".to_owned(),
             data: with_data.then(|| "{Items:[]}".to_owned()),
         })
+    }
+
+    fn can_delete_chunks(&self) -> Option<bool> {
+        self.deletes_chunks
     }
 
     fn held(&self) -> Option<String> {

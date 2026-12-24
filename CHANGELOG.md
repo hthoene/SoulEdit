@@ -7,7 +7,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 The first version: world editing for the first Soulshale after 0.1.0-beta.38, or newer, with the commands builders know from WorldEdit and FastAsyncWorldEdit. [Installation and first steps](README.md), [reference](docs/reference.md), [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md), [for server operators](docs/for-operators.md).
 
 - **Take the native build, `souledit.soul`.** The WASM build does the same, but computes on one thread and with less memory.
-- **Not there yet:** schematics of older versions of the game if they hold chests, signs or blocks that have changed since, `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, `/delchunks`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
+- **Not there yet:** schematics of older versions of the game if they hold chests, signs or blocks that have changed since, `.schematic` and `.litematic` files, `//regen`, `//feature`, `//structure`, and updates of the blocks around an edit (`//perf neighbors`). Java plugins that need WorldEdit do not find it with SoulEdit.
 
 ### Commands in general
 
@@ -56,6 +56,7 @@ The first version: world editing for the first Soulshale after 0.1.0-beta.38, or
 - `/removeabove`, `/removebelow` and `/removenear` remove blocks around you, `/replacenear` replaces them. `/snow`, `/thaw` and `/green` change the ground, `/extinguish` puts out fires.
 - `/butcher` removes hostile mobs, others too with its flags, and `/remove` things such as items, arrows and boats; `/undo` brings them back with their data. NPCs of plugins stay, and so do mobs a protection plugin guards, also with the brush `butcher`. `butcher.default-radius` sets the radius when none is typed.
 - `/chunkinfo` tells about the chunk you are in, `/listchunks` lists those of the selection.
+- `/delchunks` deletes the chunks of the selection, with `-o 30d` only those not saved for that long, and the server generates them anew. It asks for `//confirm` first and tells how many chunks stay and why. `/restorechunks` brings them back within 14 days, as long as nobody has been there. Both need the native build. [More for operators](docs/for-operators.md#deleting-chunks).
 - `/thru` goes through a wall and `/jumpto` to the block in view. `//wand -n` gives a wand that does both.
 - `/ascend` and `/descend` go up and down by floors, `/ceil` goes to the ceiling and `/up` straight up. Glass below your feet or flight keeps you there; `navigation.hold` in `config.toml` says which, `-g` and `-f` choose for once. `/unstuck` gets you out of a block.
 

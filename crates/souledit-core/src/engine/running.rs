@@ -348,6 +348,11 @@ impl Running {
         !self.search.as_ref().is_some_and(lets_others) && self.plan.holds(chunk, self.position)
     }
 
+    /// Whether it still reads or changes something in the chunk, or may do so.
+    pub fn uses(&self, chunk: ChunkPos) -> bool {
+        self.plan.holds(chunk, self.position) || self.holds_entities(chunk)
+    }
+
     /// Whether later edits have to leave the entities of a chunk alone.
     fn holds_entities(&self, chunk: ChunkPos) -> bool {
         self.entities.as_ref().is_some_and(|work| work.holds(chunk))

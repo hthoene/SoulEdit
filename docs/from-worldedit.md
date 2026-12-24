@@ -57,7 +57,7 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `worldedit.generation.shape.biome` | `souledit.generation.biome` |
 | `worldedit.biome.set` for `//replacebiome` | `souledit.biome.replace` |
 | `worldedit.fill`, `fill.recursive`, `drain`, `fixlava`, `fixwater`, `removeabove`, `removebelow`, `removenear`, `replacenear`, `snow`, `thaw`, `green`, `extinguish`, `butcher`, `remove`, `calc` | `souledit.utility.fill`, `souledit.utility.fillr`, `souledit.utility.drain` and so on |
-| `worldedit.chunkinfo`, `worldedit.listchunks` | `souledit.chunk.info`, `souledit.chunk.list` |
+| `worldedit.chunkinfo`, `worldedit.listchunks`, `worldedit.delchunks` | `souledit.chunk.info`, `souledit.chunk.list`, `souledit.chunk.delete` |
 | `worldedit.searchitem` | `souledit.search` |
 | `worldedit.patterns`, `worldedit.masks` | `souledit.help` |
 | `worldedit.navigation.ceiling` | `souledit.navigation.ceil` |
@@ -145,7 +145,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `.litematic` | planned later |
 | Editing only inside one's own regions, `//wea`, `//wer` | planned together with SoulGuard |
 | `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
-| `//regen`, `//feature`, `//structure`, `/brush feature`, `/delchunks` | wait for Soulshale |
+| `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | Restoring from backups: `/restore`, `/snapshot` | planned later |
 | The action `item` of `/brush paint` and `/brush apply` | waits for Soulshale |
 | `/scroll clipboard`, `/scroll visual`, `/visualize`, `/savebrush -g`, `-h` of the brush settings for the off hand | planned later |

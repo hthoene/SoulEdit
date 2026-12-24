@@ -230,3 +230,26 @@ fn a_survey_loads_chunks_and_takes_those_that_never_were_for_air() {
     expected.sort();
     assert_eq!(*found.lock().unwrap(), expected);
 }
+
+#[test]
+fn reserved_chunks_are_not_in_use_and_new_edits_wait_for_them() {
+    let [near, far] =
+        [([0, 0, 0], [31, 15, 15]), ([64, 0, 0], [79, 15, 15])].map(|(min, max)| area(min, max));
+    let mut sim = Sim::new(1, 1);
+    sim.submit(1, Urgency::Bulk, fill(near, None, "dirt"));
+    let chunks = [0, 1, 2, 3, 4].map(|x| ChunkPos::new(x, 0));
+    // One that is ordered counts, whether it runs or not.
+    assert_eq!(sim.engine.reserve(chunks.into()), chunks[2..]);
+    sim.tick(0);
+    assert_eq!(sim.engine.reserve(chunks.into()), chunks[2..]);
+    sim.submit(2, Urgency::Interactive, fill(far, None, "sand"));
+    for _ in 0..100 {
+        sim.tick(16);
+    }
+    assert_eq!(count(&sim.world, near, id("dirt")), 32 * 16 * 16);
+    assert_eq!(count(&sim.world, far, id("sand")), 0);
+    assert!(!sim.engine.is_idle());
+    sim.engine.release();
+    sim.finish();
+    assert_eq!(count(&sim.world, far, id("sand")), 16 * 16 * 16);
+}

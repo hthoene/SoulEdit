@@ -645,6 +645,35 @@ fn protected_positions_are_left_out_counted_and_not_forgotten() {
 }
 
 #[test]
+fn chunks_that_are_gone_stay_as_they_are_until_they_are_back() {
+    let mut sim = Sim::new(7);
+    let start = cells(&sim.world);
+    sim.edit(area([0, 0, 0], [31, 31, 31]), 3);
+    let edited = cells(&sim.world);
+    let is_gone = |at: BlockPos| at.section().chunk() == ChunkPos::new(1, 0);
+    let mixed = |inside: &Cells, outside: &Cells| {
+        let mut all = outside.clone();
+        for at in all_blocks().filter(|&at| is_gone(at)).map(number) {
+            all.blocks[at] = inside.blocks[at].clone();
+            all.biomes[at] = inside.biomes[at];
+        }
+        all
+    };
+    for (direction, expected) in [(Undo, mixed(&edited, &start)), (Redo, edited.clone())] {
+        // One that the edit has not changed does not count.
+        let gone = [(1, 0), (9, 9)].map(|(x, z)| ChunkPos::new(x, z)).into();
+        let replay = sim.history.replay_without(direction, &sim.tables, gone);
+        let replay = replay.unwrap().unwrap();
+        assert_eq!(replay.gone, 1);
+        sim.submit_with(replay.operation, replay.entities, replay.recorder, None);
+        assert_eq!(sim.finish().left_out, 0);
+        assert_world(&sim, &expected, "without a chunk");
+    }
+    assert!(sim.done(Undo));
+    assert_world(&sim, &start, "with all chunks again");
+}
+
+#[test]
 fn a_cancelled_undo_goes_on_with_the_next_one() {
     for direction in [Undo, Redo] {
         let mut sim = Sim::new(6);

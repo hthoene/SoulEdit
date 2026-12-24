@@ -1,9 +1,11 @@
 //! The edits of one world.
 
 use std::collections::HashMap;
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
+use souledit_core::common::pos::ChunkPos;
 use souledit_core::common::state::StateSet;
 use souledit_core::engine::{
     Edit, EditId, End, Engine, Executor, Failure, Memory, Piece, Progress, SessionId, Settings,
@@ -56,6 +58,10 @@ pub enum Message {
     Start(SessionId, Start, Box<dyn Listener>),
     Cancel(SessionId),
     End(End),
+    /// Answers which of the chunks no edit needs, and keeps new edits away from those.
+    Reserve(Vec<ChunkPos>, mpsc::Sender<Vec<ChunkPos>>),
+    /// Ends that.
+    Release,
 }
 
 /// An edit that is over, with its listener.
@@ -288,6 +294,13 @@ impl Home {
             }
             Message::Cancel(session) => self.engine.cancel(session),
             Message::End(end) => self.engine.end_all(&end),
+            Message::Reserve(chunks, answer) => {
+                // Whoever has asked may have given up.
+                if answer.send(self.engine.reserve(chunks)).is_err() {
+                    self.engine.release();
+                }
+            }
+            Message::Release => self.engine.release(),
         }
     }
 

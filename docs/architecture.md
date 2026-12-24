@@ -95,6 +95,7 @@ Files are read and written with `std::fs` in all crates; it works natively and i
 | `settings`, `limits` | the settings of `config.toml`, limit groups |
 | `permissions`, `reference` | permissions that belong to no command; the test that writes `docs/reference.md` from the descriptions and compares it |
 | `session` | session, bindings, persistence |
+| `deletion` | what `/delchunks` and `/restorechunks` do, on whatever deletes chunks (`Ground`); the records of what is gone |
 | `region`, `selection`, `clipboard`, `schematic`, `generation`, `brush`, `tool`, `utility`, `biome`, `chunk`, `navigation`, `history`, `general` | one folder per area of the specification, one file per command or brush |
 
 | `souledit-world` | Holds |
@@ -487,6 +488,13 @@ The history must be on disk before the world changes, yet the old content must b
 - **Another game version:** states are looked up by name. If the data version is older and a name is unknown, the undo is refused with a clear message. With **[S8]** the data could be upgraded.
 - **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. The engine does that for all edits (6.7).
 
+**Deleted chunks** are not in the history: Soulshale keeps them whole in its undo store, and `/restorechunks` asks for them there. `deleted-chunks.json` holds, for each deletion, the chunks and the time. An undo or redo leaves out the chunks deleted after its edit: writing old blocks into new terrain would leave neither.
+
+- **Order:** the record is written before the server deletes, one region at a time, and corrected afterwards. After a crash it names chunks that may still be there; undo leaves out too much then, never too little.
+- **A chunk that is back** counts again for the edits from before its deletion, and no longer for those from between the two.
+- **Edits:** the engine reserves the chunks of a region, on the owner of the world. Chunks a running or waiting edit needs are not given out; an edit that comes later waits for the reservation to end. A waiting undo asks the records only when its turn comes.
+- **Thread:** the calls wait for files and ticks, so they run on a thread of their own, the only one of its kind. It exists only while there is something to do and is not joined at the end: the server answers it that the world is gone.
+
 ### 3.4 Old content for other purposes
 
 `OldContent` reads from the file of an edit what was there before, for example as a backup of a region that is emptied. It needs that file alone, neither the index nor the other edits, and changes nothing in it.
@@ -737,7 +745,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | found in the specification | refused with a message |
 | **S9** | Many permissions for a player at once, or a node that brings others with it | `souledit.preset.builder` | `permission_state` has the three values now, but the server checks the node of each command itself, and every single grant sends the whole command tree | list of nodes in the documentation |
-| **S10** | Delete chosen chunks | `/delchunks` | found in the specification | command missing |
+| **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, after 0.1.0-beta.38 | the command says that the server cannot |
 | **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**; the off hand is untested | - |
 | **S12** | `transform_states` answers | nothing, checks our tables | **new**: always `UNSUPPORTED`, also on `dev` | own tables, compared with the server's code for all states |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
@@ -823,7 +831,7 @@ Core, per thread **[A]**: full section with one block below 1 µs; `//replace` w
 | 12 Schematics | | **12a** Sponge 2 and 3, structure, list, delete. **12b** `.schematic` and older versions, partly waits for S8. |
 | 13 Generation | Needs expressions for `//generate`. `//feature` and `//structure` wait for S7. | blocked ones as **13b** |
 | **14 Brushes** | Splitting makes the first useful set possible early. | **14a** frame, `sphere`, `cylinder`, `smooth` (with `//smooth`), `clipboard`, settings of the held brush, `/brush none`. **14b** tools. **14c** other common brushes. **14d** rare brushes. |
-| 15 Utility and others | Four independent topics. | **15a** navigation. **15b** utility. **15c** biomes, chunks, `/butcher`, `/remove`. `/delchunks` waits for S10. |
+| 15 Utility and others | Four independent topics. | **15a** navigation. **15b** utility. **15c** biomes, chunks, `/butcher`, `/remove`. `/delchunks` with S10. |
 | 16 Permissions and more | Comes too late: every command needs the frame. | **16a** command frame, parser, sessions, permissions, configuration, texts: **directly after 4**. **16b** limit groups, preset, generated reference. |
 | 21 Placeholders | Right as it is. | last |
 
@@ -877,7 +885,7 @@ flowchart LR
 | 4 | **14b, 14c** | 12a | 9b, then 13 | 15a, 15b |
 | 5 | 6c | 11b, 15c | 16b | 10b |
 | 6 | N5 | 12b | 14d | 9c, 21 |
-| when unblocked | 10c, 13b, `/delchunks` | | | |
+| when unblocked | 10c, 13b | | | |
 
 Brushes thus start directly after the first working edit, with nothing left to move forward: 14a needs engine, shapes, patterns, history and command frame, and all of these are in step 2.
 
