@@ -263,6 +263,15 @@ impl BlockSet {
     pub const fn from_words(words: [u64; 64]) -> Self {
         Self { words }
     }
+
+    /// The set with these bytes: 512, the lowest one of each word first.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (words, []) = bytes.as_chunks() else {
+            return None;
+        };
+        let words: &[[u8; 8]; 64] = words.try_into().ok()?;
+        Some(Self::from_words(words.map(u64::from_le_bytes)))
+    }
 }
 
 impl std::fmt::Debug for BlockSet {

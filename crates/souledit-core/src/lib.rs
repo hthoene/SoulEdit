@@ -8,6 +8,7 @@ pub mod common;
 pub mod engine;
 mod entity;
 pub mod expr;
+pub mod foreign;
 pub mod format;
 pub mod history;
 pub mod mask;

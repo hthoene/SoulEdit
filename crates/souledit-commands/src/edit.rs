@@ -358,6 +358,7 @@ pub(crate) fn why(failure: &Broken) -> Message {
         Broken::Formula(failure) => {
             Message::new("common.edit.why.formula").arg(failure.what.clone())
         }
+        Broken::Foreign(fault) => Message::new("common.edit.why.foreign").arg(fault.text()),
         Broken::Panicked => Message::new("common.edit.why.bug"),
     }
 }
@@ -474,6 +475,10 @@ mod tests {
                 text: "queryRel(200*y,0,0,0,0)".to_owned(),
                 at: 0..23,
                 what: ExprErrorKind::TooFar.text(),
+            }),
+            Broken::Foreign(shared::Fault {
+                plugin: "my-terrain".to_owned(),
+                what: shared::Wrong::Busy,
             }),
             Broken::Panicked,
         ] {

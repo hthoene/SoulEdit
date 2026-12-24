@@ -23,6 +23,7 @@ use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
 use crate::world::{Entity, OldWorld, WorldError};
 
+mod foreign;
 mod guests;
 mod loading;
 mod pieces;

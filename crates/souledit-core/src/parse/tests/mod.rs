@@ -473,9 +473,12 @@ fn damaged_texts_are_refused_without_a_crash() {
 fn every_text_for_players_exists() {
     let texts = include_str!("../../../../../lang/pattern-mask/en_us.json");
     let source = include_str!("../error.rs");
+    let faults = include_str!("../../common/shared.rs").split('"');
+    let faults = faults.filter(|s| s.starts_with("pattern-mask.foreign."));
     let keys = source
         .split('"')
-        .filter(|s| s.starts_with("pattern-mask.error."));
+        .filter(|s| s.starts_with("pattern-mask.error."))
+        .chain(faults);
     let keys: Vec<_> = keys
         .chain(pattern::named::ALL.iter().map(|named| named.text))
         .chain(mask::named::ALL.iter().map(|named| named.text))

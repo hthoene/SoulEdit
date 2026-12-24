@@ -10,6 +10,8 @@ use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::StateId;
 
+pub use crate::foreign::Later;
+
 /// The live world, usable only on its own thread and during one slice of work. Nothing else
 /// happens in the world between two calls of the same slice.
 pub trait WorldAccess {
@@ -95,6 +97,11 @@ pub trait OldWorld {
     /// The light of a section: `None` above and below the world, for blocks that are in no world,
     /// such as those of a clipboard, and if [`Reach`](crate::op::Reach) does not ask for it.
     fn light(&self, _at: SectionPos) -> Option<&SectionLight> {
+        None
+    }
+
+    /// Where to ask for the work to be put off, if it can be done again from the beginning.
+    fn later(&self) -> Option<&Later> {
         None
     }
 

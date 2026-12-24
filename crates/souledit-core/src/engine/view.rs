@@ -10,7 +10,7 @@ use crate::common::light::SectionLight;
 use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::StateId;
-use crate::world::OldWorld;
+use crate::world::{Later, OldWorld};
 
 /// The old sections of a chunk.
 #[derive(Debug)]
@@ -48,6 +48,8 @@ pub(super) struct View {
     /// What the edit reads as a whole. Chunks in here are missing in `near`.
     pub area: Option<Arc<Grid>>,
     pub unpacked: ViewCache,
+    /// Only if another plugin is asked and the work can be done again.
+    pub later: Option<Box<Later>>,
 }
 
 /// What was unpacked of both grids.
@@ -129,6 +131,10 @@ impl OldWorld for View {
 
     fn light(&self, at: SectionPos) -> Option<&SectionLight> {
         self.column(at.chunk())?.light(at.y)
+    }
+
+    fn later(&self) -> Option<&Later> {
+        self.later.as_deref()
     }
 
     fn state(&self, at: BlockPos) -> Option<StateId> {

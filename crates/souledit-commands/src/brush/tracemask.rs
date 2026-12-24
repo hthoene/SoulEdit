@@ -24,7 +24,11 @@ pub const COMMAND: Command = Command::with(&["tracemask", "targetmask"], "souled
                 caller: call.host,
                 own: call.host.own().within(before_click(call.context()?)),
             };
-            if !can_stop_view(Kind::parse(&BlockMask, text, &caller)?.reach()) {
+            let reach = Kind::parse(&BlockMask, text, &caller)?.reach();
+            if reach.foreign {
+                return Err(Message::new("brush.tracemask.foreign").into());
+            }
+            if !can_stop_view(reach) {
                 return Err(Message::new("brush.tracemask.too-far").into());
             }
         }
