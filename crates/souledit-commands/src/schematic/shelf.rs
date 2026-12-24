@@ -29,6 +29,19 @@ pub struct Shelf {
     follows_links: bool,
     sees_others: bool,
     changes_others: bool,
+    /// Whether a file with this name is one of them.
+    fits: fn(&str) -> bool,
+}
+
+/// Whether a name is that of a schematic.
+fn is_schematic(name: &str) -> bool {
+    format_of(name).is_some()
+}
+
+/// Whether a name is that of an image.
+fn is_image(name: &str) -> bool {
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension);
+    extension.is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
 }
 
 impl Shelf {
@@ -51,6 +64,20 @@ impl Shelf {
             sees_others: may(SEE_OTHERS),
             changes_others: may(CHANGE_OTHERS),
             owner,
+            fits: is_schematic,
+        }
+    }
+
+    /// The images for brushes, which are everybody's. `home` is the folder of the plugin.
+    pub fn of_images(home: &Path, settings: &settings::Brushes) -> Self {
+        Self {
+            folder: home.join(&settings.image_folder),
+            own: None,
+            owner: None,
+            follows_links: false,
+            sees_others: false,
+            changes_others: false,
+            fits: is_image,
         }
     }
 
@@ -118,18 +145,74 @@ impl Shelf {
         name: &SchematicName,
         format: Option<&Format>,
     ) -> Result<(String, PathBuf), Message> {
-        for key in candidates(&self.key(name)?, format) {
+        let found = self.first(candidates(&self.key(name)?, format))?;
+        found.ok_or_else(|| {
+            let what = Message::new("schematic.not-found").arg(name.text());
+            what.tone(Tone::Error)
+        })
+    }
+
+    /// The image that somebody means who types a name, with or without its extension. Touches
+    /// files.
+    pub fn image(&self, name: &SchematicName) -> Result<PathBuf, Message> {
+        let mut file = name.text();
+        if !(self.fits)(&file) {
+            file.push_str(".png");
+        }
+        let found = self.first(vec![file])?;
+        found.map(|(_, path)| path).ok_or_else(|| {
+            let what = Message::new("brush.image.not-found").arg(name.text());
+            what.tone(Tone::Error)
+        })
+    }
+
+    /// The schematics of a name: that file, or those right in that folder, but at most so many.
+    /// Touches files.
+    pub fn files(&self, name: &SchematicName, most: usize) -> Result<Vec<PathBuf>, Message> {
+        let key = self.key(name)?;
+        let folder = self.path(&key)?;
+        if !folder.is_dir() {
+            return Ok(vec![self.find(name, None)?.1]);
+        }
+        let entries = fs::read_dir(folder).map_err(|error| failed(&error))?;
+        let mut found = Vec::new();
+        for entry in entries.flatten() {
+            let Ok(file) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !(self.fits)(&file) || SchematicName::parse(&file).is_err() {
+                continue;
+            }
+            let path = self.path(&format!("{key}/{file}"))?;
+            if path.is_file() {
+                found.push(path);
+            }
+            if found.len() > most {
+                let what = Message::new("brush.populateschematic.too-many");
+                return Err(what.arg(most).arg(name.text()).tone(Tone::Error));
+            }
+        }
+        if found.is_empty() {
+            let what = Message::new("brush.populateschematic.empty").arg(name.text());
+            return Err(what.tone(Tone::Error));
+        }
+        found.sort_unstable();
+        Ok(found)
+    }
+
+    /// The first of these keys that is a file.
+    fn first(&self, keys: Vec<String>) -> Result<Option<(String, PathBuf)>, Message> {
+        for key in keys {
             let path = self.path(&key)?;
             match fs::metadata(&path) {
                 // Nothing that waits when it is opened, such as a pipe.
-                Ok(data) if data.is_file() => return Ok((key, path)),
+                Ok(data) if data.is_file() => return Ok(Some((key, path))),
                 Ok(_) => {}
                 Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(failed(&error)),
             }
         }
-        let what = Message::new("schematic.not-found").arg(name.text());
-        Err(what.tone(Tone::Error))
+        Ok(None)
     }
 
     /// Names that go on like the typed one, folders with a slash at their end. Touches files, but
@@ -156,7 +239,7 @@ impl Shelf {
                 format!("{before}/{name}")
             };
             let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
-            let fits = is_folder || !only_folders && format_of(&whole).is_some();
+            let fits = is_folder || !only_folders && (self.fits)(&whole);
             let begins = whole.to_lowercase().contains(&last);
             if fits && begins && SchematicName::parse(&whole).is_ok() {
                 found.push(if is_folder { whole + "/" } else { whole });

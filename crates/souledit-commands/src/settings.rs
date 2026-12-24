@@ -308,6 +308,20 @@ settings! {
         /// How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do
         /// nothing. max-waiting of the limits holds too.
         max_waiting: u32 = 10 => Whole(1, 1_000),
+        /// The folder of the images for brushes such as heightmap, from the folder of this file. The images
+        /// are PNG files.
+        image_folder: String = "heightmaps".to_owned() => Text,
+        /// The most pixels such an image may have along each side.
+        max_image_size: u32 = 4_096 => Whole(16, 16_384),
+        /// The most schematics that a brush reads from a folder.
+        max_schematics: u32 = 100 => Whole(1, 1_000),
+        /// How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory
+        /// it needs meanwhile grows with the cube of this.
+        copy_reach: u32 = 32 => Whole(1, 48),
+        /// The most commands that one click with the command brushes runs.
+        max_commands: u32 = 100 => Whole(1, 1_000),
+        /// The most brushes that a player can save with /savebrush.
+        max_saved: u32 = 50 => Whole(0, 1_000),
     }
 }
 
@@ -449,8 +463,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // Sixty-nine settings, sixteen ores and fourteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 99);
+        // Seventy-five settings, sixteen ores and fourteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 105);
     }
 
     #[test]

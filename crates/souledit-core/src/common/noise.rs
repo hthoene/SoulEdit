@@ -85,7 +85,7 @@ impl Gradient {
 }
 
 /// The same for a single place.
-fn gradient(random: PositionRandom, at: [f64; 3]) -> f64 {
+pub fn gradient(random: PositionRandom, at: [f64; 3]) -> f64 {
     let (cell, inside) = cell(at);
     blend(inside, |step| {
         direction(random.at(neighbor(cell, step.map(u32::cast_signed))))

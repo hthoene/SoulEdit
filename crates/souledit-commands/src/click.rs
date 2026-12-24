@@ -9,9 +9,9 @@ use souledit_core::trace::Sight;
 use soulkit::command;
 use soulkit::message::{Message, Tone};
 
-use crate::brush::{self, Brush};
+use crate::brush::{self, Brush, scrolling};
 use crate::run::{explain, prepare};
-use crate::session::{Binding, Sender, Which};
+use crate::session::{Binding, Grip, Sender, Which};
 use crate::tool::{self, Tool};
 use crate::{Answer, Call, Failure, Host, Outcome, State, navigation, pickaxe, selection};
 
@@ -135,16 +135,25 @@ fn use_bound(
     host: &dyn Host,
 ) -> Outcome {
     let session = state.sessions.get(sender);
-    let Some(binding) = session.with(|session| session.bindings.get(item).cloned()) else {
+    let Some(whole) = session.with(|session| session.bindings.get(item).cloned()) else {
         return Outcome::nothing();
     };
+    let grip = Grip {
+        item: item.to_owned(),
+        is_secondary: click.is_left && whole.secondary.is_some(),
+    };
+    let binding = whole.side(grip.is_secondary);
+    if binding.brush.is_empty() {
+        return Outcome::nothing();
+    }
+    let is_left = click.is_left && !grip.is_secondary;
     let brush = brush::named(&binding.brush).map(Bound::Brush);
     let Some(bound) = brush.or_else(|| tool::named(&binding.brush).map(Bound::Tool)) else {
-        return hint(Message::new("brush.gone").arg(binding.brush));
+        return hint(Message::new("brush.gone").arg(binding.brush.clone()));
     };
     let command = match bound {
-        // Brushes only have a right click.
-        Bound::Brush(_) if click.is_left => return Outcome::nothing(),
+        // Most brushes only have a right click.
+        Bound::Brush(brush) if is_left && !brush.has_left() => return Outcome::nothing(),
         Bound::Brush(brush) => &brush.command,
         Bound::Tool(tool) => &tool.command,
     };
@@ -155,12 +164,32 @@ fn use_bound(
         }));
     }
     let act = |call: Call<'_>, binding: &Binding| match bound {
-        Bound::Brush(brush) => brush::stroke(&call, brush, binding, item),
+        Bound::Brush(brush) => brush::stroke(&call, (brush, is_left), binding, &grip),
         Bound::Tool(tool) => tool::apply(&call, tool, binding, item, click),
     };
     above_the_hotbar(
-        prepare(command, &binding.line, sender, state, host).and_then(|call| act(call, &binding)),
+        prepare(command, &binding.line, sender, state, host).and_then(|call| act(call, binding)),
     )
+}
+
+/// Turns the mouse wheel by one step for the brush in the hand, if it changes that and not the slot.
+pub fn scroll(
+    item: &str,
+    forward: bool,
+    sender: Sender,
+    state: &Arc<State>,
+    host: &dyn Host,
+) -> Option<Outcome> {
+    let session = state.sessions.get(sender);
+    if !session.with(|session| scrolling::is_on(session, item)) {
+        return None;
+    }
+    let turned = prepare(scrolling::COMMAND, "", sender, state, host);
+    let turned = turned.and_then(|call| scrolling::turn(&call, forward));
+    Some(match above_the_hotbar(turned) {
+        Outcome::Reply(mut lines) if lines.len() == 1 => Outcome::Hint(lines.remove(0)),
+        outcome => outcome,
+    })
 }
 
 fn hint(what: Message) -> Outcome {

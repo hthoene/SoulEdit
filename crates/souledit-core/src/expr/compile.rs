@@ -94,6 +94,15 @@ impl Expression {
         self.shares
     }
 
+    /// Whether it takes no more than a moment and only the variables decide: it has no loops, asks
+    /// for no blocks and leaves nothing behind.
+    pub fn is_quick(&self) -> bool {
+        let is_loop = |(at, op): (usize, &Op)| {
+            matches!(op.code, Code::Jump | Code::JumpUnless) && usize::from(op.to) <= at
+        };
+        !self.looks.any && !self.shares && !self.ops.iter().enumerate().any(is_loop)
+    }
+
     /// What it reads of the world.
     pub fn reach(&self, space: &Space) -> Reach {
         #[allow(

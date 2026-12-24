@@ -202,19 +202,8 @@ impl Call<'_> {
 
     /// The edit of a click. It goes first if it is small, and says nothing when all is well.
     pub fn click_edit(&self, region: Region, operation: Operation) -> NewEdit {
-        let bounds = region.shape.bounds();
-        let is_thin = || {
-            let chunks = operation.chunks().map(|chunks| chunks.len());
-            let heights = bounds.section_heights().count();
-            chunks.is_some_and(|chunks| chunks.saturating_mul(heights) <= MOST_SECTIONS)
-        };
-        let is_small = bounds.volume() <= MOST_INTERACTIVE || is_thin();
         NewEdit {
-            urgency: if is_small {
-                Urgency::Interactive
-            } else {
-                Urgency::Bulk
-            },
+            urgency: urgency(region.shape.bounds(), &operation),
             is_quiet: true,
             ..self.new_edit(region, operation)
         }
@@ -237,6 +226,25 @@ impl Call<'_> {
             then: None,
             world: region.world,
         }
+    }
+}
+
+/// Lets the edit of a command that a click ran go first if it is small.
+pub fn hurry(edit: &mut NewEdit) {
+    edit.urgency = urgency(edit.operation.bounds(), &edit.operation);
+}
+
+/// How soon it is the turn of an edit that a click ordered.
+fn urgency(bounds: BlockBox, operation: &Operation) -> Urgency {
+    let is_thin = || {
+        let chunks = operation.chunks().map(|chunks| chunks.len());
+        let heights = bounds.section_heights().count();
+        chunks.is_some_and(|chunks| chunks.saturating_mul(heights) <= MOST_SECTIONS)
+    };
+    if bounds.volume() <= MOST_INTERACTIVE || is_thin() {
+        Urgency::Interactive
+    } else {
+        Urgency::Bulk
     }
 }
 

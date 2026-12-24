@@ -15,12 +15,14 @@ souledit-core = { path = "crates/souledit-core" }
 souledit-commands = { path = "crates/souledit-commands" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", tag = "v0.1.12", default-features = false }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", tag = "v0.1.12" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", tag = "v0.1.14", default-features = false }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", tag = "v0.1.14" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 # Schematic files are compressed with gzip. Pure Rust too.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+# Reads the images of brushes. Pure Rust, and what it needs is mostly here already.
+png = "0.18.1"
 # Finds damaged history. Uses the processor's instructions where there are some.
 crc32fast = "1.5.6"
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }

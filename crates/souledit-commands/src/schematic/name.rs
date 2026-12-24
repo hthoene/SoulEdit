@@ -160,6 +160,27 @@ pub fn offer(caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>, only_folder
 #[derive(Debug)]
 pub struct FileName;
 
+/// The name of a schematic or of a folder with some.
+#[derive(Debug)]
+pub struct FileOrFolder;
+
+impl Kind<SoulEdit> for FileOrFolder {
+    type Value = SchematicName;
+
+    fn parse(&self, text: &str, _: &dyn Caller<SoulEdit>) -> Result<SchematicName, Fault> {
+        let name = text.strip_suffix('/').unwrap_or(text);
+        SchematicName::parse(name).map_err(|what| Fault::all(text, what))
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulEdit>, offers: &mut Offers<'_>) {
+        offer(caller, offers, false);
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("schematic.kind.file-or-folder")
+    }
+}
+
 /// The name of a folder. `.` is the outermost one.
 #[derive(Debug)]
 pub struct FolderName;
