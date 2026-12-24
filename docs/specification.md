@@ -1420,11 +1420,7 @@ FAWE's documentation describes `spline` differently from ours: each click takes 
 
 A pattern that puts the whole clipboard, or a schematic, or a random one of a folder, at each block that changes; `rotate` and `flip` turn each at random. Air is left out. At most 128 blocks a side. Where two overlap, the later one in the order x, z, y wins.
 
-<<<<<<< HEAD
-**With plans of their own:** `.litematic`, finer colours for the colour patterns, the interface for other plugins.
-=======
-**With plans of their own:** restoring from backups (`/restore`, `/snapshot`, and `/souledit tz <zone>` for their dates), finer colours for the colour patterns, the interface for other plugins.
->>>>>>> origin/main
+**With plans of their own:** finer colours for the colour patterns, the interface for other plugins.
 
 ### 21.2 Waits for Soulshale
 
@@ -1466,13 +1462,8 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 
 The recommendations hold for the first version.
 
-<<<<<<< HEAD
 1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.* Built since, section 24.
-2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* The same table serves `query`, `type` and `data` in expressions.
-=======
-1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.*
 2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* `.litematic` is there since then (section 9). The same table serves `query`, `type` and `data` in expressions.
->>>>>>> origin/main
 3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.*
 4. **Existing permissions:** should servers that change over be able to keep their `worldedit.*` permissions through a setting? *Recommendation: no, only `souledit.*`; a table in the documentation helps with changing over.*
 5. **Limits for everybody else:** operators may do everything; are 10 million changed blocks per edit for others who get the permission a sensible default? *Recommendation: yes, adjustable per group.*

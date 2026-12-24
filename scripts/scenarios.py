@@ -1112,7 +1112,6 @@ def older_files(server, _):
     run(server, "//undo")
 
 
-<<<<<<< HEAD
 def snapshots(server, _):
     """What is destroyed after a backup comes back out of it: out of one of the server's own, the
     same as a .zip, and a copy of the folder."""
@@ -1178,7 +1177,8 @@ def snapshots(server, _):
     server.ask("snapshot use latest", own, 10)
     run(server, "//set air")
     server.say(f"kill @e[{pig}]")
-=======
+
+
 def litematica(server, _):
     """A file of Litematica: listed, loaded, with its regions, data and entities in their places."""
     folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
@@ -1202,7 +1202,6 @@ def litematica(server, _):
     assert "[353.5d, -60.0d, 340.5d]" in pig, pig
     run(server, "//undo")
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
->>>>>>> origin/main
 
 
 CHECKS = [
@@ -1231,11 +1230,8 @@ CHECKS = [
     ("placeholders, ours and those of another plugin", placeholders),
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
-<<<<<<< HEAD
     ("a selection back out of backups", snapshots),
-=======
     ("a file of Litematica", litematica),
->>>>>>> origin/main
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
 ]

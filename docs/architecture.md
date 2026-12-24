@@ -716,11 +716,7 @@ In the long run SoulEdit is to replace other editors completely. Section 21 of t
 
 Shared are only the lists (one line per addition), `lang/`, `docs/reference.md`, which is written by a test, and `settings.rs`.
 
-<<<<<<< HEAD
-Restoring from backups is built, as a column operation whose new content comes from a file; the engine needed no change for it. Beside these stand `.litematic` (one more format) and the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
-=======
-Beside these stand restoring from backups (a second source of sections beside world and clipboard) and the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
->>>>>>> origin/main
+Restoring from backups is built, as a column operation whose new content comes from a file; the engine needed no change for it. Beside it stands the interface for other plugins (13). Loading from the web would be a download in the background into a temporary file, then the way of a file on the disk: formats know no files, only streams.
 
 ### 7.4 An interface for other plugins
 
