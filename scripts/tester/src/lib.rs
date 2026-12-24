@@ -16,6 +16,7 @@
 use std::fs::File;
 use std::io::Write as _;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use soulshale_plugin::prelude::*;
@@ -27,12 +28,14 @@ use soulshale_plugin::{Concurrent, Owner, data_dir, error, raw, scheduler, serve
 
 struct Probe;
 
-/// Protects all blocks from this x on.
-struct East(i32);
+/// Protects all blocks from [`FROM`] on.
+struct East;
+
+static FROM: AtomicI32 = AtomicI32::new(i32::MAX);
 
 impl ProtectionProvider for East {
     fn check(&self, _: Option<Uuid>, _: Action, _: World, at: BlockPos) -> Protection {
-        if at.x >= self.0 {
+        if at.x >= FROM.load(Relaxed) {
             Protection::Deny
         } else {
             Protection::Abstain
@@ -92,8 +95,14 @@ impl ConcurrentPlugin for Probe {
         );
         let protect = Command::literal("protect").then(
             Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
-                let from: i32 = given.string("line").and_then(|x| x.parse().ok()).unwrap_or(0);
-                register_protection(ServicePriority::Normal, East(from))?;
+                let from: i32 = given
+                    .string("line")
+                    .and_then(|x| x.parse().ok())
+                    .unwrap_or(0);
+                // Nobody asks us before.
+                if FROM.swap(from, Relaxed) == i32::MAX {
+                    register_protection(ServicePriority::Normal, East)?;
+                }
                 given.reply(&Text::plain(format!("protected: {from}")))?;
                 Ok(1)
             }),

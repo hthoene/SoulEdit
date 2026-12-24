@@ -4,9 +4,11 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use souledit_commands::outline::{Mark, marks};
+use souledit_commands::outline::{Mark, frame, marks};
 use souledit_commands::session::{Sender, Slot};
 use souledit_commands::settings::Outline as Settings;
+use souledit_core::common::pos::BlockBox;
+use soulkit_server::sdk::abi::players::PlayerPosition;
 use soulkit_server::sdk::nbt::{Compound, Nbt};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{FakeEntity, raw};
@@ -39,7 +41,19 @@ struct Outline {
     /// The world the player was in last, with its id.
     world: Option<(WorldKey, String)>,
     seen: Option<Seen>,
-    shown: Vec<(Mark, FakeEntity)>,
+    lines: Lines,
+}
+
+/// Marks that one player sees. They disappear with this.
+#[derive(Debug, Default)]
+pub struct Lines(Vec<(Mark, FakeEntity)>);
+
+/// From where somebody sees marks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    world: WorldKey,
+    cell: [f64; 3],
+    reach: f64,
 }
 
 /// A world as two numbers that can be compared.
@@ -48,10 +62,8 @@ type WorldKey = (u32, u32);
 /// What the shown outline was made from.
 #[derive(Clone, Copy, PartialEq)]
 struct Seen {
-    world: WorldKey,
+    spot: Spot,
     version: u64,
-    cell: [f64; 3],
-    reach: f64,
 }
 
 /// What comes after a look.
@@ -76,7 +88,7 @@ pub fn follow(shared: &Arc<Shared>, slot: &Arc<Slot>) -> Result<()> {
         slot: Arc::clone(slot),
         world: None,
         seen: None,
-        shown: Vec::new(),
+        lines: Lines::default(),
     };
     look_later(Arc::clone(shared), outline)
 }
@@ -119,93 +131,125 @@ impl Outline {
             return Next::Off;
         }
         let version = self.slot.with(|session| session.selections.version());
-        // One chunk less than the client has, so that no line hangs in an unloaded chunk.
-        let chunks = raw::worlds::view_distance(at.world).unwrap_or(10);
         let seen = Seen {
-            world: (at.world.index, at.world.generation),
+            spot: Spot::of(&at),
             version,
-            cell: [at.eye.x, at.eye.y, at.eye.z].map(|n| (n / CELL).floor()),
-            reach: f64::from((chunks - 1).max(2)) * 16.0,
         };
         if self.seen != Some(seen) {
             self.seen = Some(seen);
-            self.draw(&seen, &shared.state.settings().outline);
+            self.draw(seen.spot, &shared.state.settings().outline);
         }
         Next::GoOn
     }
 
-    fn draw(&mut self, seen: &Seen, settings: &Settings) {
-        if self
-            .world
-            .as_ref()
-            .is_none_or(|(world, _)| *world != seen.world)
-        {
-            self.shown.clear();
-            self.world =
-                worlds::name(World(handle(seen.world))).map(|world| (seen.world, world.id));
+    fn draw(&mut self, spot: Spot, settings: &Settings) {
+        let world = spot.world;
+        if self.world.as_ref().is_none_or(|(known, _)| *known != world) {
+            self.lines.clear();
+            self.world = worlds::name(World(handle(world))).map(|name| (world, name.id));
         }
         let selection = self.world.as_ref().and_then(|(_, id)| {
             let selection = |s: &souledit_commands::session::Session| s.selections.get(id).cloned();
             self.slot.with(selection)
         });
-        let middle = seen.cell.map(|n| (n + 0.5) * CELL);
-        let mut wanted =
-            selection.map_or_else(Vec::new, |selection| marks(&selection, middle, seen.reach));
+        let wanted = selection.map_or_else(Vec::new, |selection| {
+            marks(&selection, spot.middle(), spot.reach)
+        });
+        self.lines.draw(wanted, &self.player, spot, settings);
+    }
+}
+
+impl Spot {
+    /// Where a player is.
+    pub fn of(at: &PlayerPosition) -> Self {
+        // One chunk less than the client has, so that no line hangs in an unloaded chunk.
+        let chunks = raw::worlds::view_distance(at.world).unwrap_or(10);
+        Self {
+            world: (at.world.index, at.world.generation),
+            cell: [at.eye.x, at.eye.y, at.eye.z].map(|n| (n / CELL).floor()),
+            reach: f64::from((chunks - 1).max(2)) * 16.0,
+        }
+    }
+
+    /// The frame around a box as it is seen from here.
+    pub fn frame(&self, area: BlockBox) -> Vec<Mark> {
+        frame(area, self.middle(), self.reach)
+    }
+
+    fn middle(&self) -> [f64; 3] {
+        self.cell.map(|n| (n + 0.5) * CELL)
+    }
+}
+
+impl Lines {
+    /// Takes all away.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Shows a player these marks and no others.
+    pub fn draw(
+        &mut self,
+        mut wanted: Vec<Mark>,
+        player: &Player,
+        spot: Spot,
+        settings: &Settings,
+    ) {
         // What stays the same is not sent again.
-        self.shown.retain(|(shown, _)| {
+        self.0.retain(|(shown, _)| {
             let place = wanted.iter().position(|mark| mark == shown);
             place.map(|place| wanted.swap_remove(place)).is_some()
         });
         for mark in wanted {
-            // Fails when the player leaves, or when the server allows no more of them: the
-            // outline is incomplete then.
-            let Ok(entity) = self.show(&mark, seen, settings) else {
+            // Fails when the player leaves, or when the server allows no more of them: some are
+            // missing then.
+            let Ok(entity) = show(&mark, player, spot, settings) else {
                 break;
             };
-            self.shown.push((mark, entity));
+            self.0.push((mark, entity));
         }
     }
+}
 
-    fn show(&self, mark: &Mark, seen: &Seen, settings: &Settings) -> Result<FakeEntity> {
-        let pose = mark.pose(settings);
-        let floats = |values: &[f32]| Nbt::List(values.iter().map(|&n| Nbt::Float(n)).collect());
-        let data = Compound::new()
-            .with(
-                "block_state",
-                Nbt::Compound(Compound::new().with("Name", Nbt::String(pose.block.to_owned()))),
-            )
-            .with(
-                "transformation",
-                Nbt::Compound(
-                    Compound::new()
-                        .with("translation", floats(&pose.corner))
-                        .with("left_rotation", floats(&pose.rotation))
-                        .with("scale", floats(&pose.scale))
-                        .with("right_rotation", floats(&[0.0, 0.0, 0.0, 1.0])),
-                ),
-            )
-            .with(
-                "brightness",
-                Nbt::Compound(
-                    Compound::new()
-                        .with("sky", Nbt::Int(15))
-                        .with("block", Nbt::Int(15)),
-                ),
-            )
-            .with("view_range", Nbt::Float(VIEW_RANGE))
-            .to_bytes();
-        let [x, y, z] = pose.at;
-        let at = Location {
-            world: handle(seen.world),
-            pos: Vec3 { x, y, z },
-            yaw: 0.0,
-            pitch: 0.0,
-        };
-        let entity = FakeEntity::builder(Key::of("minecraft:block_display")?, at)
-            .nbt(&data)
-            .range(seen.reach * 2.0)
-            .spawn()?;
-        entity.show(&self.player.view())?;
-        Ok(entity)
-    }
+fn show(mark: &Mark, player: &Player, spot: Spot, settings: &Settings) -> Result<FakeEntity> {
+    let pose = mark.pose(settings);
+    let floats = |values: &[f32]| Nbt::List(values.iter().map(|&n| Nbt::Float(n)).collect());
+    let data = Compound::new()
+        .with(
+            "block_state",
+            Nbt::Compound(Compound::new().with("Name", Nbt::String(pose.block.to_owned()))),
+        )
+        .with(
+            "transformation",
+            Nbt::Compound(
+                Compound::new()
+                    .with("translation", floats(&pose.corner))
+                    .with("left_rotation", floats(&pose.rotation))
+                    .with("scale", floats(&pose.scale))
+                    .with("right_rotation", floats(&[0.0, 0.0, 0.0, 1.0])),
+            ),
+        )
+        .with(
+            "brightness",
+            Nbt::Compound(
+                Compound::new()
+                    .with("sky", Nbt::Int(15))
+                    .with("block", Nbt::Int(15)),
+            ),
+        )
+        .with("view_range", Nbt::Float(VIEW_RANGE))
+        .to_bytes();
+    let [x, y, z] = pose.at;
+    let at = Location {
+        world: handle(spot.world),
+        pos: Vec3 { x, y, z },
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let entity = FakeEntity::builder(Key::of("minecraft:block_display")?, at)
+        .nbt(&data)
+        .range(spot.reach * 2.0)
+        .spawn()?;
+    entity.show(&player.view())?;
+    Ok(entity)
 }

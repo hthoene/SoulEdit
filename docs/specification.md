@@ -885,6 +885,7 @@ Generates a structure (e.g. a village) at the placement position. It snaps to th
 - The permission is checked again at every click. Losing it makes the brush do nothing, with a message.
 - Clicks within one tick count once (some clients send both the click on the block and in the air).
 - Brush edits have no result message; errors appear in the action bar.
+- **Preview:** with `/visualize 2` the player alone sees which blocks the next right click would change, as glass, with the same random choices, limits and protection; blocks at their own body are left out. After every click, change of the brush, selection or target it is made out anew, and nothing is left when the item is put away. It shows only the target block for brushes that run commands or change entities, for a click with which `/brush copypaste` copies, and while the trial would fail; the frame around the change if that has more than `brush.preview-blocks` blocks. How often it looks and which block it shows is set by `brush.preview-ticks` and `brush.preview-block`.
 - **Off hand:** `-h` binds and changes the brush on the item there (11.2). It works with right clicks, since the game knows no left click of that hand, and only while the main hand holds nothing that has a click of its own: no bound brush or tool, no wand, no block to place. Sneaking, limits and the history are the same as with the main hand. The game asks for both hands at a click; one click stays one edit.
 
 ### 11.2 Settings of the held brush
@@ -903,7 +904,8 @@ All need a held item with a brush, otherwise error. `player`, `no undo`. Each al
 | `/target [0-3]` | 0 | `souledit.brush.options.target` | 0: the target block. 1: a point straight ahead whose distance follows the pitch of the view, up to `range`. 2: the same, the distance follows the player's height above the ground. 3: the free place at the hit side. Without argument: the next one. | rare |
 | `/targetoffset [blocks]` | 0 | `souledit.brush.options.targetoffset` | Moves the target up by so many blocks, with a negative number down. Without argument: 0. | rare |
 | `/primary [brush …]`, `/secondary [brush …]` | | `souledit.brush.options.primary`, `souledit.brush.options.secondary` and that of the brush | Brush for right click, for left click, each with settings of its own. `/size`, `/mask` and the like are about the one bound or chosen last; without a brush these commands only choose. | rare |
-| `/scroll <size\|range\|target\|pattern …\|mask …\|clipboard <file\|folder>\|none>` | `none` | `souledit.brush.options.scroll` | Turning the mouse wheel by one slot changes the value instead of the slot, or goes to the next of the named patterns or masks. With `clipboard` it goes through the schematics of a folder (at most `brush.max-schematics`), which `/brush clipboard` and `/brush copypaste` then paste; the name stands above the hotbar. A brush in the off hand gets the wheel under the same rule as clicks (11.1). | rare |
+| `/scroll <size\|range\|target\|visual\|pattern …\|mask …\|clipboard <file\|folder>\|none>` | `none` | `souledit.brush.options.scroll` | Turning the mouse wheel by one slot changes the value instead of the slot, or goes to the next of the named patterns or masks. With `clipboard` it goes through the schematics of a folder (at most `brush.max-schematics`), which `/brush clipboard` and `/brush copypaste` then paste; the name stands above the hotbar. A brush in the off hand gets the wheel under the same rule as clicks (11.1). | rare |
+| `/visualize [0-2]` (`/vis`) | the next one | `souledit.brush.visualize` | 0: nothing. 1: shows a block at the target. 2: shows which blocks the next click would change (11.1). Without argument: the next one. | rare |
 | `/savebrush <name> [-f] [-g]`, `/loadbrush <name>`, `/deletebrush <name> [-g]`, `//listbrush [mine\|global\|part] [-d] [-n] [-p <page>]` | | `souledit.brush.preset` | Stores the brushes of both buttons with their settings, binds them again, forgets them, lists them. `savebrush` never overwrites without `-f`. A player has at most `brush.max-saved` (50) of them, kept as long as the bindings. `-g` with `souledit.brush.preset.global` saves and forgets them for everybody, at most `brush.max-shared` (200), kept for good; `/loadbrush` takes the player's own first. The list goes by name, with `-d` oldest first, with `-n` newest first. | rare |
 
 `/brush none` (`/brush unbind`) · `souledit.brush.none` removes the brush of the held item; without one, a message.
@@ -1395,6 +1397,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **A backup without a time in its name counts** (24), with the time of its file. | Otherwise it would be missing in the list without a word. |
 | **`/snapshot sel` keeps to the list the player has seen** (24). | A backup made in between would otherwise move the numbers, and the wrong one would come back. |
 | **Damaged chunks are left out and counted** (24); a damaged backup is passed over with its name if none was asked for. | Whatever can still be saved comes back. |
+| **`/visualize 2` shows only the frame of a change above 4,096 blocks** (11.1), a setting. FAWE documents the command, but as not working at present. | Speed: each look would send all of them to the client. |
 
 **Where the public documentation contradicts itself or says nothing,** we chose:
 
@@ -1459,10 +1462,6 @@ Players with the mod WorldEdit CUI see their selection drawn by it, in all shape
 | `log.file` | a file for the lines of `log.commands`, besides the server's log |
 | `butcher.max-radius` | the farthest `/butcher` reaches, besides `max-radius` |
 
-
-**W12 Preview of a brush: `/visualize [0-2]`** (`/vis`) · `souledit.brush.visualize` · rare · player · no undo
-
-0 off, 1 shows a block at the target, 2 shows in glass which blocks the next click would change. Only this player sees it. Without argument: the next one, as does `/scroll visual`. FAWE documents it, though as not working at present.
 
 **W14 `#fullcopy[schematic|folder|#copy][rotate=false][flip=false]`**
 

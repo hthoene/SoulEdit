@@ -23,7 +23,7 @@ use souledit_commands::{
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::{Fact, StateId, StateSet};
-use souledit_core::engine::{Allowed, Payment, Progress, SessionId, Summary, Urgency};
+use souledit_core::engine::{Allowed, Payment, Progress, Rehearsal, SessionId, Summary, Urgency};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
@@ -53,6 +53,7 @@ use crate::input::{Commands, carry_out};
 use crate::items;
 use crate::mobs::Mobs;
 use crate::outline::Drawn;
+use crate::preview::Previews;
 use crate::purse::{self, Paying, PriceLists, Returns};
 
 /// What all callbacks and background jobs share.
@@ -70,6 +71,8 @@ pub struct Shared {
     pub running: OnceLock<Running>,
     /// Who is shown an outline.
     pub drawn: Drawn,
+    /// Who is shown what the next click with a brush does.
+    pub previews: Previews,
     /// Items on their way back to players.
     pub returns: Returns,
     /// Deletes chunks.
@@ -195,7 +198,7 @@ pub struct Server<P = Anywhere> {
     pub sender: Sender,
     place: P,
     /// Of the random choices of its edit.
-    seed: u64,
+    seed: Cell<u64>,
     own: OnceCell<Own>,
 }
 
@@ -392,7 +395,7 @@ impl<P: Place> Server<P> {
             shared,
             sender,
             place,
-            seed: random(),
+            seed: Cell::new(random()),
             own: OnceCell::new(),
         }
     }
@@ -542,6 +545,41 @@ impl<P: Place> Server<P> {
         }
     }
 
+    /// Finds out what an edit would change if it were ordered now.
+    pub fn rehearse(&self, edit: NewEdit, rehearsal: Rehearsal) {
+        let (Some(world), Some(running)) = (worlds::find(&edit.world), self.shared.running.get())
+        else {
+            return;
+        };
+        let start = Start {
+            whose: self.sender,
+            world: world.0,
+            urgency: edit.urgency,
+            operation: edit.operation,
+            entities: None,
+            limit: edit.limit,
+            generate: false,
+            allowed: self.allowed(world),
+            breaker: None,
+            payment: None,
+            recorder: None,
+        };
+        let work = match self.pays() {
+            None => Work::Ready(start),
+            Some(pays) => {
+                let shared = Arc::clone(&self.shared);
+                Work::Prepare(Box::new(move || {
+                    let running = shared.running.get();
+                    let payment = running.map(|r| pays.rehearsal(&shared, r, edit.drops));
+                    Ok(Some(Start { payment, ..start }))
+                }))
+            }
+        };
+        running
+            .edits
+            .rehearse(session(self.sender), work, rehearsal);
+    }
+
     /// The edit without a recorder. Its prices may have to be made out first, in the background.
     fn unrecorded(&self, start: Start, pays: Option<(Paying, bool)>) -> Work {
         let shared = Arc::clone(&self.shared);
@@ -564,7 +602,7 @@ impl<P: Place> Server<P> {
             id: u128::from(random()) << 64 | u128::from(random()),
             player: session(self.sender).0,
             time_ms: unix_ms(),
-            seed: self.seed,
+            seed: self.seed.get(),
             bounds: recording.bounds,
             world,
             command: recording.command,
@@ -769,7 +807,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
             let context = |running: &Running| {
                 let (position, tables) = (self.position(), running.tables());
                 let context =
-                    |session: &Session| session.context(&tables, &world, position, self.seed);
+                    |session: &Session| session.context(&tables, &world, position, self.seed.get());
                 let mut context = session.with(context);
                 narrow(&mut context, &self.shared.state, |node| self.may(node));
                 context
@@ -799,7 +837,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     }
 }
 
-fn block_pos(at: BlockPos) -> soulkit_server::sdk::BlockPos {
+pub fn block_pos(at: BlockPos) -> soulkit_server::sdk::BlockPos {
     soulkit_server::sdk::BlockPos {
         x: at.x,
         y: at.y,
@@ -925,7 +963,7 @@ fn wait_then(
 
 /// A number for each sender. Those of players and entities are their UUIDs, which are random;
 /// the console and command blocks get what no UUID in use looks like.
-fn session(sender: Sender) -> SessionId {
+pub fn session(sender: Sender) -> SessionId {
     SessionId(match sender {
         Sender::Console => u128::MAX,
         Sender::Player(uuid) | Sender::Entity(uuid) => uuid,
@@ -959,6 +997,14 @@ impl<P: Place> Host for Server<P> {
         if let Err(e) = scheduler::run_on(Owner::Global, 0, change) {
             error!("The names of the commands cannot be changed: {e}");
         }
+    }
+
+    fn seed(&self) -> u64 {
+        self.seed.get()
+    }
+
+    fn set_seed(&self, seed: u64) {
+        self.seed.set(seed);
     }
 
     fn now_ms(&self) -> u64 {

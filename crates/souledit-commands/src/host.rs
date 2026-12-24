@@ -28,6 +28,12 @@ pub trait Host: Caller<SoulEdit> {
     /// Whether somebody else has a permission.
     fn has(&self, whose: Sender, node: &str) -> bool;
 
+    /// What the random choices of the sender's edits are made of here.
+    fn seed(&self) -> u64;
+
+    /// Has them made of something else. Only before a command or click asks for anything.
+    fn set_seed(&self, seed: u64);
+
     /// Milliseconds on a clock that never goes back.
     fn now_ms(&self) -> u64;
 

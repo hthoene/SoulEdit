@@ -6,8 +6,10 @@
 //! - `use main|off`: a right click in the air
 //! - `click main|off <dx> <dy> <dz>`: a right click on the block so far from the feet
 //! - `break <dx> <dy> <dz>`: a left click on it
+//! - `seen <state>`: how many blocks the client shows with this state, of those it was told one by one
 //! - `bytes`: how many bytes came from the server so far
 
+use std::collections::HashMap;
 use std::io::{BufRead as _, ErrorKind, Read, Result, Write};
 use std::net::TcpStream;
 use std::str::FromStr;
@@ -52,6 +54,8 @@ struct Player {
     at: [f64; 3],
     look: [f32; 2],
     sequence: i32,
+    /// The states of single blocks, until their chunk comes anew.
+    told: HashMap<[i32; 3], i64>,
 }
 
 fn say(what: &str) {
@@ -128,6 +132,12 @@ impl Player {
                 direction: 1,
                 sequence,
             }),
+            ["seen", state] => {
+                let state: i64 = number(state);
+                let count = self.told.values().filter(|&&told| told == state).count();
+                say(&format!("seen {count}"));
+                Ok(())
+            }
             ["bytes"] => {
                 say(&format!("bytes {}", self.client.stream_mut().bytes));
                 Ok(())
@@ -173,9 +183,18 @@ impl Player {
             }
             Ok(From::BlockUpdate(one)) => {
                 let BlockPos { x, y, z } = one.pos;
+                self.told.insert([x, y, z], i64::from(one.state));
                 say(&format!("block {x} {y} {z} {}", one.state));
             }
             Ok(From::SectionBlocksUpdate(many)) => {
+                let section = many.section;
+                // x and z have 22 bits, y the lowest 20.
+                let corner = [section >> 42, section << 44 >> 44, section << 22 >> 42];
+                let [x, y, z] = corner.map(|c| c as i32 * 16);
+                for change in &many.changes {
+                    let [dx, dz, dy] = [8, 4, 0].map(|bits| (change >> bits & 15) as i32);
+                    self.told.insert([x + dx, y + dy, z + dz], change >> 12);
+                }
                 let mut states: Vec<_> = many.changes.iter().map(|change| change >> 12).collect();
                 states.sort_unstable();
                 for same in states.chunk_by(|a, b| a == b) {
@@ -183,7 +202,12 @@ impl Player {
                 }
             }
             Ok(From::AddEntity(new)) => say(&format!("entity {}", new.entity_type)),
-            Ok(From::LevelChunkWithLight(chunk)) => say(&format!("chunk {} {}", chunk.x, chunk.z)),
+            Ok(From::LevelChunkWithLight(chunk)) => {
+                let is_there = |at: &[i32; 3]| [at[0] >> 4, at[2] >> 4] == [chunk.x, chunk.z];
+                self.told.retain(|at, _| !is_there(at));
+                say(&format!("chunk {} {}", chunk.x, chunk.z));
+            }
+            Ok(From::Respawn(_)) => self.told.clear(),
             Ok(From::Disconnect(why)) => {
                 say(&format!("kicked {why:?}"));
                 std::process::exit(1);
@@ -213,6 +237,7 @@ fn main() {
         at: [0.0; 3],
         look: [0.0; 2],
         sequence: 0,
+        told: HashMap::new(),
     };
 
     let (sender, lines) = channel();

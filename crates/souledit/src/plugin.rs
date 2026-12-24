@@ -20,6 +20,7 @@ use soulkit_server::{Soon, Texts, Wait};
 use crate::foreign::{self, Interface};
 use crate::input::{self, Commands};
 use crate::outline::Drawn;
+use crate::preview::Previews;
 use crate::purse::Returns;
 use crate::server::{Running, Shared};
 use crate::{chunks, exchange, players, reload};
@@ -98,6 +99,7 @@ impl ConcurrentPlugin for SoulEdit {
             texts: Texts::new("souledit"),
             running: OnceLock::new(),
             drawn: Drawn::default(),
+            previews: Previews::default(),
             returns: Returns::default(),
             chunks: chunks::Work::default(),
             web: souledit_web::web(|line| warn!("{line}")),
@@ -154,6 +156,7 @@ impl ConcurrentPlugin for SoulEdit {
     fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
         self.shared.chunks.stop();
         self.shared.state.stop_files();
+        self.shared.previews.stop(ctx);
         // Before the edits, or each that ends would let the next one of its plugin begin.
         foreign::stop(&self.shared);
         if let Some(running) = self.shared.running.get() {

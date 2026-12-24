@@ -116,7 +116,7 @@ pub struct Server {
     pub sender: Sender,
     pub now_ms: u64,
     /// What random choices are made of.
-    pub seed: u64,
+    pub seed: Cell<u64>,
     /// Permissions the sender does not have.
     pub denied: Vec<&'static str>,
     /// Permissions the other player has.
@@ -196,7 +196,7 @@ impl Server {
             state: Arc::new(state),
             sender: Sender::Player(1),
             now_ms: 0,
-            seed: 1,
+            seed: Cell::new(1),
             denied: Vec::new(),
             others_have: Vec::new(),
             waiting: 0,
@@ -406,7 +406,12 @@ impl Caller<SoulEdit> for Server {
         self.own.get_or_init(|| {
             let session = self.state.sessions.get(self.sender);
             let context = |session: &Session| {
-                session.context(&tables(), "minecraft:overworld", self.position(), self.seed)
+                session.context(
+                    &tables(),
+                    "minecraft:overworld",
+                    self.position(),
+                    self.seed.get(),
+                )
             };
             let mut context = session.with(context);
             narrow(&mut context, &self.state, |node| self.may(node));
@@ -436,6 +441,14 @@ impl Host for Server {
 
     fn change_names(&self) {
         self.has_new_names.set(true);
+    }
+
+    fn seed(&self) -> u64 {
+        self.seed.get()
+    }
+
+    fn set_seed(&self, seed: u64) {
+        self.seed.set(seed);
     }
 
     fn now_ms(&self) -> u64 {

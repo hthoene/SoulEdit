@@ -161,7 +161,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
 | Outlines through the client mod for selections; `//drawsel` shows them without a mod | planned |
-| `/visualize`, `#fullcopy`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
+| `#fullcopy`, `//nbtinfo`, `//registry`, `//getlighting`, `/we report` | planned |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |
 | `//setblocklight`, `//setskylight`, `//removelight` | not planned: the server computes light itself. The block `light` does it: `//replace air light[level=12]` |

@@ -38,7 +38,8 @@ struct Section {
 pub struct Layer {
     marks: Arc<Marks>,
     number: u32,
-    edit: u64,
+    /// `None` for one that only looks.
+    edit: Option<u64>,
 }
 
 impl Marks {
@@ -52,6 +53,22 @@ impl Marks {
         }
     }
 
+    /// Whether they lie in this world.
+    pub fn are_in(&self, world: &str) -> bool {
+        let marked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        marked.world == world
+    }
+
+    /// The marks of the pattern with this number for an edit that is only rehearsed: it sees what
+    /// the next one would see, and leaves none.
+    pub(super) fn look(marks: &Arc<Self>, number: u32) -> Layer {
+        Layer {
+            marks: Arc::clone(marks),
+            number,
+            edit: None,
+        }
+    }
+
     /// The marks of the pattern with this number for a new edit.
     pub(super) fn layer(marks: &Arc<Self>, number: u32) -> Layer {
         let mut marked = marks.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -59,7 +76,7 @@ impl Marks {
         Layer {
             marks: Arc::clone(marks),
             number,
-            edit: marked.edits,
+            edit: Some(marked.edits),
         }
     }
 }
@@ -71,6 +88,14 @@ impl Layer {
         let mut marked = self.marks.0.lock().unwrap_or_else(PoisonError::into_inner);
         let marked = &mut *marked;
         let key = (self.number, at);
+        let Some(edit) = self.edit else {
+            let mut new = set.clone();
+            if let Some(section) = marked.sections.get(&key) {
+                new.subtract(&section.before);
+                new.subtract(&section.now);
+            }
+            return new;
+        };
         if !marked.sections.contains_key(&key) {
             if marked.sections.len() >= MOST
                 && let Some(oldest) = marked.order.pop_front()
@@ -80,12 +105,12 @@ impl Layer {
             marked.order.push_back(key);
         }
         let section = marked.sections.entry(key).or_insert_with(|| Section {
-            edit: self.edit,
+            edit,
             before: Box::new(BlockSet::EMPTY),
             now: Box::new(BlockSet::EMPTY),
         });
-        if section.edit < self.edit {
-            section.edit = self.edit;
+        if section.edit < edit {
+            section.edit = edit;
             section.before.unite(&section.now);
             *section.now = BlockSet::EMPTY;
         }
@@ -111,6 +136,10 @@ mod tests {
         assert_eq!(first.mark(at, &row(6)).count(), 128, "the same edit");
         let second = Marks::layer(&marks, 0);
         assert_eq!(second.mark(at, &row(15)).count(), 64);
+        for _ in 0..2 {
+            let looks = Marks::look(&marks, 0);
+            assert_eq!(looks.mark(at, &row(31)).count(), 64, "it leaves no marks");
+        }
         assert_eq!(Marks::layer(&marks, 1).mark(at, &row(15)).count(), 256);
         assert!(Marks::layer(&marks, 0).mark(at, &row(15)).is_empty());
         for x in 1..=i32::try_from(MOST).unwrap() {

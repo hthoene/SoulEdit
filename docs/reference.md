@@ -1523,7 +1523,7 @@ Sets how far the brush in your hand reaches, without a number as far as possible
 
 Chooses what the mouse wheel changes while the brush is in your hand.
 
-- `what` – one of: none, size, range, target, pattern, mask, clipboard
+- `what` – one of: none, size, range, target, visual, pattern, mask, clipboard
 - `values` – patterns or masks one after the other, for clipboard a schematic or folder
 - `-h` – The brush in your off hand.
 - Permission: `souledit.brush.options.scroll`
@@ -1533,7 +1533,7 @@ Chooses what the mouse wheel changes while the brush is in your hand.
 
 Chooses what the mouse wheel changes while the brush is in your hand.
 
-- `what` – one of: none, size, range, target, pattern, mask, clipboard
+- `what` – one of: none, size, range, target, visual, pattern, mask, clipboard
 - `values` – patterns or masks one after the other, for clipboard a schematic or folder
 - `-h` – The brush in your off hand.
 - Permission: `souledit.brush.options.scroll`
@@ -1665,6 +1665,26 @@ Moves, turns, scales or scatters what the brush in your hand places, without a t
 - `transform` – a transform, such as #offset[0][5][0] or #rotate[0][45][0]
 - `-h` – The brush in your off hand.
 - Permission: `souledit.brush.options.transform`
+- Only for players in the game
+
+### `/visualize [mode] [-h]`
+
+Chooses what you see of the next click with the brush in your hand: 0 nothing, 1 the block it works at, 2 all blocks it changes. Only you see it. Without a number the next one.
+
+- Also: `/vis`
+- `mode` – a whole number from 0 to 2
+- `-h` – The brush in your off hand.
+- Permission: `souledit.brush.visualize`
+- Only for players in the game
+
+### `/brush visualize [mode] [-h]`
+
+Chooses what you see of the next click with the brush in your hand: 0 nothing, 1 the block it works at, 2 all blocks it changes. Only you see it. Without a number the next one.
+
+- Also: `/brush vis`
+- `mode` – a whole number from 0 to 2
+- `-h` – The brush in your off hand.
+- Permission: `souledit.brush.visualize`
 - Only for players in the game
 
 ### `/deletebrush <name> [-g]`
@@ -2283,6 +2303,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.brush.surface` | operators | `/brush surface` |
 | `souledit.brush.surfacespline` | operators | `/brush surfacespline` |
 | `souledit.brush.sweep` | operators | `/brush sweep` |
+| `souledit.brush.visualize` | operators | `/visualize`, `/brush visualize` |
 | `souledit.bypass.regions` | operators | Edits, undo and redo outside the area a protection plugin allows. |
 | `souledit.bypass.regions.switch` | operators | `//wea` |
 | `souledit.cancel` | operators | `//cancel` |
@@ -2692,6 +2713,9 @@ What other plugins may do with this one.
 | `max-commands` | `100` | The most commands that one click with the command brushes runs. |
 | `max-saved` | `50` | The most brushes that a player can save with /savebrush. |
 | `max-shared` | `200` | The most brushes that can be saved for everybody with /savebrush -g. |
+| `preview-ticks` | `4` | How many ticks pass between two looks at where a player with /visualize aims. |
+| `preview-block` | `"minecraft:glass"` | The block that shows them what the next click changes. |
+| `preview-blocks` | `4096` | The most blocks they are shown at once. Of a click that changes more they see the box around it, in the lines of [outline]. |
 | `natural-blocks` | `["#minecraft:dirt", "#minecraft:grass_blocks", "#minecraft:base_stone_overworld", "#minecraft:base_stone_nether", "#minecraft:sand", "#minecraft:terracotta", "#minecraft:ice", "#minecraft:coal_ores", "#minecraft:copper_ores", "#minecraft:iron_ores", "#minecraft:gold_ores", "#minecraft:redstone_ores", "#minecraft:lapis_ores", "#minecraft:diamond_ores", "#minecraft:emerald_ores", "minecraft:grass_block", "minecraft:podzol", "minecraft:mycelium", "minecraft:mud", "minecraft:moss_block", "minecraft:pale_moss_block", "minecraft:gravel", "minecraft:clay", "minecraft:sandstone", "minecraft:red_sandstone", "minecraft:snow_block", "minecraft:powder_snow", "minecraft:calcite", "minecraft:dripstone_block", "minecraft:sulfur", "minecraft:cinnabar", "minecraft:magma_block", "minecraft:obsidian", "minecraft:soul_sand", "minecraft:soul_soil", "minecraft:crimson_nylium", "minecraft:warped_nylium", "minecraft:end_stone"]` | What /brush smooth -n takes for natural ground: blocks, and with # in front the tags of the game. It leaves out everything else, such as buildings. |
 
 ### `[butcher]`
