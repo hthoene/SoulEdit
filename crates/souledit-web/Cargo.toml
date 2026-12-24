@@ -10,9 +10,12 @@ publish.workspace = true
 
 [dependencies]
 rustls.workspace = true
-rustls-native-certs.workspace = true
 souledit-commands.workspace = true
 ureq.workspace = true
+
+# On macOS this needs Apple's own SDK, so a file of the system takes its place there.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rustls-native-certs.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true

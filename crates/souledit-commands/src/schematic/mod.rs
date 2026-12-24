@@ -24,7 +24,7 @@ use soulkit::message::{Message, Tone};
 use crate::edit::grouped;
 use crate::session::Sender;
 use crate::web::Stop;
-use crate::{Call, Command, Failure, Group, Host, SoulEdit, settings};
+use crate::{Command, Failure, Group, Host, SoulEdit, settings};
 
 pub use list::quoted;
 pub(crate) use name::with_extension;

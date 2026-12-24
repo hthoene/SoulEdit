@@ -78,7 +78,7 @@ impl Download {
         let result = self.result.take().unwrap_or(Err(WebError::Unreachable));
         let file = result.map_err(|error| error.told(&self.from, &self.bounds))?;
         Ok(Opened {
-            file,
+            file: Box::new(file),
             max_unpacked: self.max_unpacked,
         })
     }

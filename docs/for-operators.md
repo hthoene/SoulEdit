@@ -195,7 +195,7 @@ Players also need the permission `souledit.web`.
 - **A name means only itself.** `*.example.org` means everything below `example.org`, but not `example.org`. Only `https` works, on port 443 unless you name another one: `builds.example.com:8443`.
 - **Your own network stays out of reach.** If a name leads to a private or local address, the server is not asked, even if you have allowed it. Players read that it cannot be reached; the log says why.
 - **Bounds:** `max-file-mb`, `max-unpacked-mb`, `timeout-seconds` and `max-transfers`. `//cancel` ends a download. Nothing is kept: to have a schematic for longer, players save it with `/schem save`.
-- **A certificate of your own authority** needs `certificates = "authority.pem"`. The authorities of the system hold anyway. In a slim container there may be none: then install its package `ca-certificates`.
+- **A certificate of your own authority** needs `certificates = "authority.pem"`. The authorities of the system hold anyway. In a slim container there may be none: then install its package `ca-certificates`. On macOS those of `/etc/ssl/cert.pem` hold, not what was added to the keychain.
 
 ## Sharing builds
 

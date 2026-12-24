@@ -14,7 +14,7 @@ mod tests;
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{ErrorKind, Read as _, Seek as _, Write as _};
+use std::io::{self, ErrorKind, Read as _, Seek as _, Write as _};
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
@@ -66,6 +66,32 @@ pub fn web(log: fn(&str)) -> Option<Arc<dyn Web>> {
 )]
 fn provider() -> CryptoProvider {
     ring::default_provider()
+}
+
+/// The authorities the system trusts.
+#[cfg(not(target_os = "macos"))]
+fn of_the_system() -> Vec<Certificate<'static>> {
+    let all = rustls_native_certs::load_native_certs().certs;
+    let all = all.iter().map(|one| Certificate::from_der(one).to_owned());
+    all.collect()
+}
+
+/// The same from the file macOS has for programs that do not ask its keychain, which takes
+/// Apple's own SDK to build.
+#[cfg(target_os = "macos")]
+fn of_the_system() -> Vec<Certificate<'static>> {
+    in_file(Path::new("/etc/ssl/cert.pem")).unwrap_or_default()
+}
+
+/// The certificates of a PEM file.
+fn in_file(path: &Path) -> io::Result<Vec<Certificate<'static>>> {
+    let text = std::fs::read(path)?;
+    let items = parse_pem(&text).filter_map(Result::ok);
+    let all = items.filter_map(|item| match item {
+        PemItem::Certificate(one) => Some(one),
+        _ => None,
+    });
+    Ok(all.collect())
 }
 
 /// Holds nothing between two transfers: no connection, no certificate.
@@ -209,21 +235,11 @@ impl Client {
 
     /// The certificates of the authorities that the system and the operator trust.
     fn trusted(&self, server: &Address, more: Option<&Path>) -> Vec<Certificate<'static>> {
-        let system = rustls_native_certs::load_native_certs().certs;
-        let system = system
-            .iter()
-            .map(|one| Certificate::from_der(one).to_owned());
-        let mut all: Vec<_> = system.collect();
+        let mut all = of_the_system();
         if let Some(path) = more {
-            let own = std::fs::read(path).map(|text| {
-                let items = parse_pem(&text).filter_map(Result::ok);
-                all.extend(items.filter_map(|item| match item {
-                    PemItem::Certificate(one) => Some(one),
-                    _ => None,
-                }));
-            });
-            if let Err(e) = own {
-                self.log(server, &format!("{} cannot be read: {e}", path.display()));
+            match in_file(path) {
+                Ok(own) => all.extend(own),
+                Err(e) => self.log(server, &format!("{} cannot be read: {e}", path.display())),
             }
         }
         all
