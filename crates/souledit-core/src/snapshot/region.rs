@@ -1,5 +1,5 @@
 //! Region files: 32 × 32 chunks in one file, in the game's own form (`.mca`) or in that of
-//! Soulshale (`.vwr`).
+//! Soulshale (`.swr`, before `.vwr`).
 
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
@@ -16,6 +16,11 @@ use crate::common::pos::ChunkPos;
 const CHUNKS: usize = 1024;
 const SECTOR: u64 = 4096;
 
+/// How Soulshale's files ended up to 0.1.0-beta.39. Only their names change when it renames them.
+pub const OLD_EXTENSION: &str = "vwr";
+/// What Soulshale's files begin with, now and up to 0.1.0-beta.39.
+const MAGIC: [&[u8]; 2] = [b"SWR\x01", b"VWR\x01"];
+
 /// The form of a region file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
@@ -26,12 +31,12 @@ pub enum Form {
 }
 
 impl Form {
-    pub const ALL: [Self; 2] = [Self::Own, Self::Anvil];
-
-    pub const fn extension(self) -> &'static str {
-        match self {
-            Self::Anvil => "mca",
-            Self::Own => "vwr",
+    /// That of the files with this ending.
+    pub fn of(extension: &str) -> Option<Self> {
+        match extension {
+            "mca" => Some(Self::Anvil),
+            "swr" | OLD_EXTENSION => Some(Self::Own),
+            _ => None,
         }
     }
 }
@@ -181,7 +186,7 @@ fn own_entries(head: &mut impl Read) -> io::Result<Vec<Entry>> {
     head.take(SECTOR + 2 * SPACE as u64)
         .read_to_end(&mut bytes)?;
     let version = bytes.get(4..8).ok_or(ErrorKind::UnexpectedEof)?;
-    if !bytes.starts_with(b"VWR\x01") {
+    if !MAGIC.iter().any(|magic| bytes.starts_with(magic)) {
         return Err(damaged());
     }
     if version != 1_u32.to_le_bytes() {

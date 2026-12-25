@@ -18,6 +18,7 @@
   "souledit.snapshot.off": "Snapshots are switched off: snapshots.folder is empty in config.toml.",
   "souledit.snapshot.passed-over": "These snapshots cannot be read and were passed over: %s",
   "souledit.snapshot.restore.damaged": "%s chunks are damaged in the snapshot and stay as they are.",
+  "souledit.snapshot.restore.doubled": "%s chunks stay as they are: the snapshot has the file they are in twice, as .swr and as .vwr. Take the wrong one out of the snapshot to bring them back.",
   "souledit.snapshot.restore.flag-b": "Brings the biomes back too.",
   "souledit.snapshot.restore.flag-e": "Brings entities back too, unless they are still in the world.",
   "souledit.snapshot.restore.from": "From the snapshot %s of %s.",

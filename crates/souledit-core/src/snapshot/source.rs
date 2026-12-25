@@ -9,7 +9,7 @@ use super::chunk::{ChunkError, OldChunk};
 use super::opening::Unpacked;
 use super::own::StateNames;
 use super::places::{Place, Places};
-use super::region::{Form, Region, Stored};
+use super::region::{Form, OLD_EXTENSION, Region, Stored};
 use super::{MOST_RECORD, anvil, own};
 use crate::common::nbt::{Compound, Tag};
 use crate::common::pos::{BlockBox, ChunkPos};
@@ -67,12 +67,7 @@ impl<'a> Item<'a> {
         }
         match (kind, extension) {
             ("c", "mcc") => Some(Self::Chunk(outer, about, ChunkPos::new(place[0], place[1]))),
-            ("r", _) => {
-                let form = Form::ALL
-                    .into_iter()
-                    .find(|form| form.extension() == extension);
-                Some(Self::Region(outer, about, place, form?))
-            }
+            ("r", _) => Some(Self::Region(outer, about, place, Form::of(extension)?)),
             _ => None,
         }
     }
@@ -120,6 +115,8 @@ impl Wanted {
 pub struct Files {
     /// Without the piece if it is damaged.
     pub regions: HashMap<(About, RegionPos), (Form, Option<Piece>)>,
+    /// Whether there is a file of Soulshale with the new and with the old ending.
+    endings: HashMap<(About, RegionPos), [bool; 2]>,
     chunks: HashMap<(About, ChunkPos), Piece>,
     names: HashMap<DataVersion, Piece>,
 }
@@ -189,6 +186,10 @@ impl Collecting {
         };
         match Item::of(path) {
             Some(Item::Region(_, _, at, form)) => {
+                if form == Form::Own {
+                    let is_old = path.ends_with(OLD_EXTENSION);
+                    files.endings.entry((about, at)).or_default()[usize::from(is_old)] = true;
+                }
                 let known = files.regions.get(&(about, at));
                 // Soulshale leaves the old file behind when it has made its own of it.
                 if known.is_none_or(|(known, _)| *known != Form::Own) {
@@ -211,6 +212,13 @@ impl Collecting {
             .into_iter()
             .filter(|(world, ..)| *world == place.world);
         files.names = names.map(|(_, version, piece)| (version, piece)).collect();
+        // Neither of two is read, so neither has to be unpacked.
+        files.endings.retain(|_, endings| *endings == [true; 2]);
+        for doubled in files.endings.keys() {
+            if let Some((_, piece)) = files.regions.get_mut(doubled) {
+                *piece = None;
+            }
+        }
         Some(files)
     }
 }
@@ -304,6 +312,9 @@ impl Source {
 
     fn region(&self, about: About, at: RegionPos) -> Result<Option<Arc<Region>>, ChunkError> {
         let key = (about, at);
+        if self.files.endings.get(&key) == Some(&[true; 2]) {
+            return Err(ChunkError::Doubled);
+        }
         let Some((form, piece)) = self.files.regions.get(&key) else {
             return Ok(None);
         };
