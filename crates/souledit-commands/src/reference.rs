@@ -6,7 +6,7 @@ use soulkit::message::Message;
 use soulkit::testing::{Reference, code};
 
 use crate::limits::Limit;
-use crate::permissions::EXTRA;
+use crate::permissions::{BUILDER, EXTRA, builder};
 use crate::placeholder::{self, LIMIT};
 use crate::settings::Settings;
 use crate::testing::ENGLISH;
@@ -86,6 +86,13 @@ fn the_reference_is_up_to_date() {
     );
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     page.permissions(COMMANDS, EXTRA, "souledit", format!("{root}/crates"));
+    let nodes: Vec<_> = builder().iter().map(|node| code(node)).collect();
+    let nodes = nodes.join(", ");
+    let about = "brings these. One that is denied to a player stays denied.";
+    page.section(
+        "For builders",
+        &format!("{} {about}\n\n{nodes}", code(BUILDER)),
+    );
     page.section(
         "Placeholders",
         "What other plugins show of a player, in a scoreboard for example, through Soulshale's \

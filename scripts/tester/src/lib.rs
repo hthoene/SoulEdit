@@ -11,6 +11,7 @@
 //!   a player's name goes into the request as it is.
 //! - `/probe grant <player> <permission>` answers `granted: <permission>`; it ends when the player
 //!   leaves
+//! - `/probe deny <player> <permission>` answers `denied: <permission>`, and holds as long
 //! - `/probe protect <x>` answers `protected: <x>`; from there on to the east nobody may change blocks
 
 use std::fs::File;
@@ -93,6 +94,15 @@ impl ConcurrentPlugin for Probe {
                 Ok(1)
             }),
         );
+        let deny = Command::literal("deny").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let line = given.string("line").unwrap_or_default();
+                let (name, node) = line.split_once(' ').unwrap_or((line, ""));
+                raw::commands::grant(Player::find(name)?.uuid(), node, false, 0)?;
+                given.reply(&Text::plain(format!("denied: {node}")))?;
+                Ok(1)
+            }),
+        );
         let protect = Command::literal("protect").then(
             Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
                 let from: i32 = given
@@ -114,6 +124,7 @@ impl ConcurrentPlugin for Probe {
                 .then(ask)
                 .then(set)
                 .then(grant)
+                .then(deny)
                 .then(protect),
         )?;
         Ok(Self)

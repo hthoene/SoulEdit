@@ -6,6 +6,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 Only on `main`, in no release yet: [build it](README.md#build) to try it.
 
+- `souledit.preset.builder` gives builders everything harmless on a creative server with one permission. What you deny to a player stays denied, and it can hold in one world only. [What it brings](docs/reference.md#for-builders). Native build only.
 - `/souledit report` writes a file to attach when you ask for help: versions, changed settings, running edits and the last errors, without names of players, addresses or paths. It is not sent anywhere.
 - `//perf neighbors on` lets the blocks around your edits react once an edit is through: fences connect, water flows, sand falls, redstone switches. `side-effects.neighbors = true` makes that the default for everybody, and `//update` does it for a selection. `//undo` takes back the edit, not what the blocks around did then. It needs a Soulshale newer than 0.1.0-beta.39, and only the native build has it so far.
 - `//nbtinfo` shows the data of the block you look at, and a click copies it; it needs `souledit.nbt`. `//getlighting` tells the light there and where you stand. `//registry block_tag log` finds ids and tags of anything the server has a list of.
