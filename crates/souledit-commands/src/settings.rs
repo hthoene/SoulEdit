@@ -118,7 +118,7 @@ settings! {
         /// Permissions nobody has, not even operators, the console and command blocks. Whoever types a
         /// command that needs one is told that there is none, and the help leaves it out. With .* at the end
         /// also all below: ["souledit.selection.draw", "souledit.brush.*"].
-        off: Vec<String> = Vec::new() => List(Node, 1_000); mark(power),
+        off: Vec<String> = Vec::new() => List(Node, 1_000); title "Permissions nobody has" mark(power),
     }
 }
 
@@ -147,39 +147,39 @@ message_settings! {
     pub struct Messages for "SoulEdit" {
         /// Where players read what a click with a tool or brush has done: "hotbar" is the line above the
         /// hotbar, "chat" the chat.
-        clicks: Spot = Spot::Hotbar => SPOTS; mark(normal),
+        clicks: Spot = Spot::Hotbar => SPOTS; title "Where clicks are answered" mark(normal),
     }
 }
 
 settings! {
     pub struct Log {
         /// Whether the server's log names every command of SoulEdit with who typed it.
-        commands: bool = false => Switch; mark(private),
+        commands: bool = false => Switch; title "Name every command in the log" mark(private),
         /// A file that gets the same lines, each with its time, such as "commands.log". It counts from the
         /// folder of this file and only grows. Empty means the server's log alone.
-        file: String = String::new() => Text; mark(power),
+        file: String = String::new() => Text; title "File for the same lines" mark(power),
     }
 }
 
 settings! {
     pub struct Confirm {
         /// Seconds within which //confirm has to follow a command that asks for it.
-        seconds: u32 = 30 => Whole(1, 3_600); unit "seconds" mark(normal),
+        seconds: u32 = 30 => Whole(1, 3_600); unit "seconds" title "Time to confirm" mark(normal),
         /// Edits that cover more blocks than this ask for it. 0 means that none does.
-        blocks: u64 = 0 => Whole(0, 1_000_000_000_000); none(0) unit "blocks" mark(normal),
+        blocks: u64 = 0 => Whole(0, 1_000_000_000_000); none(0) unit "blocks" title "Ask above this many blocks" mark(normal),
         /// Whether /delchunks asks for it.
-        delete_chunks: bool = true => Switch; mark(careful),
+        delete_chunks: bool = true => Switch; title "Ask before deleting chunks" mark(careful),
         /// Whether /schem delete * asks for it.
-        delete_schematics: bool = true => Switch; mark(careful),
+        delete_schematics: bool = true => Switch; title "Ask before deleting all schematics" mark(careful),
     }
 }
 
 settings! {
     pub struct Progress {
         /// Whether players see above the hotbar how far a long edit is.
-        show: bool = true => Switch; mark(normal),
+        show: bool = true => Switch; title "Show progress" mark(normal),
         /// Seconds an edit has to run before they do.
-        after_seconds: u32 = 2 => Whole(0, 3_600); unit "seconds" mark(normal),
+        after_seconds: u32 = 2 => Whole(0, 3_600); unit "seconds" title "Show it after" mark(normal),
     }
 }
 
@@ -205,7 +205,7 @@ settings! {
     pub struct Senders {
         /// Whether command blocks, functions and /execute may run SoulEdit's commands. They do so without
         /// any check of permissions.
-        command_blocks: bool = false => Switch; mark(power),
+        command_blocks: bool = false => Switch; title "Command blocks may run commands" mark(power),
     }
 }
 
@@ -213,7 +213,7 @@ settings! {
     pub struct Session {
         /// Days until the selection, clipboard, history and settings of a player who does not come back
         /// are deleted.
-        keep_days: u32 = 14 => Whole(1, 36_500); unit "days" mark(careful),
+        keep_days: u32 = 14 => Whole(1, 36_500); unit "days" title "Keep sessions" mark(careful),
     }
 }
 
@@ -222,7 +222,7 @@ settings! {
         /// Whether the blocks around an edit react to it: sand falls, water flows, fences connect.
         /// Makes edits much slower. Players switch it for themselves with //perf. Has no effect yet: it
         /// waits for a function of Soulshale.
-        neighbors: bool = false => Switch; mark(normal),
+        neighbors: bool = false => Switch; title "Blocks around react" mark(normal),
     }
 }
 
@@ -230,19 +230,19 @@ settings! {
     pub struct Chunks {
         /// Whether edits generate chunks that nobody has ever been to. With false they leave them out and
         /// tell their number. Commands that only read never generate any.
-        generate_missing: bool = true => Switch; mark(normal),
+        generate_missing: bool = true => Switch; title "Generate missing chunks" mark(normal),
         /// Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as
         /// much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back.
-        restore_days: u32 = 14 => Whole(0, 36_500); unit "days" mark(careful),
+        restore_days: u32 = 14 => Whole(0, 36_500); unit "days" title "Deleted chunks can be restored" mark(careful),
         /// Megabytes of disk for that. The oldest deletions go first; the last one stays whatever its size.
-        restore_mb: u32 = 4_096 => Whole(0, 100_000_000); unit "MB" mark(careful),
+        restore_mb: u32 = 4_096 => Whole(0, 100_000_000); unit "MB" title "Disk for deleted chunks" mark(careful),
         /// /delchunks stops when fewer megabytes than this are free on the disk.
-        min_free_mb: u32 = 1_024 => Whole(0, 100_000_000); unit "MB" mark(careful),
+        min_free_mb: u32 = 1_024 => Whole(0, 100_000_000); unit "MB" title "Disk that stays free" mark(careful),
         /// Chunks around the spawn of the world that /delchunks leaves alone, in each direction. In the End it
         /// is the exit portal, which does not come back. -1 means that it leaves none alone.
-        keep_spawn: i32 = 2 => Whole(-1, 64); none(-1) unit "chunks" mark(careful),
+        keep_spawn: i32 = 2 => Whole(-1, 64); none(-1) unit "chunks" title "Keep chunks around the spawn" mark(careful),
         /// The same around beds, respawn anchors and the places where players have died or left the game.
-        keep_homes: i32 = -1 => Whole(-1, 64); none(-1) unit "chunks" mark(careful),
+        keep_homes: i32 = -1 => Whole(-1, 64); none(-1) unit "chunks" title "Keep chunks around homes" mark(careful),
     }
 }
 
@@ -250,7 +250,7 @@ settings! {
     pub struct Fast {
         /// What //fast on does: "no-history" writes edits without a history, so that they cannot be undone;
         /// "side-effects" keeps the history and leaves out all side effects of //perf.
-        mode: FastMode = FastMode::NoHistory => FAST_MODES; mark(careful),
+        mode: FastMode = FastMode::NoHistory => FAST_MODES; title "What //fast does" mark(careful),
     }
 }
 
@@ -259,7 +259,7 @@ settings! {
         /// Whether every edit, also //undo and //redo, leaves out blocks in protected areas that the player
         /// may not edit. The permission souledit.bypass.regions has the same effect as false for a single
         /// player.
-        region_restrictions: bool = true => Switch; mark(power),
+        region_restrictions: bool = true => Switch; title "Edits respect protected areas" mark(power),
     }
 }
 
@@ -270,17 +270,17 @@ settings! {
         /// Operators do not pay unless the permission souledit.inventory.unrestricted is taken from them;
         /// the console and command blocks never do. Contents of chests and entities are not pasted by those
         /// who pay.
-        enable: bool = false => Switch,
+        enable: bool = false => Switch; title "Players pay for blocks" mark(careful),
         /// Whether players in creative mode do not pay.
-        free_in_creative: bool = false => Switch,
+        free_in_creative: bool = false => Switch; mark(careful),
         /// Whether players who pay get the items of the blocks their edits remove, as far as they fit into the
         /// inventory. //undo then takes them again, and leaves out what is missing.
-        give_back: bool = false => Switch,
+        give_back: bool = false => Switch; title "Give back removed blocks" mark(careful),
         /// Blocks that cost nothing. With # in front they are tags of the game.
         free: Vec<String> = ["minecraft:water", "minecraft:lava", "minecraft:fire"]
-            .map(str::to_owned).into() => List(BlockOrTag, 10_000),
+            .map(str::to_owned).into() => List(BlockOrTag, 10_000); title "Free blocks" mark(careful),
         /// Blocks that nobody who pays can place, in the same way.
-        never: Vec<String> = Vec::new() => List(BlockOrTag, 10_000),
+        never: Vec<String> = Vec::new() => List(BlockOrTag, 10_000); title "Blocks that cannot be paid for" mark(careful),
     }
 }
 
@@ -288,19 +288,19 @@ settings! {
     pub struct Engine {
         /// Milliseconds per tick and world that edits may take on the world's thread. The server needs about
         /// as much again on other threads, to compute light and to send the blocks.
-        tick_budget_ms: u32 = 8 => Whole(1, 40); restart unit "ms" mark(careful),
+        tick_budget_ms: u32 = 8 => Whole(1, 40); restart unit "ms" title "Time per tick" mark(careful),
         /// Ticks shall not take longer than this many milliseconds: the closer they are, the less time edits
         /// get.
-        target_tick_ms: u32 = 40 => Whole(10, 1000); restart unit "ms" mark(careful),
+        target_tick_ms: u32 = 40 => Whole(10, 1000); restart unit "ms" title "Longest tick" mark(careful),
         /// Milliseconds per tick that edits always get, so that they end on an overloaded server too.
-        min_budget_ms: u32 = 1 => Whole(1, 40); restart unit "ms" mark(careful),
+        min_budget_ms: u32 = 1 => Whole(1, 40); restart unit "ms" title "Least time per tick" mark(careful),
         /// Megabytes of blocks that all running edits hold together at most, however large they are. 0 means
         /// 256, in the WASM build 32. There it has to fit, together with the clipboards, into the memory of the
         /// plugin, 128 MiB unless plugins/wasm/permissions.toml allows more.
-        memory_mb: u32 = 0 => MB; restart unit "MB" mark(careful),
+        memory_mb: u32 = 0 => MB; restart unit "MB" title "Memory for edits" mark(careful),
         /// Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build
         /// always has one.
-        workers: u32 = 0 => Whole(0, 64); restart unit "threads" mark(careful),
+        workers: u32 = 0 => Whole(0, 64); restart unit "threads" title "Threads" mark(careful),
     }
 }
 
@@ -308,10 +308,10 @@ settings! {
     pub struct Clipboard {
         /// Megabytes of memory that the clipboards of all players and the blocks of running //move and
         /// //stack take together at most. What does not fit goes to disk. 0 means 64, in the WASM build 16.
-        memory_mb: u32 = 0 => MB; restart unit "MB" mark(careful),
+        memory_mb: u32 = 0 => MB; restart unit "MB" title "Memory for clipboards" mark(careful),
         /// Megabytes of disk that a clipboard takes at most. Every player's clipboard is kept there for the
         /// next visit. 0 means 1024, in the WASM build 256.
-        max_file_mb: u32 = 0 => MB; unit "MB" mark(careful),
+        max_file_mb: u32 = 0 => MB; unit "MB" title "Largest clipboard on disk" mark(careful),
     }
 }
 
@@ -321,19 +321,19 @@ settings! {
         folder: String = "schematics".to_owned() => Text; mark(power),
         /// Whether every player has a folder of their own in it, named by their UUID. Those with
         /// souledit.schematic.others also reach the folders of others, with the UUID before the name.
-        per_player: bool = false => Switch; mark(careful),
+        per_player: bool = false => Switch; title "A folder for each player" mark(careful),
         /// Whether links in the folder are followed, wherever they lead.
-        allow_symlinks: bool = false => Switch; mark(power),
+        allow_symlinks: bool = false => Switch; title "Follow links" mark(power),
         /// Whether files of older versions of the game are loaded, from Minecraft 1.13 on. Their blocks,
         /// chests, signs, entities and biomes are upgraded. Many full chests take a while.
-        load_older: bool = true => Switch; mark(normal),
+        load_older: bool = true => Switch; title "Load files of older versions" mark(normal),
         /// How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0
         /// means as many as there are. The WASM build always has one.
-        upgrade_workers: u32 = 0 => Whole(0, 64); unit "threads" mark(normal),
+        upgrade_workers: u32 = 0 => Whole(0, 64); unit "threads" title "Threads for upgrades" mark(normal),
         /// Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for
         /// the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones
         /// lose their data.
-        upgrade_memory_mb: u32 = 200 => Whole(1, 65_536); unit "MB" mark(careful),
+        upgrade_memory_mb: u32 = 200 => Whole(1, 65_536); unit "MB" title "Memory for upgrades" mark(careful),
     }
 }
 
@@ -351,14 +351,14 @@ settings! {
         /// the operator sees the address, so it can hold a secret. With none nobody can share.
         destinations: BTreeMap<String, Address> = BTreeMap::new() => Table(AddressRule, 100); secret mark(power),
         /// The most megabytes of a file that is loaded or shared.
-        max_file_mb: u32 = 50 => Whole(1, 1_000); unit "MB" mark(careful),
+        max_file_mb: u32 = 50 => Whole(1, 1_000); unit "MB" title "Largest file" mark(careful),
         /// The most megabytes of a loaded schematic once it is unpacked.
-        max_unpacked_mb: u32 = 1_024 => Whole(1, 8_192); unit "MB" mark(careful),
+        max_unpacked_mb: u32 = 1_024 => Whole(1, 8_192); unit "MB" title "Largest file once unpacked" mark(careful),
         /// Seconds that a file may take on its way.
-        timeout_seconds: u32 = 60 => Whole(1, 600); unit "seconds" mark(normal),
+        timeout_seconds: u32 = 60 => Whole(1, 600); unit "seconds" title "Longest transfer" mark(normal),
         /// How many files may be on their way or, once they have come, be read at once, for all players
         /// together. Everybody has one at a time.
-        max_transfers: u32 = 4 => Whole(1, 64); mark(careful),
+        max_transfers: u32 = 4 => Whole(1, 64); title "Transfers at once" mark(careful),
         /// A PEM file with certificates of authorities to trust besides those of the system, from the
         /// folder of this file. "" means only those of the system.
         certificates: String = String::new() => Text; mark(power),
@@ -371,17 +371,17 @@ settings! {
         /// only read. From the folder of the server, for the WASM build from the folder of this file; the
         /// default is where Soulshale puts its own backups. Copies of folders, .zip, .tar, .tar.gz and
         /// .tar.zst files work too, if the time is in their name. "" switches /restore and /snapshot off.
-        folder: String = "backups".to_owned() => Text; mark(power),
+        folder: String = "backups".to_owned() => Text; title "Folder of the backups" mark(power),
         /// The time zone of the times in the names of the backups, and of dates typed by players who have not
         /// chosen one with /souledit tz: a name such as "Europe/Berlin" or a distance such as "+02:00". ""
         /// is that of the system. The times in the names of Soulshale's own backups are always in UTC.
         time_zone: String = String::new() => ZoneName; mark(normal),
         /// Whether backups of older versions of the game can be used, from Minecraft 1.13 on. Their blocks,
         /// chests, signs, entities and biomes are upgraded, with the threads and the memory of [schematics].
-        load_older: bool = true => Switch; mark(normal),
+        load_older: bool = true => Switch; title "Use backups of older versions" mark(normal),
         /// Megabytes of disk that a /restore may take until it is over. Backups that are packed have to be
         /// unpacked first, but only the parts of them that are needed.
-        max_unpacked_mb: u32 = 4_096 => Whole(1, 100_000_000); unit "MB" mark(careful),
+        max_unpacked_mb: u32 = 4_096 => Whole(1, 100_000_000); unit "MB" title "Disk for unpacking" mark(careful),
     }
 }
 
@@ -390,18 +390,18 @@ settings! {
         /// The item that selects: left click sets the first point, right click the second.
         item: String = "minecraft:wooden_axe".to_owned() => Id; mark(normal),
         /// The item //wand -n gives, to move with.
-        navigation_item: String = "minecraft:compass".to_owned() => Id; mark(normal),
+        navigation_item: String = "minecraft:compass".to_owned() => Id; title "Item to move with" mark(normal),
         /// How many blocks away a block may be to which a left click with that wand goes.
-        navigation_range: u32 = 100 => Whole(1, 1000); unit "blocks" mark(normal),
+        navigation_range: u32 = 100 => Whole(1, 1000); unit "blocks" title "Range of that item" mark(normal),
     }
 }
 
 settings! {
     pub struct Selecting {
         /// Whether //chunk selects the whole height of the world instead of 256 blocks.
-        chunk_full_height: bool = false => Switch; mark(normal),
+        chunk_full_height: bool = false => Switch; title "//chunk selects the whole height" mark(normal),
         /// Whether players see the outline of their selection without typing //drawsel.
-        draw_default: bool = false => Switch; mark(normal),
+        draw_default: bool = false => Switch; title "Always show the outline" mark(normal),
     }
 }
 
@@ -418,14 +418,14 @@ settings! {
         line_width: f64 = 0.06 => Decimal(0.01, 1.0); unit "blocks" mark(normal),
         /// Whether players with the client mod WorldEdit CUI see their selection through it, without typing
         /// //drawsel. Nothing is sent to players without it.
-        client_mod: bool = true => Switch; mark(normal),
+        client_mod: bool = true => Switch; title "Show it in WorldEdit CUI" mark(normal),
     }
 }
 
 settings! {
     pub struct Trace {
         /// How many blocks away a block may be that a player looks at, for commands such as //hpos1.
-        max_range: u32 = 300 => Whole(1, 1000); unit "blocks" mark(normal),
+        max_range: u32 = 300 => Whole(1, 1000); unit "blocks" title "Longest look" mark(normal),
     }
 }
 
@@ -474,35 +474,35 @@ const NATURAL: [&str; 38] = [
 settings! {
     pub struct Brushes {
         /// Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush.
-        allow_blocks: bool = true => Switch; mark(normal),
+        allow_blocks: bool = true => Switch; title "Brushes on blocks" mark(normal),
         /// How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do
         /// nothing. max-waiting of the limits holds too.
-        max_waiting: u32 = 10 => Whole(1, 1_000); mark(normal),
+        max_waiting: u32 = 10 => Whole(1, 1_000); title "Waiting clicks" mark(normal),
         /// The folder of the images for //image and for brushes such as heightmap, from the folder of this
         /// file. The images are PNG files.
         image_folder: String = "heightmaps".to_owned() => Text; mark(power),
         /// The most pixels such an image may have along each side.
         max_image_size: u32 = 4_096 => Whole(16, 16_384); unit "pixels" mark(normal),
         /// The most schematics that a brush reads from a folder.
-        max_schematics: u32 = 100 => Whole(1, 1_000); mark(normal),
+        max_schematics: u32 = 100 => Whole(1, 1_000); title "Schematics of a folder" mark(normal),
         /// How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory
         /// it needs meanwhile grows with the cube of this.
         copy_reach: u32 = 32 => Whole(1, 48); unit "blocks" mark(normal),
         /// How many blocks from the clicked one an outline may reach that /brush spline -o joins.
         outline_reach: u32 = 128 => Whole(1, 1_000); unit "blocks" mark(normal),
         /// The most commands that one click with the command brushes runs.
-        max_commands: u32 = 100 => Whole(1, 1_000); mark(careful),
+        max_commands: u32 = 100 => Whole(1, 1_000); title "Commands of a click" mark(careful),
         /// The most brushes that a player can save with /savebrush.
-        max_saved: u32 = 50 => Whole(0, 1_000); mark(normal),
+        max_saved: u32 = 50 => Whole(0, 1_000); title "Saved brushes of a player" mark(normal),
         /// The most brushes that can be saved for everybody with /savebrush -g.
-        max_shared: u32 = 200 => Whole(0, 1_000); mark(normal),
+        max_shared: u32 = 200 => Whole(0, 1_000); title "Saved brushes for everybody" mark(normal),
         /// How many ticks pass between two looks at where a player with /visualize aims.
-        preview_ticks: u32 = 4 => Whole(1, 100); unit "ticks" mark(normal),
+        preview_ticks: u32 = 4 => Whole(1, 100); unit "ticks" title "Preview every" mark(normal),
         /// The block that shows them what the next click changes.
-        preview_block: String = "minecraft:glass".to_owned() => Id; mark(normal),
+        preview_block: String = "minecraft:glass".to_owned() => Id; title "Block of the preview" mark(normal),
         /// The most blocks they are shown at once. Of a click that changes more they see the box around it,
         /// in the lines of [outline].
-        preview_blocks: u32 = 4_096 => Whole(1, 32_768); unit "blocks" mark(normal),
+        preview_blocks: u32 = 4_096 => Whole(1, 32_768); unit "blocks" title "Blocks of the preview" mark(normal),
         /// What /brush smooth -n takes for natural ground: blocks, and with # in front the tags of the
         /// game. It leaves out everything else, such as buildings.
         natural_blocks: Vec<String> = NATURAL.map(str::to_owned).into() => List(BlockOrTag, 1_000); mark(normal),
@@ -523,17 +523,17 @@ settings! {
     pub struct Tools {
         /// The blocks that /tool cycler works on, such as ["oak_stairs", "lever"]. With an empty list it
         /// works on all. The permission souledit.tool.cycler.any has the same effect for a single player.
-        cycler_blocks: Vec<String> = Vec::new() => List(Id, 10_000); mark(careful),
+        cycler_blocks: Vec<String> = Vec::new() => List(Id, 10_000); title "Blocks for the cycler" mark(careful),
         /// How many blocks a tree may have that /tool deltree removes. A larger one stays.
-        deltree_max_blocks: u32 = 10_000 => Whole(1, 100_000); unit "blocks" mark(normal),
+        deltree_max_blocks: u32 = 10_000 => Whole(1, 100_000); unit "blocks" title "Largest tree" mark(normal),
         /// How far from the clicked block, in each direction, it looks for the tree.
-        deltree_range: u32 = 64 => Whole(1, 128); unit "blocks" mark(normal),
+        deltree_range: u32 = 64 => Whole(1, 128); unit "blocks" title "Reach for a tree" mark(normal),
         /// How many characters of a block's data /tool info shows.
-        info_max_length: u32 = 1_000 => Whole(0, 10_000); unit "characters" mark(normal),
+        info_max_length: u32 = 1_000 => Whole(0, 10_000); unit "characters" title "Length of block data" mark(normal),
         /// How many edits /tool inspect lists on a page.
-        inspect_lines: u32 = 10 => Whole(1, 50); mark(normal),
+        inspect_lines: u32 = 10 => Whole(1, 50); title "Edits on a page" mark(normal),
         /// The radius of the //frb that a click on such a line fills in.
-        inspect_radius: u32 = 10 => Whole(1, 100_000); unit "blocks" mark(normal),
+        inspect_radius: u32 = 10 => Whole(1, 100_000); unit "blocks" title "Radius of a rollback" mark(normal),
     }
 }
 
@@ -542,21 +542,21 @@ settings! {
         /// How far /superpickaxe area and recursive may reach.
         max_range: u32 = 5 => Whole(0, 16); unit "blocks" mark(normal),
         /// Whether a block that the super pickaxe breaks drops as an item.
-        drops: bool = true => Switch; mark(normal),
+        drops: bool = true => Switch; title "Drop broken blocks" mark(normal),
         /// The same for /superpickaxe area and recursive, which break many blocks at once.
-        drops_many: bool = true => Switch; mark(normal),
+        drops_many: bool = true => Switch; title "Drop them for many blocks too" mark(normal),
     }
 }
 
 settings! {
     pub struct Navigation {
         /// How thick a wall may be that /thru goes through, and how far away it may begin.
-        max_wall: u32 = 6 => Whole(1, 64); unit "blocks" mark(normal),
+        max_wall: u32 = 6 => Whole(1, 64); unit "blocks" title "Thickest wall" mark(normal),
         /// How many blocks lower than before the ground behind the wall may be.
-        max_drop: u32 = 2 => Whole(0, 64); unit "blocks" mark(normal),
+        max_drop: u32 = 2 => Whole(0, 64); unit "blocks" title "Deepest step" mark(normal),
         /// What keeps players up after /ceil and /up: "glass" puts a block of glass below their feet,
         /// "flight" lets them fly, if they may; for others it is glass too.
-        hold: Hold = Hold::Glass => HOLDS; mark(normal),
+        hold: Hold = Hold::Glass => HOLDS; title "What keeps players up" mark(normal),
     }
 }
 
@@ -567,24 +567,24 @@ settings! {
         ground: Vec<String> = ["#minecraft:dirt", "#minecraft:grass_blocks", "#minecraft:base_stone_overworld"]
             .map(str::to_owned).into() => List(BlockOrTag, 100); mark(normal),
         /// The block on top.
-        top: String = "minecraft:grass_block".to_owned() => Id; mark(normal),
+        top: String = "minecraft:grass_block".to_owned() => Id; title "Top block" mark(normal),
         /// The block below it.
-        soil: String = "minecraft:dirt".to_owned() => Id; mark(normal),
+        soil: String = "minecraft:dirt".to_owned() => Id; title "Block below it" mark(normal),
         /// How many layers of that there are.
         soil_depth: u32 = 3 => Whole(0, 64); unit "blocks" mark(normal),
         /// The block of all deeper layers.
-        stone: String = "minecraft:stone".to_owned() => Id; mark(normal),
+        stone: String = "minecraft:stone".to_owned() => Id; title "Block of the deeper layers" mark(normal),
     }
 }
 
 settings! {
     pub struct Plants {
         /// How many blocks above and below you /forestgen and /pumpkins look for ground.
-        height: u32 = 10 => Whole(1, 256); unit "blocks" mark(normal),
+        height: u32 = 10 => Whole(1, 256); unit "blocks" title "Height to look for ground" mark(normal),
         /// In how many percent of the columns with grass /pumpkins starts a patch.
-        pumpkin_density: f64 = 2.0 => Decimal(0.0, 100.0); unit "%" mark(normal),
+        pumpkin_density: f64 = 2.0 => Decimal(0.0, 100.0); unit "%" title "Pumpkin patches" mark(normal),
         /// Flowers that //flora does not plant.
-        left_out: Vec<String> = vec!["minecraft:wither_rose".to_owned()] => List(Id, 1_000); mark(normal),
+        left_out: Vec<String> = vec!["minecraft:wither_rose".to_owned()] => List(Id, 1_000); title "Flowers left out" mark(normal),
     }
 }
 
@@ -592,7 +592,7 @@ settings! {
     pub struct Digging {
         /// What //caves leaves where it is, besides water, lava and the blocks next to them: blocks, and
         /// with # in front the tags of the game.
-        keep: Vec<String> = vec!["minecraft:bedrock".to_owned()] => List(BlockOrTag, 1_000); mark(normal),
+        keep: Vec<String> = vec!["minecraft:bedrock".to_owned()] => List(BlockOrTag, 1_000); title "Blocks left in place" mark(normal),
     }
 }
 
@@ -694,9 +694,8 @@ mod tests {
             entries.map(move |entry| format!("{}.{}", part.path, entry.name))
         });
         let unmarked: Vec<_> = unmarked.collect();
-        // Whoever shows settings takes these for ones that give power until they are marked.
-        let open = ["enable", "free-in-creative", "give-back", "free", "never"];
-        assert_eq!(unmarked, open.map(|name| format!("inventory.{name}")));
+        // Whoever shows settings takes these for ones that give power.
+        assert!(unmarked.is_empty(), "{unmarked:?}");
     }
 
     #[test]
