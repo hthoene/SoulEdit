@@ -38,8 +38,8 @@ SUBSCRIBES = re.compile(r"\.on::<(?:\w+::)*(\w+)>")
 BESIDE = """
     E BorderCenterChange BorderSizeChange BorderSizeFinish EntityPotionEffect EntityToggle HandlersChanged
     InventoryClick InventoryClose InventoryDrag PermissionsChanged PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
-    PlayerLeave PlayerMove PlayerRespawn PlayerRespawnLocation PlayerTeleport PlayersMoved
-    ResourcesReloaded VehicleEnter VehicleMove WorldLoad WorldUnload
+    PlayerLeave PlayerMove PlayerRespawn PlayerRespawnLocation PlayerTeleport PlayersCarried PlayersMoved
+    ResourcesReloaded VehicleEnter VehicleSteer WorldLoad WorldUnload
 """.split()
 # The same in every repository. SoulKit has the originals.
 SHARED = [
