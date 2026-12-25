@@ -832,7 +832,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | there: after 0.1.0-beta.39 | - |
 | **S20** | Which blocks an item would change at a place, as a list, without changing them | action `item` of `/brush paint` and `/brush apply` | refused: the game logic of many items a second time, without a world | left out for good |
-| **S21** | How much light a block state takes (0 to 15), and the colour of its map colour | mask `#opacity`, colours of patterns | agreed: `soulshale.data` 1.11, `block_state_facts`, after 0.1.0-beta.39; the WASM layer does not have it yet | - |
+| **S21** | How much light a block state takes (0 to 15), and the colour of its map colour | mask `#opacity`, colours of patterns | there: `soulshale.data` 1.11, `block_state_facts`, after 0.1.0-beta.39; the WASM layer does not have it yet | - |
 | **S22** | Compute the light of chunks anew | `//fixlighting` | **new** | command missing |
 | **S23** | `PLUGIN_DISABLE` also for plugins that a layer runs (WASM, Java) | clipboards and history of plugins that were switched off (13.2) | **new** | they stay until `api.clipboard-minutes` is over, the history stays open |
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
