@@ -34,6 +34,8 @@
 > [!WARNING]
 > **SoulEdit is still very untested.** It is actively developed to give Soulshale servers a full replacement for WorldEdit. If something does not work as you expect, please [open an issue](https://github.com/hthoene/SoulEdit/issues).
 
+> **Built with AI.** SoulEdit is developed with AI. A person decides what is built and what is released, and every change has to pass the automatic checks first.
+
 ## What it does
 
 SoulEdit changes thousands or millions of blocks with one command. It replaces WorldEdit and FastAsyncWorldEdit, but is not connected to either of them.
