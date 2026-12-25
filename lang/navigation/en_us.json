@@ -12,7 +12,7 @@
   "souledit.navigation.descend.none": "There is no floor below you.",
   "souledit.navigation.jumpto.help": "Takes you to the block you look at, or to coordinates.",
   "souledit.navigation.jumpto.no-room": "There is no free place above this block.",
-  "souledit.navigation.jumpto.place": "x,y,z or world,x,y,z; ~ counts from your position",
+  "souledit.navigation.jumpto.place": "`x,y,z` or `world,x,y,z`; `~` counts from your position",
   "souledit.navigation.thru.help": "Takes you through the wall in front of you.",
   "souledit.navigation.thru.no-wall": "There is no wall in front of you.",
   "souledit.navigation.thru.too-thick": "There is no free place behind at most %s blocks of wall.",

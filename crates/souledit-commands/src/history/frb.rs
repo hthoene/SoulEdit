@@ -144,8 +144,7 @@ fn about(found: &Found, summary: &Summary, is_recorded: bool) -> Vec<Message> {
     } else {
         lines.extend(finished(summary, false, is_recorded));
         if summary.end == End::Done {
-            let edits = Message::new("history.frb.edits").arg(grouped(edits));
-            lines.push(edits.tone(Tone::Quiet));
+            lines.push(Message::new("history.frb.edits").arg(grouped(edits)));
         }
     }
     if stays > 0 {

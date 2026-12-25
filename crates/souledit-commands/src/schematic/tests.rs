@@ -244,7 +244,7 @@ fn a_player_can_only_keep_so_much() {
     assert_eq!(left, ["b.schem", "c.schem", "owners.json"]);
 
     server.configure("limits.default.max-clipboard = 2");
-    assert!(told(&server, "/schem load b").contains("at most 2 fit"));
+    assert!(told(&server, "/schem load b").contains("At most 2 fit"));
     assert!(told(&server, "//size -c").contains("Blocks: 3"));
 }
 
@@ -354,21 +354,21 @@ fn files_are_listed_and_suggested() {
         [
             "Schematics",
             "old/",
-            "a c.schem (1 KB, sponge)",
-            "b.schem (1 KB, sponge)",
-            "B2.nbt (1 KB, structure)",
+            "a c.schem · 1 KB · sponge",
+            "b.schem · 1 KB · sponge",
+            "B2.nbt · 1 KB · structure",
         ]
     );
     assert_eq!(
         list("old"),
-        ["Schematics in old", "older/", "house.schem (1 KB, sponge)"]
+        ["Schematics in old", "older/", "house.schem · 1 KB · sponge"]
     );
     assert_eq!(
         list("HOUSE"),
         [
             "Schematics with \"HOUSE\" in their name",
-            "old/house.schem (1 KB, sponge)",
-            "old/older/house2.schem (1 KB, sponge)",
+            "old/house.schem · 1 KB · sponge",
+            "old/older/house2.schem · 1 KB · sponge",
         ]
     );
     assert!(list("-d")[2].starts_with("b."));

@@ -8,7 +8,7 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::common::slant::Pose;
 use soulkit::arguments;
 use soulkit::command::{Required, Switch};
-use soulkit::message::{Click, Message, Tone};
+use soulkit::message::{Message, Tone};
 
 use super::load::load;
 use super::name::{FileOrFolder, SchematicName};
@@ -135,14 +135,11 @@ impl LoadAll {
             let others = self.found.iter().filter(|other| !Arc::ptr_eq(other, &file));
             let all = first.with(others.map(shelved).collect(), self.at_random);
             let count = all.more().count() + 1;
-            let paste = Message::text("//paste")
-                .tone(Tone::Command)
-                .click(Click::Suggest("//paste".to_owned()));
             lines.push(if count == 1 {
                 let name = self.outlines.shelf.shown(&file.key);
-                Message::new("schematic.loadall.one").arg(name).arg(paste)
+                Message::new("schematic.loadall.one").arg(name)
             } else {
-                Message::new("schematic.loadall.done").arg(count).arg(paste)
+                Message::new("schematic.loadall.done").arg(count)
             });
             self.slot
                 .change(|session| session.set_clipboards(Some(all)));

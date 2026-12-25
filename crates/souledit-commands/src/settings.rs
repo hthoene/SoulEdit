@@ -7,10 +7,10 @@ use souledit_core::snapshot::Zone;
 use soulkit::command::preset::Presets;
 use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Table, Text, Value, Whole};
 use soulkit::message::Message;
-use soulkit::{api_settings, settings};
+use soulkit::{api_settings, message_settings, settings};
 
 use crate::SoulEdit;
-use crate::colors::Colors;
+use crate::colors::{Colors, FORMER};
 use crate::limits::LimitGroups;
 use crate::ores::OreTable;
 use crate::web::{Address, AddressRule, AllowedHost, HostRule};
@@ -88,6 +88,9 @@ settings! {
         ores: OreTable,
         limits: LimitGroups,
     }
+    renewed 2 {
+        "colors" => FORMER,
+    }
 }
 
 api_settings! {
@@ -140,8 +143,8 @@ pub enum Spot {
 
 const SPOTS: Choice<Spot> = Choice(&[("hotbar", Spot::Hotbar), ("chat", Spot::Chat)]);
 
-settings! {
-    pub struct Messages {
+message_settings! {
+    pub struct Messages for "SoulEdit" {
         /// Where players read what a click with a tool or brush has done: "hotbar" is the line above the
         /// hotbar, "chat" the chat.
         clicks: Spot = Spot::Hotbar => SPOTS,
@@ -678,8 +681,33 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // 119 settings, 66 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 217);
+        // 116 settings, 66 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 214);
+    }
+
+    #[test]
+    fn a_file_of_the_first_version_gets_the_present_colors_and_keeps_what_was_set() {
+        let folder = soulkit::testing::folder("former-colors");
+        let path = folder.join(FILE);
+        let former = "config-version = 1\n\n[colors]\nresult = \"light_purple\"\nvalue = \"aqua\"\n\
+                      place = \"green\"\nlabel = \"yellow\"\n";
+        std::fs::write(&path, former).unwrap();
+        let (settings, problems) = soulkit::config::load::<Settings>(&path, FILE);
+        let colors = Colors {
+            value: soulkit::palette::Style::of(soulkit::palette::Color::Aqua),
+            ..Colors::default()
+        };
+        assert_eq!(settings.colors, colors);
+        assert!(problems.iter().all(soulkit::config::Problem::is_notice));
+        let told: Vec<_> = problems.iter().map(|one| format!("{one:?}")).collect();
+        assert!(
+            told.iter().any(|one| one.contains("colors.place")),
+            "{told:?}"
+        );
+        assert!(
+            !told.iter().any(|one| one.contains("colors.label")),
+            "{told:?}"
+        );
     }
 
     #[test]

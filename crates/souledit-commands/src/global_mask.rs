@@ -18,7 +18,7 @@ use souledit_core::op::{Operation, Reach};
 use souledit_core::world::{Later, OldWorld};
 use soulkit::command::Kind;
 use soulkit::command::caller::WithOwn;
-use soulkit::message::{Click, Message, Tone};
+use soulkit::message::{Message, Tone};
 
 use crate::blocks::BlockMask;
 use crate::brush::capture;
@@ -86,9 +86,7 @@ impl KeptOut {
         }
         let mut masks = self.0.iter();
         let (which, text, _) = masks.find(|(.., has_refused)| has_refused.load(Relaxed))?;
-        let command = Message::text(which.command())
-            .tone(Tone::Command)
-            .click(Click::Run(which.command().to_owned()));
+        let command = Message::typed(which.command());
         let told = Message::new(match which {
             Which::Target => "common.edit.global-mask.kept-out",
             Which::Source => "common.edit.global-mask.not-placed",

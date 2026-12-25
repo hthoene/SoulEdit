@@ -7,7 +7,7 @@ use souledit_core::clipboard::HeldClipboard;
 use souledit_core::format::{Format, LoadOrder, Loaded, Loading};
 use soulkit::arguments;
 use soulkit::command::{Optional, Required};
-use soulkit::message::{Click, Message, Tone};
+use soulkit::message::Message;
 
 use super::name::FileName;
 use super::reading::{Opened, order, remarks};
@@ -133,21 +133,14 @@ impl Load {
         let one = Clipboards::one(held, name.key).with(Vec::new(), self.at_random);
         self.slot
             .change(|session| session.set_clipboards(Some(one)));
-        let paste = |command: &str| {
-            Message::text(command)
-                .tone(Tone::Command)
-                .click(Click::Suggest(command.to_owned()))
-        };
         let mut lines = vec![
             Message::new("schematic.load.done")
                 .arg(name.shown)
                 .arg(grouped(blocks))
-                .arg(loaded.format.name())
-                .arg(paste("//paste")),
+                .arg(loaded.format.name()),
         ];
         if entities > 0 {
-            let line = Message::new("schematic.load.with-entities").arg(grouped(entities));
-            lines.push(line.arg(paste("//paste -e")));
+            lines.push(Message::new("schematic.load.with-entities").arg(grouped(entities)));
         }
         lines.extend(remarks);
         lines

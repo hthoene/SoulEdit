@@ -23,7 +23,7 @@ mod tests {
     #[test]
     fn names_version_format_and_server() {
         let server = Server::new("version");
-        let answer = ["SoulEdit 1.2.3 (native) on Soulshale 0.1.0 for Minecraft 26.4.1"];
+        let answer = ["Version 1.2.3 · native · Soulshale 0.1.0 for Minecraft 26.4.1"];
         for line in ["/souledit version", "/se version", "//se version"] {
             assert_eq!(server.type_line(line), answer);
         }

@@ -266,22 +266,22 @@ fn blocks_are_counted_and_listed_by_kind_or_state() {
     let mut run = |line: &str| run(&server, &mut world, line);
     assert_eq!(
         run("//count stone"),
-        ["Matching blocks: 5 of 1,000 (0.500 %)."]
+        ["Matching blocks: 5 of 1,000, 0.500 %."]
     );
     assert!(run("//distr -p 1")[0].contains("//distr without -p"));
     let kinds = [
         "Blocks: 1,000",
-        "99.000 % minecraft:air (990)",
-        "0.500 % minecraft:oak_log (5)",
-        "0.500 % minecraft:stone (5)",
+        "99.000 % · minecraft:air · 990",
+        "0.500 % · minecraft:oak_log · 5",
+        "0.500 % · minecraft:stone · 5",
     ];
     assert_eq!(run("//distr"), kinds);
     assert_eq!(run("//distr -p 1"), kinds);
     assert_eq!(run("//distr -p 2")[0], "The last page is 1.");
     let states = [
         "Blocks: 5",
-        "60.000 % minecraft:oak_log[axis=y] (3)",
-        "40.000 % minecraft:oak_log[axis=x] (2)",
+        "60.000 % · minecraft:oak_log[axis=y] · 3",
+        "40.000 % · minecraft:oak_log[axis=x] · 2",
     ];
     assert_eq!(run("//distr -d -m oak_log"), states);
 

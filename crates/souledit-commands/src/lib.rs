@@ -176,7 +176,6 @@ pub const RENAMED_TEXTS: &[(&str, &str)] = &[
     ("chunk.delchunks.not-age", "common.no-age"),
     ("general.help.aliases", "common.help.aliases"),
     ("general.help.group", "common.help.group"),
-    ("general.help.line", "common.help.line"),
     ("general.help.permission", "common.help.permission"),
     ("general.help.title", "common.help.title"),
     ("general.help.topic", "common.kind.topic"),

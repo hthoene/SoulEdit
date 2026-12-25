@@ -4,7 +4,7 @@ use soulkit::arguments;
 use soulkit::command::Optional;
 use soulkit::command::caller::{OnlinePlayer, Sender};
 use soulkit::command::kind::OnePlayer;
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use crate::limits::{Limit, UNLIMITED, UNRESTRICTED};
 use crate::{Command, Outcome, SoulEdit};
@@ -30,9 +30,9 @@ pub const COMMAND: Command = Command::with(&["/limits"], "souledit.limits", |giv
         let groups = &call.settings.limits;
         let limits = groups.of(may);
 
-        let mut lines = vec![Message::new("general.limits.title").arg(name).tone(Tone::Neutral).heading()];
+        let mut lines = vec![Message::new("general.limits.title").arg(name).heading()];
         let mut tell = |text: &'static str, value: Message| {
-            lines.push(Message::new(text).arg(value.tone(Tone::Value)).tone(Tone::Label));
+            lines.push(Message::new(text).arg(value));
         };
         if !may(UNRESTRICTED) {
             tell("general.limits.group", groups.names(may).join(", ").into());

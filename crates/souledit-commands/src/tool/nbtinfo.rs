@@ -22,9 +22,8 @@ pub const COMMAND: Command = Command::with(&["/nbtinfo"], "souledit.tool.info", 
         let block = call.context()?.states.text(state).to_string();
         let about = |key| {
             Message::new(key)
-                .arg(Message::from(block).tone(Tone::Label))
-                .arg(Message::from(shown(at)).tone(Tone::Place))
-                .tone(Tone::Quiet)
+                .arg(block)
+                .arg(shown(at))
         };
         let Some(data) = look.data else {
             return Ok(Outcome::reply(about("tool.nbtinfo.none")));
@@ -49,9 +48,9 @@ fn colored(text: &str) -> Vec<Message> {
         let end = piece(rest);
         let (part, after) = rest.split_at(end);
         let tone = if part.starts_with(is_between) {
-            Tone::Quiet
+            Tone::Line
         } else if after.trim_start().starts_with(':') {
-            Tone::Label
+            Tone::Quiet
         } else {
             Tone::Value
         };
@@ -119,7 +118,7 @@ mod tests {
             });
             text.collect()
         };
-        assert_eq!(read(Tone::Label), ["a", "\"b c\"", "l", "s"]);
+        assert_eq!(read(Tone::Quiet), ["a", "\"b c\"", "l", "s"]);
         assert_eq!(read(Tone::Value), ["1b", r#""x\":}""#, "I", "-1", "2", "'é{'"]);
         assert_eq!(colored("{a:\"cut…").len(), 4);
         assert_eq!(cut("ü\n§cb", 4), "ü\\u000a\\u00a7c…");

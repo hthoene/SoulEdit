@@ -922,7 +922,7 @@ Lays an image flat on the ground where you are, one block a pixel, its upper edg
 - `image` – an image in the folder heightmaps; or a web address that begins with https://
 - `randomize` – one of: true, false
 - `complexity` – a whole number from 0 to 100
-- `size` – width and height in blocks, such as 64,48; without it the size of the image
+- `size` – width and height in blocks, such as 64,48. Without it the size of the image
 - Permission: `souledit.generation.image`
 
 ### `//ore <mask> <pattern> <size> <frequency> <rarity> <min_y> <max_y>`
@@ -2557,6 +2557,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 
 | Setting | Default | What it does |
 |---|---|---|
+| `prefix` | `"SoulEdit"` | The name in front of messages to players; its colours are in the section "colors". Or a whole beginning with colours of its own, such as "\<gold>Name\</gold> \<gray>:". "": none. |
 | `clicks` | `"hotbar"` | Where players read what a click with a tool or brush has done: "hotbar" is the line above the hotbar, "chat" the chat. |
 
 ### `[confirm]`
@@ -2595,22 +2596,18 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 
 ### `[colors]`
 
-The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the message around it. With " bold" behind it the text is bold, such as "gold bold".
+The colours of messages. Each is black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the text around it. With " bold" behind it the text is bold.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `result` | `"light_purple"` | What a command or a click has done or found. |
-| `error` | `"red"` | What went wrong or was left out, and the faulty place in what was typed. |
-| `hint` | `"gray"` | Hints and explanations. |
-| `heading` | `"light_purple"` | Titles of lists. |
-| `heading-line` | `"yellow"` | The lines on both sides of a title and of the page number. "none" leaves them out. |
-| `description` | `"white"` | Descriptions in lists, titles of the help, and settings in force. |
-| `label` | `"yellow"` | What a value belongs to, the page number, and the brackets of a usage. |
-| `value` | `"gold"` | Numbers that stand out in their line. |
-| `name` | `"gold"` | Names in lists and commands, most of them to click on. |
-| `command` | `"aqua"` | Commands a message offers to type or click. |
-| `place` | `"blue"` | Where a block is, in what /tool info tells. |
-| `schematic` | `"dark_green"` | Names of schematics. |
+| `text` | `"gray"` | Texts. |
+| `hint` | `"gray"` | Hints, and the way out behind a refusal. |
+| `value` | `"white"` | Values in texts: numbers, names, places. |
+| `heading` | `"white"` | Titles of lists. |
+| `name` | `"#e6b04a"` | The name in front of messages, and entries of lists that can be clicked. |
+| `command` | `"#e6b04a"` | Commands and words to type or click. |
+| `separator` | `"dark_gray"` | What separates parts: the sign behind the name, dots, arrows beside pages. |
+| `error` | `"red"` | Refusals and mistakes. The faulty word is underlined as well. |
 
 ### `[session]`
 

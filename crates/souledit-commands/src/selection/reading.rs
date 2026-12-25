@@ -54,7 +54,7 @@ pub fn order<T: Send + Sync + 'static>(
                 lines.push(empty.arg(grouped(summary.not_loaded)).tone(Tone::Error));
             }
             if outside {
-                lines.push(Message::new("common.edit.outside").tone(Tone::Quiet));
+                lines.push(Message::new("common.edit.outside"));
             }
             lines
         }

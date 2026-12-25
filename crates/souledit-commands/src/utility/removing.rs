@@ -73,7 +73,7 @@ pub fn remove(
             lines.push(line.tone(Tone::Error));
         }
         if !is_recorded && summary.entities > 0 {
-            lines.push(Message::new("common.edit.no-history").tone(Tone::Quiet));
+            lines.push(Message::new("common.edit.no-history"));
         }
         lines
     });

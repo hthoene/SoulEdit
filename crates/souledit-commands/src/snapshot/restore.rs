@@ -86,7 +86,7 @@ fn about(
     if let Some(snapshot) = &findings.snapshot {
         let time = shown(snapshot.time, zone);
         let from = Message::new("snapshot.restore.from").arg(snapshot.name.as_str());
-        lines.push(from.arg(time).tone(Tone::Quiet));
+        lines.push(from.arg(time));
     }
     lines.extend(passed_over(&findings.passed_over));
     let mut tell = |what: Message| lines.push(what.tone(Tone::Error));

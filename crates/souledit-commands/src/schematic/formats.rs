@@ -1,7 +1,7 @@
 //! `/schem formats`: lists the formats.
 
 use souledit_core::format::FORMATS;
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use super::GROUP;
 use crate::{Command, Outcome};
@@ -21,7 +21,7 @@ pub const COMMAND: Command = Command::with(&["formats", "listformats", "f"], "so
                 (false, false) => Message::new("schematic.formats.blocks"),
             };
             Message::new("schematic.formats.line")
-                .arg(Message::text(format.names.join(", ")).tone(Tone::Accent))
+                .arg(format.names.join(", "))
                 .arg(format!(".{}", format.extension))
                 .arg(use_for)
                 .arg(keeps)

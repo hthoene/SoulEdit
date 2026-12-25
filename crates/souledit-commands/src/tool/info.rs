@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use super::{Tool, Use, binds};
 use crate::Outcome;
@@ -28,18 +28,17 @@ pub const TOOL: Tool = Tool::new(
     let block = clicked.context.states.text(clicked.state).to_string();
     let mut lines = vec![
         Message::new("tool.info.block")
-            .arg(Message::from(block).tone(Tone::Label))
-            .arg(Message::from(shown(clicked.at)).tone(Tone::Place))
-            .tone(Tone::Quiet),
-        Message::new("tool.info.light").arg(light_of(look.light)).tone(Tone::Neutral),
+            .arg(block)
+            .arg(shown(clicked.at)),
+        Message::new("tool.info.light").arg(light_of(look.light)),
     ];
     if let Some(above) = look.light_above {
-        lines.push(Message::new("tool.info.light-above").arg(light_of(above)).tone(Tone::Neutral));
+        lines.push(Message::new("tool.info.light-above").arg(light_of(above)));
     }
-    lines.push(Message::new("tool.info.biome").arg(look.biome).tone(Tone::Neutral));
+    lines.push(Message::new("tool.info.biome").arg(look.biome));
     if let Some(data) = look.data {
         let data = cut(&data, call.settings.tools.info_max_length as usize).into_owned();
-        lines.push(Message::new("tool.info.data").arg(data).tone(Tone::Quiet));
+        lines.push(Message::new("tool.info.data").arg(data));
     }
     Ok(Outcome::Reply(lines))
 }));

@@ -102,7 +102,9 @@ impl Listed {
             // The other name is there too, or somebody who looks for it finds nothing.
             names: vec![name, format!("#{}:{}", entry.plugin(), entry.name())],
             usage: entry.usage().to_owned(),
-            text: text.arg(entry.help()).arg(entry.plugin()),
+            text: text
+                .arg(Message::text(entry.help()).tone(Tone::Quiet))
+                .arg(entry.plugin()),
             example: None,
         }
     }
@@ -136,15 +138,12 @@ pub fn list<P>(
         ([], _) => return Err(Fault::all(&part, Message::new(unknown).arg(&*part)).into()),
         ([one], Some(_)) => details(one),
         _ => {
-            let title = Message::new(title).arg(found.len()).tone(Tone::Neutral);
+            let title = Message::new(title).arg(found.len());
             let again = format!("{command} {part}");
             page(title, &found, number, again.trim_end(), |listed| {
                 let name = listed.names.first().map_or("", String::as_str);
                 let form = form(name, listed).click(Click::Run(format!("{command} {name}")));
-                Message::new("common.help.line")
-                    .arg(form)
-                    .arg(listed.text.clone())
-                    .tone(Tone::Neutral)
+                Message::dotted([form, listed.text.clone()])
             })?
         }
     };
@@ -156,13 +155,12 @@ fn details(listed: &Listed) -> Vec<Message> {
     let mut names: Vec<_> = listed.names.iter().collect();
     names.dedup();
     let forms = names.into_iter().map(|name| form(name, listed));
-    let text = listed.text.clone().tone(Tone::Quiet);
+    let text = listed.text.clone();
     let example = listed.example.map(|example| {
         let example = Message::text(example)
             .tone(Tone::Accent)
             .click(Click::Copy(example.to_owned()));
-        let example = Message::new("general.patterns.example").arg(example);
-        example.tone(Tone::Quiet)
+        Message::new("general.patterns.example").arg(example)
     });
     forms.chain([text]).chain(example).collect()
 }
@@ -225,12 +223,12 @@ mod tests {
             [
                 "#caves[size]",
                 "#my-terrain:caves[size]",
-                "Holes. (my-terrain)"
+                "Holes. · my-terrain"
             ]
         );
         assert_eq!(
             server.type_line("/patterns caverns"),
-            ["#caverns:caves[size]", "Holes. (caverns)"]
+            ["#caverns:caves[size]", "Holes. · caverns"]
         );
         assert!(server.type_line("/masks caves")[0].contains("/masks"));
         let wrong = server.type_line("//gmask #caves");
@@ -272,7 +270,7 @@ mod tests {
             assert!(
                 lines
                     .iter()
-                    .any(|line| line.starts_with(&format!("{form} – "))),
+                    .any(|line| line.starts_with(&format!("{form} · "))),
                 "{form}"
             );
             let details = server.type_line(&format!("{command} {name}"));

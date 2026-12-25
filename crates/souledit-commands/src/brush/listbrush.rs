@@ -119,7 +119,7 @@ pub const COMMAND: Command = Command::with(&["/listbrush"], PERMISSION, |given, 
             "brush.listbrush.line"
         };
         Message::new(text)
-            .arg(Message::text(one.name.clone()).tone(Tone::Saved))
+            .arg(Message::text(one.name.clone()).tone(Tone::Accent))
             .arg(one.line.clone())
             .click(Click::Suggest(load))
     })?;

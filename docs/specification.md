@@ -171,24 +171,24 @@ Operators have `souledit.limit.unrestricted` by default; everybody else gets `li
 
 All texts are our own, live in a language file in English. An admin can change single texts or add a language; each player then gets the language of their client. Every edit ends with one line: what happened, how many blocks changed, how long it took. Errors say what is wrong and what to type instead. Messages of parsers show the input with the faulty place marked. Texts changed by an admin may contain placeholders of other plugins in braces, `{luckperms_prefix}`; they are filled in for the player who gets the message, and never looked for in what the message puts in. SoulEdit's own values, `%souledit_...%`, are in the [reference](reference.md#placeholders).
 
-**Colours** follow the kind of message, as builders know them from WorldEdit, watched there on a server. Each is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. With ` bold` behind it, as in `gold bold`, the text is bold. The console gets neither.
+**Look:** all messages follow the [chat design](https://github.com/hthoene/SoulKit/blob/main/docs/chat-design.md) of our plugins, not the colours of WorldEdit. Players read `SoulEdit » ` in front of each message, in lists only before the title; above the hotbar the name is left out. Text is grey, the values in it are white, and what can be clicked or typed is gold. A refusal is red up to its first full stop, with the faulty place underlined, and the way out behind it is grey. Lists have a white title with the page behind it, lines indented by two spaces with ` · ` between their parts, and a last line with the pages before and after.
+
+Each colour is a setting of `[colors]` in `config.toml`: one of the game's sixteen names, `#rrggbb`, or `none` for the colour of the text around it. With ` bold` behind it, as in `gold bold`, the text is bold. `messages.prefix` is the name in front; empty leaves it out. The console gets neither colours nor the name.
 
 | Setting | Default | What has it |
 |---|---|---|
-| `result` | light_purple | what a command or a click has done or found: positions, sizes, results of edits, switches, entries of lists that are results |
-| `error` | red | what went wrong or was left out, and the usage after it; the faulty place is also underlined |
-| `hint` | gray | hints and explanations, such as the help of one command |
-| `heading` | light_purple | titles of lists |
-| `heading-line` | yellow | the lines on both sides of a title and of the page number; `none` leaves them out |
-| `description` | white | what stands behind a name in the help and in the list of shapes, titles of the help and of `//perf`, the side effect in force |
-| `label` | yellow | what a value belongs to, the page number, the brackets of a usage, the block in `/tool info` |
-| `value` | gold | numbers that stand out in their line, such as shares and pages |
-| `name` | gold | names in lists and commands with their arguments, most of them to click on |
-| `command` | aqua | commands a message offers to type or click |
-| `place` | blue | the position in `/tool info` |
-| `schematic` | dark_green | names of schematics |
+| `text` | gray | texts |
+| `hint` | gray | hints, explanations, and the way out behind a refusal |
+| `value` | white | numbers, names and places in texts |
+| `heading` | white | titles of lists |
+| `name` | #e6b04a | the name in front, and entries of lists that can be clicked |
+| `command` | #e6b04a | commands and words to type or click |
+| `separator` | dark_gray | the sign behind the name, the dots between parts, the arrows beside pages |
+| `error` | red | refusals and mistakes |
 
-**Clicks explain themselves:** whoever points at something clickable reads what a click does, such as "Click to copy minecraft:oak_log" or "Click to list the folder castles", and for `//perf` what the side effect does. That holds for names in lists, the arrows of pages, the results of `//calc` and all commands a message offers. These texts are in the language files too.
+A file from before 0.2.0 gets these once: former defaults give way, what an admin has set stays, and the file as it was is kept as `config.before-2.toml`. The log names set colours that no longer exist.
+
+**Clicks explain themselves:** whoever points at something clickable reads what a click does, such as "Click to copy minecraft:oak_log" or "Click to list the folder castles", and for `//perf` what the side effect does. That holds for names in lists, the pages before and after, the results of `//calc` and all commands a message offers. A click that changes something only writes the command into the chat field; one that shows something or turns a page runs it. These texts are in the language files too.
 
 ## 3. Patterns
 
@@ -1421,8 +1421,8 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
-| **Mistakes show the typed line with the faulty place marked** (2.10), in the colours the game uses for that. WorldEdit names the argument in yellow and gold instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
-| **One colour for all titles of results and one for those of the help** (2.10), the line beside them as long as the English text needs. Lines about colours in WorldEdit that fit no kind, such as the gray titles of `/we version`, follow the kind. | Colours are settings by kind of message; only the server knows the length in the player's language. |
+| **Mistakes show the typed line with the faulty place marked** (2.10). WorldEdit names the argument instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
+| **Messages have the look of our plugins,** not the colours of WorldEdit (2.10): a name in front, grey text, white values, gold for what can be clicked or typed. | One look for all plugins. |
 | **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. `messages.clicks = "chat"` puts those of clicks there too. | Many clicks would push everything else out of the chat. |
 | **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |

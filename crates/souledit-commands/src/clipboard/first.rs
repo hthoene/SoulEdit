@@ -1,6 +1,6 @@
 //! Commands that need one certain clipboard take the first of several, and say so.
 
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use crate::{Call, Next, Outcome, Task};
 
@@ -53,8 +53,7 @@ pub fn mention(call: &Call<'_>, outcome: Outcome) -> Outcome {
     };
     let line = Message::new("clipboard.first")
         .arg(count)
-        .arg(call.shelf().shown(&key))
-        .tone(Tone::Quiet);
+        .arg(call.shelf().shown(&key));
     match outcome {
         Outcome::Reply(mut lines) => {
             lines.push(line);

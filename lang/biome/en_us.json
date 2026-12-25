@@ -2,7 +2,7 @@
   "souledit.biome.biomeinfo.flag-p": "The biome you are in.",
   "souledit.biome.biomeinfo.flag-t": "The biome of the block you look at.",
   "souledit.biome.biomeinfo.help": "Shows which biomes the selection has and how much of each.",
-  "souledit.biome.biomeinfo.share": "%s %% %s (%s)",
+  "souledit.biome.biomeinfo.share": "%s %% · %s · %s",
   "souledit.biome.biomeinfo.title": "Biomes of %s blocks",
   "souledit.biome.biomelist.flag-p": "Shows this page.",
   "souledit.biome.biomelist.found": "Biomes: %s",

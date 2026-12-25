@@ -98,7 +98,7 @@ mod tests {
         select(&server, [0, 0, 0], [15, 5, 15]);
         server.configure("limits.default.max-delete-chunks = 0");
         let told = server.type_line("/delchunks");
-        assert!(told[0].contains("1 chunks; at most 0"), "{told:?}");
+        assert!(told[0].contains("1 chunks. At most 0"), "{told:?}");
         server.deletes_chunks = Some(false);
         for line in ["/delchunks", "/restorechunks"] {
             assert!(server.type_line(line)[0].contains("newer Soulshale"));

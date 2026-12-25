@@ -168,7 +168,7 @@ fn brushes_are_saved_with_their_settings() {
     assert_eq!(left(&mut server, "sand"), 18);
     let list = server.type_line("//listbrush WALL");
     assert!(
-        list[1].contains("my walls: set cube 2 stone / set cube 1 sand"),
+        list[1].contains("my walls · set cube 2 stone / set cube 1 sand"),
         "{list:?}"
     );
     server.configure("brush.max-saved = 1");

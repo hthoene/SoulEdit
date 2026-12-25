@@ -9,7 +9,7 @@ use souledit_core::op::NamedBuilds;
 use soulkit::command::caller::OnlinePlayer;
 use soulkit::command::spec::SenderKind;
 use soulkit::command::{self, Caller, Sender};
-use soulkit::message::{Click, Message, Tone};
+use soulkit::message::Message;
 
 use crate::brush::Drawn;
 use crate::clipboard::first;
@@ -304,13 +304,7 @@ impl Asking {
 
 /// What somebody is told whose command waits for `//confirm`.
 fn asks(why: Message, seconds: u32) -> Vec<Message> {
-    let click = Message::text("//confirm")
-        .tone(Tone::Command)
-        .click(Click::Run("//confirm".to_owned()));
-    vec![
-        why.tone(Tone::Error),
-        Message::new("common.confirm").arg(click).arg(seconds),
-    ]
+    vec![why, Message::new("common.confirm").arg(seconds)]
 }
 
 /// What the patterns and masks of a caller refer to.

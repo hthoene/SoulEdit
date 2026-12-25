@@ -742,11 +742,11 @@ def biomes(server, _):
         assert re.search(rf"(^|\W){changed}blocks", answer), answer
         assert has_biome(server, inside, biome), f"no {biome} after {line}"
         assert not has_biome(server, outside, biome), f"{biome} outside after {line}"
-    server.ask("/biomeinfo", r"100\.00 % minecraft:desert")
+    server.ask("/biomeinfo", r"100\.00 % · minecraft:desert")
     run(server, "//undo")
     assert server.ask("/biomeinfo", r"100\.00 %").split("%")[1] == before.split("%")[1]
     server.ask("/biomelist cherry", "minecraft:cherry_grove")
-    server.ask("/listchunks", r"7, 6 \(r\.0\.0\)")
+    server.ask("/listchunks", r"7, 6 · r\.0\.0")
 
 
 def entities(server, tester):
@@ -1004,7 +1004,7 @@ def placeholders(server, tester):
     told = " ".join(player.wait_for("chat", start))
     # The WASM layer skips a plugin that asks itself, and answers with nothing.
     volume = "" if server.folder.name == "wasm" else " 400"
-    expected = "[Watcher {probe_rank} %s] no {probe_rank}, {nobody_knows}," + volume
+    expected = "SoulEdit » [Watcher {probe_rank} %s] no {probe_rank}, {nobody_knows}," + volume
     assert told == expected, f"{told!r}, not {expected!r}"
     server.say("//setbiome {probe_rank}")
     server.wait_for(re.escape("[nobody {probe_rank} %s] no {probe_rank}, {nobody_knows}"), 10)
@@ -1098,8 +1098,8 @@ def rare_patterns(server, tester):
         server.say(line)
 
     def count(mask):
-        told = server.ask(f"//count {mask}", r"[\d,]+ of [\d,]+ \(")
-        return int(re.search(r"([\d,]+) of [\d,]+ \(", told)[1].replace(",", ""))
+        told = server.ask(f"//count {mask}", r"[\d,]+ of [\d,]+, ")
+        return int(re.search(r"([\d,]+) of [\d,]+, ", told)[1].replace(",", ""))
 
     def lit(mask, blocks):
         """The server computes light a moment after the blocks."""
@@ -1172,7 +1172,7 @@ def reloaded_tags(server, tester):
             file.write_text(json.dumps({"values": [entry]}))
         until = time.monotonic() + 20
         server.say("reload")
-        while not re.search(told, server.ask("//count ##trial:some", r"[\d,]+ of [\d,]+ \(|trial:some")):
+        while not re.search(told, server.ask("//count ##trial:some", r"[\d,]+ of [\d,]+, |trial:some")):
             assert time.monotonic() < until, f"the tag does not become {block}"
             time.sleep(0.2)
 
@@ -1214,11 +1214,11 @@ def reading(server, _):
     server.say("//pos1 144,-60,144")
     server.say("//pos2 175,-41,175")
     for line, told in (
-        ("//count oak_log", r"72 of 20,480 \(0\.351 %\)"),
-        ("//distr", r"99\.648 % minecraft:air \(20,408\)"),
-        ("//distr -d -m !air", r"100\.000 % minecraft:oak_log\[axis=y\] \(72\)"),
-        ("//distr -p 1", r"minecraft:oak_log\[axis=y\] \(72\)"),
-        ("//distr -c", r"100\.000 % minecraft:oak_log \(72\)"),
+        ("//count oak_log", r"72 of 20,480, 0\.351 %"),
+        ("//distr", r"99\.648 % · minecraft:air · 20,408"),
+        ("//distr -d -m !air", r"100\.000 % · minecraft:oak_log\[axis=y\] · 72"),
+        ("//distr -p 1", r"minecraft:oak_log\[axis=y\] · 72"),
+        ("//distr -c", r"100\.000 % · minecraft:oak_log · 72"),
         ("//trim", r"Selected blocks: 72\."),
         ("//trim stone", "No block of the selection"),
     ):
