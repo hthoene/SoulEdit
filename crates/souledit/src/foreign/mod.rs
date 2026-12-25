@@ -4,6 +4,7 @@
 mod clipboards;
 mod extensions;
 mod orders;
+mod pages;
 mod selections;
 mod words;
 
@@ -19,6 +20,7 @@ use souledit_core::history::Direction;
 use soulkit_api::Fault;
 use soulkit_server::Soon;
 use soulkit_server::api::{Gate, Tell, offer};
+use soulkit_server::panel::Pages;
 use soulkit_server::sdk::Concurrent;
 use soulkit_server::sdk::prelude::*;
 
@@ -47,11 +49,14 @@ pub struct Interface {
     done: Tell<api::Done>,
     /// Tells what players select.
     pub selections: Selections,
+    /// The settings, for a panel.
+    pub pages: Pages,
 }
 
 impl Interface {
     /// `shared` is what will hold it. The folders of other plugins lie in `plugins`.
     pub fn new(state: &Arc<State>, shared: &Weak<Shared>, plugins: Option<PathBuf>) -> Self {
+        let pages = pages::pages(state, Weak::clone(shared));
         let state = Arc::clone(state);
         let gate = Gate::new(move || state.settings(), |settings| &settings.api);
         Self {
@@ -63,6 +68,7 @@ impl Interface {
             orders: souledit_commands::foreign::Orders::default(),
             done: Tell::new(api::DONE),
             selections: Selections::default(),
+            pages,
         }
     }
 
@@ -152,6 +158,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
             selections::set(&plugin.shared, ctx, call.caller(), wanted)
         })
         .register()?;
+    interface.pages.offer(load, &interface.gate)?;
     interface.added.extensions().listen(load)?;
     interface.selections.follow(load)?;
     load.on::<event::PluginDisable>()

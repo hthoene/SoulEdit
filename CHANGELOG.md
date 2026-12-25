@@ -4,6 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- **The settings as a page of SoulPanel,** as a draft: with ranges, units, explanations and defaults. A change counts at once, like after `/souledit reload`, and stands in `config.toml`. The section `[api]` says which plugins may ask for it.
 - **`/se reload` says which changed settings wait for a restart:** those of `[engine]` and `clipboard.memory-mb`. `docs/reference.md` names unit, "none" and restart beside each setting. What is wrong with an address in `web.destinations` is told without details, since the address can hold a secret.
 
 For authors of plugins. What other plugins use already stays as it is.

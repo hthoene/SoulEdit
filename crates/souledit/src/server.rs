@@ -42,6 +42,8 @@ use soulkit::files::Problem;
 use soulkit::message::{Message, Tone};
 use soulkit::report::{AboutServer, Troubles};
 use soulkit::selection::Selection;
+use soulkit_api::By;
+use soulkit_api::panel::News;
 use soulkit_server::register::Names;
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
@@ -188,6 +190,30 @@ impl Shared {
         // It has been switched off meanwhile.
         self.log.clear();
         Ok(())
+    }
+
+    /// Does what follows a change of the settings that has not come with `/souledit reload`.
+    pub fn settings_changed(self: &Arc<Self>) {
+        self.state.settings_changed();
+        self.foreign.look_soon();
+        self.texts.log(&self.read_texts());
+        self.change_names();
+    }
+
+    /// Answers to the names of commands the settings want.
+    fn change_names(self: &Arc<Self>) {
+        let shared = Arc::clone(self);
+        let change = move |ctx: &Ctx<'_>| {
+            let commands = Arc::new(Commands(Arc::clone(&shared)));
+            let roots = shared.state.roots();
+            shared
+                .names
+                .change::<crate::plugin::SoulEdit, Concurrent>(ctx, roots, &commands)
+        };
+        if let Err(e) = scheduler::run_on(Owner::Global, 0, change) {
+            trouble::note("changing the names of commands", &e);
+            error!("The names of the commands cannot be changed: {e}");
+        }
     }
 
     /// Reads the texts an admin has changed and takes the colours of the settings. Touches files.
@@ -910,6 +936,9 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     fn reload_texts(&self) -> Vec<Problem> {
         // The settings are read by now, and may let another plugin in or shut one out.
         self.shared.foreign.look_soon();
+        let mut news = News::new("settings");
+        news.by = Some(By::file());
+        self.shared.foreign.pages.changed(news);
         self.shared.read_texts()
     }
 }
@@ -1065,18 +1094,7 @@ impl<P: Place> Host for Server<P> {
     }
 
     fn change_names(&self) {
-        let shared = Arc::clone(&self.shared);
-        let change = move |ctx: &Ctx<'_>| {
-            let commands = Arc::new(Commands(Arc::clone(&shared)));
-            let roots = shared.state.roots();
-            shared
-                .names
-                .change::<crate::plugin::SoulEdit, Concurrent>(ctx, roots, &commands)
-        };
-        if let Err(e) = scheduler::run_on(Owner::Global, 0, change) {
-            trouble::note("changing the names of commands", &e);
-            error!("The names of the commands cannot be changed: {e}");
-        }
+        self.shared.change_names();
     }
 
     fn greet_client_mod(&self) -> bool {
