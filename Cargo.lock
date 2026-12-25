@@ -1016,7 +1016,7 @@ dependencies = [
 [[package]]
 name = "soulkit"
 version = "0.6.1"
-source = "git+https://github.com/hthoene/SoulKit?rev=efa7f9b16e2e20a2828973798908882bc70cb8f7#efa7f9b16e2e20a2828973798908882bc70cb8f7"
+source = "git+https://github.com/hthoene/SoulKit?rev=ba25c4db4d1b9f26423e240cd202f96751dd2672#ba25c4db4d1b9f26423e240cd202f96751dd2672"
 dependencies = [
  "serde_json",
  "toml",
@@ -1025,7 +1025,7 @@ dependencies = [
 [[package]]
 name = "soulkit-api"
 version = "0.6.1"
-source = "git+https://github.com/hthoene/SoulKit?rev=efa7f9b16e2e20a2828973798908882bc70cb8f7#efa7f9b16e2e20a2828973798908882bc70cb8f7"
+source = "git+https://github.com/hthoene/SoulKit?rev=ba25c4db4d1b9f26423e240cd202f96751dd2672#ba25c4db4d1b9f26423e240cd202f96751dd2672"
 dependencies = [
  "soulkit",
  "soulshale-plugin",
@@ -1034,7 +1034,7 @@ dependencies = [
 [[package]]
 name = "soulkit-server"
 version = "0.6.1"
-source = "git+https://github.com/hthoene/SoulKit?rev=efa7f9b16e2e20a2828973798908882bc70cb8f7#efa7f9b16e2e20a2828973798908882bc70cb8f7"
+source = "git+https://github.com/hthoene/SoulKit?rev=ba25c4db4d1b9f26423e240cd202f96751dd2672#ba25c4db4d1b9f26423e240cd202f96751dd2672"
 dependencies = [
  "serde_json",
  "soulkit",
