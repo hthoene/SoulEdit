@@ -21,6 +21,7 @@ mod zone;
 use std::fmt;
 use std::io::{self, ErrorKind};
 
+pub(crate) use anvil::upgraded_blocks;
 pub use chunk::ChunkError;
 pub use find::{Choice, Finder, Found, Search, Snapshot, stamp};
 pub use opening::Unpacked;
