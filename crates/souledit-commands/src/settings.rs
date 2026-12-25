@@ -185,8 +185,10 @@ settings! {
 
 settings! {
     pub struct Blocks {
-        /// Blocks that nobody without the permission souledit.anyblock may use in a pattern, such as
-        /// ["bedrock", "#minecraft:beds"]. With # in front they are tags of the game.
+        /// Blocks that nobody without the permission souledit.anyblock may place, such as ["bedrock",
+        /// "#minecraft:beds"]: a pattern with them is refused, and pasting, stacking and all other
+        /// edits leave them out. Only //undo brings back what was there. With # in front they are
+        /// tags of the game.
         disallowed: Vec<String> = Vec::new() => List(BlockOrTag, 10_000); mark(careful),
     }
 }

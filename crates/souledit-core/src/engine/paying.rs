@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::sync::Arc;
 
+use super::allowed::{Refused, leave, take_out};
 use super::compute::{Column, Content, Job, guarded};
 use super::{Failure, Piece};
 use crate::common::pos::{BlockIndex, SECTION_BLOCKS};
@@ -103,8 +104,19 @@ pub struct Missing {
     pub name: Arc<str>,
     /// How many.
     pub count: u64,
-    /// Whether an item places it.
-    pub has_item: bool,
+    /// Why it was left out.
+    pub why: Lack,
+}
+
+/// Why an edit has left out a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lack {
+    /// The item was missing.
+    Item,
+    /// No item places it.
+    NoItem,
+    /// It is [`Forbidden`](super::Forbidden).
+    Forbidden,
 }
 
 /// What a section of an edit costs and earns.
@@ -164,35 +176,14 @@ fn add_all(into: &mut BTreeMap<Item, u64>, items: impl IntoIterator<Item = (Item
     }
 }
 
-/// Leaves blocks and their data as they are and answers how many positions still change.
-fn leave(section: &mut SectionContent, blocks: &BlockSet) -> u32 {
-    section.blocks.fill_set(blocks, StateId::KEEP);
-    section
-        .block_entities
-        .retain(|entity| !blocks.contains(entity.block));
-    section.changes().count()
-}
-
 impl Terms {
     /// Leaves out what cannot be paid. Answers the blocks and how many still change, `None` if
     /// all of them do.
-    pub(super) fn refuse(&self, new: &mut SectionContent) -> Option<(Vec<(StateId, u32)>, u32)> {
+    pub(super) fn refuse(&self, new: &mut SectionContent) -> Option<(Refused, u32)> {
         if self.charge != Charge::Everything {
             return None;
         }
-        let palette = new.blocks.palette().iter();
-        let impossible = palette.filter(|&&state| self.prices.of(state) == Price::Impossible);
-        let mut all = BlockSet::EMPTY;
-        let mut refused = Vec::new();
-        for &state in impossible {
-            let mut blocks = new.blocks.blocks_of(state);
-            blocks.subtract(&all);
-            if !blocks.is_empty() {
-                refused.push((state, blocks.count()));
-                all.unite(&blocks);
-            }
-        }
-        (!refused.is_empty()).then(|| (refused, leave(new, &all)))
+        take_out(new, |state| self.prices.of(state) == Price::Impossible)
     }
 
     /// Calls `with` for each position that changes: what it takes and what it sets free.
@@ -407,18 +398,18 @@ impl Till {
         let items = missing.into_iter().map(|(item, count)| Missing {
             name: Arc::clone(terms.prices.name(item)),
             count,
-            has_item: true,
+            why: Lack::Item,
         });
         let blocks = refused.into_iter().map(|(state, count)| Missing {
             name: terms.prices.block(state),
             count,
-            has_item: false,
+            why: Lack::NoItem,
         });
         let mut all: Unpaid = Vec::new();
         for one in items.chain(blocks) {
             merge(&mut all, one);
         }
-        all.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+        sort(&mut all);
         all
     }
 }
@@ -426,9 +417,14 @@ impl Till {
 /// What was missing for an edit, the most first.
 pub type Unpaid = Vec<Missing>;
 
+/// Puts the most first.
+pub(super) fn sort(all: &mut Unpaid) {
+    all.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+}
+
 /// Adds to a list of what was missing.
 pub fn merge(all: &mut Unpaid, one: Missing) {
-    let is_same = |known: &&mut Missing| known.name == one.name && known.has_item == one.has_item;
+    let is_same = |known: &&mut Missing| known.name == one.name && known.why == one.why;
     match all.iter_mut().find(is_same) {
         Some(known) => known.count += one.count,
         None => all.push(one),

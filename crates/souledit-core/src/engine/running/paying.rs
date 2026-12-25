@@ -1,7 +1,7 @@
 //! How an edit pays: each chunk after it is counted, up to eight at once, in this order.
 
 use super::super::compute::{Column, Content, Report};
-use super::super::paying::{Answer, Items, Share};
+use super::super::paying::{Answer, Items, Lack, Missing, Share, merge, sort};
 use super::super::{End, Executor};
 use super::{Running, Tools};
 use crate::common::section::SectionContent;
@@ -10,6 +10,21 @@ use crate::common::section::SectionContent;
 const MOST_ASKED: usize = 8;
 
 impl Running {
+    /// Closes the till. Answers the blocks that were left out because they were not paid or are
+    /// forbidden.
+    pub(super) fn unpaid(&mut self) -> Vec<Missing> {
+        let unpaid = self.till.take().map(|till| till.close());
+        let mut unpaid = unpaid.unwrap_or_default();
+        if let Some(forbidden) = &self.forbidden {
+            for (state, count) in self.refused.drain() {
+                let (name, why) = (forbidden.name(state), Lack::Forbidden);
+                merge(&mut unpaid, Missing { name, count, why });
+            }
+            sort(&mut unpaid);
+        }
+        unpaid
+    }
+
     /// Has a counted chunk paid. It goes on once the items are there.
     pub(super) fn pay<E: Executor>(&mut self, tools: &mut Tools<E>, column: Column) {
         if let Some(till) = &mut self.till {

@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use souledit_core::common::pos::BlockBox;
-use souledit_core::engine::{End, Progress, SessionId, Summary};
+use souledit_core::engine::{End, Lack, Progress, SessionId, Summary};
 use souledit_core::op::Operation;
 use soulkit::message::Message;
 
@@ -528,14 +528,19 @@ impl Ended {
             (None, End::Stopped) => Ending::Stopped,
             (None, End::Failed(failure)) => Ending::Failed(why(failure)),
         };
+        let count = |is_forbidden: bool| -> u64 {
+            let all = summary.unpaid.iter();
+            let some = all.filter(|one| (one.why == Lack::Forbidden) == is_forbidden);
+            some.map(|one| one.count).sum()
+        };
         Self {
             id: order.id,
             kind: order.kind,
             player: order.player,
             end,
             changed: summary.changed,
-            left_out: summary.left_out,
-            unpaid: summary.unpaid.iter().map(|missing| missing.count).sum(),
+            left_out: summary.left_out + count(true),
+            unpaid: count(false),
             not_loaded: summary.not_loaded,
             took_ms: summary.took_ns / 1_000_000,
             found: Box::new(found),

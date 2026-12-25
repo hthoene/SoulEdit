@@ -5,14 +5,14 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use super::*;
-use crate::engine::{Answer, Charge, Items, Payment, Purse, Terms};
+use crate::engine::{Answer, Charge, Forbidden, Items, Lack, Payment, Purse, Terms};
 use crate::history::{Gains, Paid, Payer, Settlement};
 use crate::op::Within;
 use crate::prices::{Price, Prices};
 
 const PLAYER: u128 = 7;
 const FREE: [&str; 1] = ["water"];
-const PLACED: [&str; 12] = [
+const PLACED: [&str; 14] = [
     "stone",
     "dirt",
     "sand",
@@ -25,6 +25,8 @@ const PLACED: [&str; 12] = [
     "glass",
     "spruce_log",
     "poppy",
+    "copper_chest",
+    "exposed_copper_chest",
 ];
 
 type Counts = BTreeMap<Arc<str>, u64>;
@@ -172,6 +174,7 @@ impl Shop {
             limit: None,
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: Some(recorder),
@@ -311,11 +314,30 @@ impl Shop {
                 .find(|e| e.block == at.index());
             if let Some(entity) = entity {
                 taken.push(entity.data.clone());
+                if rng.below(2) == 0 {
+                    // Only what is in it.
+                    self.sim.world.set_state(at, state);
+                    continue;
+                }
+            } else if self
+                .sim
+                .tables
+                .states
+                .with_fact(Fact::BlockEntity)
+                .contains(state)
+                && rng.below(2) == 0
+                && let Some(data) = taken.pop()
+            {
+                let block = at.index();
+                self.sim
+                    .world
+                    .set_block_entity(at, BlockEntity { block, data });
+                continue;
             }
             if let Price::Items(item, count) = self.prices.of(state) {
                 self.bag.give(self.prices.name(item), count.into());
             }
-            let name = PLACED[rng.below(12) as usize];
+            let name = PLACED[rng.below(14) as usize];
             let is_placed = rng.below(3) == 0 && self.bag.take(name.split('[').next().unwrap());
             let new = if is_placed { name } else { "air" };
             self.sim.world.set_state(at, self.sim.id(new));
@@ -340,8 +362,11 @@ fn random_operation(shop: &Shop, rng: &mut Rng, seed: u64) -> Operation {
             "spawner",
             "oak_stairs[half=top]",
             "glass",
+            "chest[facing=east]",
+            "copper_chest",
+            "exposed_copper_chest",
         ];
-        shop.sim.id(names[rng.below(12) as usize])
+        shop.sim.id(names[rng.below(15) as usize])
     };
     if rng.below(2) == 0 {
         let to = few(rng);
@@ -360,9 +385,9 @@ fn furnish(shop: &mut Shop, rng: &mut Rng) {
     for number in 0..600 {
         let [x, y, z] = [0; 3].map(|_| i32::try_from(rng.below(12)).unwrap());
         let at = BlockPos::new(x, y, z);
-        let name = PLACED[rng.below(12) as usize];
+        let name = PLACED[rng.below(14) as usize];
         shop.sim.world.set_state(at, shop.sim.id(name));
-        if name.starts_with("chest") {
+        if name.contains("chest") {
             let (block, data) = (at.index(), data(100 + number));
             shop.sim
                 .world
@@ -409,6 +434,11 @@ fn nothing_is_doubled(seed: u64) {
         if let Some((mut edit, settlement)) = next {
             if rng.below(4) == 0 {
                 edit.allowed = Some(Box::new(Patchy(rng.below(1000).into())));
+            }
+            if rng.below(4) == 0 && !what.as_ref().unwrap().contains("Undo") {
+                let states = Arc::clone(&shop.sim.tables.states);
+                let forbidden = ["sand", "chest", "air"].map(|name| states.parse(name).unwrap());
+                edit.forbidden = Forbidden::new(forbidden.into_iter().collect(), states);
             }
             if rng.below(6) == 0 && matches!(edit.operation, Operation::Block(_)) {
                 edit.limit = Some(rng.below(1000).into());
@@ -607,9 +637,168 @@ fn what_no_item_places_is_left_out_and_named() {
     let summary = shop.finish();
     let missing = &summary.unpaid[0];
     assert_eq!((&*missing.name, missing.count), ("minecraft:spawner", 4));
-    assert!(!missing.has_item);
+    assert_eq!(missing.why, Lack::NoItem);
     assert_eq!(summary.changed, 0);
     // Water is free.
     shop.set(area([0; 3], [3, 0, 0]), "water");
     assert_eq!(shop.finish().changed, 4);
+}
+
+#[test]
+fn a_turned_chest_keeps_what_is_in_it_now() {
+    let at = BlockPos::new(1, 1, 1);
+    let one = BlockBox::new(at, at);
+    for (was, will) in [
+        ("chest[facing=north]", "chest[facing=east]"),
+        ("copper_chest", "exposed_copper_chest"),
+    ] {
+        let mut shop = stone_shop(0);
+        shop.bag.give("exposed_copper_chest", 1);
+        shop.sim.put(at, (shop.sim.id(was), Some(data(64))));
+        shop.set(one, will);
+        shop.finish();
+        assert_eq!(shop.contents(&[]), [data(64)], "{was}");
+        for (direction, state) in [(Undo, was), (Redo, will), (Undo, was)] {
+            // Somebody takes it all out, and puts something else in.
+            for now in [None, Some(data(5))] {
+                shop.sim
+                    .world
+                    .set_state(at, shop.sim.world.state(at).unwrap());
+                if let Some(data) = now.clone() {
+                    let block = at.index();
+                    shop.sim
+                        .world
+                        .set_block_entity(at, BlockEntity { block, data });
+                }
+                if now.is_none() && direction == Redo {
+                    continue;
+                }
+                let expected: Vec<_> = now.into_iter().collect();
+                shop.done(direction);
+                assert_eq!(shop.sim.world.state(at), Some(shop.sim.id(state)));
+                assert_eq!(shop.contents(&[]), expected, "{was}, {direction:?}");
+                if direction == Undo && expected.is_empty() {
+                    shop.done(Redo);
+                }
+            }
+        }
+    }
+}
+
+const CARTS: u128 = 12;
+
+/// Moves carts, each with something else in it, and pays for the blocks.
+fn move_carts(shop: &mut Shop) {
+    let from = area([0; 3], [15; 3]);
+    let (operation, entities) = relocate_all(&shop.sim, from, [14, 0, 0], "air", Some(80));
+    let (edit, settlement) = shop.place(operation, Gains::Nothing);
+    shop.submit(Edit { entities, ..edit }, Some(settlement));
+}
+
+fn cart_shop(seed: u64) -> Shop {
+    let mut shop = stone_shop(0);
+    let mut rng = Rng::new(seed);
+    let carts = (1..=CARTS).map(|uuid| Entity {
+        uuid,
+        pos: [0; 3].map(|_| f64::from(rng.below(15)) + 0.5),
+        data: data(100 + u32::try_from(uuid).unwrap()),
+    });
+    shop.sim.world.all_entities().extend(carts);
+    shop
+}
+
+fn carts(shop: &mut Shop) -> Vec<Entity> {
+    let mut all = shop.sim.world.all_entities().clone();
+    all.sort_by_key(|entity| entity.uuid);
+    all
+}
+
+fn what_is_in_carts_is_there_once(seed: u64) {
+    let mut rng = Rng::new(seed);
+    let mut shop = cart_shop(seed);
+    let mut taken = Vec::new();
+    for step in 0..14 {
+        if step == 0 {
+            move_carts(&mut shop);
+        } else {
+            let direction = [Undo, Redo][rng.below(2) as usize];
+            let Some((edit, settlement)) = shop.replay(direction, true) else {
+                continue;
+            };
+            shop.submit(edit, settlement);
+        }
+        let cancel = (rng.below(2) == 0).then(|| rng.below(60));
+        for at in 0.. {
+            if cancel == Some(at) {
+                shop.sim.engine.cancel(SessionId(1));
+            }
+            if shop.step(true).is_some() {
+                break;
+            }
+            let all = shop.sim.world.all_entities();
+            if !all.is_empty() && rng.below(12) == 0 {
+                let place = rng.below(u32::try_from(all.len()).unwrap()) as usize;
+                let what = if rng.below(2) == 0 {
+                    std::mem::replace(&mut all[place].data, data(0))
+                } else {
+                    all.swap_remove(place).data
+                };
+                taken.extend((what != data(0)).then_some(what));
+            }
+        }
+        let all = carts(&mut shop);
+        let mut ids: Vec<_> = all.iter().map(|cart| cart.uuid).collect();
+        ids.dedup();
+        assert_eq!(ids.len(), all.len(), "seed {seed}, step {step}");
+        let inside = all.iter().map(|cart| &cart.data).chain(&taken);
+        let mut inside: Vec<_> = inside.filter(|what| **what != data(0)).collect();
+        let count = inside.len();
+        inside.sort_by_key(|data| format!("{data:?}"));
+        inside.dedup();
+        assert_eq!(inside.len(), count, "seed {seed}, step {step}");
+    }
+}
+
+#[test]
+fn what_is_in_a_moved_entity_is_never_there_twice() {
+    side_by_side(0..200, what_is_in_carts_is_there_once);
+}
+
+#[test]
+fn wherever_an_undo_is_cancelled_moved_entities_come_back() {
+    for cancelled in [Undo, Redo] {
+        for ticks in 0..60 {
+            let mut shop = cart_shop(4);
+            let start = carts(&mut shop);
+            move_carts(&mut shop);
+            shop.finish();
+            let moved = carts(&mut shop);
+            assert_ne!(start, moved);
+            if ticks == 0 {
+                for (direction, expected) in [(Undo, &start), (Redo, &moved)] {
+                    shop.done(direction);
+                    assert_eq!(&carts(&mut shop), expected, "{direction:?}");
+                }
+            }
+            if cancelled == Redo {
+                shop.done(Undo);
+            }
+            let (edit, settlement) = shop.replay(cancelled, true).unwrap();
+            shop.submit(edit, settlement);
+            let mut is_over = false;
+            for _ in 0..ticks {
+                is_over |= shop.step(true).is_some();
+            }
+            shop.sim.engine.cancel(SessionId(1));
+            if !is_over {
+                shop.finish();
+            }
+            if shop.sim.history.next(Undo).is_some() {
+                shop.done(Undo);
+            }
+            assert_eq!(carts(&mut shop), start, "{cancelled:?} after {ticks}");
+            shop.done(Redo);
+            assert_eq!(carts(&mut shop).len(), moved.len());
+        }
+    }
 }

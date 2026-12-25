@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Acquire, Ordering::Release};
 
 use souledit_core::engine::{
-    Allowed, Payment, Progress, RecordError, Recorder, SessionId, Summary, Urgency,
+    Allowed, Forbidden, Payment, Progress, RecordError, Recorder, SessionId, Summary, Urgency,
 };
 use souledit_core::op::{EntityOperation, Operation};
 use soulkit_server::sdk::WorldHandle;
@@ -80,6 +80,8 @@ pub struct Start {
     pub generate: bool,
     /// Where it may change something; everywhere without one.
     pub allowed: Option<Box<dyn Allowed>>,
+    /// The blocks it may not place; what else it does goes on without them.
+    pub forbidden: Option<Arc<Forbidden>>,
     /// The player for whom the blocks it replaces drop.
     pub breaker: Option<u128>,
     /// How it pays for its blocks; without one they cost nothing.

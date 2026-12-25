@@ -1,8 +1,9 @@
 //! An edit from its order to its result.
 
 use std::fmt;
+use std::sync::Arc;
 
-use super::{Allowed, Payment, RecordError, Recorder, Unpaid, Urgency};
+use super::{Allowed, Forbidden, Payment, RecordError, Recorder, Unpaid, Urgency};
 use crate::common::shared;
 use crate::op::{EntityOperation, Operation};
 use crate::world::WorldError;
@@ -33,6 +34,8 @@ pub struct Edit {
     pub generate: bool,
     /// Where it may change something; everywhere without one.
     pub allowed: Option<Box<dyn Allowed>>,
+    /// The blocks it may not place; what else it does goes on without them.
+    pub forbidden: Option<Arc<Forbidden>>,
     /// The player as whose work the blocks it replaces drop; without one nothing drops.
     pub breaker: Option<u128>,
     /// How it pays for its blocks; without one they cost nothing.
@@ -54,7 +57,8 @@ pub struct Summary {
     pub left_out: u64,
     /// Chunks it left out because they never were generated or could not be loaded.
     pub not_loaded: u64,
-    /// What was missing to pay for blocks, which it has left out.
+    /// The blocks it has left out because something was missing to pay for them or because it may
+    /// not place them.
     pub unpaid: Unpaid,
     /// The time from its start.
     pub took_ns: u64,
