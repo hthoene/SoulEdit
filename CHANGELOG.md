@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## 0.2.0
+## 0.2.0 (2026-12-25)
 
 Several clipboards, any angle, transforms, backups with `/restore`, a preview for brushes, paying with items, files from the web and functions for other plugins. The files of 0.1.0 (`config.toml`, histories, clipboards, schematics) go on working.
 

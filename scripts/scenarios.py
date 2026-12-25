@@ -332,6 +332,7 @@ def clipboard_brush(server, tester):
     player.slowly("/undo")
     expect(server, (0, -60, 3), "air")
     expect(server, (0, -59, 3), "air")
+    server.ask("fill 4 -60 0 4 -59 0 air", "filled")
     player.leave()
 
 
@@ -488,15 +489,32 @@ def previews(server, tester):
         assert seen() == count, f"{seen()} false blocks instead of {count}"
         assert seen(other) == 0, "the other player sees them too"
 
-    def clicks():
-        """What a click changes."""
-        start = len(player.heard)
+    def sees_between(low, high):
+        """The same for a number that chance or a border decides: gives it."""
+        until, before = time.monotonic() + 10, -1
+        # They come in several packets, so the number has to stay for a while.
+        while not low < (now := seen()) < high or now != before:
+            assert time.monotonic() < until, f"{now} false blocks, not between {low} and {high}"
+            before = now
+            time.sleep(0.5)
+        sees(now)
+        return now
+
+    def golden():
+        answer = server.ask("//count gold_block,gold_ore", "Matching blocks")
+        return int(re.search(r"Matching blocks: ([\d,]+)", answer)[1].replace(",", ""))
+
+    def clicks(count):
+        """A click changes as many blocks as were shown."""
+        before = golden()
         player.do("use main")
         # The click tells nothing, so the blocks are counted.
-        time.sleep(1)
-        answer = server.ask("//count gold_block,gold_ore", "Matching blocks")
-        assert player.heard[start:]
-        return int(re.search(r"Matching blocks: ([\d,]+)", answer)[1].replace(",", ""))
+        until = time.monotonic() + 5
+        while (changed := golden() - before) != count:
+            assert time.monotonic() < until, f"{changed} blocks changed, {count} were shown"
+            time.sleep(0.05)
+        time.sleep(0.5)
+        assert (changed := golden() - before) == count, f"{changed} blocks changed, {count} were shown"
 
     for line in ("//world overworld", "//pos1 -20,-64,-20", "//pos2 20,-50,20"):
         server.say(line)
@@ -506,10 +524,7 @@ def previews(server, tester):
     assert tuple(map(int, at)) == aim, at
     sees(1)
     player.slowly("/visualize")
-    time.sleep(1)
-    count = seen()
-    assert count > 20, count
-    sees(count)
+    count = sees_between(20, 1000)
     stays(server, aim, "grass_block")
     # Another target, and back again.
     player.slowly("look 180 20")
@@ -517,16 +532,14 @@ def previews(server, tester):
     sees(count)
     player.slowly("look 0 20")
     sees(count)
-    assert (changed := clicks()) == count, f"{changed} blocks changed, {count} were shown"
+    clicks(count)
     player.slowly("/undo")
     expect(server, aim, "grass_block")
 
     # Random blocks, some of which stay as they are.
     player.slowly("/mask %50", "/mat gold_block,gold_ore")
-    time.sleep(1)
-    some = seen()
-    assert 0 < some < count, some
-    assert (changed := clicks()) == some, f"{changed} blocks changed, {some} were shown"
+    some = sees_between(0, count)
+    clicks(some)
     player.slowly("/undo", "/mask")
     sees(count)
 
@@ -535,10 +548,10 @@ def previews(server, tester):
     sees(0)
     player.slowly("slot 0")
     sees(count)
+    start = len(player.heard)
     player.slowly("/size 60")
-    time.sleep(1)
-    assert seen() == 0
-    assert any(words[0] == "entity" for _, words in player.heard[-400:]), "no frame around a large click"
+    sees(0)
+    assert any(words[0] == "entity" for _, words in player.heard[start:]), "no frame around a large click"
     player.slowly("/size 2")
     sees(count)
     player.slowly("/visualize 0")
@@ -552,8 +565,7 @@ def previews(server, tester):
     player.slowly("/brush sphere gold_block 2", "/visualize 2")
     sees(count)
     server.say(f"execute in the_nether run tp {player.name} 0.5 200 0.5")
-    time.sleep(1)
-    assert seen() == 0
+    sees(0)
     server.say(f"execute in overworld run tp {player.name} 0.5 -60 0.5")
     time.sleep(1)
     player.slowly("look 0 20")
@@ -567,10 +579,8 @@ def previews(server, tester):
     server.ask("probe protect 1", "protected: 1")
     player.slowly("//wea")
     player.do("look 0 19")
-    time.sleep(1)
-    some = seen()
-    assert 0 < some < count, some
-    assert (changed := clicks()) == some, f"{changed} blocks changed, {some} were shown"
+    some = sees_between(0, count)
+    clicks(some)
     player.slowly("/undo")
     expect(server, aim, "grass_block")
     server.ask("probe protect 1000000", "protected: 1000000")
@@ -830,12 +840,17 @@ def tools(server, tester):
     server.ask("setblock 0 -57 3 oak_log", "Changed")
     player.slowly("/deltree", "click main 0 3 3")
     expect(server, (0, -57, 3), "air")
-    start = len(player.heard)
-    player.slowly("/info", click)
-    time.sleep(0.5)
-    told = " ".join(" ".join(words) for _, words in player.heard[start:])
-    for part in ("minecraft:grass_block[", "0, -61, 3", "Light above it: 1", "plains"):
-        assert part in told, f"no {part} in {told}"
+    player.slowly("/info")
+    parts, until = ("minecraft:grass_block[", "0, -61, 3", "Light above it: 1", "plains"), time.monotonic() + 10
+    while True:
+        start = len(player.heard)
+        player.slowly(click)
+        time.sleep(0.5)
+        told = " ".join(" ".join(words) for _, words in player.heard[start:])
+        if not (missing := [part for part in parts if part not in told]):
+            break
+        # The server computes the light of the last edits a little later.
+        assert missing == [parts[2]] and time.monotonic() < until, f"no {missing} in {told}"
     # The wand's item is no wand for who has unbound it.
     player.slowly("/none", click)
     stays(server, on_top, "air")
@@ -1021,9 +1036,14 @@ def placeholders(server, tester):
     player.slowly("//cancel")
     while asked("server_running edit_progress") != "0|":
         assert time.monotonic() < until, "the edit does not end"
+    # What is still being undone would change the blocks of the next check here.
+    start = len(player.heard)
     player.slowly("/undo 2")
-    while server.is_block((521, -56, 519), "stone"):
-        assert time.monotonic() < until + 30, "no undo"
+    until = time.monotonic() + 60
+    while not any("Edits undone: 2." in " ".join(words) for _, words in player.heard[start:]):
+        assert time.monotonic() < until, "no undo"
+        time.sleep(0.05)
+    expect(server, (521, -56, 519), "air")
     player.leave()
     texts.unlink()
     server.ask("souledit reload", "up to date|again|read")
@@ -1320,11 +1340,17 @@ def deleted_chunks(server, _):
     def delete():
         """Lets go of all chunks but the first and deletes the selection."""
         server.ask("forceload remove 2064 2048 2175 2063", "force load")
-        # The server lets go of them in the next ticks.
-        time.sleep(1)
-        server.ask("delchunks", "That deletes 8 chunks")
-        start = len(server.lines)
-        server.ask("//confirm", "4 chunks deleted", 60)
+        # The server lets go of them once they are saved. Until then none is deleted.
+        until = time.monotonic() + 30
+        while True:
+            time.sleep(1)
+            server.ask("delchunks", "That deletes 8 chunks")
+            start = len(server.lines)
+            told = server.ask("//confirm", "chunks? deleted|No chunk was deleted", 60)
+            if "No chunk" not in told:
+                break
+            assert time.monotonic() < until, "the server does not let go of the chunks"
+        assert "4 chunks deleted" in told, told
         server.wait_for("4 stay because something keeps them loaded", 5, start)
 
     load()
