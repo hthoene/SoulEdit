@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -247,6 +248,17 @@ class Server:
         answer = self.ask(f"execute if block {x} {y} {z} {block}", r"Test (passed|failed)")
         return "passed" in answer
 
+    def tick(self):
+        """The number of the tick that began last. Without the probe as if none were late."""
+        path = self.folder / "plugins/probe/ticks"
+        if not path.exists():
+            return int(time.monotonic() * 20)
+        with open(path, "rb") as ticks:
+            ticks.seek(max(0, ticks.seek(0, 2) - 400))
+            # The last line may be half written.
+            lines = ticks.read().rpartition(b"\n")[0].splitlines()
+        return int(lines[-1].split()[1]) if lines else 0
+
     def ticks(self, start, end):
         """The ticks that began between two times: start (s), length (ms), and what the world's
         thread used of a processor and waited for one meanwhile (ms)."""
@@ -305,11 +317,16 @@ class Player:
         self.process.stdin.flush()
 
     def slowly(self, *lines):
-        """The same as fast as a quick player: the server runs a command after the clicks that
-        came in the same tick."""
+        """The same as fast as a quick player. The server runs a command after the clicks that came
+        in the same tick, and of two clicks in a row of ticks only the first counts. So there are
+        always some ticks between them, also while the server lags."""
         for line in lines:
+            until = self.server.tick() + 3
             self.do(line)
             time.sleep(0.11)
+            deadline = time.monotonic() + 10
+            while self.server.tick() < until and time.monotonic() < deadline:
+                time.sleep(0.01)
 
     def go(self, x, y, z):
         start = len(self.heard)
@@ -350,7 +367,9 @@ def try_build(wasm, tester):
         try:
             check(server, tester)
         except AssertionError as e:
-            sys.exit(f"FAILED  {build}: {name}: {e}, see {server.folder / 'console.log'}")
+            lines = [str(at.lineno) for at in traceback.extract_tb(e.__traceback__)[1:]]
+            where = f"lines {', '.join(lines)} of scenarios.py, see {server.folder / 'console.log'}"
+            sys.exit(f"FAILED  {build}: {name}: {e}, {where}")
         print(f"ok  {build}: {name}", flush=True)
     for name, _, why in scenarios.WAITING:
         print(f"--  {build}: {name}: not tried, {why}", flush=True)
