@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use souledit_commands::exchange::{deselect, select};
 use souledit_commands::placeholder::{self, Asked};
-use souledit_commands::session::{Sender, Slot};
+use souledit_commands::session::{Selections, Sender, Slot};
 use soulkit::selection::{Request, Selection};
 use soulkit_server::sdk::Concurrent;
 use soulkit_server::sdk::prelude::*;
@@ -47,7 +47,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, shared: &Arc<Shared>) -> 
         let Some(request) = request.and_then(|text| text.parse().ok()) else {
             return Ok(());
         };
-        if set(&plugin.shared, request, ctx)? {
+        if set(&plugin.shared, request, event.source(), ctx)? {
             event.cancel();
         }
         Ok(())
@@ -56,14 +56,14 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, shared: &Arc<Shared>) -> 
 }
 
 /// The world the commands of a player work in.
-fn world(slot: &Slot, ctx: &Ctx<'_>) -> Option<String> {
+pub fn world(slot: &Slot, ctx: &Ctx<'_>) -> Option<String> {
     let chosen = slot.with(|session| session.world.clone());
     chosen.or_else(|| Who::new(slot.sender(), Some(ctx)).world())
 }
 
 /// Sets a selection as if the player had done it. `false` if that is not possible: they are not
-/// here, the world is not loaded, or the text only names a kind.
-fn set(shared: &Arc<Shared>, request: Request, ctx: &Ctx<'_>) -> Result<bool> {
+/// here, the world is not loaded, or the text only names a kind. `by` is the plugin that wants it.
+fn set(shared: &Arc<Shared>, request: Request, by: &str, ctx: &Ctx<'_>) -> Result<bool> {
     let Some(slot) = shared.state.sessions.ready(Sender::Player(request.player)) else {
         return Ok(false);
     };
@@ -72,18 +72,36 @@ fn set(shared: &Arc<Shared>, request: Request, ctx: &Ctx<'_>) -> Result<bool> {
             let Some(world) = world(&slot, ctx) else {
                 return Ok(false);
             };
-            slot.change(|session| deselect(&mut session.selections, &world));
+            change(shared, &slot, by, |all| deselect(all, &world))?;
         }
         Some(Selection::Area { world, area }) => {
             let Some(world) = worlds::find(&world).and_then(worlds::name) else {
                 return Ok(false);
             };
-            slot.change(|session| select(&mut session.selections, &world.id, area));
+            change(shared, &slot, by, |all| select(all, &world.id, area))?;
         }
         Some(Selection::Other(_)) => return Ok(false),
     }
-    outline::follow(shared, &slot)?;
-    cui::tell(shared, slot.sender())?;
-    players::save_later(shared, &slot);
     Ok(true)
+}
+
+/// Changes the selections of a player for the plugin `by`, as if they had done it.
+pub fn change(
+    shared: &Arc<Shared>,
+    slot: &Arc<Slot>,
+    by: &str,
+    change: impl FnOnce(&mut Selections),
+) -> Result<()> {
+    slot.change(|session| change(&mut session.selections));
+    outline::follow(shared, slot)?;
+    changed(shared, slot, Some(by))?;
+    players::save_later(shared, slot);
+    Ok(())
+}
+
+/// Tells the player's mod and other plugins what is selected now. To be called after each change; if
+/// nothing has changed, nothing is told.
+pub fn changed(shared: &Arc<Shared>, slot: &Slot, by: Option<&str>) -> Result<()> {
+    shared.foreign.selections.tell(slot, by);
+    cui::tell(shared, slot.sender())
 }

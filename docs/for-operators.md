@@ -262,7 +262,7 @@ SoulEdit asks Soulshale before it changes anything, and Soulshale asks whatever 
 - **It costs next to nothing** with a plugin that answers for whole boxes, as SoulPlots does. Others are asked about each changed block, which takes time beside the ticks and not in them.
 - **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
 
-Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
+Other plugins read and set selections and hear when one changes, as the [reference for authors](api.md#the-selection-of-a-player) describes.
 
 ## Building with items from the inventory
 

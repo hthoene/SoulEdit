@@ -169,6 +169,10 @@ impl ConcurrentPlugin for SoulEdit {
         }
         chunks::start(&self.shared);
         self.shared.foreign.look(ctx);
+        self.shared
+            .foreign
+            .selections
+            .look(&self.shared.state.sessions);
         players::start(&self.shared)
     }
 

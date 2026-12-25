@@ -4,6 +4,7 @@
 mod clipboards;
 mod extensions;
 mod orders;
+mod selections;
 mod words;
 
 use std::path::PathBuf;
@@ -28,6 +29,7 @@ use orders::{Hold, Job, finished};
 
 pub use extensions::Added;
 pub use orders::stop;
+use selections::Selections;
 
 /// What we keep for other plugins.
 #[derive(Debug)]
@@ -43,6 +45,8 @@ pub struct Interface {
     added: Added,
     /// Tells the ends of the orders.
     done: Tell<api::Done>,
+    /// Tells what players select.
+    pub selections: Selections,
 }
 
 impl Interface {
@@ -58,6 +62,7 @@ impl Interface {
             gate,
             orders: souledit_commands::foreign::Orders::default(),
             done: Tell::new(api::DONE),
+            selections: Selections::default(),
         }
     }
 
@@ -79,6 +84,7 @@ impl Interface {
     /// Tells the ends that have not been told. In `disable`, after the edits.
     pub fn tell_all(&self, ctx: &Ctx<'_>) {
         self.done.finish(ctx);
+        self.selections.finish(ctx);
     }
 }
 
@@ -139,8 +145,15 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
             plugin.shared.foreign.clipboards.drop_one(&by, &named.name);
             Ok(())
         })
+        .function(&api::SELECTION_GET, |plugin, ctx, _, asked| {
+            selections::get(&plugin.shared, ctx, asked)
+        })
+        .function(&api::SELECTION_SET, |plugin, ctx, call, wanted| {
+            selections::set(&plugin.shared, ctx, call.caller(), wanted)
+        })
         .register()?;
     interface.added.extensions().listen(load)?;
+    interface.selections.follow(load)?;
     load.on::<event::PluginDisable>()
         .handle(|plugin, _, gone| {
             // Its orders go on, and its history opens again with the next one.

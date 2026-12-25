@@ -52,6 +52,7 @@ use soulkit_server::{Soon, Texts, Who, trouble, who, worlds};
 
 use crate::chunks;
 use crate::cui::{self, Mods};
+use crate::exchange;
 use crate::facts;
 use crate::foreign::Interface;
 use crate::input::{Commands, carry_out};
@@ -282,7 +283,7 @@ impl Listener for Report {
             if let Some(line) = told.or_else(kept_out).or_else(tell) {
                 self.server.tell_click(line);
             }
-            self.server.tell_client_mod();
+            self.server.tell_selection();
             return;
         }
         let mut lines = match self.tell.take() {
@@ -292,7 +293,7 @@ impl Listener for Report {
         lines.extend(self.kept_out.told(summary));
         self.server.send(lines);
         // What tells the result may have changed the selection.
-        self.server.tell_client_mod();
+        self.server.tell_selection();
         // A new clipboard, or files that nobody uses any more.
         self.server.shared.saving.ask();
     }
@@ -706,7 +707,7 @@ impl<P: Place> Server<P> {
         let tell = move |(lines, next): (Vec<Message>, Option<Next>)| {
             server.send(lines);
             server.shared.saving.ask();
-            server.tell_client_mod();
+            server.tell_selection();
             let carried_out = next.map(|next| carry_out(&server, next(&server)));
             if let Some(Err(e)) = carried_out {
                 trouble::note("going on after a task", &e);
@@ -737,9 +738,10 @@ impl<P: Place> Server<P> {
         });
     }
 
-    /// Shows the player's client mod a selection that has changed in the background.
-    fn tell_client_mod(&self) {
-        if let Err(error) = cui::tell(&self.shared, self.sender) {
+    /// Tells a selection that has changed in the background.
+    fn tell_selection(&self) {
+        let slot = self.shared.state.sessions.get(self.sender);
+        if let Err(error) = exchange::changed(&self.shared, &slot, None) {
             warn!("The client mod for outlines cannot be told: {error}");
         }
     }

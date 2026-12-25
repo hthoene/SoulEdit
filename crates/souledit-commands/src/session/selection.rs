@@ -26,6 +26,9 @@ pub struct Selections {
     /// Whether the item of the wand works like any other.
     pub wand_off: bool,
     version: u64,
+    /// What was selected before the changes nobody has been told of, by world; `None` as long as
+    /// nobody wants to know.
+    before: Option<BTreeMap<String, Option<Selection>>>,
 }
 
 impl Default for Selections {
@@ -37,6 +40,7 @@ impl Default for Selections {
             drawn: None,
             wand_off: false,
             version: 0,
+            before: None,
         }
     }
 }
@@ -59,8 +63,30 @@ impl Selections {
     /// The selection in a world, to change it.
     pub fn of(&mut self, world: &str) -> &mut Selection {
         self.version += 1;
+        if let Some(before) = &mut self.before
+            && !before.contains_key(world)
+        {
+            before.insert(world.to_owned(), self.worlds.get(world).cloned());
+        }
         let new = || Selection::new(self.default);
         self.worlds.entry(world.to_owned()).or_insert_with(new)
+    }
+
+    /// Notes from now on what changes.
+    pub(super) fn watch(&mut self) {
+        self.before.get_or_insert_default();
+    }
+
+    /// The worlds with another selection than when this was asked last, and that selection; `None` if
+    /// nothing is selected there any more.
+    pub(super) fn changes(&mut self) -> Vec<(String, Option<Selection>)> {
+        let before = self.before.take().unwrap_or_default();
+        let begun = |selection: Option<&Selection>| selection.filter(|one| one.is_begun()).cloned();
+        let changes = before.into_iter().filter_map(|(world, was)| {
+            let now = begun(self.worlds.get(&world));
+            (now != begun(was.as_ref())).then_some((world, now))
+        });
+        changes.collect()
     }
 
     /// Chooses the kind of selections in worlds that have had none.
@@ -175,6 +201,7 @@ impl From<Saved> for Selections {
             drawn: saved.drawn,
             wand_off: saved.wand_off,
             version: 0,
+            before: None,
         }
     }
 }
@@ -271,6 +298,27 @@ mod tests {
                 assert_eq!(read.default, kind);
             }
         }
+    }
+
+    #[test]
+    fn changes_are_known_once_somebody_watches() {
+        let at = BlockPos::new(1, 2, 3);
+        let mut selections = Selections::default();
+        selections.of("a").first(at);
+        assert_eq!(selections.changes(), []);
+        selections.watch();
+        selections.of("a").first(at);
+        *selections.of("b") = Selection::new(SelectionKind::Sphere);
+        assert_eq!(selections.changes(), []);
+        selections.watch();
+        selections.of("a").second(at, 20).unwrap();
+        selections.of("b").first(at);
+        let changes = selections.changes();
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].1.as_ref(), selections.get("a"));
+        selections.watch();
+        *selections.of("a") = Selection::new(SelectionKind::Cuboid);
+        assert_eq!(selections.changes(), [("a".to_owned(), None)]);
     }
 
     #[test]

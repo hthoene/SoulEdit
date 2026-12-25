@@ -800,6 +800,7 @@ Restoring from backups is built, as a column operation whose new content comes f
 
 - **Reading:** the placeholders `souledit_selection` and `souledit_world`. They read the session and make nothing for players who have none.
 - **Setting:** the event `souledit:select`. Its handler sets the selection, starts the outline and the saving as a command does, and marks the event as cancelled, which here means "done".
+- **All kinds, and hearing of changes:** the functions and the event of 13.2, since version 1.1 of the interface.
 - **Where:** `soulkit::selection` reads and writes the texts, for both sides. `souledit-commands::exchange` translates them from and to a `Selection`, the module `exchange` of the plugin crate connects that to the server. Without a question nothing runs.
 
 **Edits, now; clipboards, patterns, masks and brushes, later.** Section 13: functions that native, WASM and Java plugins call through the server, later whole sections for patterns and masks. What there is stands in the [reference for authors](api.md).
@@ -852,7 +853,7 @@ No workarounds on our side: a command that waits is not registered.
 | Input from outside | command lines, schematics, NBT, history files | random and damaged input; no panic, no memory beyond the limit |
 | Commands without a server | every command: handler, errors, texts | tables of line and expected outcome |
 | On a real server | adapter, clicks, permissions, texts, sessions after restart, unloaded chunks, stop during an edit, two worlds | a script starts Soulshale in a temporary folder; console commands and bots (`soulshale-bots`) act, results are read from the world |
-| Interface for other plugins | functions, orders, history, limits, protection, plugins that go, stop during an edit | `scripts/interface.py`: SoulEdit and `examples/arena`, each native and WASM, and with `OPENBUKKIT` a plugin in Java |
+| Interface for other plugins | functions, orders, history, limits, protection, plugins that go, stop during an edit | `scripts/interface.py`: SoulEdit and `examples/arena`, each native and WASM, and with `JAVA_HOME` a plugin in Java |
 | Both formats | the same server tests with `.soul` and `.wasm` | |
 
 The quick check runs the first five in the affected crates. Server tests and benchmarks run before a release and by hand.
@@ -1034,13 +1035,14 @@ From the public documentation for programmers ([WorldEdit](https://worldedit.eng
 | Use | How often | With SoulEdit |
 |---|---|---|
 | Load a schematic and paste it: islands, arenas, structures, houses | very | `clipboard.load`, `edit.start` with `paste` |
-| Read a player's selection to define an area | very | there: placeholder `souledit_selection` |
+| Read a player's selection to define an area | very | `selection.get` for all kinds; without the interface the placeholder `souledit_selection` |
 | Fill or replace an area: mines, arenas | very | `edit.start` with `set` |
 | Copy an area, save it as a schematic, put it back later | often | `clipboard.copy`, `clipboard.save` |
 | Set blocks one by one within an edit | often | `edit.start` with `blocks`; for more a clipboard filled in parts |
 | Take back an edit of the plugin's own; leave the undo to the player | sometimes | `edit.undo`; `history = "player"` |
 | Limit blocks, set a mask, switch the history off | sometimes | fields of `edit.start` |
-| Set a player's selection; read or set the clipboard | sometimes | event `souledit:select`; `clipboard.take`, `clipboard.give` |
+| Set a player's selection; hear that it has changed | sometimes | `selection.set`, event `souledit:selection` |
+| Read or set a player's clipboard | sometimes | `clipboard.take`, `clipboard.give` |
 | Watch or stop edits: logging, protection | few plugins, but important ones | protection: `may_area`. Logging: an event of the server for bulk writes **[S2]** |
 | Patterns, masks and brushes of their own | rare | extension (13.4) |
 
@@ -1048,7 +1050,7 @@ FastAsyncWorldEdit's documentation asks authors not to edit on the main thread, 
 
 ### 13.2 Functions
 
-API `souledit`, version 1.0. All but the first are restricted.
+API `souledit`, version 1.1: what is about selections came with it. All but `text.check` and `selection.get` are restricted.
 
 | Function | Request | Answer |
 |---|---|---|
@@ -1066,6 +1068,8 @@ API `souledit`, version 1.0. All but the first are restricted.
 | `clipboard.give` | `name`, `player` | |
 | `clipboard.take` | `name`, `player` | the clipboard, `count`: how many the player holds |
 | `clipboard.list`, `clipboard.drop` | nothing; `name` | all; nothing |
+| `selection.get` (open, 1.1) | `player`, `world` | `world`, and if something is selected `selection`: its `kind` and points, `area` as text if there is one, `bounds` once it is complete |
+| `selection.set` (1.1) | `player`, `world`, and `area`, `selection` or neither for nothing | |
 
 **Steps** of `edit.start`; an edit has one:
 
@@ -1087,6 +1091,15 @@ A field that means nothing for the step is a mistake of the caller, as an unknow
 - **Files:** relative to SoulEdit's folder for schematics, or with `own:` before the name to `plugins/<calling plugin>/`, which has to be there. No path leads out of these two, and links count only with `schematics.allow-symlinks`. `own:` needs both plugins native: a sandbox shows SoulEdit no other folder, and that of a WASM plugin is elsewhere. Then there is `bytes`, at most 1,000,000 of them, because the server lets 1 MiB through for the whole call. Files of one plugin come one after the other, beside its edits.
 - **Limits:** `limits.default` holds, as nobody is there with a group: `max-clipboard-blocks`, the entities, the blocks with data.
 - **Event `souledit:done`:** `id`, `plugin`, `player`, `kind`, `end`, `text`, `changed`, `left-out`, `unpaid`, `not-loaded`, `took-ms`.
+
+**Selections (1.1).**
+
+- **All kinds, as they are.** `selection` has the points of each kind, complete or not, and what `selection.get` answers is what `selection.set` takes. The placeholder and `souledit:select` stay, for boxes and polygons and for whoever has no dependency.
+- **`fuzzy` cannot be set,** and its blocks are not told: they come from a search in the world and can be millions. A plugin gets their `bounds`.
+- **Limits:** 4,096 corners as in the text of a polygon, 1,000 points of a `convex`, whose body is computed on the tick of the call. `max-points` of a player counts for clicks only.
+- **`selection.get` is open** like the placeholder, which every plugin can read anyway.
+- **Event `souledit:selection`:** `player`, `by`, `world` and the same data. It has fields only, as it is new. SoulEdit compares what was selected before a command, a click or a call with what is selected afterwards and tells what is different, one event for each world, with the next tick (`Tell`). So clicking the same block again tells nothing, nor does a player who joins.
+- **Without a listener nothing is noted:** each change of a session looks at one flag (`Sessions::watch_selections`), which follows `HandlersChanged`. With one, the selection as it was is copied before the first change; that of a search is shared, not copied, until blocks are added to it.
 
 **Later, each as an addition:** counting blocks by kind (`//count`, `//distr`), several steps, spheres and cylinders as an area, entities (`//butcher`), biomes apart from a paste, regenerating **[S6]**, files as a stream of parts. An author who needs a command today can have the server run it.
 
@@ -1172,11 +1185,11 @@ flowchart LR
 
 | Part | Holds |
 |---|---|
-| `crates/souledit-api` | `edit`: requests, answers, `Edit`, `undo`, `redo`. `clipboard`: clipboards, with `put` and `read` in as many calls as it takes. `selection`: a player's selection, over the placeholder and the event of 7.4. `extension`: `Extension`, `Pattern`, `Mask`, `Brush` for plugins that add some. The test in `lib` writes `docs/api.md` |
+| `crates/souledit-api` | `edit`: requests, answers, `Edit`, `undo`, `redo`. `clipboard`: clipboards, with `put` and `read` in as many calls as it takes. `selection`: a player's selection, with the functions and the event of 13.2 and over the placeholder and the event of 7.4. `extension`: `Extension`, `Pattern`, `Mask`, `Brush` for plugins that add some. The test in `lib` writes `docs/api.md` |
 | `souledit-commands/src/foreign/` | without a server. `request`: from a request to the edit a command would give. `orders`: whose turn it is, what is known of each order. `replaying`: undo and redo. `plugin`: the UUID. `clipboards`: those of plugins, by name. `files`: loading and saving as work in steps |
 | `souledit-core` | `clipboard/making.rs`: `Making` puts a clipboard together, `Read` takes it apart. `op/given.rs`: the step `blocks` |
 | `souledit-core/src/foreign.rs` | `ForeignPattern`, `ForeignMask`: `Pattern` and `Mask` over a trait `Ask` with one call for each section |
-| `souledit/src/foreign/` | `mod`: the functions and when they are offered. `orders`: an order on its way to the engine and back. `clipboards`: what is answered at once, and letting go of those nobody uses. `words`: between the types of the interface and those of the commands. `extensions`: the patterns, masks and brushes of other plugins, `Ask` through the server, and the questions about clicks |
+| `souledit/src/foreign/` | `mod`: the functions and when they are offered. `orders`: an order on its way to the engine and back. `clipboards`: what is answered at once, and letting go of those nobody uses. `selections`: reading and setting them, and who hears that one has changed. `words`: between the types of the interface and those of the commands. `extensions`: the patterns, masks and brushes of other plugins, `Ask` through the server, and the questions about clicks |
 | `souledit-commands/src/brush/plugin.rs` | brushes of other plugins, without a server: binding them, `Question` for a click or its preview, and the edit out of the answer |
 
 The grammar of patterns and masks gets the names of others with the `Context` it is given anyway (`foreign::Others`). `Reach` says that another plugin is asked (`foreign`), and only then does the engine keep what it needs to put a section off (`foreign::Later`). For every other edit nothing changes.
