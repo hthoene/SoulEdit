@@ -111,6 +111,7 @@
   "souledit.schematic.unload.not-there": "%s is not one of your clipboards. /schem unload lists them.",
   "souledit.schematic.unload.title": "Your clipboards (%s)",
   "souledit.schematic.unread": "Files of the format %s cannot be loaded.",
+  "souledit.schematic.upgrade-denied": "This file is from before Minecraft 1.13, and SoulEdit may not have it upgraded yet. An operator allows it with /wasm grant souledit data.upgrade.",
   "souledit.schematic.upgrade-refused": "The server could not upgrade the blocks of this file: %s. Your clipboard is as it was before.",
   "souledit.schematic.upgrade-too-large": "A part of this file would take more memory to upgrade than the server allows, so it was not loaded. Your clipboard is as it was before. In the version of the game it comes from, save it in several smaller files."
 }

@@ -2,7 +2,7 @@
 
 use super::light::levels;
 use crate::mask::MaskPlan;
-use crate::parse::{Named, ParseErrorKind};
+use crate::parse::Named;
 
 pub const NAMED: Named<MaskPlan> = Named {
     names: &["#opacity"],
@@ -12,7 +12,6 @@ pub const NAMED: Named<MaskPlan> = Named {
     parse: |reader| {
         let levels = levels(reader)?;
         let states = reader.context().states.taking_light(&levels);
-        let states = states.ok_or_else(|| reader.error_here(ParseErrorKind::NoOpacity))?;
         Ok(MaskPlan::states(states))
     },
 };

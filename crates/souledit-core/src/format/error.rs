@@ -51,6 +51,8 @@ pub enum FormatError {
     NotUpgraded,
     /// To upgrade a part of the file would take more memory than the server allows.
     UpgradeTooLarge,
+    /// The operator has not allowed the plugin to have it upgraded.
+    UpgradeDenied,
     /// The server does not upgrade the blocks of the file, and says why.
     UpgradeRefused(String),
     /// The format has no room for so large a clipboard.
@@ -73,6 +75,7 @@ impl From<Refused> for FormatError {
     fn from(why: Refused) -> Self {
         match why {
             Refused::TooLarge => Self::UpgradeTooLarge,
+            Refused::Denied => Self::UpgradeDenied,
             Refused::Other(why) => Self::UpgradeRefused(why),
         }
     }
@@ -110,6 +113,7 @@ impl fmt::Display for FormatError {
             Self::TooOld(version) => write!(f, "the file has the old data version {}", version.0),
             Self::NotUpgraded => f.write_str("files of older versions are not loaded"),
             Self::UpgradeTooLarge => f.write_str("upgrading it takes too much memory"),
+            Self::UpgradeDenied => f.write_str("upgrading it is not allowed"),
             Self::UpgradeRefused(why) => write!(f, "its blocks are not upgraded: {why}"),
             Self::NoRoom => f.write_str("too large for this format"),
             Self::NoContent(missing) => write!(f, "the clipboard is empty: {missing:?}"),

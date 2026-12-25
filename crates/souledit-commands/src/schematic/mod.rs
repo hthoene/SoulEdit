@@ -276,6 +276,7 @@ pub(crate) fn told(error: &FormatError) -> Message {
         FormatError::DiskFull => Message::new("schematic.disk-full"),
         FormatError::TooOld(version) => Message::new("schematic.too-old").arg(version.0),
         FormatError::NotUpgraded => Message::new("schematic.not-upgraded"),
+        FormatError::UpgradeDenied => Message::new("schematic.upgrade-denied"),
         FormatError::UpgradeTooLarge => Message::new("schematic.upgrade-too-large"),
         FormatError::UpgradeRefused(why) => {
             Message::new("schematic.upgrade-refused").arg(harmless(why))

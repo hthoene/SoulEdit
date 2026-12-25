@@ -36,6 +36,8 @@ impl Upgrade for Upgrader {
         let upgraded = upgrade_chunk("minecraft:overworld", GeneratorType::Flat, nbt);
         upgraded.map_err(|error| match error.code() {
             ErrorCode::Limit => Refused::TooLarge,
+            // Only the sandbox denies it.
+            ErrorCode::Denied => Refused::Denied,
             _ => Refused::Other(error.to_string()),
         })
     }

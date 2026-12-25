@@ -125,8 +125,6 @@ pub enum ParseErrorKind {
     NoBuildsHere,
     /// There is no selection.
     NoSelection,
-    /// The server does not tell how much light blocks take.
-    NoOpacity,
     /// Nobody says where the sender builds, so there is no place to count from.
     NoPlacement,
     /// `true` or `false` has to come here.
@@ -226,7 +224,6 @@ impl ParseErrorKind {
             Self::NoBuildsInside => ("pattern-mask.error.no-builds-inside", vec![]),
             Self::NoBuildsHere => ("pattern-mask.error.no-builds-here", vec![]),
             Self::NoSelection => ("pattern-mask.error.no-selection", vec![]),
-            Self::NoOpacity => ("pattern-mask.error.no-opacity", vec![]),
             Self::NoPlacement => ("pattern-mask.error.no-placement", vec![]),
             Self::NoSwitch => ("pattern-mask.error.no-switch", vec![]),
             Self::NoColor => ("pattern-mask.error.no-color", vec![]),

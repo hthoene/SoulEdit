@@ -1132,9 +1132,8 @@ def rare_patterns(server, tester):
         server.ask(f"fill 210 -60 {213 + z} 220 {-59 + 2 * z} {213 + z} stone", "filled")
     server.ask("setblock 209 -60 209 glowstone", "Changed")
     assert count("#brightness[15][15]") == 1
-    if not server.wasm:
-        assert count("#opacity[15][15]") == count("#fullcube") > 256
-        assert count("#opacity[0][0]") == count("#air")
+    assert count("#opacity[15][15]") == count("#fullcube") > 256
+    assert count("#opacity[0][0]") == count("#air")
     assert count("#surfaceangle[40][90]") == count("/[40d][90d][-o]") > 0
     assert count("#surfaceangle[0][90][2]") > count("#surfaceangle[0][90]")
     run(server, "//replace stone #anglecolor")
@@ -1582,10 +1581,9 @@ def files_with_numbers(server, _):
     sign = server.ask("data get block 323 -60 352 front_text", "block data|No elements")
     assert "Line 1" in sign, sign
     assert count(server, "type=armor_stand,name=Kurt") == 1, "the armour stand is missing"
-    if not server.wasm:
-        server.say("//pos2 351,-59,354")
-        server.ask("//update", "blocks updated in")
-        expect(server, (326, -60, 352), "oak_fence[east=true]")
+    server.say("//pos2 351,-59,354")
+    server.ask("//update", "blocks updated in")
+    expect(server, (326, -60, 352), "oak_fence[east=true]")
     run(server, "//undo")
 
     # What the server does not take leaves the clipboard as it is.

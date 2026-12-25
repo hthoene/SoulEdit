@@ -692,12 +692,12 @@ dependencies = [
 [[package]]
 name = "soulshale-abi"
 version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 
 [[package]]
 name = "soulshale-base"
 version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 dependencies = [
  "bumpalo",
  "libm",
@@ -711,7 +711,7 @@ dependencies = [
 [[package]]
 name = "soulshale-data"
 version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 dependencies = [
  "soulshale-base",
  "soulshale-datagen",
@@ -720,7 +720,7 @@ dependencies = [
 [[package]]
 name = "soulshale-datagen"
 version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 dependencies = [
  "flate2",
  "serde_json",
@@ -733,12 +733,12 @@ dependencies = [
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 
 [[package]]
 name = "soulshale-macros"
 version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -748,7 +748,7 @@ dependencies = [
 [[package]]
 name = "soulshale-nbt"
 version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 dependencies = [
  "serde_json",
 ]
@@ -756,7 +756,7 @@ dependencies = [
 [[package]]
 name = "soulshale-platform"
 version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 dependencies = [
  "getrandom 0.4.4",
  "jiff",
@@ -774,7 +774,7 @@ dependencies = [
 [[package]]
 name = "soulshale-plugin"
 version = "2.1.0"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",
@@ -783,7 +783,7 @@ dependencies = [
 [[package]]
 name = "soulshale-protocol"
 version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=ca399b23afbda72e808289b9254d8ab1f96a89d7#ca399b23afbda72e808289b9254d8ab1f96a89d7"
+source = "git+https://github.com/hthoene/soulshale?rev=ecba325fc54c4df3655262ece52232941cce4b59#ecba325fc54c4df3655262ece52232941cce4b59"
 dependencies = [
  "aes",
  "libdeflater",

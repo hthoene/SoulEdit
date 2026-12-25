@@ -47,7 +47,7 @@ pub struct StateTable {
     /// Those colours as `0xrrggbb`, each once.
     palette: Vec<u32>,
     light: Vec<u8>,
-    /// How much light each state takes; empty if the server does not tell.
+    /// How much light each state takes.
     opacity: Vec<u8>,
     tags: HashMap<Box<str>, Box<[BlockId]>>,
 }
@@ -118,8 +118,8 @@ pub struct StateInfo {
     pub map_color: Option<u32>,
     /// How much light it gives, 0 to 15.
     pub light: u8,
-    /// How much light it takes, 0 to 15; `None` if the server does not tell.
-    pub opacity: Option<u8>,
+    /// How much light it takes, 0 to 15.
+    pub opacity: u8,
 }
 
 /// Collects what the server tells for a [`StateTable`].
@@ -173,7 +173,7 @@ impl StateTableBuilder {
                 .map_or(0, |rgb| place(&mut table.palette, rgb));
             table.map_colors.push(color);
             table.light.push(info.light);
-            table.opacity.extend(info.opacity);
+            table.opacity.push(info.opacity);
             table.owners.push(id);
             texts.push(info.text);
         }
@@ -302,11 +302,9 @@ impl StateTable {
         self.within(&self.light, levels)
     }
 
-    /// The states that take so much of the light that falls on them; `None` if the server does not
-    /// tell.
-    pub fn taking_light(&self, levels: &RangeInclusive<u8>) -> Option<StateSet> {
-        let is_known = self.opacity.len() == self.owners.len();
-        is_known.then(|| self.within(&self.opacity, levels))
+    /// The states that take so much of the light that falls on them.
+    pub fn taking_light(&self, levels: &RangeInclusive<u8>) -> StateSet {
+        self.within(&self.opacity, levels)
     }
 
     /// The states whose value lies in a range.
@@ -648,30 +646,20 @@ mod tests {
 
     #[test]
     fn colours_and_light_are_answered_as_given() {
-        let table = |opacities: [Option<u8>; 4]| {
-            let mut infos = states(&["a:b[x=1]", "a:b[x=2]", "a:b[x=3]", "a:b[x=4]"]);
-            let colors = [Some(0), None, Some(0x99_3333), Some(0)];
-            for (info, (color, opacity)) in infos.iter_mut().zip(colors.into_iter().zip(opacities))
-            {
-                (info.map_color, info.opacity) = (color, opacity);
-            }
-            let mut builder = StateTableBuilder::new(DataVersion(1));
-            builder.add_block("a:b", id(0), id(0), infos).unwrap();
-            builder.finish().unwrap()
-        };
-        let told = table([Some(0), Some(1), Some(15), Some(1)]);
+        let mut infos = states(&["a:b[x=1]", "a:b[x=2]", "a:b[x=3]", "a:b[x=4]"]);
+        let facts = [(Some(0), 0), (None, 1), (Some(0x99_3333), 15), (Some(0), 1)];
+        for (info, (color, opacity)) in infos.iter_mut().zip(facts) {
+            (info.map_color, info.opacity) = (color, opacity);
+        }
+        let mut builder = StateTableBuilder::new(DataVersion(1));
+        builder.add_block("a:b", id(0), id(0), infos).unwrap();
+        let told = builder.finish().unwrap();
         let colors = told.states().map(|state| told.map_color(state));
         assert!(colors.eq([Some(0), None, Some(0x99_3333), Some(0)]));
         assert_eq!(told.map_color(StateId::KEEP), None);
-        let taking = |levels| {
-            told.taking_light(&levels)
-                .unwrap()
-                .iter()
-                .collect::<Vec<_>>()
-        };
+        let taking = |levels| told.taking_light(&levels).iter().collect::<Vec<_>>();
         assert_eq!(taking(1..=14), [id(1), id(3)]);
         assert_eq!(taking(0..=15).len(), 4);
-        assert!(table([None; 4]).taking_light(&(0..=15)).is_none());
     }
 
     #[test]

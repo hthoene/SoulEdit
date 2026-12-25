@@ -58,6 +58,8 @@ pub trait Upgrade: Debug + Send + Sync {
 pub enum Refused {
     /// It would take more memory than the server allows for one.
     TooLarge,
+    /// The operator has not allowed it.
+    Denied,
     /// What the server says.
     Other(String),
 }

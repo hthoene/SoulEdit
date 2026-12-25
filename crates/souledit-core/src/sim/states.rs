@@ -143,7 +143,7 @@ pub fn states_of(version: DataVersion) -> StateTable {
         for state in &mut states {
             state.map_color = map_color(name);
             state.light = light(name);
-            state.opacity = Some(opacity(name, facts));
+            state.opacity = opacity(name, facts);
         }
         let id = StateId::new(first).expect("few states");
         first += u32::try_from(states.len()).expect("few states");

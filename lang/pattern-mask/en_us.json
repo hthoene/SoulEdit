@@ -47,7 +47,6 @@
   "souledit.pattern-mask.error.no-builds-inside": "#fullcopy places whole builds, so it cannot stand inside something that looks at other places, such as #offset or #spread.",
   "souledit.pattern-mask.error.no-builds-here": "#fullcopy only works in commands, brushes and tools.",
   "souledit.pattern-mask.error.no-selection": "Nothing is selected. Select two corners with //pos1 and //pos2.",
-  "souledit.pattern-mask.error.no-opacity": "The WASM build of SoulEdit cannot learn yet how much light blocks take. #opacity works in the native build.",
   "souledit.pattern-mask.error.no-clicked-block": "This works only with tools and brushes, which click a block.",
   "souledit.pattern-mask.error.no-placement": "There is no block to count from. Use it with a brush or tool, or choose a place with /placement.",
   "souledit.pattern-mask.error.no-switch": "Type true or false here.",

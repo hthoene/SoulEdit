@@ -134,8 +134,9 @@ class Server:
             place = self.folder / folder / source.name
             shutil.copytree(source, place) if source.is_dir() else shutil.copy(source, place)
         if wasm:
-            # Tells of a call that takes longer than the target.
-            (plugins / "permissions.toml").write_text(f"[limits.{ID}]\nsoft-deadline = {SLOW_CALL_MS}\n")
+            # Tells of a call that takes longer than the target, and lets old files be upgraded.
+            limits = f"[limits.{ID}]\nsoft-deadline = {SLOW_CALL_MS}\n"
+            (plugins / "permissions.toml").write_text(f'{limits}[grants]\n{ID} = ["data.upgrade"]\n')
         if probe:
             folder = self.folder / "plugins/probe"
             folder.mkdir()

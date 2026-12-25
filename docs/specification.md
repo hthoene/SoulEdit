@@ -288,7 +288,7 @@ An argument that has only one meaning may stand without inner brackets: `#simple
 **Block colours** come from two places:
 
 - **The table of the operator,** `block-colors.txt` in the plugin's folder: the mean colour of each full, opaque block and how uneven it looks, from 0 for the plainest to 100. `scripts/block-colors.py` makes it from a client the operator has; it is not delivered (section 20). `/souledit reload` reads it again. Faulty lines, a table that is cut off and one from another version of the game are named, at the start and at each reload, and what is right in the table counts.
-- **The colours of maps** for all blocks the table does not have, or for all without a table: the server tells it for each block. The WASM build gets only its number, until the WebAssembly layer has the call; what colour a number stands for is part of the publicly documented format of map files.
+- **The colours of maps** for all blocks the table does not have, or for all without a table: the server tells it for each block.
 
 `max-complexity` leaves out blocks that look more uneven than this number. A block that is not in the table counts as 100. Without a table it changes nothing.
 
@@ -361,7 +361,7 @@ group   = "[" , mask , "]" ;
 | `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range, 0 to 15: the higher of the two, that from the sky (whatever the time of day), or that from blocks. The server computes light a moment after an edit; until then the old levels count. Blocks of a clipboard have none. | rare |
 | `#haslight`, `#nolight` | Light level above 0, or 0. | rare |
 | `#brightness[min][max]` | The light the block itself gives, 0 to 15, whatever the light around it. | rare |
-| `#opacity[min][max]` | How much light the block takes, 0 to 15: 15 lets none through, such as stone, 1 is water and leaves, 0 air and glass. For blocks whose light depends on their shape, such as slabs, stairs and layers of snow, it is what light loses through their open sides: a single slab has 0, a double one 15. Native build only, until the WebAssembly layer has the call. | rare |
+| `#opacity[min][max]` | How much light the block takes, 0 to 15: 15 lets none through, such as stone, 1 is water and leaves, 0 air and glass. For blocks whose light depends on their shape, such as slabs, stairs and layers of snow, it is what light loses through their open sides: a single slab has 0, a double one 15. | rare |
 | `#surfaceangle[min][max][depth=1]` | The top `depth` blocks of the ground, 1 to 128, where its surface is this steep in degrees: with 1 the same as `/[min d][max d][-o]` (4.2). | rare |
 | `#id`, `#data`, `#iddata` | Same kind, same state values, or both, as the clicked block (tools and brushes). | common |
 | `{[min][max]` | Distance from the clicked block or the placement position. | rare |
@@ -1441,6 +1441,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. `messages.clicks = "chat"` puts those of clicks there too. | Many clicks would push everything else out of the chat. |
 | **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
+| **`.schematic` files from before 1.13** (9) need the capability `data.upgrade` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since upgrading takes the server's time and memory. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Who pays for blocks gets no contents and no entities** (18), and pays for candles, layers and double slabs by their number. The originals do not say what they do there. | Otherwise a copied chest would double what is in it. |
