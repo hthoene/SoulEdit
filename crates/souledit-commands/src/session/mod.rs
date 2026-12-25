@@ -118,6 +118,11 @@ impl Session {
         }
     }
 
+    /// Whether there are such items.
+    pub fn is_owed(&self) -> bool {
+        !self.owed.is_empty()
+    }
+
     /// Whether clicks with items other than the wands can do something.
     pub fn expects_clicks(&self) -> bool {
         self.pickaxe.is_on || !self.bindings.is_empty()

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::compute::guarded;
 use super::memory::{Memory, Permit};
 use super::plan::ChunkArea;
-use super::{Allowed, EntityChange, EntityTruth, Failure, RecordError, Recorder};
+use super::{Allowed, EntityChange, EntityTruth, Failure, Forbidden, RecordError, Recorder};
 use crate::common::pos::{BlockBox, ChunkPos};
 use crate::common::section::BlockSet;
 use crate::op::{EntityOperation, Within};
@@ -22,6 +22,7 @@ pub(super) struct EntityWork {
     operation: Option<Box<dyn EntityOperation>>,
     within: Within,
     waits_for_search: bool,
+    asks_who_went: bool,
     /// Whether entities may be created.
     may_create: bool,
     /// The chunks in which it looks for entities. Those that are loaded are known only then.
@@ -84,6 +85,7 @@ pub(super) struct EntityJob {
     operation: Box<dyn EntityOperation>,
     pub recorder: Option<Box<dyn Recorder>>,
     allowed: Option<Arc<dyn Allowed>>,
+    forbidden: Option<Arc<Forbidden>>,
     change: EntityChange,
     task: Task,
     may_create: bool,
@@ -127,6 +129,7 @@ impl EntityWork {
         let waits_for_search = operation.waits_for_search();
         Self {
             waits_for_search,
+            asks_who_went: operation.asks_who_went(),
             may_create,
             operation: Some(operation),
             within,
@@ -325,7 +328,7 @@ impl EntityWork {
                         Ok(truth) => truth,
                     };
                     self.changed += u64::from(matches!(truth, None | Some(EntityTruth::Was(_))));
-                    if self.waits_for_search && *change == EntityChange::Removed {
+                    if self.asks_who_went && *change == EntityChange::Removed {
                         went.extend(match &truth {
                             None => Some(planned),
                             Some(EntityTruth::Was(was)) => Some(was.clone()),
@@ -356,6 +359,7 @@ impl EntityWork {
         &mut self,
         recorder: &mut Option<Box<dyn Recorder>>,
         allowed: Option<&Arc<dyn Allowed>>,
+        forbidden: Option<&Arc<Forbidden>>,
     ) -> Option<EntityJob> {
         if !matches!(
             self.phase,
@@ -390,6 +394,7 @@ impl EntityWork {
             operation,
             recorder: recorder.take(),
             allowed: allowed.cloned(),
+            forbidden: forbidden.cloned(),
             change,
             task,
             may_create: self.may_create,
@@ -495,6 +500,13 @@ impl EntityJob {
                         is_allowed(allowed, entity) && (!goes || allowed.may_remove(entity))
                     });
                     self.left_out = (before - entities.len()) as u64;
+                }
+                if self.change == EntityChange::Added
+                    && let Some(forbidden) = self.forbidden.as_deref()
+                {
+                    let before = entities.len();
+                    entities.retain(|entity| !forbidden.is_carried_by(entity));
+                    self.left_out += (before - entities.len()) as u64;
                 }
                 if let Some(recorder) = &mut self.recorder
                     && !entities.is_empty()

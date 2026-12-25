@@ -83,14 +83,28 @@ impl Contents {
         &self,
         load: impl Fn(&mut Record, Place) -> Result<(), HistoryError>,
     ) -> Result<[Vec<Entity>; 2], HistoryError> {
+        self.read_entities_with_former(load).map(|(lists, _)| lists)
+    }
+
+    /// The same, and those it had added until a correction said that they are not there.
+    pub fn read_entities_with_former(
+        &self,
+        load: impl Fn(&mut Record, Place) -> Result<(), HistoryError>,
+    ) -> Result<([Vec<Entity>; 2], Vec<Entity>), HistoryError> {
         let mut lists = [Vec::<Entity>::new(), Vec::new()];
         let mut places = [HashMap::new(), HashMap::new()];
+        let mut former = HashMap::new();
         let mut record = Record::default();
         for &place in &self.entities {
             load(&mut record, place)?;
             let origin = self.meaning.origin(place.start);
             let read = origin.and_then(|origin| read_entities(Bytes(&record.raw), origin));
             let read = read.ok_or(HistoryError::Damaged)?;
+            for entity in &read[0] {
+                if !entity.data.is_empty() {
+                    former.insert(entity.uuid, entity.clone());
+                }
+            }
             for ((list, places), read) in lists.iter_mut().zip(&mut places).zip(read) {
                 for entity in read {
                     let place = *places.entry(entity.uuid).or_insert(list.len());
@@ -104,7 +118,10 @@ impl Contents {
         for list in &mut lists {
             list.retain(|entity| !entity.data.is_empty());
         }
-        Ok(lists)
+        for entity in &lists[0] {
+            former.remove(&entity.uuid);
+        }
+        Ok((lists, former.into_values().collect()))
     }
 }
 

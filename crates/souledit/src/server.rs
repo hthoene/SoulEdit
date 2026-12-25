@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::thread;
 use std::time::{Instant, SystemTime};
 
-use souledit_commands::blocks::narrow;
+use souledit_commands::blocks::{disallowed, narrow};
 use souledit_commands::global_mask::KeptOut;
 use souledit_commands::history::{self, Steps};
 use souledit_commands::log::CommandLog;
@@ -25,7 +25,9 @@ use souledit_commands::{
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::{Fact, StateId, StateSet};
-use souledit_core::engine::{Allowed, Payment, Progress, Rehearsal, SessionId, Summary, Urgency};
+use souledit_core::engine::{
+    Allowed, Forbidden, Payment, Progress, Rehearsal, SessionId, Summary, Urgency,
+};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
@@ -133,7 +135,8 @@ impl Shared {
     }
 
     /// An undo or redo of an edit of this session, which `find` looks up, and its world. It may
-    /// change everything. `pays` answers how it is paid. Touches files.
+    /// change everything. `pays` answers how it is paid, `forbidden` what a redo leaves out; an
+    /// undo only brings back what was there. Touches files.
     pub fn replayed(
         self: &Arc<Self>,
         slot: &Slot,
@@ -143,6 +146,7 @@ impl Shared {
             &dyn Fn(&str) -> bool,
         ) -> Option<core::Replay>,
         pays: impl FnOnce(&core::Replay) -> Option<Paying>,
+        forbidden: impl FnOnce() -> Option<Arc<Forbidden>>,
     ) -> Result<Option<(Start, World)>, core::HistoryError> {
         let Some(running) = self.running.get() else {
             return Ok(None);
@@ -157,6 +161,7 @@ impl Shared {
         let Some((replay, world)) = replay.zip(found.get()) else {
             return Ok(None);
         };
+        let forbidden = replay.is_redo().then(forbidden).flatten();
         let payment = purse::replay(self, running, pays(&replay), &replay)?;
         let start = Start {
             whose: slot.sender(),
@@ -167,6 +172,7 @@ impl Shared {
             limit: None,
             generate: self.state.settings().chunks.generate_missing,
             allowed: None,
+            forbidden,
             breaker: None,
             payment,
             recorder: Some(replay.recorder),
@@ -338,6 +344,7 @@ impl Replaying {
             &self.slot,
             |history, names, is_loaded| self.steps.prepare(history, names, deleted, is_loaded),
             |_| self.server().pays(),
+            || self.server().forbidden(),
         );
         let (start, world) = replayed.unwrap_or_else(|error| {
             self.steps.failed(&error);
@@ -508,6 +515,17 @@ impl<P: Place> Server<P> {
         Some(Box::new(self.protection(world)?))
     }
 
+    /// The blocks that the sender may not place.
+    pub fn forbidden(&self) -> Option<Arc<Forbidden>> {
+        let settings = self.shared.state.settings();
+        if settings.blocks.disallowed.is_empty() {
+            return None;
+        }
+        let states = self.shared.running.get()?.tables().states;
+        let forbidden = disallowed(&settings, &states, |node| self.may(node));
+        Forbidden::new(forbidden, states)
+    }
+
     /// Where the sender may change something in a world; `None` for everywhere.
     pub fn protection(&self, world: World) -> Option<Protection> {
         let protection = Protection::of(self.player()?.uuid(), world)?;
@@ -538,6 +556,7 @@ impl<P: Place> Server<P> {
             limit: edit.limit,
             generate: edit.generate,
             allowed: self.allowed(world),
+            forbidden: self.forbidden(),
             breaker: self
                 .player()
                 .filter(|_| edit.drops)
@@ -589,6 +608,7 @@ impl<P: Place> Server<P> {
             limit: edit.limit,
             generate: false,
             allowed: self.allowed(world),
+            forbidden: self.forbidden(),
             breaker: None,
             payment: None,
             recorder: None,

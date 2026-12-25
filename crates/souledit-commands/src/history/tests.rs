@@ -108,6 +108,7 @@ impl Running {
             limit: None,
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: Some(recorder),

@@ -2,13 +2,14 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use super::SimClock;
 use crate::common::biome::BiomeId;
 use crate::common::light::{SectionLight, set_level};
 use crate::common::pos::{BlockIndex, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockEntity, Section, SectionContent};
-use crate::common::state::StateId;
+use crate::common::state::{StateId, StateTable};
 use crate::world::{Entity, OldWorld, WorldAccess, WorldError};
 
 /// A world in memory whose sections are uniform until something is written. It serves as the live
@@ -31,6 +32,8 @@ pub struct SimWorld {
     unloaded: HashSet<ChunkPos>,
     never_generated: HashSet<ChunkPos>,
     broken: HashSet<ChunkPos>,
+    /// Tells which blocks keep their data when they change, as on a server; without it none does.
+    pub states: Option<Arc<StateTable>>,
     /// Chunks whose blocks the server does not let change.
     pub refused: HashSet<ChunkPos>,
     entities: Vec<Entity>,
@@ -61,6 +64,7 @@ impl SimWorld {
             unloaded: HashSet::new(),
             never_generated: HashSet::new(),
             broken: HashSet::new(),
+            states: None,
             refused: HashSet::new(),
             entities: Vec::new(),
             broken_by: Vec::new(),
@@ -189,7 +193,19 @@ impl WorldAccess for SimWorld {
         }
         let mut changed = 0;
         for new in sections {
-            changed += self.content_mut(chunk.section(new.y)).lay_over(new);
+            let states = self.states.clone();
+            let content = self.content_mut(chunk.section(new.y));
+            let mut kept = Vec::new();
+            if let Some(states) = states {
+                kept.clone_from(&content.block_entities);
+                kept.retain(|entity| {
+                    let [is, will] = [&content.blocks, &new.blocks].map(|s| s.get(entity.block));
+                    let is_given = new.block_entities.iter().any(|e| e.block == entity.block);
+                    is != will && states.keeps_data(is, will) && !is_given
+                });
+            }
+            changed += content.lay_over(new);
+            content.block_entities.append(&mut kept);
         }
         self.clock.advance_ns(self.write_ns * u64::from(changed));
         Ok(changed)

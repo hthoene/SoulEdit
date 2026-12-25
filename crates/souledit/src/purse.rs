@@ -1,15 +1,16 @@
 //! The inventories of players as purses of their edits.
 //!
 //! Items are taken in one task on the player's owner, so nobody else reaches into the inventory in
-//! between. What goes back to a player is noted until it is handed over: if they have left or the
-//! plugin stops, it goes into their session file, and they get it when they are back.
+//! between. What goes back to a player is noted until it is handed over: if they have left or died or
+//! the plugin stops, it goes into their session file, and they get it when they are back. A dead
+//! player gets nothing, because the respawn begins with an empty inventory.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use souledit_commands::permissions::UNPAID;
-use souledit_commands::session::{Sender, Slot};
+use souledit_commands::session::{Sender, Session, Slot};
 use souledit_commands::settings;
 use souledit_core::common::state::{StateId, StateTable};
 use souledit_core::engine::{Answer, Charge, Items, Payment, Purse, Terms};
@@ -70,9 +71,12 @@ struct Parcel {
     items: Vec<(String, u64)>,
     /// Whether what does not fit drops. Otherwise it is gone.
     drops: bool,
+    /// Whether it could not be handed over although the player was alive. Then it waits for their
+    /// next join, not to be tried again and again.
+    has_failed: bool,
 }
 
-/// Hands a parcel over or, dropped before that, puts it into the session file.
+/// Hands a parcel over or, if it still waits when this is dropped, puts it into the session file.
 struct Delivery {
     shared: Arc<Shared>,
     number: u64,
@@ -283,6 +287,7 @@ impl Inventory {
                 player,
                 items,
                 drops,
+                has_failed: false,
             },
         );
     }
@@ -453,6 +458,10 @@ fn give(shared: &Arc<Shared>, parcel: Parcel) {
         shared: Arc::clone(shared),
         number,
     };
+    deliver(delivery, player);
+}
+
+fn deliver(delivery: Delivery, player: Uuid) {
     // Fails only when the player has left, and then the closure is dropped.
     let _ = scheduler::owner_of_entity(player).and_then(|owner| {
         scheduler::run_on(owner, 0, move |ctx| {
@@ -462,9 +471,55 @@ fn give(shared: &Arc<Shared>, parcel: Parcel) {
     });
 }
 
+/// Hands over what a player is owed if they are alive. Otherwise their respawn does it.
+pub fn look_after(shared: &Arc<Shared>, player: Uuid) {
+    let shared = Arc::clone(shared);
+    // If they have left, their next join does it.
+    let _ = scheduler::owner_of_entity(player).and_then(|owner| {
+        scheduler::run_on(owner, 0, move |ctx| {
+            if !is_alive(ctx, player) {
+                return Ok(());
+            }
+            // What came as far as it fits while they were dead.
+            for number in shared.returns.of(player) {
+                let shared = Arc::clone(&shared);
+                Delivery { shared, number }.hand_over(ctx);
+            }
+            let slot = shared.state.sessions.get(Sender::Player(player.to_u128()));
+            if slot.is_ready() && slot.with(Session::is_owed) {
+                scheduler::run_async(move || {
+                    if let Err(error) = Returns::hand_out(&shared, &slot) {
+                        trouble::note("reading or saving a session file", &error);
+                        warn!("Items that a player gets back stay in their session file: {error}");
+                    }
+                })?;
+            }
+            Ok(())
+        })
+    });
+}
+
+fn is_alive(ctx: &Ctx<'_>, player: Uuid) -> bool {
+    ctx.player(player).health().is_ok_and(|health| health > 0.0)
+}
+
 impl Returns {
     fn take(&self, number: u64) -> Option<Parcel> {
         lock(&self.parcels).waiting.remove(&number)
+    }
+
+    /// Drops what comes to a player who leaves only as far as it fits.
+    pub fn forget(&self, player: Uuid) {
+        let stays = |parcel: &mut Parcel| parcel.drops || !parcel.is_for(player);
+        let waiting = &mut lock(&self.parcels).waiting;
+        waiting.retain(|_, parcel| stays(parcel));
+    }
+
+    /// The parcels of a player that wait.
+    fn of(&self, player: Uuid) -> Vec<u64> {
+        let parcels = lock(&self.parcels);
+        let own = parcels.waiting.iter().filter(|(_, p)| p.is_for(player));
+        own.map(|(&number, _)| number).collect()
     }
 
     /// Puts a parcel into the session file. What only comes as far as it fits is gone.
@@ -501,57 +556,88 @@ impl Returns {
             player: Uuid::from_u128(player),
             items: items.into_iter().collect(),
             drops: true,
+            has_failed: false,
         };
         give(shared, parcel);
         Ok(())
     }
 }
 
+impl Parcel {
+    fn is_for(&self, player: Uuid) -> bool {
+        self.player.to_u128() == player.to_u128()
+    }
+}
+
 impl Delivery {
     fn hand_over(&self, ctx: &Ctx<'_>) {
-        let Some(parcel) = self.shared.returns.take(self.number) else {
+        let Some(mut parcel) = self.shared.returns.take(self.number) else {
             return;
         };
+        if !is_alive(ctx, parcel.player) {
+            // Whoever is dead has no inventory that lasts.
+            self.put_back(parcel);
+            return;
+        }
         let body = ctx.player(parcel.player);
-        for (name, count) in parcel.items {
-            let mut left = count;
-            let mut result = put(&body, &name, &mut left);
+        for (name, left) in &mut parcel.items {
+            let mut result = put(&body, name, left);
             if parcel.drops {
                 result = result.and_then(|()| {
                     // The rest drops at the player's feet.
-                    while left > 0 {
-                        let part = u32::try_from(left).unwrap_or(u32::MAX).min(64);
-                        body.give(&ItemStack::of(&name, part)?)?;
-                        left -= u64::from(part);
+                    while *left > 0 {
+                        let part = u32::try_from(*left).unwrap_or(u32::MAX).min(64);
+                        body.give(&ItemStack::of(name, part)?)?;
+                        *left -= u64::from(part);
                     }
                     Ok(())
                 });
             }
             if let Err(error) = result {
                 trouble::note("giving items back", &error);
-                warn!("{left} {name} cannot be given back to a player: {error}");
+                warn!("{left} {name} cannot be given back to a player yet: {error}");
             }
         }
+        parcel.items.retain(|(_, left)| *left > 0);
+        if parcel.drops && !parcel.items.is_empty() {
+            parcel.has_failed = true;
+            self.put_back(parcel);
+        }
+    }
+
+    /// Lets a parcel wait again, so that it goes into the session file unless it only comes as far
+    /// as it fits.
+    fn put_back(&self, parcel: Parcel) {
+        let mut parcels = lock(&self.shared.returns.parcels);
+        parcels.waiting.insert(self.number, parcel);
     }
 }
 
 impl Drop for Delivery {
     fn drop(&mut self) {
         let (shared, number) = (Arc::clone(&self.shared), self.number);
-        if !lock(&shared.returns.parcels).waiting.contains_key(&number) {
+        let (player, drops) = match lock(&shared.returns.parcels).waiting.get(&number) {
+            Some(parcel) => (parcel.player, parcel.drops),
+            None => return,
+        };
+        // What does not drop waits for the respawn of somebody who is there.
+        if !drops && Player::new(player).info().is_ok() {
             return;
         }
         // Fails only when the plugin stops, which stores it.
         let _ = scheduler::run_async(move || {
             let _storing = lock(&shared.returns.storing);
             if let Some(parcel) = shared.returns.take(number) {
-                let player = parcel.player;
+                let has_failed = parcel.has_failed;
                 Returns::store(&shared, parcel);
                 if Player::new(player).info().is_err() {
                     // Their session need not stay in memory.
                     let sessions = &shared.state.sessions;
                     sessions.quit(Sender::Player(player.to_u128()));
                     shared.saving.ask();
+                } else if !has_failed {
+                    // They may have respawned or come back meanwhile.
+                    look_after(&shared, player);
                 }
             }
         });

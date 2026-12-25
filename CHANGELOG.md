@@ -4,6 +4,18 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+### Fixed
+
+Update soon if players pay for blocks (`[inventory] enable = true`) or if you use `blocks.disallowed`.
+
+- **`//undo` no longer doubles items.** Whoever paid for blocks could turn a filled chest with `//replace`, take the items out, and `//undo` filled the chest again. The same went for every block that holds something, for copper chests that were waxed or scraped, and for minecarts with chests, item frames and armour stands after `//move -e`; also with `//redo`. Now a block or entity that is still there keeps what is in it at that moment. Without payment `//undo` goes on restoring contents as they were.
+  *Until you update:* list what holds items under `never`, such as `never = ["chest", "trapped_chest", "barrel", "#minecraft:shulker_boxes", "#minecraft:copper_chests", "hopper", "dispenser", "dropper", "furnace", "blast_furnace", "smoker", "brewing_stand", "crafter", "decorated_pot", "chiseled_bookshelf", "#minecraft:wooden_shelves", "#minecraft:campfires", "lectern", "jukebox"]`, and take the permission `souledit.region.move` from those who pay. Edits made before can still be undone, so clear the histories of those players with `/clearhistory <player>`.
+- **`blocks.disallowed` holds for everything that places blocks,** not only for patterns that name them: pasting, `#clipboard` and `#fullcopy`, schematics, stacking, moving, brushes, images, `/restore`, `//redo`, and what other plugins do for a player. Such blocks are left out, and the message names them. `//undo` still brings back what was there. Lava costs nothing with `[inventory]`, so one copied block of it was enough to fill a hole with it although it was forbidden.
+  *Until you update:* set `free = []`; then nobody who pays can place water, lava or fire.
+- **Items from an `//undo` no longer vanish when the player dies.** They come after the respawn, also when the player leaves or the server stops before that.
+
+### New
+
 For authors of plugins. What other plugins use already stays as it is.
 
 - **Selections of every kind:** the functions `selection.get` and `selection.set` read and set what a player has selected, spheres, cylinders, ellipsoids and convex bodies included. Only a `fuzzy` selection cannot be set, since its blocks come from a search.

@@ -231,6 +231,8 @@ impl Sim {
         let tables = tables(states());
         let stone = tables.states.parse("stone").unwrap();
         let disk = SimDisk::default();
+        let mut world = SimWorld::new(HEIGHTS, stone, clock);
+        world.states = Some(Arc::clone(&tables.states));
         Self {
             engine: Engine::new(
                 Shared(Rc::clone(&executor)),
@@ -238,7 +240,7 @@ impl Sim {
                 Settings::default(),
             ),
             executor,
-            world: SimWorld::new(HEIGHTS, stone, clock),
+            world,
             history: History::open(disk.clone()).unwrap(),
             disk,
             tables,
@@ -270,6 +272,7 @@ impl Sim {
             limit: None,
             generate: true,
             allowed,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: Some(recorder),

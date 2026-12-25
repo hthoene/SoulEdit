@@ -264,6 +264,8 @@ pub struct ForeignEdit {
     pub edit: NewEdit,
     /// Who keeps what it replaces; `None` for an edit that cannot be taken back.
     pub keeping: Option<Keeping>,
+    /// The player it is for, whose permissions say which blocks it may place.
+    pub player: Option<u128>,
     /// The player who has to be allowed to change a block; without one all are changed.
     pub protected_for: Option<u128>,
     /// The player who pays for it, if they have to for their own edits.
@@ -395,6 +397,7 @@ impl Around<'_> {
                 ..new_edit(region, operation, entities)
             },
             keeping,
+            player: request.player,
             protected_for: protected_for.and(request.player),
             payer: request.player.filter(|_| request.pay != Some(false)),
             told: request.player.filter(|_| request.tell == Some(true)),
@@ -514,6 +517,7 @@ impl Around<'_> {
         let edit = ForeignEdit {
             edit: new_edit(region, operation, entities),
             keeping: None,
+            player: None,
             protected_for: None,
             payer: None,
             told: None,

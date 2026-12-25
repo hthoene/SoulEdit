@@ -145,6 +145,11 @@ impl Prices {
         one == two || self.table.id_of(one) == self.table.id_of(two) && self.of(one) == self.of(two)
     }
 
+    /// Whether a block that turns from one into the other keeps what is in it.
+    pub(crate) fn keeps_data(&self, from: StateId, to: StateId) -> bool {
+        self.table.keeps_data(from, to)
+    }
+
     /// Whether the same item places both.
     pub(crate) fn share_item(&self, one: StateId, two: StateId) -> bool {
         match [one, two].map(|state| self.of(state)) {
