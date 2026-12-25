@@ -682,6 +682,74 @@ fn forbidden_blocks_are_left_out_wherever_they_come_from() {
     assert_eq!((summary.entities, summary.left_out), (1, 1));
 }
 
+/// One block after the other, along x.
+#[derive(Debug)]
+struct Line([StateId; 8]);
+
+impl BlockOperation for Line {
+    fn bounds(&self) -> BlockBox {
+        area([0, 0, 0], [7, 0, 0])
+    }
+    fn reach(&self) -> Reach {
+        Reach::NONE
+    }
+    fn compute(&self, at: SectionPos, _: &dyn OldWorld, new: &mut SectionContent) {
+        for index in crate::common::pos::BlockIndex::all() {
+            let block = at.block(index);
+            if self.bounds().contains(block) {
+                new.blocks
+                    .set(index, self.0[usize::try_from(block.x).unwrap()]);
+            }
+        }
+    }
+}
+
+#[test]
+fn forbidden_water_comes_in_no_other_block_either() {
+    let [wet, dry] = ["true", "false"].map(|is| id(&format!("spruce_stairs[waterlogged={is}]")));
+    let states = Arc::new(states());
+    let water = states.block(states.find("water").unwrap()).states();
+    let water = water.filter_map(|number| states.state(number)).collect();
+    let mut sim = Sim::new(4, 1);
+    // What is there, what is to come and what comes of it.
+    let cases = [
+        ("stone", wet, dry),
+        ("water", wet, wet),
+        ("spruce_stairs[waterlogged=true]", wet, wet),
+        ("spruce_stairs[waterlogged=false]", wet, dry),
+        ("stone", id("kelp"), id("stone")),
+        ("water", id("kelp"), id("kelp")),
+        ("stone", id("water"), id("stone")),
+        ("stone", dry, dry),
+    ];
+    for (x, (old, ..)) in (0..).zip(&cases) {
+        sim.world.set_state(BlockPos::new(x, 0, 0), id(old));
+    }
+    sim.engine.submit(Edit {
+        session: SessionId(1),
+        urgency: Urgency::Bulk,
+        operation: Operation::Block(Box::new(Line(cases.map(|(_, new, _)| new)))),
+        entities: None,
+        limit: None,
+        generate: true,
+        allowed: None,
+        forbidden: Forbidden::new(water, states),
+        breaker: None,
+        payment: None,
+        recorder: None,
+    });
+    let summary = sim.finish().remove(0).summary;
+    for (x, (old, _, then)) in (0..).zip(cases) {
+        let is = sim.world.state(BlockPos::new(x, 0, 0));
+        assert_eq!(is, Some(then), "{x}: on {old}");
+    }
+    let [missing] = &summary.unpaid[..] else {
+        panic!("{:?}", summary.unpaid)
+    };
+    assert_eq!((&*missing.name, missing.count), ("minecraft:water", 4));
+    assert_eq!(summary.changed, 4);
+}
+
 #[test]
 fn a_mask_sees_the_light_before_the_edit() {
     let context = landscape(1).1;

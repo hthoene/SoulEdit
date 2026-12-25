@@ -1814,16 +1814,16 @@ def inventory(server, tester):
 
 
 class Paying:
-    """A player who is no operator and pays for blocks, on a server that forbids lava, until the end
-    of a `with`. `inside` is an area that it keeps loaded."""
+    """A player who is no operator and pays for blocks, on a server that forbids lava and water, until
+    the end of a `with`. `inside` is an area that it keeps loaded."""
 
     def __init__(self, server, tester, name, inside, nodes):
         self.server, self.inside = server, inside
         self.config = next(server.folder.glob("plugins/**/souledit/config.toml"))
         self.before = self.config.read_text()
         paying = re.sub(r"(\[inventory\](?:\n.*)*?\nenable = )false", r"\1true", self.before)
-        paying = re.sub(r"\ndisallowed = \[.*?\]", '\ndisallowed = ["lava"]', paying)
-        assert '["lava"]' in paying and "enable = true" in paying, paying
+        paying = re.sub(r"\ndisallowed = \[.*?\]", '\ndisallowed = ["lava", "water"]', paying)
+        assert '["lava", "water"]' in paying and "enable = true" in paying, paying
         self.config.write_text(paying)
         server.ask("souledit reload", "up to date")
         x1, y1, z1, x2, y2, z2 = inside
@@ -1930,6 +1930,16 @@ def forbidden_anywhere(server, tester):
             assert not server.is_block(at, "lava[level=0]"), f"lava at {at}"
         types("//pos1 930,-40,848", "//pos2 930,-40,848", "//set air", "//undo")
         expect(server, (930, -40, 848), "lava")
+
+        # Water does not hide in other blocks either.
+        server.ask("setblock 930 -40 852 oak_slab[waterlogged=true]", "Changed")
+        player.give("hotbar.0", "oak_slab 1")
+        types("//pos1 930,-40,852", "//pos2 930,-40,852", "//copy")
+        player.go(940, -39, 856)
+        start = len(player.heard)
+        types("//paste")
+        hears(player, start, "1 water")
+        expect(server, (940, -39, 856), "oak_slab[waterlogged=false]")
 
 
 def no_refund_lost(server, tester):
