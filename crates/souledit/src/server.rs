@@ -271,7 +271,6 @@ impl Listener for Report {
 
     fn finished(&mut self, summary: &Summary) {
         self.server.shared.has_changed(self.server.sender, summary);
-        self.server.tell_client_mod();
         let then = self.then.take();
         if let Some(there) = then.filter(|_| edit::is_complete(summary)) {
             self.server.go_later(there);
@@ -283,6 +282,7 @@ impl Listener for Report {
             if let Some(line) = told.or_else(kept_out).or_else(tell) {
                 self.server.tell_click(line);
             }
+            self.server.tell_client_mod();
             return;
         }
         let mut lines = match self.tell.take() {
@@ -291,6 +291,8 @@ impl Listener for Report {
         };
         lines.extend(self.kept_out.told(summary));
         self.server.send(lines);
+        // What tells the result may have changed the selection.
+        self.server.tell_client_mod();
         // A new clipboard, or files that nobody uses any more.
         self.server.shared.saving.ask();
     }
