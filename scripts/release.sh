@@ -42,13 +42,36 @@ clang() {
         chmod +x "$TOOLS/bin/clang-cl" "$TOOLS/bin/llvm-ar"
 }
 
+# What crates call of the frameworks of macOS. Apple's SDK may not be passed on, and a linker only has
+# to know the names: the system brings the frameworks. A missing one ends the build, so add it here.
+FRAMEWORKS=$TOOLS/macos
+framework() {
+    local at=$FRAMEWORKS/System/Library/Frameworks/$1.framework names
+    names=$(printf ', _%s' "${@:2}")
+    mkdir -p "$at" && cat >"$at/$1.tbd" <<END
+--- !tapi-tbd
+tbd-version: 4
+targets: [ x86_64-macos, arm64-macos ]
+install-name: '/System/Library/Frameworks/$1.framework/Versions/A/$1'
+exports:
+  - targets: [ x86_64-macos, arm64-macos ]
+    symbols: [ ${names:2} ]
+...
+END
+}
+frameworks() {
+    # The time zone of the system.
+    framework CoreFoundation CFRelease CFStringGetBytes CFStringGetCStringPtr CFStringGetLength \
+        CFTimeZoneCopySystem CFTimeZoneGetName CFTimeZoneResetSystem
+}
+
 targets() { rustup target add "${ZIG_TARGETS[@]%.2.28}" "$WINDOWS"; }
 
 # A library for macOS names itself, by default with the folder it was built in.
 unix() {
     local name="-C link-arg=-Wl,-install_name,@rpath/lib$ID.dylib"
     CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS=$name CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=$name \
-        CARGO_ZIGBUILD_ZIG_PATH=$TOOLS/zig/ziglang/zig CARGO_TARGET_DIR=$TARGET/all \
+        SDKROOT=$FRAMEWORKS CARGO_ZIGBUILD_ZIG_PATH=$TOOLS/zig/ziglang/zig CARGO_TARGET_DIR=$TARGET/all \
         cargo zigbuild --locked --profile "$PROFILE" -p "$ID" "${ZIG_TARGETS[@]/#/--target=}"
 }
 
@@ -98,6 +121,7 @@ step "cargo-about" tool cargo-about 0.9.3 --features cli & pids+=($!)
 step "zig" zig & pids+=($!)
 step "clang" clang & pids+=($!)
 step "targets" targets & pids+=($!)
+step "frameworks" frameworks & pids+=($!)
 all "${pids[@]}" || exit 1
 
 pids=()
