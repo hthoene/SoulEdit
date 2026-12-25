@@ -606,10 +606,19 @@ def client_mod(server, tester):
     def told(who, start=0):
         return [w[1:] for _, w in who.heard[start:] if w[0] == "message" and w[1] != "minecraft:brand"]
 
+    def sent(line, start, count=1):
+        """Waits until the client has sent a line so many times, and gives when."""
+        until = time.monotonic() + 20
+        while len(times := [at for at, w in player.heard[start:] if w == ["sent", *line.split()]]) < count:
+            assert time.monotonic() < until, f"{line} was sent {len(times)} times"
+            time.sleep(0.02)
+        return times
+
     def tells(line, *lines):
         """What the mod hears after a command, and that nothing more comes."""
         start = len(player.heard)
         player.do(line)
+        sent(line, start)
         until = time.monotonic() + 5
         while len(told(player, start)) < len(lines) and time.monotonic() < until:
             time.sleep(0.02)
@@ -630,9 +639,16 @@ def client_mod(server, tester):
         player.do(f"message {channel} {nonsense}")
     tells("//size")
     box = ("s|cuboid", "p|0|0|-61|0|16", "p|1|3|-60|1|16")
-    # A client that greets again and again is answered once.
-    player.do(*[f"message {channel} v|3"] * 200)
-    tells("//size", *box)
+    # A client that greets again and again is answered once a second.
+    start, greeting = len(player.heard), f"message {channel} v|3"
+    player.do(*[greeting] * 200)
+    times = sent(greeting, start, 200)
+    time.sleep(1)
+    answers, took = told(player, start), times[-1] - times[0]
+    count = len(answers) // len(box)
+    assert answers == [[channel, one] for one in box] * count, answers
+    assert 1 <= count <= 1 + int(took + 0.5), f"{count} answers in {took:.2f} s"
+    tells("//size")
     tells("/souledit cui", *box)
     tells("//expand 1 up", "s|cuboid", "p|0|0|-61|0|24", "p|1|3|-59|1|24")
     tells("//sel cyl", "s|cylinder", "cyl|1|-60|0|2|1", "mm|-61|-59")
