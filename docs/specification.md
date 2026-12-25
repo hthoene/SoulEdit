@@ -1268,7 +1268,7 @@ Switches whether protected areas hold up one's edits, with commands, brushes, to
 Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) lets the blocks around the edits react, as `//update` does:
 
 - Once all blocks and entities of an edit are there, every block it has changed and the six around each take their shape from their neighbours, in all chunks, and then the changed ones tell their neighbours. So no block reacts to one that the edit still has to replace.
-- Blocks right beside a protected one are written but get no updates, since these could change the protected one.
+- Blocks right beside a protected one are written but get no updates, since these could change the protected one. What the updates set off further on is not held back, as when somebody places a block by hand: a row of fences connects on into the protected area, and water flows there.
 - An observer beside a changed block pulses even if it looks elsewhere: Soulshale updates a block from all sides at once.
 - The history knows what the edit has replaced, not what the updates set off: water that has flowed, sand that has fallen, a torch that broke, a fence next to the edit that has connected. `//undo` leaves that, and `//perf` says so when it is on.
 - `//undo`, `//redo` and `//frb` run no updates: they bring back exactly what was there, and an update could break it again.

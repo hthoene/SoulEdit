@@ -1204,8 +1204,11 @@ def reloaded_tags(server, tester):
     server.say("reload")
 
 
-def updates(server, _):
+def updates(server, tester):
     """Blocks that react to an edit, only when asked, also across the border of two chunks."""
+    config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+    before = config.read_text()
+    assert before.count("neighbors = false") == 1, "config.toml has no default for side effects"
     server.ask("forceload add 800 800 831 831", "force loaded")
 
     def select(low, high):
@@ -1224,7 +1227,34 @@ def updates(server, _):
     for at in border:
         expect(server, at, joined)
     run(server, "//undo")
+    # The setting is the default for everybody who has not switched.
+    config.write_text(before.replace("neighbors = false", "neighbors = true"))
+    server.ask("souledit reload", "up to date|again|read")
+    run(server, "//set oak_fence")
+    for at in border:
+        expect(server, at, joined)
+    run(server, "//undo")
+    config.write_text(before)
+    server.ask("souledit reload", "up to date|again|read")
+    run(server, "//set oak_fence")
+    for at in border:
+        stays(server, at, alone)
+    run(server, "//undo")
+    # Water behind a wall stays, and flows when an edit takes the wall away.
+    wall, water, open_side = (815, -60, 815), (814, -60, 815), (814, -60, 816)
+    for at, block in ((wall, "stone"), (water, "water")):
+        select(at, at)
+        run(server, f"//set {block}")
+    select(wall, wall)
+    run(server, "//set air")
+    for at in (wall, open_side):
+        stays(server, at, "air")
+    run(server, "//undo")
     server.ask("//perf neighbors on", "neighbors: on")
+    run(server, "//set air")
+    for at in (wall, open_side):
+        expect(server, at, "water[level=1]")
+    select(*ends)
     run(server, "//set oak_fence")
     for at in border:
         expect(server, at, joined)
@@ -1253,6 +1283,19 @@ def updates(server, _):
     server.ask("//perf neighbors off", "neighbors: off")
     run(server, "//set sand")
     stays(server, (815, -50, 821), "sand")
+    # A torch loses its hold beside an edit, but not where the player may change nothing.
+    server.ask("fill 812 -60 803 815 -60 803 stone", "filled")
+    server.ask("setblock 813 -60 804 wall_torch[facing=south]", "Changed")
+    server.ask("setblock 816 -60 803 wall_torch[facing=east]", "Changed")
+    server.ask("probe protect 816", "protected: 816")
+    player = builder(server, tester, name="Neighbor")
+    # Operators pass protection until they switch that off.
+    player.slowly("//wea", "//perf neighbors on", "//pos1 812,-60,803", "//pos2 817,-60,803", "//set air")
+    expect(server, (813, -60, 804), "air")
+    expect(server, (815, -60, 803), "air")
+    stays(server, (816, -60, 803), "wall_torch")
+    player.leave()
+    server.ask("probe protect 1000000", "protected: 1000000")
     select((800, -60, 800), (831, -50, 831))
     run(server, "//set air")
 
@@ -1840,6 +1883,7 @@ CHECKS = [
     ("paying for blocks from the inventory", inventory),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
+    ("blocks that react to an edit when asked", updates),
     # The last ones, because what the console has chosen before is gone afterwards.
     ("/visualize for one of two players", previews),
     ("switching the plugin off in the middle of an edit and a save", switched_off),
@@ -1848,7 +1892,6 @@ CHECKS = [
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is
 # there they move up to CHECKS.
 WAITING = [
-    ("blocks that react to an edit when asked", updates, "the pinned server has no update_blocks yet"),
     ("tags of data packs that are reloaded", reloaded_tags, "tag_entries answers with the tags of the start"),
 ]
 
