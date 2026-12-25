@@ -165,6 +165,13 @@ Shows what SoulEdit is doing and what it costs.
 
 - Permission: `souledit.status`
 
+### `/souledit takeback <world>`
+
+Gives a world the history of the one that had its name before, such as after a move or from a backup.
+
+- `world` – a loaded world
+- Permission: `souledit.takeback`
+
 ### `/toggleplace`
 
 Switches between building where you stand and at the first position.
@@ -2466,6 +2473,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.superpickaxe.area` | operators | `/superpickaxe area` |
 | `souledit.superpickaxe.bedrock` | operators | Breaking bedrock with the super pickaxe. |
 | `souledit.superpickaxe.recursive` | operators | `/superpickaxe recursive` |
+| `souledit.takeback` | operators | `/souledit takeback` |
 | `souledit.timezone` | operators | `/souledit tz` |
 | `souledit.tool.cycler` | operators | `/tool cycler` |
 | `souledit.tool.cycler.any` | operators | `/tool cycler` on blocks that `tools.cycler-blocks` does not name. |

@@ -129,6 +129,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `brushes.json` | brushes saved for everybody with `/savebrush -g`, once there are any | with `/deletebrush -g` |
 | `sessions/edits.log` | the list of all edits for `/tool inspect` and `//frb`, some 80 bytes for each. If it is lost, it is made anew from the histories | nothing; lines of edits that are gone go by themselves |
 | `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
+| `worlds.json` | which worlds have had which name, so that [each keeps its own history](#a-new-world-under-an-old-name) | never by itself |
 | `temp/` | what running edits do not keep in memory, what `/restore` unpacks, and files on their way from the web or to it | with the edit, or at the next start |
 
 - **History:** each player keeps edits for `max-history-days` (7) and up to `max-history-mb` (1,024 MB), operators and the console too; the oldest go first. An edit of 10 million blocks takes about 2 to 14 MB. If the disk is full, an edit stops instead of going on without a history.
@@ -136,6 +137,15 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 - **With many players or a small disk** lower `max-history-mb`, `clipboard.max-file-mb` and `max-schematic-mb`. At worst, every player who was there within `keep-days` takes all three.
 - **After a crash** a player can still take back what an edit had written: the history reaches the disk before the world changes.
 - **Moving to another server:** copy the whole folder while the server is stopped.
+
+## A new world under an old name
+
+The history belongs to a world, not to its name. Each world has an identity, a UUID in its folder that the server makes. If you delete a world and make a new one with the same name, `//undo`, `//redo`, `//frb`, `/tool inspect` and `/restorechunks` leave the edits of the old one alone, and `//undo` says that the edit was made in another world. Nothing is deleted: once the old world is there again, such as from a backup, its edits are there as well, as long as the limits of the history keep them.
+
+- **When the identity changes although it is the same world:** some ways of copying a world leave its identity out (`data/paper/metadata.dat`, in older worlds `uid.dat`). The console then says that this is another world than before. `/souledit takeback <world>` gives it the history of the one that had the name before; the same command changes that back. It needs the permission `souledit.takeback`.
+- **After the update** the edits so far belong to the worlds that are there at the first start.
+- **If `worlds.json` is damaged** it is kept beside as `worlds.json.damaged`, the console says so, and the edits from before count for the worlds that are there then.
+- **A renamed world** begins without a history: SoulEdit looks for it only under its name.
 
 ## Deleting chunks
 

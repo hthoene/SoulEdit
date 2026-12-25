@@ -20,6 +20,7 @@ mod full_copy;
 pub mod global_mask;
 pub mod global_transform;
 mod host;
+pub mod identities;
 pub mod limits;
 pub mod log;
 pub mod mobs;

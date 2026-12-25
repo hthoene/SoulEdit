@@ -28,18 +28,18 @@ impl Replaying {
     }
 
     /// The undo or redo, once its turn has come; `None` if the edit is in that state already, or if
-    /// there is a [`problem`](Self::problem). `is_loaded` tells whether a world is there. Touches
-    /// files.
+    /// there is a [`problem`](Self::problem). `missing` answers why the world with a key
+    /// cannot be changed. Touches files.
     pub fn prepare<S: Storage>(
         &self,
         history: Result<History<S>, HistoryError>,
         tables: &Tables,
         deleted: &Records,
-        is_loaded: impl FnOnce(&str) -> bool,
+        missing: impl FnOnce(&str) -> Option<Message>,
     ) -> Option<Replay> {
         let found = history
             .map_err(|error| unusable(&error))
-            .and_then(|history| self.find(&history, tables, deleted, is_loaded));
+            .and_then(|history| self.find(&history, tables, deleted, missing));
         found.unwrap_or_else(|problem| {
             *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = Some(problem);
             None
@@ -51,7 +51,7 @@ impl Replaying {
         history: &History<S>,
         tables: &Tables,
         deleted: &Records,
-        is_loaded: impl FnOnce(&str) -> bool,
+        missing: impl FnOnce(&str) -> Option<Message>,
     ) -> Result<Option<Replay>, Message> {
         let found = history.find(self.edit).map_err(|error| unusable(&error))?;
         let entry = found.ok_or_else(|| Message::new("history.no-such-edit"))?;
@@ -61,8 +61,8 @@ impl Replaying {
         // From `replay_one` on the edit counts as begun, so the world has to be there before.
         let mut gone = HashSet::new();
         if let Ok(info) = history.info(entry.number) {
-            if !is_loaded(&info.world) {
-                return Err(Message::new("history.world-gone").arg(info.world));
+            if let Some(why) = missing(&info.world) {
+                return Err(why);
             }
             let known = deleted.gone(&info.world, info.time_ms);
             gone = known.map_err(|error| unusable(&error.into()))?;

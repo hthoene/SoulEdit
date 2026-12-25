@@ -324,9 +324,7 @@ fn submit(shared: &Arc<Shared>, session: SessionId, job: Job) {
                 let deleted = &shared.state.deleted;
                 let replayed = shared.replayed(
                     &slot,
-                    |history, names, is_loaded| {
-                        replaying.prepare(history, names, deleted, is_loaded)
-                    },
+                    |history, names, missing| replaying.prepare(history, names, deleted, missing),
                     // As if they repeated it themselves, or it would give their items for nothing.
                     |replay| replay.payer().and_then(|payer| pays(&shared, payer)),
                     || match slot.sender() {

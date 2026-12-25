@@ -36,5 +36,8 @@
   "souledit.history.undo.nothing": "There is nothing to undo.",
   "souledit.history.unknown-name": "The history of this edit contains %s, which this server does not know. `//clearhistory` deletes it.",
   "souledit.history.unusable": "The history cannot be read or written: %s",
-  "souledit.history.world-gone": "This edit was made in %s, which is not loaded."
+  "souledit.history.world-changed": "%s is another world than before with the same name. The history of the old one stays with that one. If it belongs to this world, such as after a move or from a backup, %s brings it back.",
+  "souledit.history.world-gone": "This edit was made in %s, which is not loaded.",
+  "souledit.history.world-other": "This edit was made in another world with the name %s, which had it before. If it belongs to the present one, such as after a move or from a backup, %s brings its history back.",
+  "souledit.history.worlds-damaged": "The file is damaged: %s It is kept as %s. The edits from before count for the worlds that are there now."
 }
