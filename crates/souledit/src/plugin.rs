@@ -92,6 +92,11 @@ impl SoulEdit {
                 self.shared.texts.log(&[Identities::notice(&name.id)]);
             }
         }
+        self.save_worlds_soon();
+    }
+
+    /// Notes in the background which worlds have had a name.
+    pub(crate) fn save_worlds_soon(&self) {
         if let Some(running) = self.shared.running.get() {
             let shared = Arc::clone(&self.shared);
             let save = move || {
@@ -169,6 +174,7 @@ impl ConcurrentPlugin for SoulEdit {
         players::register(load)?;
         cui::register(load)?;
         exchange::register(load, &shared)?;
+        crate::renewed::listen(load)?;
         foreign::register(load, &shared.foreign)?;
         // Before any other plugin orders an edit there.
         load.on::<event::WorldLoad>()

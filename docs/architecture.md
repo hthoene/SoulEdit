@@ -525,6 +525,8 @@ The history must be on disk before the world changes, yet the old content must b
 
 **The name of a world is not the world.** Edits, the list of all edits and `deleted-chunks.json` name a world by a key (`commands/identities.rs`). The first world of an id has the id itself, so all files from before stay right; every other one has `<id>#<uuid>`. `worlds.json` holds for each id the identities it has had and their keys. Everything that is noted passes through `Identities::key`, everything that is read back through `Identities::id`, which knows a key only while its world has the id. So an edit of a former world counts as one of a world that is not loaded. `/souledit takeback` swaps two keys and touches no history.
 
+**New ground is another world, too.** SoulWorlds keeps the identity of a world whose ground it makes anew, or brings back from earlier. `souledit/renewed.rs` hears that from the event `soulworlds:world-fields`: the world gets a further key `<id>#<uuid>-<number>`, and the former one notes under which number SoulWorlds keeps that ground. When ground with that number is back, its key counts again.
+
 **Deleted chunks** are not in the history: Soulshale keeps them whole in its undo store, and `/restorechunks` asks for them there. `deleted-chunks.json` holds, for each deletion, the chunks and the time. An undo or redo leaves out the chunks deleted after its edit: writing old blocks into new terrain would leave neither.
 
 - **Order:** the record is written before the server deletes, one region at a time, and corrected afterwards. After a crash it names chunks that may still be there; undo leaves out too much then, never too little.

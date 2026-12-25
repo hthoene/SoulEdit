@@ -3,6 +3,9 @@
 //! itself, as all files from before have it, and every other one `<id>#<uuid>`. What is noted under
 //! the key of a world that is not loaded counts as that of a deleted world, and is there again when
 //! the world is.
+//!
+//! A world whose ground was made anew on purpose is the same one, but what is noted of it no longer
+//! fits. It gets another key, `<id>#<uuid>-1`, and the former one again with its former ground.
 
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
@@ -43,6 +46,9 @@ type Worlds = BTreeMap<String, Vec<Known>>;
 struct Known {
     uuid: String,
     key: String,
+    /// The number under which SoulWorlds keeps the ground this key is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept: Option<u64>,
 }
 
 impl Identities {
@@ -88,28 +94,77 @@ impl Identities {
             return false;
         }
         let is_other = !known.is_empty();
-        let own = known.iter().position(|one| one.uuid == uuid);
+        let own = known.iter().rposition(|one| one.uuid == uuid);
         let own = match own {
             Some(at) => known.remove(at),
             None if is_other => Known {
                 key: key(id, &uuid),
                 uuid,
+                kept: None,
             },
             None => Known {
                 key: id.to_owned(),
                 uuid,
+                kept: None,
             },
         };
         known.push(own);
         if known.len() > MOST {
             // Should it come back it gets the same key again.
-            let usual = |one: &Known| one.key == key(id, &one.uuid);
+            let usual = |one: &Known| one.key.starts_with(&key(id, &one.uuid));
             if let Some(at) = known[..known.len() - 2].iter().position(usual) {
                 known.remove(at);
             }
         }
         state.is_new = true;
         is_other
+    }
+
+    /// The world with this id and identity has other ground now. SoulWorlds keeps what it had under
+    /// the number `kept`; what it has now was kept under the number `back`, or is new.
+    pub fn renewed(&self, id: &str, identity: u128, kept: Option<u64>, back: Option<u64>) {
+        let uuid = uuid::write(identity);
+        let mut state = self.state();
+        let known = state.worlds.entry(id.to_owned()).or_default();
+        if known.last().is_none_or(|last| last.uuid != uuid) {
+            // Nothing is noted of it.
+            return;
+        }
+        if let Some(last) = known.last_mut() {
+            last.kept = kept;
+        }
+        if !Self::fetch(known, &uuid, back) {
+            let start = format!("{}-", key(id, &uuid));
+            let numbers = known.iter().filter_map(|one| one.key.strip_prefix(&start));
+            let last = numbers.filter_map(|number| number.parse::<u32>().ok());
+            let next = last.max().unwrap_or_default() + 1;
+            known.push(Known {
+                uuid,
+                key: format!("{start}{next}"),
+                kept: None,
+            });
+        }
+        state.is_new = true;
+    }
+
+    /// The world with this id and identity is there again as it was kept under the number `back`.
+    pub fn restored(&self, id: &str, identity: u128, back: Option<u64>) {
+        let mut state = self.state();
+        let known = state.worlds.entry(id.to_owned()).or_default();
+        if Self::fetch(known, &uuid::write(identity), back) {
+            state.is_new = true;
+        }
+    }
+
+    /// What was noted of this ground counts again. `false`: nothing says which that is.
+    fn fetch(known: &mut Vec<Known>, uuid: &str, back: Option<u64>) -> bool {
+        let is_it = |one: &Known| back.is_some() && one.kept == back && one.uuid == uuid;
+        let Some(at) = known.iter().position(is_it) else {
+            return false;
+        };
+        let one = known.remove(at);
+        known.push(Known { kept: None, ..one });
+        true
     }
 
     /// Under what the world that has this id now, or had it last, is noted.
@@ -227,6 +282,30 @@ mod tests {
         worlds.loaded(ID, 2);
         assert!(worlds.take_back(ID));
         assert_eq!(worlds.key(ID), second);
+    }
+
+    #[test]
+    fn new_ground_has_a_history_of_its_own() {
+        let file = folder("identities-ground").join(FILE);
+        let worlds = Identities::open(file.clone()).0;
+        worlds.loaded(ID, 1);
+        worlds.renewed(ID, 1, Some(4), None);
+        let second = worlds.key(ID);
+        assert_ne!(second, ID);
+        worlds.save().unwrap();
+        // Still so after a restart, and after another world.
+        let worlds = Identities::open(file).0;
+        worlds.loaded(ID, 2);
+        worlds.loaded(ID, 1);
+        assert_eq!(worlds.key(ID), second);
+        // The ground from before is back, then the later one, then one nobody knows.
+        worlds.renewed(ID, 1, Some(5), Some(4));
+        assert_eq!(worlds.key(ID), ID);
+        worlds.restored(ID, 1, Some(5));
+        assert_eq!(worlds.key(ID), second);
+        worlds.renewed(ID, 1, None, Some(9));
+        assert!(![ID, &second].contains(&&*worlds.key(ID)));
+        assert_eq!(shown(&worlds.key(ID)), ID);
     }
 
     #[test]
