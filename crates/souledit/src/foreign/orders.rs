@@ -8,8 +8,8 @@ use std::time::Instant;
 use souledit_api::{self as api, clipboard};
 use souledit_commands::edit;
 use souledit_commands::foreign::{
-    Copying, FileWork, Filed, ForeignEdit, Found, Keeper, Keeping, Kind, Order, Plugin, Replaying,
-    SaveRequest, Step, Touched,
+    Copying, FileWork, Filed, ForeignEdit, Found, Keeper, Keeping, Kind, Order, Plugin, Refused,
+    Replaying, SaveRequest, Step, Touched,
 };
 use souledit_commands::session::{Sender, Slot};
 use souledit_core::engine::{Allowed, End, Forbidden, Progress, RecordError, SessionId, Summary};
@@ -155,10 +155,11 @@ pub fn guarded(
     enter(shared, by, order, What::Edit(Box::new(edit), guard))
 }
 
-/// Takes the order of an undo or redo.
+/// Takes the order of an undo or redo. With a player it is one of the plugin's edits in their history,
+/// and only if it is the next one there.
 pub fn replay(
     shared: &Arc<Shared>,
-    by: &Plugin,
+    (by, player): (&Plugin, Option<u128>),
     again: &api::Again,
     direction: Direction,
     guard: Guard,
@@ -172,12 +173,20 @@ pub fn replay(
             Direction::Undo => Kind::Undo,
             Direction::Redo => Kind::Redo,
         },
-        player: None,
-        keeper: Keeper::Plugin,
+        player,
+        keeper: player.map_or(Keeper::Plugin, |_| Keeper::Player),
         touched: None,
     };
     let replaying = Replaying::new(again.edit.to_u128(), direction);
-    let slot = shared.state.sessions.join(by.sender());
+    let sessions = &shared.state.sessions;
+    let (replaying, slot) = match player {
+        None => (replaying, sessions.join(by.sender())),
+        Some(player) => {
+            let slot = sessions.present(player);
+            let gone = || words::fault(&shared.texts, &Refused::Offline);
+            (replaying.in_turn(), slot.ok_or_else(gone)?)
+        }
+    };
     enter(
         shared,
         by,
@@ -393,6 +402,7 @@ fn work(shared: &Arc<Shared>, foreign: ForeignEdit, guard: Guard, report: &mut R
         protected_for,
         payer,
         told,
+        ..
     } = foreign;
     report.told = told.map(|player| Told {
         player,
@@ -418,8 +428,9 @@ fn work(shared: &Arc<Shared>, foreign: ForeignEdit, guard: Guard, report: &mut R
         generate: edit.generate,
         allowed: protection.map_or(guard, |protection| Some(Box::new(protection))),
         forbidden: match player {
+            // Also for a player who may place them: that is a right of operators.
+            _ if report.name.by.is_agent() => shared.forbidden(|_| false),
             Some(player) => forbidden(shared, player),
-            None if report.name.by.is_agent() => shared.forbidden(|_| false),
             None => None,
         },
         breaker: None,

@@ -62,7 +62,8 @@ pub struct Order {
     pub kind: Kind,
     /// For whom.
     pub player: Option<u128>,
-    /// Whose history it goes into. For undo and redo that is always the plugin's.
+    /// Whose history it goes into. For undo and redo that is the plugin's, or that of the player for
+    /// whom an agent asks.
     pub keeper: Keeper,
     /// The chunks it reads or changes; `None` if they are not known before its turn.
     /// Loading and saving wait for nothing but each other.
@@ -130,6 +131,8 @@ pub struct Ended {
     pub end: Ending,
     /// Blocks it has changed.
     pub changed: u64,
+    /// Entities it has added or removed.
+    pub entities: u64,
     /// Blocks it has left out because the player may not change them.
     pub left_out: u64,
     /// Items the player lacked for blocks it has left out.
@@ -546,6 +549,7 @@ impl Ended {
             player: order.player,
             end,
             changed: summary.changed,
+            entities: summary.entities,
             left_out: summary.left_out + count(true),
             unpaid: count(false),
             not_loaded: summary.not_loaded,

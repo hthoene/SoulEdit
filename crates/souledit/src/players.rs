@@ -9,6 +9,7 @@ use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
 use soulkit_server::trouble;
 
+use crate::foreign;
 use crate::plugin::SoulEdit;
 use crate::purse::{self, Returns};
 use crate::server::Shared;
@@ -21,6 +22,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
     load.on::<event::PlayerLeave>().handle(|plugin, _, leave| {
         let sender = Sender::Player(leave.player().to_u128());
         plugin.shared.state.sessions.quit(sender);
+        foreign::left(&plugin.shared, leave.player());
         plugin.shared.returns.forget(leave.player());
         save(&plugin.shared);
         Ok(())

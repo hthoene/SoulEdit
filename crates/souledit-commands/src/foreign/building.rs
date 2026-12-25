@@ -4,11 +4,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::sync::{Arc, OnceLock};
 
-use souledit_core::clipboard::HeldClipboard;
+use souledit_core::clipboard::{Content, HeldClipboard};
 use souledit_core::common::pos::BlockBox;
 use souledit_core::common::shape::Shape;
 use souledit_core::common::state::Block;
-use souledit_core::op::{BlockOperation, Fill, Operation, Sequence, StateCounts, Survey};
+use souledit_core::op::{
+    BlockOperation, EntityOperation, Fill, Operation, Sequence, SeveralEntities, StateCounts,
+    Survey,
+};
+use souledit_core::pattern::named::SetBiome;
 use souledit_core::pattern::{Drawing, Drawn, Pattern};
 use soulkit::message::Message;
 
@@ -30,19 +34,27 @@ pub struct BuildPart {
     pub making: Making,
     /// Which blocks to replace, as a player types it; all without one.
     pub mask: Option<String>,
+    /// The biome the blocks of a shape get. Before the pattern, so that the mask sees what is there.
+    pub biome: Option<String>,
 }
 
 /// What a part of a build does.
 #[derive(Clone, Debug)]
 pub enum Making {
-    /// Puts a pattern on a shape.
-    Fill(Arc<dyn Shape>, String),
+    /// Puts a pattern on a shape, if there is one.
+    Fill(Arc<dyn Shape>, Option<String>),
     /// Puts a pattern at each letter of a drawing. They stand in the order of its legend.
     Draw(Arc<Drawing>, Vec<String>),
-    /// Puts a clipboard of the same plugin or agent, without its entities. Its mask says which of its
-    /// blocks.
+    /// Puts a clipboard of the same plugin or agent. Its mask says which of its blocks.
     Paste(Pasting),
 }
+
+/// Where a part is, what it does to blocks one after the other, and the entities it adds.
+type PartOf = (
+    Region,
+    Vec<Box<dyn BlockOperation>>,
+    Option<Box<dyn EntityOperation>>,
+);
 
 /// The blocks of an area by their names, the most frequent first, once the edit is over.
 pub type Counted = Arc<OnceLock<Vec<(String, u64)>>>;
@@ -58,13 +70,26 @@ impl Around<'_> {
         let mut volume = 0_u64;
         let mut outside = false;
         let mut steps = Vec::new();
+        let mut entities = Vec::new();
+        let (most, mut count) = (self.most(Limit::Entities), 0);
         for (number, part) in parts.into_iter().enumerate() {
             let in_part = |why| Refused::InPart(number, Box::new(why));
-            let (region, step) = self.part(plugin, &world, part).map_err(in_part)?;
+            if let Making::Paste(pasting) = &part.making
+                && pasting.entities
+            {
+                count += self.entities_of(plugin, pasting).map_err(in_part)?;
+                if count > most {
+                    let what =
+                        format!("{count} entities are more than the {most} an edit may create");
+                    return Err(in_part(Refused::Limit(what, Some(most))));
+                }
+            }
+            let (region, some, added) = self.part(plugin, &world, part, most).map_err(in_part)?;
             volume = volume.saturating_add(region.shape.bounds().volume());
             self.check_size(volume)?;
             outside |= region.outside;
-            steps.push(step);
+            steps.extend(some);
+            entities.extend(added);
         }
         let all = Sequence::new(steps);
         let all = all.ok_or_else(|| Refused::Wrong("steps", "there is none".to_owned()))?;
@@ -73,17 +98,30 @@ impl Around<'_> {
             shape: Arc::new(all.bounds()),
             outside,
         };
-        Ok((region, Operation::Block(Box::new(all)), None))
+        let entities = SeveralEntities::new(entities).map(|all| Box::new(all) as _);
+        Ok((region, Operation::Block(Box::new(all)), entities))
+    }
+
+    fn entities_of(&self, plugin: &Plugin, pasting: &Pasting) -> Result<u64, Refused> {
+        let held = self
+            .clipboards
+            .held(plugin, &pasting.clipboard, self.now_ms)?;
+        Ok(held.clipboard.content().map_or(0, Content::entity_count))
     }
 
     fn part(
         &self,
         plugin: &Plugin,
         world: &str,
-        BuildPart { making, mask }: BuildPart,
-    ) -> Result<(Region, Box<dyn BlockOperation>), Refused> {
+        BuildPart {
+            making,
+            mask,
+            biome,
+        }: BuildPart,
+        most: u64,
+    ) -> Result<PartOf, Refused> {
         let (shape, legend) = match making {
-            Making::Fill(shape, pattern) => (shape, (None, vec![pattern])),
+            Making::Fill(shape, pattern) => (shape, (None, pattern.into_iter().collect())),
             Making::Draw(drawing, legend) => {
                 let shape = Arc::clone(&drawing) as Arc<dyn Shape>;
                 (shape, (Some(drawing), legend))
@@ -91,19 +129,34 @@ impl Around<'_> {
             Making::Paste(pasting) => {
                 let pasting = Pasting {
                     world: world.to_owned(),
-                    entities: false,
                     mask,
                     ..pasting
                 };
-                return match self.paste(plugin, pasting, 0)? {
-                    (region, Operation::Block(step), _) => Ok((region, step)),
+                return match self.paste(plugin, pasting, most)? {
+                    (region, Operation::Block(step), added) => Ok((region, vec![step], added)),
                     _ => Err(Refused::Failed("this cannot be pasted here".to_owned())),
                 };
             }
         };
         let context = self.context(world, Arc::clone(&shape), None);
         let region = self.inside(world.to_owned(), shape)?;
-        let mask = mask.map(|mask| read_mask(&mask, &context)).transpose()?;
+        let mask = || -> Result<_, Refused> {
+            let mask = mask.as_ref().map(|mask| read_mask(mask, &context));
+            Ok(mask
+                .transpose()?
+                .map(|mask| mask.into_mask(&context.states)))
+        };
+        let mut steps = Vec::<Box<dyn BlockOperation>>::new();
+        if let Some(name) = biome {
+            let biome = context.biomes.find(&name);
+            let missing = || Refused::Wrong("biome", format!("there is no biome {name}"));
+            steps.push(Box::new(Fill {
+                shape: Arc::clone(&region.shape),
+                mask: mask()?,
+                pattern: Box::new(SetBiome(biome.ok_or_else(missing)?)),
+                shared: Arc::clone(&context.shared),
+            }));
+        }
         let (drawing, legend) = legend;
         let legend = legend.iter().map(|text| read_pattern(text, &context));
         let mut legend = legend.collect::<Result<Vec<_>, _>>()?;
@@ -111,18 +164,22 @@ impl Around<'_> {
             Some(drawing) => Some(Box::new(Drawn { drawing, legend })),
             None => legend.pop(),
         };
-        let fill = Fill {
-            shape: Arc::clone(&region.shape),
-            mask: mask.map(|mask| mask.into_mask(&context.states)),
-            pattern: pattern
-                .ok_or_else(|| Refused::Wrong("pattern", "it is missing".to_owned()))?,
-            shared: Arc::clone(&context.shared),
-        };
-        Ok((region, Box::new(fill)))
+        if let Some(pattern) = pattern {
+            steps.push(Box::new(Fill {
+                shape: Arc::clone(&region.shape),
+                mask: mask()?,
+                pattern,
+                shared: Arc::clone(&context.shared),
+            }));
+        }
+        if steps.is_empty() {
+            return Err(Refused::Wrong("pattern", "it is missing".to_owned()));
+        }
+        Ok((region, steps, None))
     }
 
     fn check_size(&self, volume: u64) -> Result<(), Refused> {
-        let most = self.default_limits().get(Limit::Volume);
+        let most = self.most(Limit::Volume);
         if volume <= most {
             return Ok(());
         }
@@ -169,6 +226,7 @@ impl Around<'_> {
             protected_for: None,
             payer: None,
             told: None,
+            is_cut: false,
         };
         Ok((edit, counted))
     }

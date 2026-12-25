@@ -14,7 +14,9 @@ use std::sync::{Arc, Weak};
 
 use souledit_api::{self as api, clipboard};
 use souledit_commands::State;
-use souledit_commands::foreign::{Around, Cancelled, Clipboards, Found, Plugin, Refused, TextKind};
+use souledit_commands::foreign::{
+    Around, Bound, Cancelled, Clipboards, Found, Plugin, Refused, TextKind,
+};
 use souledit_commands::limits::UNLIMITED;
 use souledit_core::history::Direction;
 use soulkit_api::Fault;
@@ -28,6 +30,7 @@ use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Server, Shared, random, unix_ms};
 use orders::{Hold, Job, finished};
 
+pub use agents::left;
 pub use extensions::Added;
 pub use orders::stop;
 use selections::Selections;
@@ -103,11 +106,11 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
         })
         .function(&api::UNDO, |plugin, _, call, again| {
             let (by, direction) = (Plugin::new(call.caller()), Direction::Undo);
-            orders::replay(&plugin.shared, &by, &again, direction, None)
+            orders::replay(&plugin.shared, (&by, None), &again, direction, None)
         })
         .function(&api::REDO, |plugin, _, call, again| {
             let (by, direction) = (Plugin::new(call.caller()), Direction::Redo);
-            orders::replay(&plugin.shared, &by, &again, direction, None)
+            orders::replay(&plugin.shared, (&by, None), &again, direction, None)
         })
         .function(&api::GET, |plugin, _, call, which| {
             progress(&plugin.shared, &Plugin::new(call.caller()), which.id)
@@ -181,6 +184,16 @@ fn around<T>(
     by: &Plugin,
     read: impl FnOnce(&Around<'_>) -> Result<T, Refused>,
 ) -> Result<T, Fault> {
+    bound_around(shared, by, Bound::default(), read)
+}
+
+/// The same for an agent that is bound to a player or an area.
+fn bound_around<T>(
+    shared: &Arc<Shared>,
+    by: &Plugin,
+    bound: Bound,
+    read: impl FnOnce(&Around<'_>) -> Result<T, Refused>,
+) -> Result<T, Fault> {
     let running = shared.running.get().ok_or_else(words::not_ready)?;
     let settings = shared.state.settings();
     let most = if by.is_agent() {
@@ -197,6 +210,7 @@ fn around<T>(
         now_ms: shared.now_ms(),
         time_ms: unix_ms(),
         seed: random(),
+        bound,
     };
     read(&around).map_err(|refused| words::fault(&shared.texts, &refused))
 }

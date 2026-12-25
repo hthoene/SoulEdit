@@ -56,10 +56,22 @@ impl Owned {
     pub fn left_out(&self) -> impl Iterator<Item = u64> + '_ {
         self.places.iter().map(|(_, count)| count.load(Relaxed))
     }
-}
 
-impl Allowed for Owned {
-    fn retain(&self, at: SectionPos, set: &mut BlockSet) {
+    /// The boxes around the places, in the order they were given.
+    pub fn bounds(&self) -> Vec<BlockBox> {
+        self.places
+            .iter()
+            .map(|(place, _)| place.bounds())
+            .collect()
+    }
+
+    /// Takes the blocks of all places out of `set` as [`retain`](Allowed::retain) does, without
+    /// counting them.
+    pub fn leave(&self, at: SectionPos, set: &mut BlockSet) {
+        self.take_out(at, set, false);
+    }
+
+    fn take_out(&self, at: SectionPos, set: &mut BlockSet, counts: bool) {
         let near = self.tiles.get(&tile(at)).into_iter().flatten();
         for &number in near.chain(&self.everywhere) {
             let Some((place, count)) = self.places.get(number) else {
@@ -70,11 +82,20 @@ impl Allowed for Owned {
             }
             let mut inside = place.blocks_in(at);
             inside.intersect(set);
-            if !inside.is_empty() {
-                count.fetch_add(inside.count().into(), Relaxed);
-                set.subtract(&inside);
+            if inside.is_empty() {
+                continue;
             }
+            if counts {
+                count.fetch_add(inside.count().into(), Relaxed);
+            }
+            set.subtract(&inside);
         }
+    }
+}
+
+impl Allowed for Owned {
+    fn retain(&self, at: SectionPos, set: &mut BlockSet) {
+        self.take_out(at, set, true);
     }
 }
 
