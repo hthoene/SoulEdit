@@ -15,7 +15,7 @@ use souledit_core::common::tables::Tables;
 use souledit_core::engine::{Recorder, Urgency};
 use souledit_core::history::{self, EditInfo, HistoryError, KeepLimits, Paid};
 use souledit_core::mask::{self, MaskPlan};
-use souledit_core::op::{EntityOperation, Fill, Given, Operation};
+use souledit_core::op::{BlockOperation as _, Clipped, EntityOperation, Fill, Given, Operation};
 use souledit_core::parse::ParseError;
 use souledit_core::pattern::{self, Pattern};
 use soulkit::message::Message;
@@ -24,13 +24,14 @@ use soulkit::selection::Area;
 use super::building::BuildPart;
 use super::clipboards::blocks_of;
 use super::{About, Clipboards, Found, Placed, Plugin};
+use crate::blocks::DATA;
 use crate::clipboard::pasting::{Parts, paste_into};
 use crate::clipboard::{air, refused};
 use crate::edit::{Region, inside, is_restricted, keep_limits};
 use crate::exchange::select;
 use crate::global_mask::KeptOut;
 use crate::limits::{Limit, Limits, UNLIMITED};
-use crate::session::{Selections, Sessions, Slot};
+use crate::session::{Selections, Sender, Sessions, Slot};
 use crate::{Host, NewEdit, State};
 
 /// So many characters of an edit are noted in the history to recognise it by.
@@ -238,6 +239,17 @@ pub enum Refused {
     InPart(usize, Box<Refused>),
 }
 
+/// What an edit of an agent is bound to, besides what holds for all edits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bound {
+    /// The player for whom the agent builds: what they may not type counts, and what their
+    /// session limits them to.
+    pub player: Option<u128>,
+    /// Nothing outside of it changes. Whoever carries the edit out also has to keep its
+    /// [`Allowed`](souledit_core::engine::Allowed) to it.
+    pub area: Option<BlockBox>,
+}
+
 /// What an edit goes by besides its request.
 #[derive(Clone, Copy)]
 pub struct Around<'a> {
@@ -257,6 +269,8 @@ pub struct Around<'a> {
     pub now_ms: u64,
     /// Of the random choices of the edit.
     pub seed: u64,
+    /// For whom and where an agent builds.
+    pub bound: Bound,
 }
 
 impl std::fmt::Debug for Around<'_> {
@@ -284,6 +298,8 @@ pub struct ForeignEdit {
     pub payer: Option<u128>,
     /// The player who is told how it went, with [`finished`](crate::edit::finished).
     pub told: Option<u128>,
+    /// Whether a part of it was left out because it lies outside of the [area](Bound::area).
+    pub is_cut: bool,
 }
 
 /// What the history notes about an edit, and where. It holds on to the session, so it does not
@@ -334,6 +350,9 @@ impl Around<'_> {
             return Err(Refused::NeedsPlayer(field));
         }
         let keeper = request.keeper();
+        if let Some(id) = self.bound.player {
+            self.player(id)?;
+        }
         let settings = self.state.settings();
         let limits = |who: Option<&Arc<Slot>>| {
             let may = |node: &str| who.is_some_and(|slot| self.host.has(slot.sender(), node));
@@ -370,10 +389,16 @@ impl Around<'_> {
                 (noted, self.build(plugin, world, parts)?)
             }
         };
+        let whole = operation.bounds();
+        let (region, operation) = self.bounded(region, operation)?;
+        let is_cut = operation.bounds() != whole;
         let most = player.as_ref().map_or(self.max_changed, |slot| {
             let own = slot.with(|session| session.change_limit);
             let groups = limits(Some(slot)).get(Limit::Changes);
-            own.map_or(groups, |own| own.min(groups))
+            let most = own.map_or(groups, |own| own.min(groups));
+            self.bound
+                .player
+                .map_or(most, |_| most.min(self.max_changed))
         });
         let limit = request.limit.map_or(most, |asked| asked.min(most));
 
@@ -417,6 +442,7 @@ impl Around<'_> {
             protected_for: protected_for.and(request.player),
             payer: request.player.filter(|_| request.pay != Some(false)),
             told: request.player.filter(|_| request.tell == Some(true)),
+            is_cut,
         })
     }
 
@@ -438,6 +464,53 @@ impl Around<'_> {
     /// The limits of an edit without a player.
     pub(super) fn default_limits(&self) -> Limits {
         self.state.settings().limits.of(|_| false)
+    }
+
+    /// One of the limits of an agent's edit. Whoever builds for a player has theirs as well.
+    pub(super) fn most(&self, limit: Limit) -> u64 {
+        let most = self.default_limits().get(limit);
+        let of_player = self.bound.player.map(|id| {
+            let may = |node: &str| self.host.has(Sender::Player(id), node);
+            self.state.settings().limits.of(may).get(limit)
+        });
+        of_player.map_or(most, |of_player| of_player.min(most))
+    }
+
+    /// The part of an operation that lies in the area of the agent, limited to what the player for
+    /// whom it builds has set with `//gmask` and `//gsmask`.
+    fn bounded(
+        &self,
+        region: Region,
+        operation: Operation,
+    ) -> Result<(Region, Operation), Refused> {
+        let (region, operation) = match (self.bound.area, operation) {
+            (Some(area), Operation::Block(operation)) => {
+                let clipped = Clipped::new(operation, &area).ok_or_else(|| {
+                    let [min, max] = [area.min(), area.max()];
+                    Refused::Failed(format!(
+                        "all of it lies outside of the area this agent may build in, from {} {} {} to \
+                         {} {} {}",
+                        min.x, min.y, min.z, max.x, max.y, max.z
+                    ))
+                })?;
+                let shape = Arc::new(clipped.bounds());
+                (
+                    Region { shape, ..region },
+                    Operation::Block(Box::new(clipped)),
+                )
+            }
+            (_, operation) => (region, operation),
+        };
+        let Some(id) = self.bound.player else {
+            return Ok((region, operation));
+        };
+        let masks = self
+            .player(id)?
+            .with(|session| session.global_masks.clone());
+        let context = self.context(&region.world, Arc::clone(&region.shape), None);
+        let read = |text: &str| read_mask(text, &context);
+        let operation = masks.limit(operation, &context, read)?;
+        Ok((region, operation))
     }
 
     /// The part of a shape that lies in a world.
@@ -542,6 +615,7 @@ impl Around<'_> {
             protected_for: None,
             payer: None,
             told: None,
+            is_cut: false,
         };
         let copying = Copying {
             name: order.name,
@@ -567,6 +641,9 @@ impl Around<'_> {
         context.colors = self.state.colors();
         context.foreign = self.state.others(world);
         context.has_fixed_noise = self.state.settings().patterns.fixed_noise;
+        if let Some(id) = self.bound.player {
+            context.allows_data = self.host.has(Sender::Player(id), DATA);
+        }
         context.origin = Some(bounds.min());
         let tile = clipboard.map(|held| held.tile(states, Filter::default()));
         context.captured.clipboard = tile.map(Arc::from);

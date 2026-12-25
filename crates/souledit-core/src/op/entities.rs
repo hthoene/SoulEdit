@@ -55,6 +55,35 @@ pub trait EntityOperation: Debug + Send {
     fn added(&mut self) -> Result<Vec<Entity>, RecordError>;
 }
 
+/// The entities that several steps of one edit add. None of the steps looks for others or removes any.
+#[derive(Debug)]
+pub struct SeveralEntities(Vec<Box<dyn EntityOperation>>);
+
+impl SeveralEntities {
+    /// Those of these steps; `None` without any.
+    pub fn new(steps: Vec<Box<dyn EntityOperation>>) -> Option<Self> {
+        (!steps.is_empty()).then_some(Self(steps))
+    }
+}
+
+impl EntityOperation for SeveralEntities {
+    fn removed(&mut self) -> Result<Vec<Entity>, RecordError> {
+        Ok(Vec::new())
+    }
+
+    fn creates(&self) -> bool {
+        self.0.iter().any(|step| step.creates())
+    }
+
+    fn added(&mut self) -> Result<Vec<Entity>, RecordError> {
+        let mut all = Vec::new();
+        for step in &mut self.0 {
+            all.extend(step.added()?);
+        }
+        Ok(all)
+    }
+}
+
 /// Where an operation looks for entities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Within {

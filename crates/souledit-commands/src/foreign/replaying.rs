@@ -60,11 +60,26 @@ pub fn latest<S: Storage>(
     }
 }
 
+/// Whether an undo or redo of a player would come to this edit first, by its number.
+pub fn is_next<S: Storage>(history: &History<S>, number: u32, direction: Direction) -> bool {
+    let entries = history.entries();
+    let usable = entries.iter().filter(|entry| !entry.is_damaged);
+    let fitting = usable.filter(|entry| entry.is_undone == (direction == Direction::Redo));
+    let mut numbers = fitting.map(|entry| entry.number);
+    let next = match direction {
+        Direction::Undo => numbers.next_back(),
+        Direction::Redo => numbers.next(),
+    };
+    next == Some(number)
+}
+
 /// An edit to take back or to repeat.
 #[derive(Debug)]
 pub struct Replaying {
     edit: u128,
     direction: Direction,
+    /// Whether it has to be the next one of its history.
+    in_turn: bool,
     problem: Mutex<Option<Message>>,
 }
 
@@ -74,8 +89,16 @@ impl Replaying {
         Self {
             edit,
             direction,
+            in_turn: false,
             problem: Mutex::new(None),
         }
+    }
+
+    /// Only if it is still [the next one](is_next) once its turn has come, as with `//undo`.
+    #[must_use]
+    pub const fn in_turn(mut self) -> Self {
+        self.in_turn = true;
+        self
     }
 
     /// The undo or redo, once its turn has come; `None` if the edit is in that state already, or if
@@ -108,6 +131,9 @@ impl Replaying {
         let entry = found.ok_or_else(|| Message::new("history.no-such-edit"))?;
         if entry.is_undone == (self.direction == Direction::Undo) {
             return Ok(None);
+        }
+        if self.in_turn && !is_next(history, entry.number, self.direction) {
+            return Err(Message::new("history.not-the-next"));
         }
         // From `replay_one` on the edit counts as begun, so the world has to be there before.
         let mut gone = HashSet::new();

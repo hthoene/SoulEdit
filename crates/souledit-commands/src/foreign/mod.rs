@@ -22,10 +22,10 @@ pub use clipboards::{About, Clipboards, Part, Placed};
 pub use files::{FileWork, Filed, Found, MOST_BYTES, SaveRequest, Source, home_of};
 pub use orders::{Cancelled, Ended, Ending, Entered, Kind, Order, Orders, Status, Touched};
 pub use plugin::Plugin;
-pub use replaying::{Build, Replaying, builds, latest};
+pub use replaying::{Build, Replaying, builds, is_next, latest};
 pub use request::shape_of;
 pub use request::{
-    Around, CopyRequest, Copying, EditRequest, ForeignEdit, Keeper, Keeping, Pasting, Refused,
-    Step, TextKind,
+    Around, Bound, CopyRequest, Copying, EditRequest, ForeignEdit, Keeper, Keeping, Pasting,
+    Refused, Step, TextKind,
 };
 pub(crate) use request::{read_sections, turned};

@@ -60,6 +60,8 @@ record! {
         /// The blocks for the shape, for example `oak_planks`, `70%stone,30%andesite`,
         /// `oak_stairs[facing=north,half=bottom]` or `air`.
         pattern: Option<String>,
+        /// The biome the blocks of the shape get, for example `desert`. With or without a pattern.
+        biome: Option<String>,
         /// A drawing: layers from the lowest to the highest, each a list of rows from north to south,
         /// each letter a block from west to east. A blank changes nothing.
         layers: Option<Vec<Vec<String>>>,
@@ -78,6 +80,10 @@ record! {
         flip: Option<Along>,
         /// Whether air of the clipboard is pasted.
         air: bool = true,
+        /// Whether the entities of the clipboard are pasted too, such as animals, armour stands and pictures.
+        entities: bool = false,
+        /// Whether its biomes are.
+        biomes: bool = false,
         /// Only where these blocks are, as a mask: `air`, `!air`, `stone,dirt`, `#logs`. With a
         /// clipboard: only these of its blocks.
         replace: Option<String>,
@@ -140,6 +146,8 @@ record! {
         name: Option<String>,
         /// Blocks changed.
         changed: u64,
+        /// Entities added or removed.
+        entities: u64 = 0,
         /// Blocks left out.
         left_out: u64 = 0,
         /// Whose they are.
@@ -202,6 +210,10 @@ record! {
         origin: Option<BlockPos>,
         /// Only these blocks, as a mask; the others become air.
         mask: Option<String>,
+        /// Whether entities are copied too.
+        entities: bool = false,
+        /// Whether biomes are.
+        biomes: bool = false,
     }
 }
 
@@ -238,6 +250,8 @@ record! {
         lowest: Option<BlockPos>,
         /// Its blocks without air.
         blocks: Option<u64>,
+        /// Its entities.
+        entities: Option<u64>,
         /// The schematic.
         schematic: Option<String>,
         /// What else there is to know.

@@ -3,8 +3,10 @@
 //!
 //! An agent has clipboards and a history of its own, by the name the calling plugin gives. Its edits
 //! run through the same orders as those of other plugins, keep out of places that belong to somebody
-//! ([`owners`]), and end as an answer that [`works`] keeps.
+//! ([`owners`]), and end as an answer that [`works`] keeps. For a player who has allowed it an agent
+//! builds as they would themself ([`behalf`]).
 
+mod behalf;
 mod owners;
 mod records;
 mod works;
@@ -14,22 +16,23 @@ use std::sync::Arc;
 
 use souledit_api::clipboard;
 use souledit_commands::foreign::{
-    self as foreign, BuildPart, EditRequest, Ended, Ending, Keeper, Kind, Making, Pasting, Plugin,
-    Refused, Step,
+    self as foreign, Bound as Binding, BuildPart, EditRequest, Ended, Ending, Keeper, Kind, Making,
+    Pasting, Plugin, Refused, Step,
 };
+use souledit_commands::session::Slot;
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::shape::{Cylinder, Ellipsoid, Shape, Shell, Tapered};
 use souledit_core::common::state::Axis;
-use souledit_core::history::{Direction, EditInfo};
+use souledit_core::history::{Direction, EditInfo, Entry};
 use souledit_core::pattern::{Drawing, NoDrawing};
-use soulkit_api::tools::{Caller, Follow, Instead, Progress, Tool, Tools, WorldName};
+use soulkit_api::tools::{Bound, Caller, Follow, Instead, Progress, Tool, Tools, WorldName};
 use soulkit_api::{Fault, Reason, Shape as Sent};
 use soulkit_server::api::Gate;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{self, Concurrent, World};
 use soulkit_server::worlds;
 
-use super::{around, cancel, orders, words};
+use super::{around, bound_around, cancel, orders, words};
 use crate::plugin::SoulEdit;
 use crate::server::{Shared, random, unix_ms};
 use owners::{Keeping, Known};
@@ -37,6 +40,7 @@ use records::{
     Along, Build, Builds, Built, Copy, Count, Form, Held, Load as LoadOne, Look, Named, Part,
     Place, Save, Schematics, Seen, There, Which,
 };
+use works::Whom;
 pub use works::Works;
 
 const GUIDE: &str = include_str!("guide.md");
@@ -52,10 +56,15 @@ const MOST_SHOWN: usize = 40;
 /// Builds in a list, and schematics.
 const MOST_BUILDS: usize = 30;
 const MOST_SCHEMATICS: usize = 200;
+/// Edits of a player that are looked through for builds of an agent.
+const MOST_LOOKED_AT: usize = 200;
 /// Places named in a question.
 const MOST_ASKED: usize = 10;
 /// No world reaches further.
 const FARTHEST: u32 = 30_000_000;
+
+/// What the functions keep to that change the world.
+const ALL: [Bound; 3] = [Bound::Player, Bound::Area, Bound::Blocks];
 
 /// Offers the functions.
 pub fn register(load: &mut Load<SoulEdit, Concurrent>, gate: &Gate) -> Result<()> {
@@ -78,11 +87,12 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, gate: &Gate) -> Result<()
             Tool::change(
                 "build",
                 "Builds in one go: sets and replaces blocks with shapes, drawings of layers and \
-                 clipboards. All steps are one build that one undo takes back. What belongs to somebody \
+                 clipboards, and changes biomes. All steps are one build that one undo takes back. What belongs to somebody \
                  else is left out, and the answer says how much and whose. Read the guide first for \
                  how steps, patterns and doors are written.",
             )
             .title("Build")
+            .heeds(ALL)
             .long()
             .undo()
             .preview()
@@ -97,6 +107,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, gate: &Gate) -> Result<()
                  never touched.",
             )
             .title("Undo a build")
+            .heeds(ALL)
             .long()
             .undo()
             .foreign(),
@@ -109,6 +120,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, gate: &Gate) -> Result<()
                  you name.",
             )
             .title("Repeat a build")
+            .heeds(ALL)
             .long()
             .undo()
             .foreign(),
@@ -119,16 +131,19 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, gate: &Gate) -> Result<()
                 "builds",
                 "Lists your builds in a world, the latest first, with their ids for undo and redo.",
             )
-            .title("List builds"),
+            .title("List builds")
+            .heeds([Bound::Player]),
             |plugin, _, caller, input| builds(&plugin.shared, caller, &input),
         )
         .add_by(
             Tool::change(
                 "copy",
-                "Copies a box into one of your clipboards, without entities. The world stays as it is. \
-                 Paste it with a step of build, also in another world.",
+                "Copies a box into one of your clipboards, if wanted with entities and biomes. The world \
+                 stays as it is. Paste it with a step of build, also in another world.",
             )
             .title("Copy an area")
+            // It changes nothing in the world.
+            .heeds([Bound::Area])
             .long(),
             |plugin, _, caller, input| copy(&plugin.shared, caller, input),
         )
@@ -221,7 +236,7 @@ const fn sent(BlockPos { x, y, z }: BlockPos) -> sdk::BlockPos {
 fn begin<T>(
     shared: &Arc<Shared>,
     by: &Plugin,
-    id: u128,
+    (id, whom): (u128, Whom),
     tells: impl Fn(&Shared, &Ended) -> Progress + Send + 'static,
     give: impl FnOnce() -> Result<T, Fault>,
 ) -> Instead {
@@ -230,10 +245,17 @@ fn begin<T>(
         Some(shared) => tells(&shared, ended),
         None => Progress::failed("SoulEdit has stopped"),
     };
+    let player = whom.player;
     // Before it is given, for it can be over at once.
-    works.add(id, by.clone(), shared.now_ms(), Box::new(tells));
+    works.add(id, by.clone(), shared.now_ms(), (whom, Box::new(tells)));
     match give() {
-        Ok(_) => Instead::Order(shown(id)),
+        Ok(_) => {
+            // They may have left just before the order was known.
+            if player.is_some_and(|player| shared.state.sessions.present(player).is_none()) {
+                let _ = cancel(shared, by, sdk::Uuid::from_u128(id));
+            }
+            Instead::Order(shown(id))
+        }
         Err(fault) => {
             works.remove(id);
             fault.into()
@@ -256,8 +278,54 @@ fn follow_one(
         cancel(shared, &by, sdk::Uuid::from_u128(id))?;
     }
     let status = shared.foreign.orders.status(&by, id, shared.now_ms());
+    let due = status.as_ref().and_then(|status| {
+        let (works, now) = (&shared.foreign.agents, shared.now_ms());
+        works.to_refresh(id, status, now)
+    });
+    if let Some(keeping) = due {
+        keeping.refresh();
+    }
     let progress = status.and_then(|status| shared.foreign.agents.progress(id, &status));
     Ok(progress.ok_or_else(missing)?)
+}
+
+/// Stops what agents do for a player who has left.
+pub fn left(shared: &Arc<Shared>, player: sdk::Uuid) {
+    for (by, id) in shared.foreign.agents.of_player(player.to_u128()) {
+        // Known no more, or over.
+        let _ = cancel(shared, &by, sdk::Uuid::from_u128(id));
+    }
+}
+
+/// What an agent is bound to, for the texts of its edit.
+fn binding(caller: &Caller<'_>) -> Binding {
+    Binding {
+        player: caller.player.map(sdk::Uuid::to_u128),
+        area: caller.area.as_ref().map(owners::area_of),
+    }
+}
+
+/// Refuses a world in which the agent has no area.
+fn check_world(caller: &Caller<'_>, world: &str) -> Result<(), Instead> {
+    match &caller.area {
+        Some(area) if area.world != world => {
+            let text = format!(
+                "this agent may build only in an area of the world {}",
+                area.world
+            );
+            Err(soulkit_api::Refused::new("outside".into(), text).into())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Refuses what only a stranger may ask a person for: a player agrees to nothing for others.
+fn check_owned(caller: &Caller<'_>, includes_owned: bool) -> Result<(), Instead> {
+    if caller.player.is_none() || !includes_owned {
+        return Ok(());
+    }
+    let what = "for a player only what they may change themself can be changed";
+    Err(words::wrong("include_owned", what).into())
 }
 
 /// Why an order has not come to its end; `None` if it has.
@@ -280,23 +348,53 @@ fn unfinished(shared: &Shared, ended: &Ended, id: Option<u128>) -> Option<Progre
     }))
 }
 
+/// Why something was left out.
+#[derive(Clone, Copy)]
+struct Reasons {
+    /// Whether there are plugins that cannot say whose a place is.
+    others: bool,
+    is_for_player: bool,
+    /// Blocks outside of the area of the agent.
+    outside: u64,
+    /// Whether whole parts of it lie there, which nobody has counted.
+    is_cut: bool,
+}
+
 /// What was left out, in words, besides what `built` tells in numbers.
-fn remarks(ended: &Ended, built: &Built, others: bool) -> Option<String> {
+fn remarks(ended: &Ended, built: &Built, reasons: Reasons) -> Option<String> {
     let mut texts = Vec::new();
+    if reasons.is_cut || reasons.outside > 0 {
+        let what =
+            "What lies outside of the area this agent may build in was left out. Tell the user.";
+        texts.push(what.to_owned());
+    }
     let owned: u64 = built.owned.iter().map(|left| left.blocks).sum();
-    let more = built.left_out.saturating_sub(owned);
+    let more = built.left_out.saturating_sub(owned + reasons.outside);
     if owned > 0 {
+        let why = if reasons.is_for_player {
+            "the player may not build there, or only as an operator"
+        } else {
+            "the place belongs to somebody"
+        };
         texts.push(format!(
-            "{owned} blocks were left out because the place belongs to somebody. Tell the user."
+            "{owned} blocks were left out because {why}. Tell the user."
         ));
     }
     if more > 0 {
-        let why = if others {
+        let why = if reasons.is_for_player {
+            "the player may not build there, only as an operator, or may not place these blocks"
+        } else if reasons.others {
             "a plugin protects the place"
         } else {
             "the settings of SoulEdit do not allow these blocks"
         };
         texts.push(format!("{more} blocks were left out because {why}."));
+    }
+    if ended.unpaid > 0 {
+        texts.push(format!(
+            "{} blocks were left out because the player lacks the items for them.",
+            ended.unpaid
+        ));
     }
     if ended.not_loaded > 0 {
         let chunks = ended.not_loaded;
@@ -315,6 +413,7 @@ fn keeping(
     caller: &Caller<'_>,
     (includes_owned, what): (bool, &str),
 ) -> Result<Keeping, Instead> {
+    check_owned(caller, includes_owned)?;
     let mut there: Vec<_> = known.owned().map(owners::Place::whose).collect();
     if known.has_more {
         there.push("places that other plugins protect".to_owned());
@@ -332,12 +431,13 @@ fn keeping(
             min.x, min.y, min.z, max.x, max.y, max.z
         )));
     }
-    let keeping = Keeping::new(known, world, within, includes_owned);
-    Ok(if caller.preview {
-        keeping.for_preview()
-    } else {
-        keeping
-    })
+    Ok(Keeping::new(
+        known,
+        (world, name),
+        within,
+        caller,
+        includes_owned,
+    ))
 }
 
 fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Built, Instead> {
@@ -351,6 +451,12 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
         let what = format!("there are at most {MOST_STEPS} in one build");
         return Err(words::wrong("steps", &what).into());
     }
+    check_world(caller, &name)?;
+    check_owned(caller, input.include_owned)?;
+    if let Some(player) = caller.player {
+        let needed: Vec<_> = input.steps.iter().flat_map(behalf::needed).collect();
+        behalf::check(shared, player, needed)?;
+    }
     let by = agent(caller);
     let parts = input.steps.into_iter().enumerate();
     let parts = parts.map(|(number, step)| {
@@ -361,10 +467,11 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
     let parts = parts.map_err(|refused| words::fault(&shared.texts, &refused))?;
 
     let id = new_id();
-    let keeper = if caller.preview {
-        Keeper::Nobody
-    } else {
-        Keeper::Plugin
+    let player = caller.player.map(sdk::Uuid::to_u128);
+    let keeper = match player {
+        _ if caller.preview => Keeper::Nobody,
+        Some(_) => Keeper::Player,
+        None => Keeper::Plugin,
     };
     let request = EditRequest {
         id,
@@ -373,14 +480,17 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
             name: input.name.clone(),
             parts,
         },
-        player: None,
-        protect: None,
-        pay: None,
-        limit: None,
+        player,
+        // `Keeping` sees to it, also where the player has switched it off for themself.
+        protect: Some(false),
+        pay: caller.preview.then_some(false),
+        limit: caller.blocks,
         keeper: Some(keeper),
         tell: None,
     };
-    let mut edit = around(shared, &by, |around| around.edit(&by, request))?;
+    let bound = binding(caller);
+    let mut edit = bound_around(shared, &by, bound, |around| around.edit(&by, request))?;
+    let is_cut = edit.is_cut;
     let within = edit.edit.operation.bounds();
     let known = Known::around(&name, &within)?;
     let what = (input.include_owned, &*format!("The build “{}”", input.name));
@@ -391,6 +501,14 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
         // Not even new chunks.
         edit.edit.generate = false;
     }
+    let would_come = match edit.edit.entities.take_if(|_| caller.preview) {
+        Some(mut entities) => entities.added().map_or(0, |all| all.len()),
+        None => 0,
+    };
+    let whom = Whom {
+        player,
+        keeping: Some(keeping.clone()),
+    };
     let (called, others) = (input.name, known.has_more);
     let tells = move |shared: &Shared, ended: &Ended| {
         let would = keeping.would_change();
@@ -403,11 +521,18 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
             build: id.filter(|_| changed > 0).map(shown),
             name: Some(called.clone()),
             changed,
+            entities: ended.entities,
             left_out: ended.left_out.saturating_sub(would.unwrap_or(0)),
             owned: keeping.left_out(),
             text: None,
         };
-        let mut text = remarks(ended, &built, others).unwrap_or_default();
+        let reasons = Reasons {
+            others,
+            is_for_player: player.is_some(),
+            outside: keeping.outside(),
+            is_cut,
+        };
+        let mut text = remarks(ended, &built, reasons).unwrap_or_default();
         if would.is_some() {
             let first = match limit {
                 Some(limit) if changed > limit => {
@@ -416,15 +541,18 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
                 _ => "Nothing was changed, this is a preview.".to_owned(),
             };
             text = format!("{first} {text}");
-        } else if changed == 0 && built.left_out == 0 {
+            if would_come > 0 {
+                let _ = write!(text, " Up to {would_come} entities would come with it.");
+            }
+        } else if changed + ended.entities + built.left_out == 0 && !is_cut {
             text.push_str(" Nothing was changed: all these blocks are there already.");
         }
         let text = text.trim();
         built.text = (!text.is_empty()).then(|| text.to_owned());
         Progress::done(built)
     };
-    let give = || orders::guarded(shared, &by, (id, Kind::Set, None, keeper), edit, guard);
-    Err(begin(shared, &by, id, tells, give))
+    let give = || orders::guarded(shared, &by, (id, Kind::Set, player, keeper), edit, guard);
+    Err(begin(shared, &by, (id, whom), tells, give))
 }
 
 /// What a step does, if its fields fit together.
@@ -436,6 +564,7 @@ fn part(world: &str, step: records::Step) -> Result<BuildPart, Refused> {
         to,
         part,
         pattern,
+        biome,
         layers,
         legend,
         repeat,
@@ -444,8 +573,17 @@ fn part(world: &str, step: records::Step) -> Result<BuildPart, Refused> {
         turn,
         flip,
         air,
+        entities,
+        biomes,
         replace,
     } = step;
+    if shape.is_none() && biome.is_some() {
+        return Err(wrong("biome", "only a shape has one"));
+    }
+    if clipboard.is_none() && (entities || biomes) {
+        let field = if entities { "entities" } else { "biomes" };
+        return Err(wrong(field, "only a clipboard has them"));
+    }
     let making = match (shape, layers, clipboard) {
         (Some(form), None, None) => {
             if at.is_some() {
@@ -466,7 +604,9 @@ fn part(world: &str, step: records::Step) -> Result<BuildPart, Refused> {
                 Part::Walls => Arc::new(Shell::open(all)),
                 _ => all,
             };
-            let pattern = pattern.ok_or_else(|| wrong("pattern", "a shape needs it"))?;
+            if pattern.is_none() && biome.is_none() {
+                return Err(wrong("pattern", "a shape needs it, or a biome"));
+            }
             Making::Fill(shape, pattern)
         }
         (None, Some(layers), None) => {
@@ -526,8 +666,8 @@ fn part(world: &str, step: records::Step) -> Result<BuildPart, Refused> {
                 }),
                 turn: turn.into(),
                 air,
-                entities: false,
-                biomes: false,
+                entities,
+                biomes,
                 mask: None,
             })
         }
@@ -542,6 +682,7 @@ fn part(world: &str, step: records::Step) -> Result<BuildPart, Refused> {
     Ok(BuildPart {
         making,
         mask: replace,
+        biome,
     })
 }
 
@@ -601,30 +742,77 @@ fn look(shared: &Arc<Shared>, caller: &Caller<'_>, input: &Look) -> Result<Seen,
     };
     let how = (id, Kind::Copy, None, Keeper::Nobody);
     let give = || orders::guarded(shared, &by, how, edit, None);
-    Err(begin(shared, &by, id, tells, give))
+    Err(begin(shared, &by, (id, Whom::default()), tells, give))
 }
 
-/// A build in the history of an agent, which has to lie in this world.
+/// A build in the history of an agent, or one of its builds in that of the player for whom it asks,
+/// which has to lie in this world. For a player it has to be the next one of their history, as with
+/// `//undo`. Answers how many blocks it has changed, too.
 fn find(
     shared: &Shared,
-    by: &Plugin,
+    (by, player): (&Plugin, Option<sdk::Uuid>),
     (world, id): (&str, Option<&str>),
     direction: Direction,
-) -> Result<EditInfo, Fault> {
-    let slot = shared.state.sessions.join(by.sender());
+) -> Result<(EditInfo, u64), Fault> {
+    let slot = session(shared, by, player)?;
     let history = shared.state.sessions.history(&slot);
     let history = history.map_err(|error| Error::msg(error.to_string()))?;
     // Histories know a world by its identity, which stays with it.
     let world = &*shared.state.worlds.key(world);
-    let found = match id {
+    let missing = || {
+        Fault::from(soulkit_api::Refused::not_found(
+            "such build of yours in this world",
+        ))
+    };
+    let is_own = |info: &EditInfo| player.is_none() || is_by(by, &info.command);
+    let info = match id {
+        None if player.is_some() => {
+            let next = |entry: &&Entry| foreign::is_next(&history, entry.number, direction);
+            let entries = history.entries();
+            let next = entries.iter().find(next).ok_or_else(missing)?;
+            history.info(next.number).ok()
+        }
         None => foreign::latest(&history, world, direction),
         Some(id) => {
             let entry = read_id(id).and_then(|id| history.find(id).ok()?);
-            let info = entry.and_then(|entry| history.info(entry.number).ok());
-            info.filter(|info| info.world == world)
+            entry.and_then(|entry| history.info(entry.number).ok())
         }
     };
-    found.ok_or_else(|| soulkit_api::Refused::not_found("such build of yours in this world").into())
+    let Some(info) = info.filter(|info| info.world == world && is_own(info)) else {
+        if player.is_some() && id.is_none() {
+            let text = "the next one in the history of the player is no build of yours in this world; \
+                        they can go through it with //undo and //redo";
+            return Err(soulkit_api::Refused::not_found(text).into());
+        }
+        return Err(missing());
+    };
+    let entry = history.find(info.id).ok().flatten().ok_or_else(missing)?;
+    if player.is_some()
+        && entry.is_undone == (direction == Direction::Redo)
+        && !foreign::is_next(&history, entry.number, direction)
+    {
+        let text = "the player has other edits after this one, which come first; they can go through \
+                    them with //undo and //redo";
+        return Err(soulkit_api::Refused::new(Reason::Conflict, text).into());
+    }
+    Ok((info, entry.changed))
+}
+
+/// The session with the history that holds an agent's builds.
+fn session(shared: &Shared, by: &Plugin, player: Option<sdk::Uuid>) -> Result<Arc<Slot>, Fault> {
+    let sessions = &shared.state.sessions;
+    match player {
+        None => Ok(sessions.join(by.sender())),
+        Some(player) => sessions
+            .present(player.to_u128())
+            .ok_or_else(|| words::fault(&shared.texts, &Refused::Offline)),
+    }
+}
+
+/// Whether the history says that this agent has made an edit.
+fn is_by(by: &Plugin, command: &str) -> bool {
+    let rest = command.strip_prefix(by.id());
+    rest.is_some_and(|rest| rest.starts_with(": "))
 }
 
 /// What an agent has called a build.
@@ -640,7 +828,21 @@ fn replay(
 ) -> Result<Built, Instead> {
     let by = agent(caller);
     let (at, world) = world(&input.world)?;
-    let info = find(shared, &by, (&world, input.build.as_deref()), direction)?;
+    check_world(caller, &world)?;
+    check_owned(caller, input.include_owned)?;
+    if let Some(player) = caller.player {
+        let needed = match direction {
+            Direction::Undo => "souledit.history.undo",
+            Direction::Redo => "souledit.history.redo",
+        };
+        behalf::check(shared, player, [needed])?;
+    }
+    let whose = (&by, caller.player);
+    let (info, blocks) = find(shared, whose, (&world, input.build.as_deref()), direction)?;
+    if let Some(most) = caller.blocks.filter(|&most| blocks > most) {
+        let text = format!("this changes up to {blocks} blocks, and {most} are allowed now");
+        return Err(soulkit_api::Refused::new(Reason::Limit, text).into());
+    }
     let known = Known::around(&world, &info.bounds)?;
     let called = called(&info.command).to_owned();
     let what = match direction {
@@ -653,7 +855,14 @@ fn replay(
     );
     let keeping = keeping(&known, (at, &world), &info.bounds, caller, what)?;
     let guard = Some(Box::new(keeping.clone()) as Box<_>);
+    let area = caller.area.as_ref().map(owners::area_of);
+    let is_cut = area.is_some_and(|area| area.union(&info.bounds) != area);
     let (id, build, others) = (new_id(), info.id, known.has_more);
+    let player = caller.player.map(sdk::Uuid::to_u128);
+    let whom = Whom {
+        player,
+        keeping: Some(keeping.clone()),
+    };
     let tells = move |shared: &Shared, ended: &Ended| {
         if let Some(progress) = unfinished(shared, ended, None) {
             return progress;
@@ -662,12 +871,19 @@ fn replay(
             build: Some(shown(build)),
             name: Some(called.clone()),
             changed: ended.changed,
+            entities: ended.entities,
             left_out: ended.left_out,
             owned: keeping.left_out(),
             text: None,
         };
-        built.text = remarks(ended, &built, others);
-        if ended.changed == 0 && ended.left_out == 0 {
+        let reasons = Reasons {
+            others,
+            is_for_player: player.is_some(),
+            outside: keeping.outside(),
+            is_cut,
+        };
+        built.text = remarks(ended, &built, reasons);
+        if ended.changed + ended.entities + ended.left_out == 0 && !is_cut {
             let done = match direction {
                 Direction::Undo => "taken back",
                 Direction::Redo => "there",
@@ -680,33 +896,42 @@ fn replay(
         id: sdk::Uuid::from_u128(id),
         edit: sdk::Uuid::from_u128(build),
     };
-    let give = || orders::replay(shared, &by, &again, direction, guard);
-    Err(begin(shared, &by, id, tells, give))
+    let give = || orders::replay(shared, (&by, player), &again, direction, guard);
+    Err(begin(shared, &by, (id, whom), tells, give))
 }
 
 fn builds(shared: &Arc<Shared>, caller: &Caller<'_>, input: &There) -> Result<Builds, Instead> {
     let by = agent(caller);
     let (_, world) = world(&input.world)?;
-    let slot = shared.state.sessions.join(by.sender());
+    let slot = session(shared, &by, caller.player)?;
     let history = shared.state.sessions.history(&slot);
     let history = history.map_err(|error| Fault::from(Error::msg(error.to_string())))?;
     let now = unix_ms();
     let all = foreign::builds(
         &history,
         Some(&shared.state.worlds.key(&world)),
-        MOST_BUILDS,
+        if caller.player.is_some() {
+            MOST_LOOKED_AT
+        } else {
+            MOST_BUILDS
+        },
     )
     .into_iter();
-    let all = all.map(|build| records::Known {
-        build: shown(build.info.id),
-        name: called(&build.info.command).to_owned(),
-        changed: build.changed,
-        from: sent(build.info.bounds.min()),
-        to: sent(build.info.bounds.max()),
-        minutes_ago: now.saturating_sub(build.info.time_ms) / 60_000,
-        undone: build.is_undone,
-        stopped: !build.is_complete,
-    });
+    let is_own =
+        |build: &foreign::Build| caller.player.is_none() || is_by(&by, &build.info.command);
+    let all = all
+        .filter(is_own)
+        .take(MOST_BUILDS)
+        .map(|build| records::Known {
+            build: shown(build.info.id),
+            name: called(&build.info.command).to_owned(),
+            changed: build.changed,
+            from: sent(build.info.bounds.min()),
+            to: sent(build.info.bounds.max()),
+            minutes_ago: now.saturating_sub(build.info.time_ms) / 60_000,
+            undone: build.is_undone,
+            stopped: !build.is_complete,
+        });
     Ok(Builds {
         builds: all.collect(),
     })
@@ -729,6 +954,7 @@ fn held(shared: &Shared, ended: &Ended) -> Progress {
             let lowest = sdk::BlockPos { x: -at.x, y: -at.y, z: -at.z };
             lowest
         }),
+        entities: about.as_ref().map(|about| about.entities),
         blocks: about.map(|about| about.blocks),
         schematic: ended.found.file.clone(),
         text: (!remarks.is_empty()).then(|| remarks.join(" ")),
@@ -744,9 +970,11 @@ fn copy(shared: &Arc<Shared>, caller: &Caller<'_>, input: Copy) -> Result<Held, 
     let mut copy = clipboard::Copy::new(input.clipboard, Sent::Cuboid { world, corners });
     copy.origin = input.origin;
     copy.mask = input.mask;
+    copy.entities = input.entities;
+    copy.biomes = input.biomes;
     let id = copy.id.to_u128();
     let give = || orders::copy(shared, &by, copy);
-    Err(begin(shared, &by, id, held, give))
+    Err(begin(shared, &by, (id, Whom::default()), held, give))
 }
 
 fn load_one(shared: &Arc<Shared>, caller: &Caller<'_>, input: LoadOne) -> Result<Held, Instead> {
@@ -754,7 +982,7 @@ fn load_one(shared: &Arc<Shared>, caller: &Caller<'_>, input: LoadOne) -> Result
     let load = clipboard::Load::file(input.clipboard, input.schematic);
     let id = load.id.to_u128();
     let give = || orders::load(shared, &by, load);
-    Err(begin(shared, &by, id, held, give))
+    Err(begin(shared, &by, (id, Whom::default()), held, give))
 }
 
 fn save(shared: &Arc<Shared>, caller: &Caller<'_>, input: Save) -> Result<Held, Instead> {
@@ -769,7 +997,7 @@ fn save(shared: &Arc<Shared>, caller: &Caller<'_>, input: Save) -> Result<Held, 
     save.overwrite = input.overwrite;
     let id = save.id.to_u128();
     let give = || orders::save(shared, &by, save);
-    Err(begin(shared, &by, id, held, give))
+    Err(begin(shared, &by, (id, Whom::default()), held, give))
 }
 
 fn schematics(
@@ -848,6 +1076,50 @@ mod tests {
             step(json!({"clipboard": "house", "shape": "box"})),
             "shape: a step has either a shape or layers or a clipboard, not two of them"
         );
+        assert_eq!(
+            step(json!({"shape": "box", "from": from, "to": to, "biome": "desert"})),
+            "8 blocks"
+        );
+        assert_eq!(
+            step(json!({"clipboard": "house", "at": from, "biome": "desert"})),
+            "biome: only a shape has one"
+        );
+        assert_eq!(
+            step(
+                json!({"at": from, "layers": [["a"]], "legend": {"a": "stone"}, "entities": true})
+            ),
+            "entities: only a clipboard has them"
+        );
+    }
+
+    #[test]
+    fn a_step_for_a_player_needs_what_their_commands_need() {
+        let needed = |fields: serde_json::Value| {
+            let data = soulkit_api::tools::json::to_data(fields).unwrap();
+            let step = soulkit_api::Value::read(&data, soulkit_api::Unknown::Refused).unwrap();
+            behalf::needed(&step).collect::<Vec<_>>()
+        };
+        let walls = json!({"shape": "box", "part": "walls", "pattern": "stone", "replace": "air"});
+        let expected = ["souledit.region.walls", "souledit.region.replace"];
+        assert_eq!(needed(walls), expected);
+        let biome = json!({"shape": "sphere", "biome": "desert"});
+        assert_eq!(needed(biome), ["souledit.biome.set"]);
+        let paste = json!({"clipboard": "house", "biomes": true});
+        assert_eq!(needed(paste), ["souledit.clipboard.paste"]);
+    }
+
+    #[test]
+    fn builds_of_others_in_a_history_are_not_those_of_an_agent() {
+        let bob = Plugin::agent("soulmcp", "bob");
+        assert!(is_by(&bob, "soulmcp/bob: a hut"));
+        for other in [
+            "soulmcp/bobby: a hut",
+            "//set stone",
+            "soulmcp: soulmcp/bob: a",
+            "",
+        ] {
+            assert!(!is_by(&bob, other), "{other}");
+        }
     }
 
     #[test]

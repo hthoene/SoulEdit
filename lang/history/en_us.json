@@ -23,6 +23,7 @@
   "souledit.history.frb.unreadable": "%s edits cannot be read, so what they have changed stays.",
   "souledit.history.frb.who": "the name or UUID of a player, `*` for everybody, `#console`, or `#import`",
   "souledit.history.no-such-edit": "There is no edit with this id in the history.",
+  "souledit.history.not-the-next": "It is not the next one any more: the player has made or taken back other edits since.",
   "souledit.history.other-format": "Another version of SoulEdit wrote the history of this edit. `//clearhistory` deletes it.",
   "souledit.history.redo.cancelled": "Cancelled. %s blocks are redone already. `//undo` takes them back.",
   "souledit.history.redo.done": "Edits redone: %s. %s blocks changed in %s s.",

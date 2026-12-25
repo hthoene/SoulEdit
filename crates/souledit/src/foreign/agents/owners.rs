@@ -2,8 +2,8 @@
 //! Both are asked once before an edit, so it can say afterwards whose blocks it has left out.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use souledit_commands::foreign::shape_of;
 use souledit_core::common::pos::{BlockBox, BlockPos, SectionPos};
@@ -13,15 +13,17 @@ use souledit_core::engine::Allowed;
 use souledit_core::owned::Owned;
 use souledit_core::world::Entity;
 use souledit_world::Protection;
+use soulkit_api::tools::{self, Caller};
 use soulkit_api::{Api, Fault, Function, Page, Reason, Refused, Shape as Sent, record};
 use soulkit_server::api::area;
 use soulkit_server::sdk::services::{Contract, providers};
 use soulkit_server::sdk::{self, Uuid, World};
 use soulkit_server::who;
 
+use super::behalf;
 use super::records::Left;
 
-static SOULGUARD: Api = Api::new("soulguard", (1, 2));
+pub static SOULGUARD: Api = Api::new("soulguard", (1, 2));
 static SOULPLOTS: Api = Api::new("soulplots", (1, 2));
 
 const REGIONS: Function<Regions, Page<Region>> = Function::restricted("regions.list", "");
@@ -157,6 +159,8 @@ record! {
         boxes: Vec<Ground>,
         /// Its owners.
         owners: Vec<Uuid>,
+        /// Who can always build, `*` for everybody.
+        trusted: Vec<String> = Vec::new(),
     }
 }
 
@@ -185,6 +189,8 @@ pub struct Place {
     pub owners: Vec<String>,
     /// Whether somebody has it, so that edits keep out.
     pub is_owned: bool,
+    /// Who can always build there, as the plugin writes them.
+    people: Vec<String>,
     /// Its blocks; those of a merged plot in several parts.
     shapes: Vec<Arc<dyn Shape>>,
 }
@@ -204,6 +210,22 @@ impl Place {
     pub fn bounds(&self) -> Option<BlockBox> {
         let boxes = self.shapes.iter().map(|shape| shape.bounds());
         boxes.reduce(|all, one| all.union(&one))
+    }
+
+    /// Whether a player can always build there by themself, not as one of a group.
+    pub fn is_of(&self, player: Uuid) -> bool {
+        let id = player.to_u128();
+        let name = who::name(id);
+        self.people.iter().any(|person| {
+            if person == "*" {
+                return true;
+            }
+            match (person.strip_prefix("n:"), &name) {
+                (Some(known), Some(name)) => known.eq_ignore_ascii_case(name),
+                (Some(_), None) => false,
+                (None, _) => u128::from_str_radix(&person.replace('-', ""), 16) == Ok(id),
+            }
+        })
     }
 
     /// Whose it is, in a sentence.
@@ -317,6 +339,7 @@ fn regions(world: &str, within: &BlockBox) -> Asked {
             kind: "region",
             name: region.name,
             is_owned: !people.is_empty(),
+            people: people.clone(),
             owners: names(people),
             shapes: vec![shape.unwrap_or_else(|| Arc::new(*within))],
         });
@@ -400,6 +423,11 @@ fn plots(world: &str, within: &BlockBox) -> Asked {
             )
         };
         let parts = joined(plot.boxes.iter().map(ground).collect(), road);
+        let people = plot
+            .owners
+            .iter()
+            .map(|id| format!("{:032x}", id.to_u128()));
+        let people = people.chain(plot.trusted).collect();
         let owners = plot.owners.into_iter().map(|id| {
             let id = id.to_u128();
             who::name(id).unwrap_or_else(|| format!("{id:032x}"))
@@ -409,6 +437,7 @@ fn plots(world: &str, within: &BlockBox) -> Asked {
             name: id,
             owners: owners.collect(),
             is_owned: true,
+            people,
             shapes: parts
                 .into_iter()
                 .map(|part| Arc::new(part) as Arc<dyn Shape>)
@@ -445,85 +474,297 @@ const fn sent(BlockPos { x, y, z }: BlockPos) -> sdk::BlockPos {
 
 /// Keeps an edit out of the places of others and counts what it leaves out.
 #[derive(Clone, Debug)]
-pub struct Keeping {
-    owned: Arc<Owned>,
-    /// The kind, name and owners for each shape of `owned`.
-    of: Arc<[(&'static str, String, Vec<String>)]>,
-    others: Option<Protection>,
+pub struct Keeping(Arc<State>);
+
+#[derive(Debug)]
+struct State {
+    world: World,
+    /// The id of the world.
+    name: String,
+    within: BlockBox,
+    /// Where the agent may build at all.
+    area: Option<BlockBox>,
+    /// Blocks left out because they lie outside of that.
+    outside: AtomicU64,
+    /// For whom the agent builds.
+    player: Option<Uuid>,
+    /// Whether a person has allowed all places.
+    is_allowed: bool,
+    /// Which places there are. The last one counts, the others have counted what they left out.
+    places: Mutex<Vec<Arc<Kept>>>,
     /// For a preview: how many blocks would change. None does then.
-    would_change: Option<Arc<AtomicU64>>,
+    would_change: Option<AtomicU64>,
 }
 
-impl Keeping {
-    /// Out of all owned places of `known`, or of none if somebody has allowed them.
-    pub fn new(known: &Known, world: World, within: &BlockBox, is_allowed: bool) -> Self {
-        let places = known.owned().filter(|_| !is_allowed);
-        let shapes = places.flat_map(|place| {
-            let Place {
-                kind, name, owners, ..
-            } = place;
-            let shapes = place.shapes.iter();
-            shapes.map(move |shape| (Arc::clone(shape), (*kind, name.clone(), owners.clone())))
-        });
-        let (shapes, of): (Vec<_>, Vec<_>) = shapes.unzip();
-        let others = known.has_more && !is_allowed;
+/// Which places there are at a moment.
+#[derive(Debug)]
+struct Kept {
+    owned: Owned,
+    /// The kind, name and owners for each shape of `owned`.
+    of: Vec<(&'static str, String, Vec<String>)>,
+    /// Asked block by block.
+    others: Option<Protection>,
+    of_player: Option<OfPlayer>,
+    /// Nobody knows whose places there are, so nothing may change.
+    is_closed: bool,
+}
+
+/// What holds for a player.
+#[derive(Debug)]
+struct OfPlayer {
+    /// What they may change; everything without a plugin that protects.
+    own: Option<Protection>,
+    /// If they pass what is protected as an operator does: what a stranger may change, and the places
+    /// where they can build by themself.
+    strictly: Option<(Protection, Owned)>,
+}
+
+impl Kept {
+    fn new(state: &State, known: &Known) -> Self {
+        let player = state.player;
+        let passes = player.is_some_and(|player| behalf::passes(player, &state.name));
+        let is_mine = |place: &&Place| player.is_some_and(|player| place.is_of(player));
+        let leaves = |place: &&Place| match player {
+            // The protection of the player decides, these only say whose it was.
+            Some(_) => !is_mine(place),
+            None => place.is_owned && !state.is_allowed,
+        };
+        let shapes = |place: &Place| place.shapes.clone();
+        let (mut all, mut of) = (Vec::new(), Vec::new());
+        for place in known.places.iter().filter(leaves) {
+            let about = (place.kind, place.name.clone(), place.owners.clone());
+            of.extend(place.shapes.iter().map(|_| about.clone()));
+            all.extend(shapes(place));
+        }
+        let mine = known.places.iter().filter(is_mine).flat_map(shapes);
+        let nobody = Protection::of_nobody(state.world);
         Self {
-            owned: Arc::new(Owned::new(shapes, within)),
-            of: of.into(),
-            others: others.then(|| Protection::of_nobody(world)),
-            would_change: None,
+            owned: Owned::new(all, &state.within),
+            of,
+            others: (player.is_none() && known.has_more && !state.is_allowed).then_some(nobody),
+            of_player: player.map(|player| OfPlayer {
+                own: Protection::of(player, state.world),
+                strictly: passes.then(|| (nobody, Owned::new(mine, &state.within))),
+            }),
+            is_closed: false,
         }
     }
 
-    /// Changes nothing and only counts.
-    pub fn for_preview(self) -> Self {
+    fn closed() -> Self {
         Self {
-            would_change: Some(Arc::default()),
-            ..self
+            owned: Owned::default(),
+            of: Vec::new(),
+            others: None,
+            of_player: None,
+            is_closed: true,
+        }
+    }
+
+    fn retain(&self, at: SectionPos, set: &mut BlockSet) {
+        if self.is_closed {
+            *set = BlockSet::EMPTY;
+            return;
+        }
+        let Some(of_player) = &self.of_player else {
+            self.owned.retain(at, set);
+            if let Some(others) = self.others.filter(|_| !set.is_empty()) {
+                others.retain(at, set);
+            }
+            return;
+        };
+        let mut left_out = set.clone();
+        if let Some(own) = of_player.own {
+            own.retain(at, set);
+        }
+        if let Some((nobody, mine)) = &of_player.strictly
+            && !set.is_empty()
+        {
+            let mut free = set.clone();
+            nobody.retain(at, &mut free);
+            *set = allowed_as_member(&self.owned, mine, at, (set, free));
+        }
+        left_out.subtract(set);
+        if !left_out.is_empty() {
+            self.owned.retain(at, &mut left_out);
+        }
+    }
+
+    fn may_remove(&self, entity: &Entity) -> bool {
+        let Some(of_player) = &self.of_player else {
+            return !self.is_closed && self.others.is_none_or(|others| others.may_remove(entity));
+        };
+        let is_free = |(nobody, mine): &(Protection, Owned)| {
+            if nobody.may_remove(entity) {
+                return true;
+            }
+            let (at, mut one) = (entity.block(), BlockSet::EMPTY);
+            one.insert(at.index());
+            let one = allowed_as_member(&self.owned, mine, at.section(), (&one, BlockSet::EMPTY));
+            !one.is_empty()
+        };
+        of_player.own.is_none_or(|own| own.may_remove(entity))
+            && of_player.strictly.as_ref().is_none_or(is_free)
+    }
+
+    /// Whether the same places are there.
+    fn is_like(&self, other: &Self) -> bool {
+        let rights = |one: &Self| {
+            let of_player = one.of_player.as_ref();
+            let own = of_player.map(|of| (of.own.is_some(), of.strictly.is_some()));
+            (one.is_closed, one.others.is_some(), own)
+        };
+        let mine = |one: &Self| {
+            let strictly = one.of_player.as_ref()?.strictly.as_ref();
+            strictly.map(|(_, mine)| mine.bounds())
+        };
+        rights(self) == rights(other)
+            && self.of == other.of
+            && self.owned.bounds() == other.owned.bounds()
+            && mine(self) == mine(other)
+    }
+}
+
+/// Of what a player may change: what everybody may, and what lies in places of their own and in no
+/// other one.
+fn allowed_as_member(
+    others: &Owned,
+    mine: &Owned,
+    at: SectionPos,
+    (all, free): (&BlockSet, BlockSet),
+) -> BlockSet {
+    let mut inside = all.clone();
+    inside.subtract(&free);
+    if inside.is_empty() {
+        return free;
+    }
+    let mut outside = inside.clone();
+    mine.leave(at, &mut outside);
+    inside.subtract(&outside);
+    others.leave(at, &mut inside);
+    let mut allowed = free;
+    allowed.unite(&inside);
+    allowed
+}
+
+impl Keeping {
+    /// Out of all owned places of `known`, or of none if somebody has allowed them. For a player only
+    /// what they may change themself counts.
+    pub fn new(
+        known: &Known,
+        (world, name): (World, &str),
+        within: &BlockBox,
+        caller: &Caller<'_>,
+        is_allowed: bool,
+    ) -> Self {
+        let state = State {
+            world,
+            name: name.to_owned(),
+            within: *within,
+            area: caller.area.as_ref().map(area_of),
+            outside: AtomicU64::new(0),
+            player: caller.player,
+            is_allowed: is_allowed && caller.player.is_none(),
+            places: Mutex::default(),
+            would_change: caller.preview.then(AtomicU64::default),
+        };
+        let kept = Kept::new(&state, known);
+        state.all().push(Arc::new(kept));
+        Self(Arc::new(state))
+    }
+
+    /// Looks again whose places are there, for one may have been claimed since. Waits for other
+    /// plugins: not on a tick.
+    pub fn refresh(&self) {
+        let state = &self.0;
+        if state.is_allowed {
+            return;
+        }
+        let known = Known::around(&state.name, &state.within);
+        let now = known.map_or_else(|_| Kept::closed(), |known| Kept::new(state, &known));
+        let mut all = state.all();
+        if all.last().is_none_or(|last| !last.is_like(&now)) {
+            all.push(Arc::new(now));
         }
     }
 
     /// How many blocks would change, if this is a preview.
     pub fn would_change(&self) -> Option<u64> {
-        self.would_change.as_ref().map(|count| count.load(Relaxed))
+        self.0
+            .would_change
+            .as_ref()
+            .map(|count| count.load(Relaxed))
+    }
+
+    /// How many blocks were left out because they lie outside of the area of the agent.
+    pub fn outside(&self) -> u64 {
+        self.0.outside.load(Relaxed)
     }
 
     /// Whose blocks were left out, each place once.
     pub fn left_out(&self) -> Vec<Left> {
         let mut all: Vec<Left> = Vec::new();
-        let counted = self.owned.left_out().zip(self.of.iter());
-        for (blocks, (kind, name, owners)) in counted.filter(|&(blocks, _)| blocks > 0) {
-            let known = all
-                .iter_mut()
-                .find(|left| left.kind == *kind && left.name == *name);
-            match known {
-                Some(left) => left.blocks += blocks,
-                None => all.push(Left {
-                    kind: (*kind).to_owned(),
-                    name: name.clone(),
-                    owners: owners.clone(),
-                    blocks,
-                }),
+        for kept in &*self.0.all() {
+            let counted = kept.owned.left_out().zip(&kept.of);
+            for (blocks, (kind, name, owners)) in counted.filter(|&(blocks, _)| blocks > 0) {
+                let known = all
+                    .iter_mut()
+                    .find(|left| left.kind == *kind && left.name == *name);
+                match known {
+                    Some(left) => left.blocks += blocks,
+                    None => all.push(Left {
+                        kind: (*kind).to_owned(),
+                        name: name.clone(),
+                        owners: owners.clone(),
+                        blocks,
+                    }),
+                }
             }
         }
         all
     }
 }
 
+impl State {
+    fn all(&self) -> MutexGuard<'_, Vec<Arc<Kept>>> {
+        self.places.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn now(&self) -> Option<Arc<Kept>> {
+        self.all().last().cloned()
+    }
+}
+
+/// The area a call is bound to.
+pub fn area_of(area: &tools::Area) -> BlockBox {
+    let [from, to] = [area.from, area.to].map(super::words::block);
+    BlockBox::new(from, to)
+}
+
 impl Allowed for Keeping {
     fn retain(&self, at: SectionPos, set: &mut BlockSet) {
-        self.owned.retain(at, set);
-        if let Some(others) = self.others.filter(|_| !set.is_empty()) {
-            others.retain(at, set);
+        let state = &self.0;
+        if let Some(area) = &state.area {
+            let before = set.count();
+            set.intersect(&BlockSet::from_box(at, area));
+            let outside = before - set.count();
+            state.outside.fetch_add(outside.into(), Relaxed);
         }
-        if let Some(count) = &self.would_change {
+        if set.is_empty() {
+            return;
+        }
+        match state.now() {
+            Some(kept) => kept.retain(at, set),
+            None => *set = BlockSet::EMPTY,
+        }
+        if let Some(count) = &state.would_change {
             count.fetch_add(set.count().into(), Relaxed);
             *set = BlockSet::EMPTY;
         }
     }
 
     fn may_remove(&self, entity: &Entity) -> bool {
-        self.would_change.is_none() && self.others.is_none_or(|others| others.may_remove(entity))
+        let state = &self.0;
+        state.would_change.is_none() && state.now().is_some_and(|kept| kept.may_remove(entity))
     }
 }
 
@@ -555,5 +796,49 @@ mod tests {
             super::names(names(&["n:Kim", "g:admins", "n:Kim"])),
             ["Kim", "the group admins"]
         );
+    }
+}
+
+/// More of whose places are where, with places made up.
+#[cfg(test)]
+mod member_tests {
+    use super::*;
+
+    #[test]
+    fn an_operator_is_a_stranger_but_in_their_own_places() {
+        let area = |min: i32, max: i32| {
+            let [min, max] = [min, max].map(|x| BlockPos::new(x, 0, 0));
+            Arc::new(BlockBox::new(min, max)) as Arc<dyn Shape>
+        };
+        let within = BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(15, 0, 0));
+        let at = SectionPos::new(0, 0, 0);
+        let row = |from: i32, to: i32| {
+            let [from, to] = [from, to].map(|x| BlockPos::new(x, 0, 0));
+            BlockSet::from_box(at, &BlockBox::new(from, to))
+        };
+        // Their house, a shop of somebody else in it, and a stranger's plot beside it.
+        let mine = Owned::new([area(2, 9)], &within);
+        let others = Owned::new([area(8, 9), area(12, 15)], &within);
+        let free = row(0, 1);
+        let allowed = allowed_as_member(&others, &mine, at, (&row(0, 15), free));
+        assert_eq!(allowed.count(), 8);
+        assert!((0..8).all(|x| allowed.contains(BlockPos::new(x, 0, 0).index())));
+        assert_eq!(others.left_out().sum::<u64>(), 0, "it is counted only once");
+    }
+
+    #[test]
+    fn only_people_named_by_themselves_have_a_place() {
+        let place = |people: &[&str]| Place {
+            kind: "region",
+            name: "farm".to_owned(),
+            owners: Vec::new(),
+            is_owned: true,
+            people: people.iter().map(|&one| one.to_owned()).collect(),
+            shapes: Vec::new(),
+        };
+        let id = "00000000-0000-0000-0000-0000000000ab";
+        let is_of = |people: &[&str]| place(people).is_of(Uuid::from_u128(0xab));
+        assert!(is_of(&["g:admins", id]) && is_of(&["*"]));
+        assert!(!is_of(&[]) && !is_of(&["g:admins"]) && !is_of(&["g:00ab", "n:ab"]));
     }
 }
