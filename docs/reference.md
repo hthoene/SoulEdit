@@ -2278,6 +2278,7 @@ Besides these: blocks and tags as in patterns, `!` for what does not match, a co
 | `#haslight` | `#haslight` | Blocks with any light |
 | `#nolight` | `#nolight` | Blocks without any light |
 | `#brightness[min][max]` | `#brightness[1][15]` | Blocks that give this much light themselves, 0 to 15 |
+| `#opacity[min][max]` | `#opacity[1][14]` | Blocks that take this much of the light, from 0 for air and glass to 15 for stone |
 | `{[min][max]` | `{[2][8]` | Blocks this far from the clicked block or from where you build |
 | `#xaxis` | `#xaxis` | The line along x through the clicked block or where you build |
 | `#yaxis` | `#yaxis` | The line along y through the clicked block or where you build |

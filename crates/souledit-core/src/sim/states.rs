@@ -143,6 +143,7 @@ pub fn states_of(version: DataVersion) -> StateTable {
         for state in &mut states {
             state.map_color = map_color(name);
             state.light = light(name);
+            state.opacity = Some(opacity(name, facts));
         }
         let id = StateId::new(first).expect("few states");
         first += u32::try_from(states.len()).expect("few states");
@@ -180,21 +181,31 @@ fn light(name: &str) -> u8 {
     }
 }
 
-/// The colour on maps of the full blocks among them.
-fn map_color(name: &str) -> u8 {
+/// How much light a block takes.
+fn opacity(name: &str, facts: &[Fact]) -> u8 {
     match name.trim_start_matches("minecraft:") {
-        "grass_block" => 1,
-        "sand" => 2,
-        "ice" => 5,
-        "oak_leaves" => 7,
-        "white_wool" | "snow_block" => 8,
-        "dirt" | "coarse_dirt" => 10,
-        "stone" | "spawner" => 11,
-        "water" => 12,
-        "oak_log" | "oak_fence" => 13,
-        "pumpkin" | "carved_pumpkin" => 15,
-        "red_wool" => 28,
-        "spruce_log" => 34,
+        "oak_leaves" | "ice" | "spawner" => 1,
+        _ if facts.contains(&Fact::Liquid) => 1,
+        _ if facts.contains(&Fact::FullCube) => 15,
         _ => 0,
     }
+}
+
+/// The colour on maps of the full blocks among them.
+fn map_color(name: &str) -> Option<u32> {
+    Some(match name.trim_start_matches("minecraft:") {
+        "grass_block" => 0x7f_b238,
+        "sand" => 0xf7_e9a3,
+        "ice" => 0xa0_a0ff,
+        "oak_leaves" => 0x00_7c00,
+        "white_wool" | "snow_block" => 0xff_ffff,
+        "dirt" | "coarse_dirt" => 0x97_6d4d,
+        "stone" | "spawner" => 0x70_7070,
+        "water" => 0x40_40ff,
+        "oak_log" | "oak_fence" => 0x8f_7748,
+        "pumpkin" | "carved_pumpkin" => 0xd8_7f33,
+        "red_wool" => 0x99_3333,
+        "spruce_log" => 0x81_5631,
+        _ => return None,
+    })
 }

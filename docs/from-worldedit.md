@@ -160,7 +160,8 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | `.schematic`, from before Minecraft 1.13 | waits for Soulshale |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
-| The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
+| `//fixlighting` | waits for Soulshale |
+| The action `item` of `/brush paint` and `/brush apply` | not planned: what an item changes cannot be known beforehand, so neither limits, protection nor `//undo` could cover it |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |
 | `//setblocklight`, `//setskylight`, `//removelight` | not planned: the server computes light itself. The block `light` does it: `//replace air light[level=12]` |
 | `/asset` | not planned: it sends to a service of FastAsyncWorldEdit |

@@ -869,6 +869,30 @@ fn brightness_is_the_light_a_block_gives() {
 }
 
 #[test]
+fn opacity_is_the_light_a_block_takes() {
+    let (mut world, context) = context(1);
+    let at = SectionPos::new(0, 1, 0);
+    let mut placed = BlockSet::EMPTY;
+    for (x, name) in (0..).zip(["air", "stone", "water", "oak_leaves", "poppy"]) {
+        let place = BlockIndex::at(x, 0, 0);
+        let state = context.states.parse(name).unwrap();
+        world.set_state(at.block(place), state);
+        placed.insert(place);
+    }
+    let count = |text| {
+        let mut set = placed.clone();
+        let mask = mask::parse(text, &context).unwrap();
+        mask.retain(at, &world, &mut set);
+        set.count()
+    };
+    assert_eq!(count("#opacity[15][15]"), 1);
+    assert_eq!(count("#opacity[1][14]"), 2);
+    assert_eq!(count("#opacity[0][0]"), 2);
+    assert_eq!(count("!#opacity[0][0]"), 3);
+    assert!(mask::parse("#opacity[0][16]", &context).is_err());
+}
+
+#[test]
 fn random_masks_of_one_edit_are_independent() {
     let (world, context) = context(1);
     let count = |mask: &dyn Mask| {

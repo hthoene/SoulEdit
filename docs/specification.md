@@ -288,7 +288,7 @@ An argument that has only one meaning may stand without inner brackets: `#simple
 **Block colours** come from two places:
 
 - **The table of the operator,** `block-colors.txt` in the plugin's folder: the mean colour of each full, opaque block and how uneven it looks, from 0 for the plainest to 100. `scripts/block-colors.py` makes it from a client the operator has; it is not delivered (section 20). `/souledit reload` reads it again. Faulty lines, a table that is cut off and one from another version of the game are named, at the start and at each reload, and what is right in the table counts.
-- **The colours of maps** for all blocks the table does not have, or for all without a table: the server tells the number of each block's map colour, and what colour a number stands for is part of the publicly documented format of map files.
+- **The colours of maps** for all blocks the table does not have, or for all without a table: the server tells it for each block. The WASM build gets only its number, until the WebAssembly layer has the call; what colour a number stands for is part of the publicly documented format of map files.
 
 `max-complexity` leaves out blocks that look more uneven than this number. A block that is not in the table counts as 100. Without a table it changes nothing.
 
@@ -361,6 +361,7 @@ group   = "[" , mask , "]" ;
 | `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range, 0 to 15: the higher of the two, that from the sky (whatever the time of day), or that from blocks. The server computes light a moment after an edit; until then the old levels count. Blocks of a clipboard have none. | rare |
 | `#haslight`, `#nolight` | Light level above 0, or 0. | rare |
 | `#brightness[min][max]` | The light the block itself gives, 0 to 15, whatever the light around it. | rare |
+| `#opacity[min][max]` | How much light the block takes, 0 to 15: 15 lets none through, such as stone, 1 is water and leaves, 0 air and glass. For blocks whose light depends on their shape, such as slabs, stairs and layers of snow, it is what light loses through their open sides: a single slab has 0, a double one 15. Native build only, until the WebAssembly layer has the call. | rare |
 | `#surfaceangle[min][max][depth=1]` | The top `depth` blocks of the ground, 1 to 128, where its surface is this steep in degrees: with 1 the same as `/[min d][max d][-o]` (4.2). | rare |
 | `#id`, `#data`, `#iddata` | Same kind, same state values, or both, as the clicked block (tools and brushes). | common |
 | `{[min][max]` | Distance from the clicked block or the placement position. | rare |
@@ -1511,8 +1512,6 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 |---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
 | `.schematic` files, and backups from before 1.13 (24) | upgrading whole chunks from before 1.13 (19.5) |
-| action `item` of `/brush paint` and `/brush apply` | which blocks an item would change at a place, without changing them. Otherwise neither limits, protection nor undo cover them |
-| mask `#opacity[min][max]` | how much light a block state takes, 0 to 15; the server tells its own light, map colour and the like, but not this |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
 | `souledit.preset.builder` (`fawe.permpack.basic`) | a permission that brings others with it |
 
@@ -1526,6 +1525,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 
 | Entry | Why it makes no sense here |
 |---|---|
+| action `item <item>` of `/brush paint` and `/brush apply` | It lets an item act on every block of the shape, as if a player used it there. Soulshale does not offer to tell beforehand what an item would change: that would be the game logic of many items a second time, without a world. Without it the item would change the world directly, and neither limits, masks and protection nor `//undo` could cover it. `set` and `forest` cover what can be planned |
 | `//setblocklight`, `//setskylight`, `//removelight` | The server computes light from the blocks, so other values vanish with the next change nearby. The block `light` gives light without being seen: `//replace air light[level=12]` |
 | `//reorder`, `//watchdog`, `/we trace`, `/we threads`, `/fawe debugpaste`, `/heightmapinterface` | Switches and diagnostics for the inner workings of these programs. `/souledit status` and `/souledit report` show ours |
 | `//timeout` | Expressions end after a number of steps (section 20) |

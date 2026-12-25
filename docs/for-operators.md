@@ -326,6 +326,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
 - lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer, still so in 0.1.4, and is reported,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
+- **does not know `#opacity`** and says so, until the WebAssembly layer tells how much light blocks take,
 - **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
 - **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,

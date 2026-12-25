@@ -1132,6 +1132,9 @@ def rare_patterns(server, tester):
         server.ask(f"fill 210 -60 {213 + z} 220 {-59 + 2 * z} {213 + z} stone", "filled")
     server.ask("setblock 209 -60 209 glowstone", "Changed")
     assert count("#brightness[15][15]") == 1
+    if not server.wasm:
+        assert count("#opacity[15][15]") == count("#fullcube") > 256
+        assert count("#opacity[0][0]") == count("#air")
     assert count("#surfaceangle[40][90]") == count("/[40d][90d][-o]") > 0
     assert count("#surfaceangle[0][90][2]") > count("#surfaceangle[0][90]")
     run(server, "//replace stone #anglecolor")
