@@ -16,6 +16,7 @@ use souledit_core::engine::{
 };
 use souledit_core::history::Direction;
 use souledit_core::op::{EntityOperation, Operation};
+use souledit_core::pattern::Drawing;
 use souledit_core::sim::{SimClock, SimExecutor, SimWorld};
 use souledit_core::world::OldWorld as _;
 use soulkit::selection::Area;
@@ -867,4 +868,121 @@ fn a_waiting_order_is_cancelled_and_a_stop_ends_all_others() {
     assert_eq!(ends[3].1, Ending::Stopped);
     let over = sim.orders.cancel(&sim.plugin, 2);
     assert!(matches!(over, Some(Cancelled::Over(_))));
+}
+
+/// A build of an agent.
+fn build(id: u128, parts: Vec<BuildPart>) -> EditRequest {
+    let step = Step::Build {
+        world: WORLD.to_owned(),
+        name: "a hut".to_owned(),
+        parts,
+    };
+    EditRequest { step, ..small(id) }
+}
+
+fn fill([min, max]: [[i32; 3]; 2], pattern: &str, mask: Option<&str>) -> BuildPart {
+    let area = BlockBox::new(block(min), block(max));
+    BuildPart {
+        making: Making::Fill(Arc::new(area), pattern.to_owned()),
+        mask: mask.map(str::to_owned),
+    }
+}
+
+#[test]
+fn a_build_of_several_parts_is_one_edit_and_one_undo() {
+    let mut sim = Running::new("foreign-build");
+    sim.plugin = Plugin::agent("soulmcp", "helper");
+    let rows = ["DD", "D "].map(str::to_owned).to_vec();
+    let drawing = Drawing::new(block([20, 5, 0]), &[rows], &['D'], 2).unwrap();
+    let parts = vec![
+        fill(SMALL, "glass", None),
+        fill([[1, 1, 1], [8, 8, 8]], "air", None),
+        fill([[0, 0, 0], [9, 0, 9]], "dirt", Some("glass")),
+        BuildPart {
+            making: Making::Draw(Arc::new(drawing), vec!["dirt".to_owned()]),
+            mask: None,
+        },
+    ];
+    let ended = sim.run(build(7, parts));
+    assert_eq!((ended.end, ended.changed), (Ending::Done, 1_000 + 6));
+    assert!(sim.is_all([[1, 1, 1], [8, 8, 8]], "air"));
+    assert!(sim.is_all([[0, 0, 0], [9, 0, 9]], "dirt"));
+    assert!(sim.is_all([[0, 9, 0], [9, 9, 9]], "glass"));
+    assert!(sim.is_all([[20, 6, 1], [20, 6, 1]], "dirt"));
+    assert!(sim.is_all([[21, 5, 1], [21, 6, 1]], "stone"));
+
+    let sessions = &sim.server.state.sessions;
+    let history = sessions
+        .history(&sessions.join(sim.plugin.sender()))
+        .unwrap();
+    let known = builds(&history, Some(WORLD), 5);
+    assert_eq!(known.len(), 1);
+    assert_eq!((known[0].info.id, known[0].is_undone), (7, false));
+    assert_eq!(known[0].info.command, "soulmcp/helper: a hut");
+    assert_eq!(builds(&history, Some("minecraft:other"), 5), []);
+    let next = |direction| latest(&history, WORLD, direction).map(|info| info.id);
+    assert_eq!(
+        (next(Direction::Undo), next(Direction::Redo)),
+        (Some(7), None)
+    );
+    assert_eq!(sim.undo(8, 7).end, Ending::Done);
+    assert!(sim.is_all([[0, 0, 0], [21, 9, 9]], "stone"));
+    assert_eq!(
+        (next(Direction::Undo), next(Direction::Redo)),
+        (None, Some(7))
+    );
+}
+
+#[test]
+fn a_mistake_in_a_part_names_it_and_nothing_is_ordered() {
+    let sim = Running::new("foreign-build-wrong");
+    let refused = |parts| sim.make(build(7, parts)).unwrap_err();
+    let wrong = refused(vec![
+        fill(SMALL, "dirt", None),
+        fill(SMALL, "no_block", None),
+    ]);
+    let Refused::InPart(1, why) = wrong else {
+        panic!("{wrong:?}");
+    };
+    assert!(matches!(
+        *why,
+        Refused::Unreadable {
+            kind: TextKind::Pattern,
+            ..
+        }
+    ));
+    let huge = [[0, 0, 0], [20_000, 9, 20_000]];
+    assert!(matches!(
+        refused(vec![fill(huge, "dirt", None)]),
+        Refused::Limit(..)
+    ));
+    assert_eq!(wrong_field(&refused(Vec::new())), Some("steps"));
+}
+
+#[test]
+fn an_area_is_counted_without_a_change() {
+    let mut sim = Running::new("foreign-count");
+    sim.run(small(7));
+    let area = BlockBox::new(block([0, 0, 0]), block([9, 9, 19]));
+    let count = |mask| sim.around(|around| around.count(WORLD.to_owned(), area, mask));
+    let (all, counted) = count(None).unwrap();
+    let (_, unknown) = count(Some("dirt")).unwrap();
+    let order = Order {
+        id: 8,
+        kind: Kind::Copy,
+        player: None,
+        keeper: Keeper::Nobody,
+        touched: None,
+    };
+    sim.enter(order, Work::Edit(Box::new(all))).unwrap();
+    sim.finish();
+    let names: Vec<_> = counted
+        .get()
+        .unwrap()
+        .iter()
+        .map(|(name, n)| (&**name, *n))
+        .collect();
+    assert_eq!(names.iter().map(|(_, n)| n).sum::<u64>(), 2_000);
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(unknown.get().is_none());
 }

@@ -1,6 +1,7 @@
 //! What other plugins can do with `SoulEdit`: the functions that `souledit-api` describes. Nothing
 //! runs until one of them is called.
 
+mod agents;
 mod clipboards;
 mod extensions;
 mod orders;
@@ -43,6 +44,8 @@ pub struct Interface {
     plugins: Option<PathBuf>,
     /// The patterns, masks and brushes they add.
     added: Added,
+    /// What agents have ordered.
+    agents: agents::Works,
     /// Tells the ends of the orders.
     done: Tell<api::Done>,
     /// Tells what players select.
@@ -61,6 +64,7 @@ impl Interface {
             added: Added::new(&gate, shared),
             gate,
             orders: souledit_commands::foreign::Orders::default(),
+            agents: agents::Works::default(),
             done: Tell::new(api::DONE),
             selections: Selections::default(),
         }
@@ -99,11 +103,11 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
         })
         .function(&api::UNDO, |plugin, _, call, again| {
             let (by, direction) = (Plugin::new(call.caller()), Direction::Undo);
-            orders::replay(&plugin.shared, &by, &again, direction)
+            orders::replay(&plugin.shared, &by, &again, direction, None)
         })
         .function(&api::REDO, |plugin, _, call, again| {
             let (by, direction) = (Plugin::new(call.caller()), Direction::Redo);
-            orders::replay(&plugin.shared, &by, &again, direction)
+            orders::replay(&plugin.shared, &by, &again, direction, None)
         })
         .function(&api::GET, |plugin, _, call, which| {
             progress(&plugin.shared, &Plugin::new(call.caller()), which.id)
@@ -152,6 +156,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
             selections::set(&plugin.shared, ctx, call.caller(), wanted)
         })
         .register()?;
+    agents::register(load, &interface.gate)?;
     interface.added.extensions().listen(load)?;
     interface.selections.follow(load)?;
     load.on::<event::PluginDisable>()
@@ -160,6 +165,10 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
             let by = Plugin::new(gone.plugin());
             plugin.shared.foreign.clipboards.forget(&by);
             plugin.shared.state.sessions.quit(by.sender());
+            for agent in plugin.shared.foreign.orders.agents_of(gone.plugin()) {
+                plugin.shared.foreign.clipboards.forget(&agent);
+                plugin.shared.state.sessions.quit(agent.sender());
+            }
             players::save(&plugin.shared);
             Ok(())
         })?;
@@ -173,7 +182,12 @@ fn around<T>(
     read: impl FnOnce(&Around<'_>) -> Result<T, Refused>,
 ) -> Result<T, Fault> {
     let running = shared.running.get().ok_or_else(words::not_ready)?;
-    let most = shared.state.settings().api.max_changed_blocks;
+    let settings = shared.state.settings();
+    let most = if by.is_agent() {
+        settings.api.max_changed_blocks_of_agents
+    } else {
+        settings.api.max_changed_blocks
+    };
     let around = Around {
         host: &Server::new(Arc::clone(shared), by.sender(), Anywhere),
         state: &shared.state,

@@ -1271,6 +1271,17 @@ sequenceDiagram
 | **Whoever has gone elsewhere** | A player in another world by then gets nothing. |
 | **Which call** | The native build takes `call_from_thread` in a task of its own, never `call_later`: that runs on the owner the plugin has named, by default the global tick. The WASM build has no threads and takes `call_later`. `Extension` of `souledit-api` names the background. A plugin in Java runs its functions on the main thread of its layer unless it says otherwise. |
 
+#### Functions for agents
+
+`souledit:tools` offers functions that programs for AI agents understand without knowing SoulEdit, by the [agreement of SoulKit](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md): `look`, `build`, `undo`, `redo`, `builds`, `copy`, `schematics`, `load`, `save`. They live in `souledit::foreign::agents` and use the orders above.
+
+- **Few functions, one build:** all steps of a `build` become one operation (`souledit_core::op::Sequence`), so they are one entry in the history, count together for the limits, and touch each chunk once. A step sees what earlier ones have put; what looks at neighbours sees the world before the build.
+- **Drawings** (`souledit_core::pattern::Drawing`) are layers of letters with a legend of patterns. Models place walls, doors and roofs with them far more surely than with boxes alone.
+- **An agent is somebody of its own:** `Plugin::agent` has the id `<plugin>/<agent>`, which no plugin can have, and with it its own orders, clipboards and history. No event tells the ends of its orders, since the calling plugin follows them.
+- **Owned places** are asked for once before the edit, from the functions of SoulGuard and SoulPlots, since only they say whose a place is; `souledit_core::owned::Owned` leaves them out and counts for each. SoulPlots is asked for a grid of places as close as its smallest plot. If one of them does not answer, or another plugin protects, too, the protection contract is asked during the edit for nobody in particular. If regions or plots are there but not read yet, nothing is changed.
+- **A preview** is the same edit whose permission is taken away at the last moment and counted, so it needs no code of its own.
+- **Orders:** every function that takes longer than a moment answers with an order, and `order` says how far it is and stops it.
+
 ### 13.6 Work packages
 
 ```mermaid

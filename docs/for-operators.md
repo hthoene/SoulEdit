@@ -12,6 +12,7 @@
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
 - [Building with items from the inventory](#building-with-items-from-the-inventory)
 - [Other plugins that edit](#other-plugins-that-edit)
+- [AI agents that build](#ai-agents-that-build)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
 - [Switching things off, keeping an eye on it](#switching-things-off-keeping-an-eye-on-it)
@@ -303,6 +304,16 @@ Plugins can have SoulEdit edit, for themselves or for a player. `[api]` in `conf
 - **Plugins in the WASM build** need `/wasm grant <plugin> plugins.call.souledit` first. If SoulEdit itself is the WASM build, it needs `/wasm grant souledit plugins.call.<plugin>` for the patterns, masks and brushes of a plugin. If you switch it on while the server runs, `/souledit reload` makes it look for them.
 
 The [reference for authors](api.md) lists all functions.
+
+## AI agents that build
+
+A plugin that lets AI agents onto the server, such as [SoulMCP](https://github.com/hthoene/SoulMCP), finds functions of SoulEdit with which they build: look at an area, build in several steps that one undo takes back, undo, redo, copy, and schematics. SoulEdit needs no setting for it; without such a plugin nothing runs.
+
+- **Who may:** that plugin decides which agents may build, and in which worlds.
+- **What belongs to somebody** is left out: regions with owners or members of SoulGuard, plots with an owner of SoulPlots, and what other plugins protect. The agent learns how many blocks and whose. It can ask to change them all the same, and then a person has to agree. Regions without owners and members count as the server's, so agents may build there; give them an owner to keep agents out.
+- **Limits:** `api.max-changed-blocks-of-agents` (5000000) for each build, `api.max-open-orders`, and the limits for everybody in `[limits]`. `blocks.disallowed` holds, too.
+- **Undo:** each agent has a history of its own that no player's `//undo` touches, and none of players is touched by agents. It takes room as that of a player does.
+- **Switching it off:** `api.denied-plugins = ["soulmcp"]`, or `api.enabled = false` for all plugins.
 
 ## Placeholders
 

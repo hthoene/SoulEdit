@@ -3,11 +3,62 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 
-use souledit_core::history::{Direction, History, HistoryError, Replay, Storage, Tables};
+use souledit_core::history::{Direction, EditInfo, History, HistoryError, Replay, Storage, Tables};
 use soulkit::message::Message;
 
 use crate::deletion::Records;
 use crate::history::unusable;
+
+/// An edit as the history of a plugin or an agent knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Build {
+    /// What it was, with who made it.
+    pub info: EditInfo,
+    /// Blocks it has changed.
+    pub changed: u64,
+    /// Whether it did all it should.
+    pub is_complete: bool,
+    /// Whether it is taken back.
+    pub is_undone: bool,
+}
+
+/// The latest edits of a history, at most so many, the latest first; with `world` only those there.
+/// Touches files.
+pub fn builds<S: Storage>(history: &History<S>, world: Option<&str>, most: usize) -> Vec<Build> {
+    let entries = history.entries().into_iter().rev();
+    let usable = entries.filter(|entry| !entry.is_damaged);
+    let known = usable.filter_map(|entry| {
+        Some(Build {
+            info: history.info(entry.number).ok()?,
+            changed: entry.changed,
+            is_complete: entry.is_complete,
+            is_undone: entry.is_undone,
+        })
+    });
+    let there = known.filter(|build| world.is_none_or(|world| build.info.world == world));
+    there.take(most).collect()
+}
+
+/// The edit in a world whose turn it is: to take back the latest one, to repeat the one that was
+/// taken back last. Touches files.
+pub fn latest<S: Storage>(
+    history: &History<S>,
+    world: &str,
+    direction: Direction,
+) -> Option<EditInfo> {
+    let entries = history.entries();
+    let usable = entries.iter().filter(|entry| !entry.is_damaged);
+    let fitting = usable.filter(|entry| entry.is_undone == (direction == Direction::Redo));
+    let there = |number| {
+        let info = history.info(number).ok();
+        info.filter(|info| info.world == world)
+    };
+    let mut numbers = fitting.map(|entry| entry.number);
+    match direction {
+        Direction::Undo => numbers.rev().find_map(there),
+        Direction::Redo => numbers.find_map(there),
+    }
+}
 
 /// An edit to take back or to repeat.
 #[derive(Debug)]

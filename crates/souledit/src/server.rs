@@ -181,6 +181,16 @@ impl Shared {
         Ok(Some((start, world)))
     }
 
+    /// The blocks that somebody with these permissions may not place.
+    pub fn forbidden(&self, may: impl Fn(&str) -> bool) -> Option<Arc<Forbidden>> {
+        let settings = self.state.settings();
+        if settings.blocks.disallowed.is_empty() {
+            return None;
+        }
+        let states = self.running.get()?.tables().states;
+        Forbidden::new(disallowed(&settings, &states, may), states)
+    }
+
     /// Brings the commands that wait into the file of `log.file`. Touches files.
     pub fn write_log(&self) -> io::Result<()> {
         if let Some(file) = self.state.command_log() {
@@ -518,13 +528,7 @@ impl<P: Place> Server<P> {
 
     /// The blocks that the sender may not place.
     pub fn forbidden(&self) -> Option<Arc<Forbidden>> {
-        let settings = self.shared.state.settings();
-        if settings.blocks.disallowed.is_empty() {
-            return None;
-        }
-        let states = self.shared.running.get()?.tables().states;
-        let forbidden = disallowed(&settings, &states, |node| self.may(node));
-        Forbidden::new(forbidden, states)
+        self.shared.forbidden(|node| self.may(node))
     }
 
     /// Where the sender may change something in a world; `None` for everywhere.

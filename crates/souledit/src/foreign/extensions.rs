@@ -208,7 +208,7 @@ fn drawn(shared: &Shared, plugin: &Plugin, painted: Painted) -> Reply {
     let named = match &step {
         Step::Set { clipboard, .. } => clipboard.as_deref(),
         Step::Paste(order) => Some(&*order.clipboard),
-        Step::Blocks { .. } => None,
+        Step::Blocks { .. } | Step::Build { .. } => None,
     };
     let held = named.map(|name| {
         let held = shared
