@@ -58,7 +58,7 @@ def tag(value):
 
 
 def write(path, root, value):
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(gzip.compress(b"\x0a" + text(root) + tag(value)[1], 1))
 
 

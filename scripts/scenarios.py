@@ -63,6 +63,14 @@ def each_done(player, *lines):
             time.sleep(0.02)
 
 
+def hears(player, start, part, seconds=20):
+    """Waits until the player reads this. What they were told before can still come after `start`."""
+    until = time.monotonic() + seconds
+    while part not in (told := " ".join(" ".join(words) for _, words in player.heard[start:])):
+        assert time.monotonic() < until, f"no {part!r} in {told}"
+        time.sleep(0.02)
+
+
 def builder(server, tester, **options):
     """A player at HOME with a stick in the hand who looks at AIM."""
     player = server.join(tester, **options)
@@ -74,7 +82,7 @@ def builder(server, tester, **options):
 
 
 def edit_from_console(server, _):
-    server.ask("forceload add 32 32 63 63", "force loaded")
+    server.ask("forceload add 32 32 63 63", "force load")
     for line in ("//world overworld", "//pos1 32,-60,32", "//pos2 63,-40,63"):
         server.say(line)
     corner = (63, -40, 63)
@@ -88,7 +96,7 @@ def edit_from_console(server, _):
 
 def status(server, _):
     """What /souledit status tells while an edit runs and afterwards."""
-    server.ask("forceload add 512 512 767 767", "force loaded")
+    server.ask("forceload add 512 512 767 767", "force load")
     for line in ("//world overworld", "//pos1 512,-60,512", "//pos2 767,250,767", "//set 50%stone,50%dirt"):
         server.say(line)
 
@@ -235,7 +243,7 @@ def limit_groups(server, tester):
     config.write_text(f"{before}\n{groups}")
     server.ask("souledit reload", "up to date|again|read")
     player = server.join(tester, name="Novice", op=False)
-    server.ask("forceload add 176 176 191 191", "force loaded")
+    server.ask("forceload add 176 176 191 191", "force load")
 
     def grant(node):
         server.ask(f"probe grant Novice souledit.{node}", "granted")
@@ -294,6 +302,8 @@ def chests(server, tester):
 def container_vehicles(server, tester):
     """Vehicles with a container that are cut, pasted and moved: what is in them is there once, always."""
     player = builder(server, tester, name="Driver")
+    # What other checks have dropped.
+    server.say("kill @e[type=item]")
     for kind in ("chest_minecart", "hopper_minecart", "oak_chest_boat"):
         container_vehicle(server, player, kind)
     player.leave()
@@ -393,7 +403,7 @@ def global_masks(server, tester):
 
 def transforms(server, tester):
     """`//gtransform` for commands and brushes, `/transform` for one brush, and what `/undo` makes of it."""
-    server.ask("forceload add 240 208 271 223", "force loaded")
+    server.ask("forceload add 240 208 271 223", "force load")
     for line in ("//world overworld", "//pos1 250,-50,210", "//pos2 253,-47,213", "/placement pos1"):
         server.say(line)
     source, moved = (250, -50, 210), (257, -47, 210)
@@ -432,7 +442,7 @@ def transforms(server, tester):
 
 def whole_builds(server, tester):
     """`#fullcopy` with a brush and a command, from the clipboard, a file and a folder, and its undo."""
-    server.ask("forceload add 272 208 303 239", "force loaded")
+    server.ask("forceload add 272 208 303 239", "force load")
     chest = "chest[facing=west]{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}"
     player = builder(server, tester, name="Settler")
     server.ask("setblock 0 -60 0 gold_block", "Changed")
@@ -574,7 +584,11 @@ def previews(server, tester):
     # Another world and back: the client begins anew.
     player.slowly("/brush sphere gold_block 2", "/visualize 2")
     sees(count)
+    start = len(player.heard)
     server.say(f"execute in the_nether run tp {player.name} 0.5 200 0.5")
+    player.wait_for("at", start)
+    # Up, or the preview shows the bedrock above the Nether as soon as it is loaded there.
+    player.slowly("look 0 -60")
     sees(0)
     server.say(f"execute in overworld run tp {player.name} 0.5 -60 0.5")
     time.sleep(1)
@@ -763,7 +777,7 @@ def has_biome(server, at, biome):
 
 
 def biomes(server, _):
-    server.ask("forceload add 100 100 131 131", "force loaded")
+    server.ask("forceload add 100 100 131 131", "force load")
     for line in ("//world overworld", "//pos1 101,-60,101", "//pos2 121,-50,111"):
         server.say(line)
     inside, outside = (121, -50, 111), (121, -49, 111)
@@ -787,6 +801,8 @@ def biomes(server, _):
 
 def entities(server, tester):
     player = builder(server, tester, name="Farmer")
+    # What other checks have dropped.
+    server.say("kill @e[type=item]")
     # A peaceful world has no monsters.
     server.ask("difficulty easy", "Easy|easy")
     still = "NoAI:1b,PersistenceRequired:1b"
@@ -838,7 +854,10 @@ def tools(server, tester):
     player.slowly("/repl gold_block", click)
     expect(server, AIM, "gold_block")
     # A left click only takes the block, also in creative mode.
-    player.slowly("break 2 -1 0", click)
+    start = len(player.heard)
+    player.slowly("break 2 -1 0")
+    hears(player, start, "now places minecraft:grass_block")
+    player.slowly(click)
     expect(server, AIM, "grass_block")
     stays(server, (2, -61, 0), "grass_block")
     player.slowly("/undo")
@@ -950,7 +969,7 @@ def heights(server, tester):
     # The stone is in the way: the player stays.
     start = len(player.heard)
     player.slowly("/up 9")
-    assert "in the way" in " ".join(player.wait_for("chat", start))
+    hears(player, start, "in the way")
     # The server may repeat a position that a slow client has not confirmed in time.
     moved = [words for _, words in player.heard[start:] if words[0] == "at" and words[1:] != ["0.5", "-57", "0.5"]]
     assert not moved, moved
@@ -1014,7 +1033,7 @@ def other_plugins(server, tester):
     # A player's command runs on the owner of their world.
     start = len(player.heard)
     player.slowly(f"/probe select {player.name} {box}")
-    assert player.wait_for("chat", start) == ["selected:", "true"]
+    hears(player, start, "chat selected: true")
     player.slowly("//sel sphere", "//pos1 0,-60,0", "//pos2 3,-60,0")
     reads("other sphere|")
     selects("")
@@ -1046,7 +1065,7 @@ def placeholders(server, tester):
     player.do("//setbiome {probe_rank}")
     told = " ".join(player.wait_for("chat", start))
     # The WASM layer skips a plugin that asks itself, and answers with nothing.
-    volume = "" if server.folder.name == "wasm" else " 400"
+    volume = "" if server.wasm else " 400"
     expected = "SoulEdit » [Watcher {probe_rank} %s] no {probe_rank}, {nobody_knows}," + volume
     assert told == expected, f"{told!r}, not {expected!r}"
     server.say("//setbiome {probe_rank}")
@@ -1079,7 +1098,7 @@ def placeholders(server, tester):
 
 def generation(server, _):
     """Each command that builds, and its undo, high above the ground or on the grass."""
-    server.ask("forceload add 64 64 111 111", "force loaded")
+    server.ask("forceload add 64 64 111 111", "force load")
     for line in ("//world overworld", "//pos1 80,0,80", "//pos2 84,4,84", "/placement pos1"):
         server.say(line)
     at = (80, 0, 80)
@@ -1126,9 +1145,12 @@ def generation(server, _):
             server.say(line)
         run(server, f"//set {block}")
     server.say("//pos2 95,20,95")
-    found = changed(run(server, "//ores"))
-    assert 500 < found < 5000, f"{found} blocks of ore"
-    run(server, "//undo")
+    # One try gave 529 to 991 blocks in 490 tries, once 464.
+    found = 0
+    for _ in range(3):
+        found += changed(run(server, "//ores"))
+        run(server, "//undo")
+    assert 1500 < found < 15000, f"{found} blocks of ore in three tries"
     found = changed(run(server, "//ore deepslate sculk 20 100 50 -20 20"))
     # 120 tries gave 1,456 to 2,167.
     assert 1200 < found < 2500, f"{found} blocks in veins"
@@ -1141,7 +1163,7 @@ def generation(server, _):
 
 def rare_patterns(server, tester):
     """Noise, colours, light, slope, and patterns that count from the clicked block or remember."""
-    server.ask("forceload add 208 208 223 223", "force loaded")
+    server.ask("forceload add 208 208 223 223", "force load")
     for line in ("//world overworld", "//pos1 208,-60,208", "//pos2 223,-45,223"):
         server.say(line)
 
@@ -1207,7 +1229,7 @@ def rare_patterns(server, tester):
 
 def reloaded_tags(server, tester):
     """Tags of a data pack that change while the server runs, for new edits and a brush bound before."""
-    server.ask("forceload add 240 240 255 255", "force loaded")
+    server.ask("forceload add 240 240 255 255", "force load")
     for line in ("//world overworld", "//pos1 240,-60,240", "//pos2 255,-57,255"):
         server.say(line)
     pack = server.folder / "world/datapacks/trial"
@@ -1254,7 +1276,7 @@ def reloaded_tags(server, tester):
 
 def reading(server, _):
     """The commands that read the selection or the clipboard."""
-    server.ask("forceload add 144 144 175 175", "force loaded")
+    server.ask("forceload add 144 144 175 175", "force load")
     for line in ("//world overworld", "//pos1 150,-50,150", "//pos2 153,-48,155"):
         server.say(line)
     run(server, "//set oak_log")
@@ -1457,7 +1479,7 @@ def older_files(server, _):
     old_files.structure_of_1_13(folder / "old-structure.nbt")
     # The WASM build has memory for about ten layers.
     old_files.full_chests(folder / "old-chests.schem", (320, -60, 320), 8 if server.wasm else 40)
-    server.ask("forceload add 320 320 351 351", "force loaded")
+    server.ask("forceload add 320 320 351 351", "force load")
     for line in ("//world overworld", "//pos1 320,-60,332", "//placement pos1"):
         server.say(line)
 
@@ -1577,7 +1599,7 @@ def litematica(server, _):
     """A file of Litematica: listed, loaded, with its regions, data and entities in their places."""
     folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
     old_files.litematic(folder / "builds" / "two.litematic")
-    server.ask("forceload add 352 320 383 351", "force loaded")
+    server.ask("forceload add 352 320 383 351", "force load")
     for line in ("//world overworld", "//pos1 352,-60,340", "//placement pos1"):
         server.say(line)
     server.ask("/schem list builds", "two.litematic")
@@ -1608,6 +1630,7 @@ def switched_off(server, _):
     def off_and_on():
         server.ask(f"soulshale plugins disable {ID}", "is disabled", 30)
         server.ask(f"soulshale plugins enable {ID}", "is enabled", 30)
+        server.ask_loaded(area[0], "Commands now work in")
         for line in area:
             server.say(line)
 
@@ -1706,7 +1729,7 @@ def inventory(server, tester):
     assert '"glass", ' in paying and paying.count("enable = true") > before.count("enable = true"), paying
     config.write_text(paying)
     server.ask("souledit reload", "up to date")
-    server.ask("forceload add 848 848 863 863", "force loaded")
+    server.ask("forceload add 848 848 863 863", "force load")
     server.ask("setblock 848 -40 848 chest", "Changed")
     server.ask("item replace block 848 -40 848 container.0 with diamond 5", "Replaced")
     player = server.join(tester, name="Buyer", op=False)
@@ -1783,7 +1806,7 @@ def inventory(server, tester):
 
     time.sleep(2)
     # They leave while a long undo runs, so the items wait for them in their session.
-    server.ask("forceload add 848 848 975 975", "force loaded")
+    server.ask("forceload add 848 848 975 975", "force load")
     player.slowly("//pos1 848,0,848", "//pos2 975,90,975")
     tells("//set 9%stone,91%glass", "stone")
     has("stone", 64)
@@ -1805,7 +1828,12 @@ def inventory(server, tester):
     server.ask("souledit reload", "up to date")
 
 
+# In any order and on any server: each selects what it needs and leaves nothing behind. The longest
+# come first, because servers side by side share them out.
 CHECKS = [
+    ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
+    ("/visualize for one of two players", previews),
+    ("paying for blocks from the inventory", inventory),
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
@@ -1838,11 +1866,7 @@ CHECKS = [
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
-    ("paying for blocks from the inventory", inventory),
     ("deleting chunks and bringing them back", deleted_chunks),
-    ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
-    # The last ones, because what the console has chosen before is gone afterwards.
-    ("/visualize for one of two players", previews),
     ("switching the plugin off in the middle of an edit and a save", switched_off),
 ]
 
@@ -1872,7 +1896,7 @@ def select(server, area, more=0):
     for x in range(x1, x2, 256):
         for z in range(z1, z2, 256):
             to = f"{min(x + 255, x2)} {min(z + 255, z2)}"
-            server.ask(f"forceload add {x} {z} {to}", "force loaded", 60)
+            server.ask(f"forceload add {x} {z} {to}", "force load", 60)
     for line in ("//world overworld", f"//pos1 {x1},{y1},{z1}", f"//pos2 {x2 - more},{y2},{z2}"):
         server.say(line)
     server.ask("//size", "[Bb]locks|[Vv]olume")
@@ -1920,7 +1944,7 @@ def not_loaded(bench):
     for name, area in (("100", LARGE), ("200", ((x1, y1, z1), (2 * x2 - x1 + 1, y2, z2)))):
         server = bench.server(probe=True, solid=True)
         select(server, area)
-        server.ask("forceload remove all", "force loaded")
+        server.ask("forceload remove all", "force load")
         # The server lets go of chunks some seconds after the last use.
         time.sleep(10)
         server.settle()
@@ -2026,7 +2050,7 @@ def record_waits(bench, target, name, found):
 def brushes_alone(bench):
     """T4: brushes around a block of bedrock in the air that they do not change."""
     server = bench.server(probe=True)
-    server.ask("forceload add -32 -32 47 47", "force loaded")
+    server.ask("forceload add -32 -32 47 47", "force load")
     time.sleep(1)
     server.ask("setblock 0 0 24 bedrock", "Changed")
     # The box of the largest is just what still counts as a brush: 29,791 blocks.
