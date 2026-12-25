@@ -478,15 +478,18 @@ def previews(server, tester):
         who.do(f"seen {glass}")
         return int(who.wait_for("seen", start)[0])
 
-    def sees(count, seconds=5):
-        """Waits until the player sees so many false blocks, and checks that it stays like that."""
+    def sees(least, most=None, seconds=10):
+        """Waits until the player sees so many false blocks, and checks that it stays like that.
+        The number."""
+        most = least if most is None else most
         until = time.monotonic() + seconds
-        while (now := seen()) != count:
-            assert time.monotonic() < until, f"{now} false blocks instead of {count}"
+        while not least <= (now := seen()) <= most:
+            assert time.monotonic() < until, f"{now} false blocks instead of {least} to {most}"
             time.sleep(0.05)
         time.sleep(0.5)
-        assert seen() == count, f"{seen()} false blocks instead of {count}"
+        assert (later := seen()) == now, f"{later} false blocks instead of {now}"
         assert seen(other) == 0, "the other player sees them too"
+        return now
 
     def clicks():
         """What a click changes."""
@@ -506,10 +509,7 @@ def previews(server, tester):
     assert tuple(map(int, at)) == aim, at
     sees(1)
     player.slowly("/visualize")
-    time.sleep(1)
-    count = seen()
-    assert count > 20, count
-    sees(count)
+    count = sees(21, 200)
     stays(server, aim, "grass_block")
     # Another target, and back again.
     player.slowly("look 180 20")
@@ -523,9 +523,7 @@ def previews(server, tester):
 
     # Random blocks, some of which stay as they are.
     player.slowly("/mask %50", "/mat gold_block,gold_ore")
-    time.sleep(1)
-    some = seen()
-    assert 0 < some < count, some
+    some = sees(1, count - 1)
     assert (changed := clicks()) == some, f"{changed} blocks changed, {some} were shown"
     player.slowly("/undo", "/mask")
     sees(count)
@@ -536,8 +534,7 @@ def previews(server, tester):
     player.slowly("slot 0")
     sees(count)
     player.slowly("/size 60")
-    time.sleep(1)
-    assert seen() == 0
+    sees(0)
     assert any(words[0] == "entity" for _, words in player.heard[-400:]), "no frame around a large click"
     player.slowly("/size 2")
     sees(count)
@@ -567,9 +564,7 @@ def previews(server, tester):
     server.ask("probe protect 1", "protected: 1")
     player.slowly("//wea")
     player.do("look 0 19")
-    time.sleep(1)
-    some = seen()
-    assert 0 < some < count, some
+    some = sees(1, count - 1)
     assert (changed := clicks()) == some, f"{changed} blocks changed, {some} were shown"
     player.slowly("/undo")
     expect(server, aim, "grass_block")

@@ -298,7 +298,6 @@ In its own texts the WASM build cannot fill in its own values: they stay as they
 Take the native build unless you want the plugin in a sandbox. Both come from the same code and do the same; the WASM build
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
-- lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer, still so in 0.1.4, and is reported,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
 - **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
 - **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
