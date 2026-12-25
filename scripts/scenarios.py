@@ -52,6 +52,17 @@ def stays(server, at, block):
     assert server.is_block(at, block), f"{block} at {at} is gone"
 
 
+def each_done(player, *lines):
+    """Has a player run commands, each once SoulEdit has told what came of the one before."""
+    for line in lines:
+        start = len(player.heard)
+        player.slowly(line)
+        until = time.monotonic() + 30
+        while not any(words[:2] == ["chat", "SoulEdit"] for _, words in player.heard[start:]):
+            assert time.monotonic() < until, f"no answer to {line}"
+            time.sleep(0.02)
+
+
 def builder(server, tester, **options):
     """A player at HOME with a stick in the hand who looks at AIM."""
     player = server.join(tester, **options)
@@ -231,11 +242,9 @@ def limit_groups(server, tester):
 
     def stones(line):
         """How many blocks an edit of 16 x 16 x 10 blocks has changed."""
-        player.slowly("//pos1 176,-50,176", "//pos2 191,-41,191", line)
-        time.sleep(1)
+        each_done(player, "//pos1 176,-50,176", "//pos2 191,-41,191", line)
         told = server.ask("//count stone", r"([\d,]+) of 2,560")
-        player.slowly("//undo")
-        time.sleep(1)
+        each_done(player, "//undo")
         return int(re.search(r"([\d,]+) of 2,560", told)[1].replace(",", ""))
 
     for line in ("//world overworld", "//pos1 176,-50,176", "//pos2 191,-41,191"):
@@ -307,16 +316,17 @@ def container_vehicle(server, player, kind):
 
     server.say(f'summon {kind} 4.5 -60 0.5 {{Items:[{{Slot:3b,id:"minecraft:diamond",count:63}}]}}')
     holds(1)
-    player.slowly("//pos1 4,-60,0", "//pos2 4,-59,0", "//cut -e")
+    each_done(player, "//pos1 4,-60,0", "//pos2 4,-59,0", "//cut -e")
     holds(0)
-    player.slowly("//undo")
+    each_done(player, "//undo")
     holds(1)
-    player.slowly("//redo", "//paste -oe")
+    each_done(player, "//redo", "//paste -oe")
     holds(1)
-    player.slowly("//paste -oe")
+    each_done(player, "//paste -oe")
     holds(2)
+    # One that is still to come would come back after the last is killed.
     for line in ("//undo", "//move 3 up -e", "//undo", "//redo", "//undo"):
-        player.slowly(line)
+        each_done(player, line)
         holds(1)
     server.say(f"kill @e[{kinds}]")
     server.say("kill @e[type=item]")
@@ -606,10 +616,19 @@ def client_mod(server, tester):
     def told(who, start=0):
         return [w[1:] for _, w in who.heard[start:] if w[0] == "message" and w[1] != "minecraft:brand"]
 
+    def sent(line, start, count=1):
+        """Waits until the client has sent a line so many times, and gives when."""
+        until = time.monotonic() + 20
+        while len(times := [at for at, w in player.heard[start:] if w == ["sent", *line.split()]]) < count:
+            assert time.monotonic() < until, f"{line} was sent {len(times)} times"
+            time.sleep(0.02)
+        return times
+
     def tells(line, *lines):
         """What the mod hears after a command, and that nothing more comes."""
         start = len(player.heard)
         player.do(line)
+        sent(line, start)
         until = time.monotonic() + 5
         while len(told(player, start)) < len(lines) and time.monotonic() < until:
             time.sleep(0.02)
@@ -630,9 +649,16 @@ def client_mod(server, tester):
         player.do(f"message {channel} {nonsense}")
     tells("//size")
     box = ("s|cuboid", "p|0|0|-61|0|16", "p|1|3|-60|1|16")
-    # A client that greets again and again is answered once.
-    player.do(*[f"message {channel} v|3"] * 200)
-    tells("//size", *box)
+    # A client that greets again and again is answered once a second.
+    start, greeting = len(player.heard), f"message {channel} v|3"
+    player.do(*[greeting] * 200)
+    times = sent(greeting, start, 200)
+    time.sleep(1)
+    answers, took = told(player, start), times[-1] - times[0]
+    count = len(answers) // len(box)
+    assert answers == [[channel, one] for one in box] * count, answers
+    assert 1 <= count <= 1 + int(took + 0.5), f"{count} answers in {took:.2f} s"
+    tells("//size")
     tells("/souledit cui", *box)
     tells("//expand 1 up", "s|cuboid", "p|0|0|-61|0|24", "p|1|3|-59|1|24")
     tells("//sel cyl", "s|cylinder", "cyl|1|-60|0|2|1", "mm|-61|-59")
@@ -781,12 +807,12 @@ def entities(server, tester):
         ("/remove itemframes 10", "item_frame", 0),
     ):
         before = count(server, f"type={kind},tag=t")
-        player.slowly(line)
+        each_done(player, line)
         time.sleep(0.5)
         assert count(server, f"type={kind},tag=t") == left, line
         # Nothing drops what it held.
         assert count(server, "type=item") <= 1, f"{line} has dropped something"
-        player.slowly("//undo")
+        each_done(player, "//undo")
         time.sleep(0.5)
         assert count(server, f"type={kind},tag=t") == before, f"//undo of {line}"
     found = server.ask("data get entity @e[type=chest_minecart,limit=1] Items", "entity data")
@@ -925,7 +951,9 @@ def heights(server, tester):
     start = len(player.heard)
     player.slowly("/up 9")
     assert "in the way" in " ".join(player.wait_for("chat", start))
-    assert not any(words[0] == "at" for _, words in player.heard[start:])
+    # The server may repeat a position that a slow client has not confirmed in time.
+    moved = [words for _, words in player.heard[start:] if words[0] == "at" and words[1:] != ["0.5", "-57", "0.5"]]
+    assert not moved, moved
     goes("/ceil", -52)
     expect(server, (0, -53, 0), "glass")
     goes("/descend", -60)
