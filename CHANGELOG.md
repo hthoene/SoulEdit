@@ -7,6 +7,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - **The settings as a page of SoulPanel,** as a draft: with ranges, units, explanations and defaults. A change counts at once, like after `/souledit reload`, and stands in `config.toml`. The section `[api]` says which plugins may ask for it.
 - **`/se reload` says which changed settings wait for a restart:** those of `[engine]` and `clipboard.memory-mb`. `docs/reference.md` names unit, "none" and restart beside each setting. What is wrong with an address in `web.destinations` is told without details, since the address can hold a secret.
 
+- **A new world under an old name has a history of its own.** After deleting a world and making one with the same name, `//undo` and `//frb` wrote blocks of the old one into it. Now edits and deleted chunks belong to the identity of a world. Once the old world is back, so is its history. If a world has lost its identity in a move, the console says so and `/souledit takeback <world>` brings the history back. The edits so far belong to the worlds that are there at the first start; nothing has to be converted. More in `docs/for-operators.md`.
+
 For authors of plugins. What other plugins use already stays as it is.
 
 - **Selections of every kind:** the functions `selection.get` and `selection.set` read and set what a player has selected, spheres, cylinders, ellipsoids and convex bodies included. Only a `fuzzy` selection cannot be set, since its blocks come from a search.

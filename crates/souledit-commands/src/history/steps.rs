@@ -66,13 +66,14 @@ impl Steps {
     }
 
     /// The edit of the next step; `None` if there is nothing more to do, or a step before has
-    /// failed. `is_loaded` tells whether a world is there. Touches files.
+    /// failed. `missing` answers why the world with a key cannot be changed.
+    /// Touches files.
     pub fn prepare<S: Storage>(
         &self,
         history: Result<History<S>, HistoryError>,
         tables: &Tables,
         deleted: &Records,
-        is_loaded: impl FnOnce(&str) -> bool,
+        missing: impl FnOnce(&str) -> Option<Message>,
     ) -> Option<Replay> {
         {
             let state = self.state();
@@ -82,7 +83,7 @@ impl Steps {
         }
         let next = history
             .map_err(|error| unusable(&error))
-            .and_then(|history| self.next(&history, tables, deleted, is_loaded));
+            .and_then(|history| self.next(&history, tables, deleted, missing));
         let mut state = self.state();
         match next {
             Ok(Some(replay)) => {
@@ -101,7 +102,7 @@ impl Steps {
         history: &History<S>,
         tables: &Tables,
         deleted: &Records,
-        is_loaded: impl FnOnce(&str) -> bool,
+        missing: impl FnOnce(&str) -> Option<Message>,
     ) -> Result<Option<Replay>, Message> {
         let Some(entry) = history.next(self.direction) else {
             return Ok(None);
@@ -110,8 +111,8 @@ impl Steps {
         // Of a damaged file `replay` finds out what is wrong and notes it.
         let mut gone = HashSet::new();
         if let Ok(info) = history.info(entry.number) {
-            if !is_loaded(&info.world) {
-                return Err(Message::new("history.world-gone").arg(info.world));
+            if let Some(why) = missing(&info.world) {
+                return Err(why);
             }
             let known = deleted.gone(&info.world, info.time_ms);
             gone = known.map_err(|error| unusable(&error.into()))?;
