@@ -317,7 +317,7 @@ def patterns(server):
 
     # What goes wrong ends the edit, and what it has changed goes back.
     edits("an error", "//set #trouble[error]", "stopped: .*The plugin arena says: .*This one never works")
-    edits("nonsense", "//set #trouble[nonsense]", "stopped: .*The plugin arena gives a wrong answer .*4294967295")
+    edits("nonsense", "//set #trouble[nonsense]", "stopped: .*The plugin arena gives a wrong answer: .*4294967295")
     edits("in its own edit", "arena fill #trouble[error]", "set failed, .*This one never works")
 
     # The plugin goes, or comes anew, in the middle of an edit.
@@ -487,7 +487,8 @@ def java_selects(server, builder):
     try_it("Java reads it", f"visit chosen {whose}", rf"visit chosen: \{{bounds={box}, selection=\{{kind=sphere, within={box}\}}, world=")
     begin, _ = try_it("Java sets what it has read", f"visit back {whose}", r"visit back: \{\}")
     builder.do("//contract 1 down", "//sel cuboid", "//pos1 2,70,2")
-    server.expect("Java hears a corner by hand", rf"visit hears: cuboid of {whose}, null, by null", begin)
+    by_hand = r"\[\[2, 70, 2\], \[9, 78, 9\]\]"
+    server.expect("Java hears a corner by hand", rf"visit hears: cuboid of {whose}, {by_hand}, by null", begin)
     if any("visit hears: sphere" in l for l in server.lines[begin:]):
         server.failed.append("the same again is no change")
         report("FAILED", f"{server.pair}: Java hears of a selection that is as before")
@@ -575,7 +576,7 @@ def brushes(server, tester):
     painter.slowly("/brush trouble 5 error")
     tells("an error", "use main", "The plugin arena says: .*This one never works")
     painter.slowly("/brush trouble 5 nonsense")
-    tells("nonsense", "use main", "The plugin arena gives a wrong answer .*minecraft:nowhere")
+    tells("nonsense", "use main", "The plugin arena gives a wrong answer: .*minecraft:nowhere")
     painter.slowly("/brush trouble 5 nothing", "use main")
     painter.slowly("/brush trouble 5 slow", "slot 1")
     painter.give("hotbar.1", "blaze_rod")
