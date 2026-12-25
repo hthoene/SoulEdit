@@ -55,6 +55,18 @@ mod tests {
     }
 
     #[test]
+    fn what_needs_a_restart_is_named_and_waits() {
+        let server = Server::new("reload-restart");
+        server.write("config.toml", "clipboard.memory-mb = 5\nengine.workers = 3\nwand.item = 'stick'");
+        let lines = server.type_line("/souledit reload");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].contains("engine.workers, clipboard.memory-mb"), "{lines:?}");
+        let settings = server.state.settings();
+        assert_eq!((settings.engine.workers, settings.clipboard.memory_mb), (0, 0));
+        assert_eq!(settings.wand.item, "minecraft:stick");
+    }
+
+    #[test]
     fn blocks_the_server_does_not_have_are_named() {
         let server = Server::new("reload-blocks");
         server.write("config.toml", "blocks.disallowed = ['stone', 'stoone', '#stoone']");

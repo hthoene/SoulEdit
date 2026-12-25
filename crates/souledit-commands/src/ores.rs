@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use souledit_core::op::{MAX_ATTEMPTS, MAX_ORE_SIZE};
-use soulkit::config::{Decimal, Entry, Part, Reader, Rule, Section, Table, Text, Value, Whole};
+use soulkit::config::{
+    Decimal, Entry, Mark, Marks, Part, Reader, Rule, Section, Table, Text, Value, Whole,
+};
 use soulkit::message::Message;
 
 /// The heights that can be given.
@@ -173,7 +175,7 @@ veins it names count.
         let entries = self.0.iter().map(|(name, ore)| {
             let known = usual().find(|(usual, ..)| usual == name);
             let about = known.map_or("Veins of your own.", |(_, about, _)| about);
-            Entry::new(name, about, OneOre.write(ore))
+            Entry::new(name, about, OneOre.write(ore)).with_marks(Marks::of(Mark::Normal))
         });
         vec![Part::new(path, Self::ABOUT, entries.collect()).only_together()]
     }

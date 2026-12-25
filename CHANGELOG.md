@@ -4,8 +4,9 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
-For authors of plugins. What other plugins use already stays as it is.
+What other plugins use already stays as it is.
 
+- **`/se reload` says which changed settings wait for a restart:** those of `[engine]` and `clipboard.memory-mb`. `docs/reference.md` names unit, "none" and restart beside each setting. What is wrong with an address in `web.destinations` is told without details, since the address can hold a secret.
 - **Selections of every kind:** the functions `selection.get` and `selection.set` read and set what a player has selected, spheres, cylinders, ellipsoids and convex bodies included. Only a `fuzzy` selection cannot be set, since its blocks come from a search.
 - **The event `souledit:selection`** tells that a selection has changed, by clicks, commands or a plugin. Without a listener clicking costs what it did.
 - Plugins in Java use all of this, too; `examples/arena/java` shows how. The interface `souledit` has version 1.1. The placeholder `%souledit_selection%` and the event `souledit:select` stay.

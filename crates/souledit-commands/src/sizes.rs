@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use soulkit::command::{Caller, Fault, Kind, Offers};
-use soulkit::config::{Rule, Value};
+use soulkit::config::{Rule, Shape, Value};
 use soulkit::message::Message;
 
 use crate::SoulEdit;
@@ -100,6 +100,10 @@ impl<K: Rule<Value = String>> Rule for Butchering<K> {
     fn write(&self, text: &String) -> String {
         self.0.write(text)
     }
+
+    fn shape(&self) -> Shape {
+        self.0.shape()
+    }
 }
 
 impl<K: Kind<SoulEdit>> Kind<SoulEdit> for Within<K> {
@@ -155,5 +159,9 @@ impl<K: Rule<Value = String>> Rule for Within<K> {
 
     fn write(&self, text: &String) -> String {
         self.kind.write(text)
+    }
+
+    fn shape(&self) -> Shape {
+        self.kind.shape()
     }
 }
