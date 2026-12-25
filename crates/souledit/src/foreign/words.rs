@@ -217,6 +217,19 @@ pub fn not_ready() -> soulkit_api::Refused {
 /// Why an order or a text is not taken.
 pub fn fault(texts: &Texts, refused: &Refused) -> Fault {
     let because = |reason, text: String| soulkit_api::Refused::new(reason, text);
+    if let Refused::InPart(number, why) = refused {
+        return match fault(texts, why) {
+            Fault::Refused(mut refused) => {
+                refused.text = format!("steps[{number}]: {}", refused.text);
+                refused.into()
+            }
+            Fault::Failed(error) => {
+                let text = error.message().unwrap_or("it cannot be done");
+                Error::new(error.code(), format!("steps[{number}]: {text}")).into()
+            }
+            other => other,
+        };
+    }
     let refused = match refused {
         Refused::NeedsPlayer(field) => return wrong(field, "this needs a player"),
         Refused::Wrong(field, what) => return wrong(field, what),
@@ -235,6 +248,7 @@ pub fn fault(texts: &Texts, refused: &Refused) -> Fault {
         Refused::BadFile(why) => {
             because(Reason::Unreadable, texts.plain(why)).with("field", "file".to_owned())
         }
+        Refused::InPart(_, why) => return fault(texts, why),
         Refused::Failed(what) => return Error::msg(what.clone()).into(),
         Refused::BadArea(why) => return wrong("area", &texts.plain(why)),
         Refused::NotLoaded(world) => because(

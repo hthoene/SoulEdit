@@ -18,6 +18,7 @@ mod rows;
 mod selection;
 mod shell;
 mod sides;
+mod tapered;
 
 use std::fmt::Debug;
 
@@ -43,6 +44,7 @@ pub use selection::{Click, SelectionError};
 pub use shell::Shell;
 pub use sides::{Along, Sides};
 pub use sphere::SphereSelection;
+pub use tapered::Tapered;
 
 /// A set of blocks described by a rule instead of a list, asked section by section.
 pub trait Shape: Debug + Send + Sync {

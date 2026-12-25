@@ -21,6 +21,7 @@ use souledit_core::pattern::{self, Pattern};
 use soulkit::message::Message;
 use soulkit::selection::Area;
 
+use super::building::BuildPart;
 use super::clipboards::blocks_of;
 use super::{About, Clipboards, Found, Placed, Plugin};
 use crate::clipboard::pasting::{Parts, paste_into};
@@ -90,6 +91,15 @@ pub enum Step {
         world: String,
         /// The blocks.
         sections: Vec<Placed>,
+    },
+    /// Several parts, each on what the ones before have left.
+    Build {
+        /// The id of the world.
+        world: String,
+        /// What the history calls it.
+        name: String,
+        /// The parts, at least one.
+        parts: Vec<BuildPart>,
     },
 }
 
@@ -224,6 +234,8 @@ pub enum Refused {
     TooMany(usize),
     /// `SoulEdit` is about to stop.
     Stopping,
+    /// This is wrong with one part of a build, counted from 0.
+    InPart(usize, Box<Refused>),
 }
 
 /// What an edit goes by besides its request.
@@ -353,6 +365,10 @@ impl Around<'_> {
                 let noted = format!("{}: blocks", plugin.id());
                 (noted, self.blocks(world, sections)?)
             }
+            Step::Build { world, name, parts } => {
+                let noted = format!("{}: {name}", plugin.id());
+                (noted, self.build(plugin, world, parts)?)
+            }
         };
         let most = player.as_ref().map_or(self.max_changed, |slot| {
             let own = slot.with(|session| session.change_limit);
@@ -425,7 +441,7 @@ impl Around<'_> {
     }
 
     /// The part of a shape that lies in a world.
-    fn inside(&self, world: String, shape: Arc<dyn Shape>) -> Result<Region, Refused> {
+    pub(super) fn inside(&self, world: String, shape: Arc<dyn Shape>) -> Result<Region, Refused> {
         inside(self.host, world.clone(), shape).map_err(|why| {
             // Asked only now: each question about a world takes the server a moment.
             if self.host.heights(&world).is_none() {
@@ -455,7 +471,12 @@ impl Around<'_> {
         Ok((region, Operation::Block(Box::new(fill)), None))
     }
 
-    fn paste(&self, plugin: &Plugin, order: Pasting, most: u64) -> Result<Change, Refused> {
+    pub(super) fn paste(
+        &self,
+        plugin: &Plugin,
+        order: Pasting,
+        most: u64,
+    ) -> Result<Change, Refused> {
         let held = (self.clipboards).held(plugin, &order.clipboard, self.now_ms)?;
         let held = turned(&order, &held, most)?;
         let covered: Arc<dyn Shape> = Arc::new(held.bounds_at(order.at));
@@ -533,7 +554,7 @@ impl Around<'_> {
     /// What the texts of an edit refer to. A plugin holds nothing and stands nowhere: its area is
     /// what is selected, and distances count from the lowest corner of that. It may use all blocks,
     /// for permissions are not asked.
-    fn context(
+    pub(super) fn context(
         &self,
         world: &str,
         area: Arc<dyn Shape>,
@@ -556,10 +577,10 @@ impl Around<'_> {
 }
 
 /// What an edit does: where, to blocks and to entities.
-type Change = (Region, Operation, Option<Box<dyn EntityOperation>>);
+pub(super) type Change = (Region, Operation, Option<Box<dyn EntityOperation>>);
 
 /// An edit without a limit that generates no chunks.
-fn new_edit(
+pub(super) fn new_edit(
     region: Region,
     operation: Operation,
     entities: Option<Box<dyn EntityOperation>>,
@@ -637,17 +658,17 @@ pub(super) fn is_near(BlockPos { x, y, z }: BlockPos) -> bool {
 }
 
 /// The blocks of an area.
-pub(crate) fn shape_of(world: &str, area: Area) -> Result<Arc<dyn Shape>, Refused> {
+pub fn shape_of(world: &str, area: Area) -> Result<Arc<dyn Shape>, Refused> {
     let mut selections = Selections::default();
     select(&mut selections, world, area);
     selections.shape(world).map_err(Refused::BadArea)
 }
 
-fn read_pattern(text: &str, context: &Context) -> Result<Box<dyn Pattern>, Refused> {
+pub(super) fn read_pattern(text: &str, context: &Context) -> Result<Box<dyn Pattern>, Refused> {
     read(TextKind::Pattern, text, context, pattern::parse)
 }
 
-fn read_mask(text: &str, context: &Context) -> Result<MaskPlan, Refused> {
+pub(super) fn read_mask(text: &str, context: &Context) -> Result<MaskPlan, Refused> {
     read(TextKind::Mask, text, context, mask::parse_plan)
 }
 

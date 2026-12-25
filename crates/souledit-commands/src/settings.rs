@@ -99,6 +99,8 @@ api_settings! {
         /// The most blocks that an edit of another plugin may change; then it stops. -1 means no limit.
         /// If the edit is for a player, the limits of that player hold instead.
         max_changed_blocks: i64 = -1 => Whole(-1, i64::MAX); none(-1) unit "blocks" mark(careful),
+        /// The same for a build of an AI agent, which other plugins such as SoulMCP let in.
+        max_changed_blocks_of_agents: i64 = 5_000_000 => Whole(-1, i64::MAX); none(-1) unit "blocks" mark(careful),
         /// After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that
         /// plugin is switched off.
         clipboard_minutes: u32 = 10 => Whole(0, 10_080); unit "minutes" mark(normal),
@@ -682,7 +684,7 @@ mod tests {
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
         // 116 settings, 66 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 214);
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 215);
     }
 
     #[test]

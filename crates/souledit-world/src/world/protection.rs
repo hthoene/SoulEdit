@@ -9,10 +9,10 @@ use soulkit_server::sdk::services::{
 };
 use soulkit_server::sdk::{self, Uuid, World};
 
-/// The blocks a player may break and place.
+/// The blocks a player may break and place, or somebody who is no player.
 #[derive(Clone, Copy, Debug)]
 pub struct Protection {
-    player: Uuid,
+    player: Option<Uuid>,
     world: World,
 }
 
@@ -21,7 +21,16 @@ impl Protection {
     pub fn of(player: Uuid, world: World) -> Option<Self> {
         let providers = services::providers(Contract::Protection);
         let is_free = providers.is_ok_and(|providers| providers.is_empty());
+        let player = Some(player);
         (!is_free).then_some(Self { player, world })
+    }
+
+    /// Where something may be changed that no player does.
+    pub const fn of_nobody(world: World) -> Self {
+        Self {
+            player: None,
+            world,
+        }
     }
 
     /// Whether every block of a box may be edited.
@@ -32,8 +41,8 @@ impl Protection {
 
     /// Whether a box may be edited; `denied` gets the blocks that may not.
     fn may_edit(&self, within: sdk::BlockBox, denied: Option<&mut DeniedBlocks>) -> AreaAnswer {
-        let player = Some(self.player);
-        may_area(player, AreaAction::Edit, self.world, within, denied).unwrap_or(AreaAnswer::Deny)
+        may_area(self.player, AreaAction::Edit, self.world, within, denied)
+            .unwrap_or(AreaAnswer::Deny)
     }
 }
 
@@ -65,7 +74,7 @@ impl Allowed for Protection {
     fn may_remove(&self, entity: &Entity) -> bool {
         let hurt = Action::Damage(Uuid::from_u128(entity.uuid));
         let at = on_server(entity.block());
-        services::may(Some(self.player), hurt, self.world, at).unwrap_or(false)
+        services::may(self.player, hurt, self.world, at).unwrap_or(false)
     }
 }
 

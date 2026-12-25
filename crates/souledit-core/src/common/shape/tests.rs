@@ -765,3 +765,37 @@ fn pyramids_get_two_blocks_narrower_with_each_layer() {
         });
     }
 }
+
+#[test]
+fn tapered_shapes_fill_their_box_from_the_base_to_a_point_or_a_ridge() {
+    let area = |max| BlockBox::new(BlockPos::new(0, 0, 0), max);
+    let width = |shape: &dyn Shape, y: i32| {
+        let holds = |x: i32, z: i32| {
+            let at = BlockPos::new(x, y, z);
+            shape.blocks_in(at.section()).contains(at.index())
+        };
+        let count = |all: Vec<bool>| all.into_iter().filter(|&holds| holds).count();
+        let along = count((0..40).map(|x| holds(x, 5)).collect());
+        (along, count((0..40).map(|z| holds(10, z)).collect()))
+    };
+    // As steep as stairs.
+    let roof = Tapered::pyramid(area(BlockPos::new(20, 5, 10)));
+    let widths: Vec<_> = (0..7).map(|y| width(&roof, y)).collect();
+    let expected = [
+        (21, 11),
+        (19, 9),
+        (17, 7),
+        (15, 5),
+        (13, 3),
+        (11, 1),
+        (0, 0),
+    ];
+    assert_eq!(widths, expected);
+    let cone = Tapered::cone(area(BlockPos::new(20, 20, 20)));
+    assert_eq!(width(&cone, 20), (0, 1));
+    let corner = BlockPos::new(0, 0, 0);
+    assert!(!cone.blocks_in(corner.section()).contains(corner.index()));
+    assert!(roof.blocks_in(corner.section()).contains(corner.index()));
+    let flat = Tapered::pyramid(area(BlockPos::new(20, 0, 10)));
+    assert_eq!(width(&flat, 0), (21, 11));
+}

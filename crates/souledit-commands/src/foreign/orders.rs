@@ -358,6 +358,13 @@ impl<T, H: Clone> Orders<T, H> {
         ids.find(|id| Plugin::new(id).uuid() == uuid).cloned()
     }
 
+    /// The agents of a plugin that have given orders.
+    pub fn agents_of(&self, plugin: &str) -> Vec<Plugin> {
+        let all = self.all();
+        let known = all.plugins.keys().map(|id| Plugin::new(id));
+        known.filter(|known| known.is_agent_of(plugin)).collect()
+    }
+
     /// Takes no more orders and hands none on. Answers those that have waited, which
     /// [`finished`](Self::finished) has to follow for.
     pub fn stop(&self) -> Vec<T> {

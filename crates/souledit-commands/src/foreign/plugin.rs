@@ -4,7 +4,10 @@ use std::sync::Arc;
 
 use crate::session::Sender;
 
-/// Another plugin.
+/// What stands between the id of a plugin and the name of an agent. No id of a plugin has it.
+const OF: char = '/';
+
+/// Another plugin, or an agent it acts for, who has orders, clipboards and a history of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plugin {
     id: Arc<str>,
@@ -18,6 +21,22 @@ impl Plugin {
             id: id.into(),
             uuid: uuid_of(id),
         }
+    }
+
+    /// The agent with this name, for whom the plugin with this id calls.
+    pub fn agent(plugin: &str, name: &str) -> Self {
+        Self::new(&format!("{plugin}{OF}{name}"))
+    }
+
+    /// Whether it is an agent.
+    pub fn is_agent(&self) -> bool {
+        self.id.contains(OF)
+    }
+
+    /// Whether it is an agent of the plugin with this id.
+    pub fn is_agent_of(&self, plugin: &str) -> bool {
+        let rest = self.id.strip_prefix(plugin);
+        rest.is_some_and(|rest| rest.starts_with(OF))
     }
 
     /// Its id.
@@ -73,6 +92,9 @@ mod tests {
         let ids = (0..5_000).map(|n| format!("plugin-{n}"));
         let numbers: HashSet<_> = ids.map(|id| uuid_of(&id)).collect();
         assert_eq!(numbers.len(), 5_000);
+        let agent = Plugin::agent("arena", "Bob");
+        assert!(agent.is_agent() && agent.is_agent_of("arena") && !agent.is_agent_of("are"));
+        assert!(!Plugin::new("arena").is_agent() && agent != Plugin::agent("arena", "Eve"));
         for number in numbers {
             let text = uuid(number);
             assert_eq!(&text[14..15], "8", "{text}");

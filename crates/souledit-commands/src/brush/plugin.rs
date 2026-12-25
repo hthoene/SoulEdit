@@ -356,6 +356,7 @@ fn change(
             };
             (region, operation, None)
         }
+        Step::Build { .. } => return Err(nonsense("a brush does one step".to_owned()).into()),
     };
     Ok(Stroked {
         entities,

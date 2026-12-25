@@ -20,6 +20,9 @@ soulkit = { workspace = true, features = ["commands"] }
 soulkit-api.workspace = true
 soulkit-server.workspace = true
 
+[dev-dependencies]
+serde_json.workspace = true
+
 # Both are the library `souledit_web`, so the code is the same for both builds. Only the native one
 # has anything in it that opens a connection.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
