@@ -351,15 +351,16 @@ fn lz4(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A region file of Soulshale.
+/// A region file of Soulshale, which begins like those up to 0.1.0-beta.39 if it `is_old`.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "a mistake here fails every test"
 )]
-pub fn own_region(chunks: &[(ChunkPos, Vec<u8>)]) -> Vec<u8> {
+pub fn own_region(chunks: &[(ChunkPos, Vec<u8>)], is_old: bool) -> Vec<u8> {
     const LIST: usize = 1024 * 24;
     const SPACE: usize = (16 + LIST).next_multiple_of(256);
-    let mut file = b"VWR\x01\x01\0\0\0".to_vec();
+    let mut file = if is_old { b"VWR" } else { b"SWR" }.to_vec();
+    file.extend(b"\x01\x01\0\0\0");
     file.resize(4096 + 2 * SPACE, 0);
     let mut list = vec![0; LIST];
     for (at, chunk) in chunks {
