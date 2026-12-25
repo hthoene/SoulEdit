@@ -171,6 +171,14 @@ impl Selection {
         self.rules_mut().second(pos, max_points)
     }
 
+    /// Whether anything is selected so far.
+    pub fn is_begun(&self) -> bool {
+        match self {
+            Self::Fuzzy(found) => found.0.is_some(),
+            other => !other.points().is_empty(),
+        }
+    }
+
     /// The points to mark, in the order of the clicks.
     pub fn points(&self) -> Vec<BlockPos> {
         self.rules().points()

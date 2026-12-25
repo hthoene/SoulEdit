@@ -45,7 +45,8 @@
 //! | [`clipboard`] | loading, saving, copying and filling clipboards, and handing them to players |
 //! | [`extension`] | adding patterns, masks and brushes of your own |
 //! | [`CHECK`] | whether a pattern or mask can be read, before it is needed |
-//! | [`selection`], [`select`] | what a player has selected |
+//! | [`SELECTION_GET`], [`SELECTION_SET`], [`SELECTION_CHANGED`] | what a player has selected, of every kind, and when that changes |
+//! | [`selection()`], [`select`] | the same for boxes and polygons, also with a `SoulEdit` that has only version 1.0 |
 //! | [`SOULEDIT`] | calls the functions, and says whether `SoulEdit` is there |
 //!
 //! **When a call goes wrong,** the [`Fault`] says how: [`Missing`](Fault::Missing) without `SoulEdit`,
@@ -70,12 +71,15 @@ pub use edit::{
     Again, Axis, CANCEL, CHECK, DONE, Done, EDITS, Edit, End, GET, Kind, Progress, REDO, START,
     State, Step, Text, TextKind, UNDO, Which, Whose, redo, undo,
 };
-pub use selection::{select, selection};
+pub use selection::{
+    InWorld, MOST_CORNERS, MOST_POINTS, SELECTION_CHANGED, SELECTION_GET, SELECTION_SET, Select,
+    Selected, Selection, SelectionChanged, SelectionKind, select, selection,
+};
 pub use soulkit_api::section::{self, Section};
 pub use soulkit_api::{Bytes, Fault, Outcome, Reason, Refused, Shape, Taken, orders::new_id, sdk};
 
 /// The version of the interface, not that of the plugin.
-pub const VERSION: (u32, u32) = (1, 0);
+pub const VERSION: (u32, u32) = (1, 1);
 
 /// The functions of `SoulEdit`.
 pub static SOULEDIT: Api = Api::new("souledit", VERSION);
@@ -91,7 +95,7 @@ mod tests {
 What other plugins can do with SoulEdit, for authors in any language. Plugins in Rust use the crate \
 `souledit-api`, whose documentation has an example; `examples/arena` is a whole plugin.
 
-Version 1.0. A plugin calls the functions of the interface `souledit` as Soulshale's guide for calls \
+Version 1.1. A plugin calls the functions of the interface `souledit` as Soulshale's guide for calls \
 between plugins describes it.
 
 - **An edit is an order.** The call returns at once, and the event `souledit:done` tells the end. The \
@@ -180,6 +184,9 @@ the name already. Players bind the brushes with `/brush name <pattern> [radius] 
         page.section("Events", "");
         page.event(&DONE);
         page.section("The selection of a player", selection::ABOUT);
+        page.function(&SELECTION_GET);
+        page.function(&SELECTION_SET);
+        page.event(&SELECTION_CHANGED);
         page.check(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api.md"));
     }
 }

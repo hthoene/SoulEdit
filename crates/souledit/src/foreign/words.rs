@@ -15,7 +15,7 @@ use soulkit_server::api::area;
 use soulkit_server::sdk::{Error, ErrorCode, Uuid};
 
 /// A mistake of the calling plugin in this field.
-fn wrong(field: &str, what: &str) -> Fault {
+pub fn wrong(field: &str, what: &str) -> Fault {
     Error::new(
         ErrorCode::InvalidArgument,
         format!("the field {field}: {what}"),

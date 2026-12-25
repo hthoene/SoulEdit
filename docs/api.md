@@ -4,7 +4,7 @@
 
 What other plugins can do with SoulEdit, for authors in any language. Plugins in Rust use the crate `souledit-api`, whose documentation has an example; `examples/arena` is a whole plugin.
 
-Version 1.0. A plugin calls the functions of the interface `souledit` as Soulshale's guide for calls between plugins describes it.
+Version 1.1. A plugin calls the functions of the interface `souledit` as Soulshale's guide for calls between plugins describes it.
 
 - **An edit is an order.** The call returns at once, and the event `souledit:done` tells the end. The plugin makes up the id, a random UUID, before the call; the same id again does nothing and answers what is known. Ids are remembered for an hour, but not over a restart.
 - **Orders for the same chunks keep their order,** so nobody has to wait for one before giving the next. Up to eight edits without a history run side by side.
@@ -902,9 +902,118 @@ Words of `end`; later versions may have more:
 
 ## The selection of a player
 
-The placeholder `%souledit_selection%` gives the area as text, in the same form as `area` above; `other <shape>` stands for one without a text, such as a sphere, and nothing for no selection.
+What `//sel`, `//pos1` and clicks with the wand select, one selection for each world.
 
-To set it, fire the event `souledit:select` with the player's UUID, a space and the area as text; without an area the selection is removed. The event counts as cancelled if that was done.
+- **`selection.get`** reads it, whatever kind it is, and says as well how far it reaches. For a plugin that only needs a box, `bounds` is enough.
+- **`selection.set`** sets it as if the player had done it: they see the outline, and it is saved. What `selection.get` answers under `selection` can be sent as it is. All kinds can be set **but for `fuzzy`**: its blocks come from a search in the world, so they are neither told nor taken; `convex` stands for a body of your own.
+- **`souledit:selection`** tells that a selection has changed, a moment later, whoever has changed it. Clicks that change nothing are not told, nor is the selection of a player who joins. A plugin hears of its own changes, too; `by` names it. SoulEdit prepares this event only while somebody listens.
+- **All three are there since version 1.1** of the interface.
+
+**Without the interface,** the placeholder `%souledit_selection%` gives the area as text, in the same form as `area` above; `other <shape>` stands for one without a text, such as a sphere, and nothing for no selection. To set it, fire the event `souledit:select` with the player's UUID, a space and the area as text; without an area the selection is removed. The event counts as cancelled if that was done.
+
+### `selection.get`
+
+What a player has selected. Refused with `offline` if they are not in the game, and with `not-loaded` if there is no such world. Open: every plugin may call it.
+
+Request:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `player` | a UUID as text | not allowed | The player, who has to be in the game. |
+| `world` | a text |  | The id of the world. Missing: the one their commands work in, which is the one they are in or the one chosen with `//world`. |
+
+Answer:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `world` | a text | not allowed | The id of the world. |
+| `selection` | fields |  | The selection, also one that is not complete. Missing if nothing is selected. |
+| `selection.kind` | a word | not allowed | Its kind. |
+| `selection.pos1` | a block as `[x, y, z]` |  | With `cuboid`: the first corner, as soon as it is set. |
+| `selection.pos2` | a block as `[x, y, z]` |  | With `cuboid`: the second corner, as soon as it is set. |
+| `selection.within` | a list, each a block as `[x, y, z]` |  | With `extend`, `ellipsoid`, `sphere` and `cyl`: the lowest and the highest corner of the box it fills. It says where the middle is and how large the radii are. |
+| `selection.corners` | a list, each a list, each a whole number |  | With `poly`: x and z of each corner in order. At most 4096, and complete with 3. |
+| `selection.heights` | a list, each a whole number |  | With `poly`: the lowest and the highest layer. |
+| `selection.points` | a list, each a block as `[x, y, z]` |  | With `convex`: the points it goes around. At most 1000 can be set. |
+| `area` | an area as text: `cuboid <world> x,y,z x,y,z` or `poly2d <world> min-y max-y x,z x,z x,z …` |  | The same as text for functions that take an `area`, if it is a complete `cuboid`, `extend` or `poly`. There is no such text for the other kinds. |
+| `bounds` | a list, each a block as `[x, y, z]` |  | The lowest and the highest corner of the box around it, as soon as it is complete, of whatever kind it is. |
+
+Words of `selection.kind`; later versions may have more:
+
+- `cuboid`: A box between two corners: `pos1`, `pos2`.
+- `extend`: A box that grows with each click: `within`.
+- `poly`: A polygon seen from above: `corners`, `heights`.
+- `ellipsoid`: An ellipsoid: `within`.
+- `sphere`: A sphere: `within`.
+- `cyl`: An upright cylinder: `within`.
+- `convex`: The convex hull of points: `points`.
+- `fuzzy`: Connected blocks that were searched. It has no more fields and cannot be set.
+
+### `selection.set`
+
+Selects something for a player in place of what was selected there. Without `area` and `selection` nothing is selected any more, and the kind stays. `max-points` of the player does not count. Refused with `offline` and `not-loaded` as `selection.get`, and with `limit` for more than 4096 corners or 1000 points. Restricted. It changes something.
+
+Request:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `player` | a UUID as text | not allowed | The player, who has to be in the game. |
+| `world` | a text |  | The id of the world. Missing: that of `area`, or the one their commands work in. |
+| `area` | an area as text: `cuboid <world> x,y,z x,y,z` or `poly2d <world> min-y max-y x,z x,z x,z …` |  | An area as text, as other functions take it. |
+| `selection` | fields |  | A selection of any kind but `fuzzy`. It may be incomplete: then the player goes on with it. |
+| `selection.kind` | a word | not allowed | Its kind. |
+| `selection.pos1` | a block as `[x, y, z]` |  | With `cuboid`: the first corner, as soon as it is set. |
+| `selection.pos2` | a block as `[x, y, z]` |  | With `cuboid`: the second corner, as soon as it is set. |
+| `selection.within` | a list, each a block as `[x, y, z]` |  | With `extend`, `ellipsoid`, `sphere` and `cyl`: the lowest and the highest corner of the box it fills. It says where the middle is and how large the radii are. |
+| `selection.corners` | a list, each a list, each a whole number |  | With `poly`: x and z of each corner in order. At most 4096, and complete with 3. |
+| `selection.heights` | a list, each a whole number |  | With `poly`: the lowest and the highest layer. |
+| `selection.points` | a list, each a block as `[x, y, z]` |  | With `convex`: the points it goes around. At most 1000 can be set. |
+
+Words of `selection.kind`; later versions may have more:
+
+- `cuboid`: A box between two corners: `pos1`, `pos2`.
+- `extend`: A box that grows with each click: `within`.
+- `poly`: A polygon seen from above: `corners`, `heights`.
+- `ellipsoid`: An ellipsoid: `within`.
+- `sphere`: A sphere: `within`.
+- `cyl`: An upright cylinder: `within`.
+- `convex`: The convex hull of points: `points`.
+- `fuzzy`: Connected blocks that were searched. It has no more fields and cannot be set.
+
+Answer: no fields.
+
+### `souledit:selection`
+
+The selection of a player has changed.
+
+Fields:
+
+| Field | Form | If missing | What it says |
+|---|---|---|---|
+| `player` | a UUID as text | not allowed | The player. |
+| `by` | a text |  | The id of the plugin that has set it. Missing if the player has. |
+| `world` | a text | not allowed | The id of the world. |
+| `selection` | fields |  | The selection now, also one that is not complete. Missing if nothing is selected any more. |
+| `selection.kind` | a word | not allowed | Its kind. |
+| `selection.pos1` | a block as `[x, y, z]` |  | With `cuboid`: the first corner, as soon as it is set. |
+| `selection.pos2` | a block as `[x, y, z]` |  | With `cuboid`: the second corner, as soon as it is set. |
+| `selection.within` | a list, each a block as `[x, y, z]` |  | With `extend`, `ellipsoid`, `sphere` and `cyl`: the lowest and the highest corner of the box it fills. It says where the middle is and how large the radii are. |
+| `selection.corners` | a list, each a list, each a whole number |  | With `poly`: x and z of each corner in order. At most 4096, and complete with 3. |
+| `selection.heights` | a list, each a whole number |  | With `poly`: the lowest and the highest layer. |
+| `selection.points` | a list, each a block as `[x, y, z]` |  | With `convex`: the points it goes around. At most 1000 can be set. |
+| `area` | an area as text: `cuboid <world> x,y,z x,y,z` or `poly2d <world> min-y max-y x,z x,z x,z …` |  | The same as text, if it is a complete `cuboid`, `extend` or `poly`. |
+| `bounds` | a list, each a block as `[x, y, z]` |  | The lowest and the highest corner of the box around it, as soon as it is complete. |
+
+Words of `selection.kind`; later versions may have more:
+
+- `cuboid`: A box between two corners: `pos1`, `pos2`.
+- `extend`: A box that grows with each click: `within`.
+- `poly`: A polygon seen from above: `corners`, `heights`.
+- `ellipsoid`: An ellipsoid: `within`.
+- `sphere`: A sphere: `within`.
+- `cyl`: An upright cylinder: `within`.
+- `convex`: The convex hull of points: `points`.
+- `fuzzy`: Connected blocks that were searched. It has no more fields and cannot be set.
 
 ---
 

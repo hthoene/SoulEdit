@@ -1,36 +1,31 @@
 #!/usr/bin/env python3
 """The interface for other plugins (docs/api.md) between real plugins on real servers: SoulEdit, and
-the example Arena, which uses it, each as native and as WASM build, and a plugin in Java.
+the example Arena, which uses it, each as native and as WASM build, and a plugin in Java, which
+JAVA_HOME switches on: a JDK of version 25 or newer.
 
 usage: interface.py [native-native | wasm-native | native-wasm | wasm-wasm]...
 
 The first word is the build of SoulEdit, the second that of Arena. All of them run side by side if
 none is named. Builds the packages first; SKIP_BUILD=1 uses those in dist/. SERVER and LAYER are
-those of server.py. OPENBUKKIT names the folder `build/dist` of a built Open Bukkit Layer, without
-which there is no Java, and JAVA_HOME a JDK it runs on. By starting the servers you accept
-Minecraft's EULA (https://aka.ms/MinecraftEULA).
+those of server.py. By starting the servers you accept Minecraft's EULA
+(https://aka.ms/MinecraftEULA).
 """
 
 import hashlib
 import os
-import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
-import urllib.request
-import zipfile
+import uuid
 
-from project import ROOT, TARGET
-from server import CACHE, Server, build_tester, server_program
+import java
+from project import ROOT
+from server import Server, build_tester, server_program
 
 PAIRS = ["native-native", "wasm-native", "native-wasm", "wasm-wasm"]
-JAVA_SOURCES = ROOT / "examples/arena/java"
-# What the plugin in Java is compiled against, out of the list the layer brings along.
-NEEDED = re.compile(r"io\.papermc\.paper:paper-api|net\.kyori:")
-JARS = "https://repo.papermc.io/repository/maven-public"
 # The blocks of the arena, and of what `high=319` makes of it.
 ALL = 16 * 16 * 10
 HUGE = 256 * 256 * 250
@@ -40,46 +35,6 @@ def report(*words):
     print(*words, flush=True)
 
 
-def java_libraries(layer):
-    """The interfaces the layer has, downloaded once and checked."""
-    with zipfile.ZipFile(layer / "plugins/openbukkit/openbukkit.jar") as package:
-        listed = package.read("libraries.txt").decode().splitlines()
-    CACHE.mkdir(parents=True, exist_ok=True)
-    for group, name, version, sha256 in (re.split("[: ]", l)[:4] for l in listed if NEEDED.match(l)):
-        file = CACHE / f"{name}-{version}.jar"
-        if not file.exists():
-            url = f"{JARS}/{group.replace('.', '/')}/{name}/{version}/{file.name}"
-            with urllib.request.urlopen(url) as answer:
-                content = answer.read()
-            if hashlib.sha256(content).hexdigest() != sha256:
-                sys.exit(f"{url}: another SHA-256 than expected")
-            file.write_bytes(content)
-        yield str(file)
-
-
-def java_plugin(layer):
-    """Compiles the plugin in Java, with the library of the layer in its jar."""
-    library = next(layer.glob("openbukkit-plugin-apis-*.jar"))
-    path = os.pathsep.join([str(library), *java_libraries(layer)])
-    out = TARGET / "java"
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
-    javac = pathlib.Path(os.environ["JAVA_HOME"]) / "bin/javac"
-    subprocess.run(
-        [javac, "--release", "21", "-nowarn", "-proc:none", "-cp", path, "-d", out,
-         JAVA_SOURCES / "ArenaVisitor.java"], check=True,
-    )  # fmt: skip
-    jar = TARGET / "ArenaVisitor.jar"
-    with zipfile.ZipFile(jar, "w") as package, zipfile.ZipFile(library) as shared:
-        package.write(JAVA_SOURCES / "plugin.yml", "plugin.yml")
-        for file in out.rglob("*.class"):
-            package.write(file, file.relative_to(out))
-        for name in shared.namelist():
-            if name.endswith(".class"):
-                package.writestr(name, shared.read(name))
-    return jar
-
-
 class Trial(Server):
     """A server with both plugins, and what has gone wrong on it."""
 
@@ -87,9 +42,10 @@ class Trial(Server):
         self.pair, self.failed = pair, []
         ours, self.arena_wasm = (build == "wasm" for build in pair.split("-"))
         also = [("plugins/wasm", ROOT / "dist/arena.wasm") if self.arena_wasm else ("plugins", ROOT / "dist/arena.soul")]
-        self.has_java = bool(visitor) and pair == "native-native"
+        # Java beside each build of SoulEdit, once.
+        self.has_java = bool(visitor) and not self.arena_wasm
         if self.has_java:
-            also += [("plugins", pathlib.Path(os.environ["OPENBUKKIT"]) / "plugins/openbukkit"), ("plugins", visitor)]
+            also += [("plugins", java.layer()), ("plugins", visitor)]
         super().__init__(ours, probe=tester, also=also, name=f"interface-{pair}")
 
     def expect(self, what, pattern, start, seconds=20):
@@ -190,7 +146,7 @@ def trial(server, tester):
     reloads(server)
     operator(server)
     if server.has_java:
-        java(server)
+        visits(server)
 
     entries = ",".join(["stone", "dirt", "sand", "glass", "gravel", "oak_log[axis=x]", "clay", "tuff"] * 25)
     for text in ("stone", entries):
@@ -478,9 +434,67 @@ def player(server, tester):
     try_it("taken as it is turned", "arena take theirs player=Builder", r"theirs 16x10x16, origin 15 0 0, .*, one of 1")
     server.try_it("a selection", "arena select Builder", "Select: nothing before, done: true")
     try_it("it is set", "arena select Builder", "Select: cuboid minecraft:overworld 0,70,0 15,79,15 before")
+    selections(server, builder)
     start, long = server.order("who leaves during the edit", "fill 50%stone,50%dirt high=100 player=Builder")
     builder.leave()
     server.ends("goes on without them", (start, long), "set done, ")
+
+
+def selections(server, builder):
+    """Every kind of selection, read, set and heard of, and what changes nothing."""
+    try_it, there = server.try_it, "minecraft:overworld"
+    start = len(server.lines)
+    try_it("a box", "arena chosen Builder", f"Chosen: cuboid in {there} from 0,70,0 to 15,79,15, cuboid {there} 0,70,0")
+    try_it("not in the game", "arena chosen nobody", "SoulEdit refuses, offline: ")
+    for kind, area in (
+        ("extend", "cuboid"), ("ellipsoid", "without a text"), ("sphere", "without a text"),
+        ("cyl", "without a text"), ("poly", f"poly2d {there} 70 78 1,1 9,1 9,9"), ("convex", "without a text"),
+    ):  # fmt: skip
+        begin, _ = try_it(f"{kind} is set", f"arena choose Builder {kind}", "Choose: done")
+        server.expect(f"{kind} is heard", f"arena hears: {kind} in {there} from 1,70,1 to 9,78,9, by arena", begin)
+        try_it(f"{kind} is read", "arena chosen Builder", f"Chosen: {kind} in {there} from 1,70,1 to 9,78,9, {area}")
+    begin, _ = try_it("half a box", "arena choose Builder cuboid", "Choose: done")
+    server.expect("is heard", f"arena hears: cuboid in {there}, not complete, by arena", begin)
+    try_it("found blocks", "arena choose Builder fuzzy", r"failed: .*the field selection\.")
+    try_it("no such world", "arena choose Builder sphere minecraft:nowhere", "SoulEdit refuses, not-loaded: ")
+    try_it("in another world", "arena choose Builder sphere minecraft:the_nether", "arena hears: sphere in minecraft:the_nether")
+    begin = len(server.lines)
+    builder.do("//pos2 3,71,3")
+    server.expect("the other corner by hand", f"arena hears: cuboid in {there} from 3,71,3 to 9,78,9, by nobody else", begin)
+    begin = len(server.lines)
+    builder.do("//pos2 3,71,3", "//size", "//expand 2 up")
+    server.expect("a side by hand", f"arena hears: cuboid in {there} from 3,71,3 to 9,80,9, by nobody else", begin)
+    heard = [l for l in server.lines[begin:] if "arena hears: " in l]
+    if len(heard) != 1:
+        server.failed.append("only what changes")
+        report("FAILED", f"{server.pair}: heard of what has not changed:", *heard)
+    try_it("nothing", "arena choose Builder nothing", f"arena hears: nothing in {there}, not complete, by arena")
+    try_it("nothing is read", "arena chosen Builder", f"Chosen: nothing in {there}")
+    if server.has_java:
+        java_selects(server, builder)
+    try_it("the arena again", "arena select Builder", "arena hears: cuboid .* from 0,70,0 to 15,79,15, by arena")
+    if wrong := [l for l in server.lines[start:] if re.search("panick|cannot be told|not told yet", l)]:
+        server.failed.append("no trouble with selections")
+        report("FAILED", f"{server.pair}:", *wrong)
+
+
+def java_selects(server, builder):
+    try_it = server.try_it
+    name = b"OfflinePlayer:Builder"
+    whose = uuid.UUID(bytes=hashlib.md5(name).digest(), version=3)
+    box = r"\[\[1, 70, 1\], \[9, 78, 9\]\]"
+    try_it("Java selects a sphere", f"visit choose {whose} sphere", rf"visit hears: sphere of {whose}, {box}, by (?i:arenavisitor)")
+    try_it("Java reads it", f"visit chosen {whose}", rf"visit chosen: \{{bounds={box}, selection=\{{kind=sphere, within={box}\}}, world=")
+    begin, _ = try_it("Java sets what it has read", f"visit back {whose}", r"visit back: \{\}")
+    builder.do("//contract 1 down", "//sel cuboid", "//pos1 2,70,2")
+    server.expect("Java hears a corner by hand", rf"visit hears: cuboid of {whose}, null, by null", begin)
+    if any("visit hears: sphere" in l for l in server.lines[begin:]):
+        server.failed.append("the same again is no change")
+        report("FAILED", f"{server.pair}: Java hears of a selection that is as before")
+    try_it("Java selects an area", f"visit choose {whose} area", rf"visit hears: cuboid of {whose}, \[\[0, 90, 0\], \[15, 99, 15\]\]")
+    try_it("found blocks in Java", f"visit choose {whose} fuzzy", r"visit choose: .*the field selection\.")
+    try_it("nobody there", f"visit chosen {uuid.UUID(int=1)}", r"visit chosen: \{refused=offline")
+    try_it("Java selects nothing", f"visit choose {whose} nothing", rf"visit hears: nothing of {whose}, null")
 
 
 def brushes(server, tester):
@@ -690,7 +704,7 @@ def operator(server):
     server.settings(("max-open-orders = 1", "max-open-orders = 64"))
 
 
-def java(server):
+def visits(server):
     try_it, expect = server.try_it, server.expect
     try_it("Java asks", "visit check stone,nonsense", r"visit check: \{.*refused=unreadable")
     start, _ = try_it("Java orders", "visit fill sponge", r"visit fill: \{\}")
@@ -714,10 +728,9 @@ def main():
         for plugin in (".", "examples/arena"):
             subprocess.run([ROOT / "scripts/package.sh"], check=True, env=os.environ | {"PLUGIN": plugin})
     tester = build_tester()
-    layer = os.environ.get("OPENBUKKIT")
-    visitor = java_plugin(pathlib.Path(layer)) if layer else None
+    visitor = java.plugin(ROOT / "examples/arena/java") if java.is_there() else None
     if not visitor:
-        report("without OPENBUKKIT there is no plugin in Java")
+        report("without JAVA_HOME there is no plugin in Java")
     failed = {pair: ["it did not come to its end"] for pair in pairs}
 
     def one(pair):

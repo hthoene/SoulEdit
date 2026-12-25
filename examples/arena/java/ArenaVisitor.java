@@ -12,7 +12,8 @@ import org.openbukkit.apis.PluginCallException;
 
 /**
  * Uses SoulEdit from Java: the fields are those of {@code docs/api.md}. {@code /visit
- * fill|undo|state|check|wrong|load|paste [pattern or file]} does one thing and logs what came of it.
+ * fill|undo|state|check|wrong|load|paste [pattern or file]} does one thing and logs what came of it;
+ * {@code chosen|back|choose <uuid> [sphere|fuzzy|area|nothing]} is about what a player has selected.
  */
 public final class ArenaVisitor extends JavaPlugin {
     private static final String ARENA = "cuboid minecraft:overworld 0,90,0 15,99,15";
@@ -22,7 +23,7 @@ public final class ArenaVisitor extends JavaPlugin {
     @Override
     public void onEnable() {
         PluginApis apis = PluginApis.of(this);
-        soulEdit = apis.find("souledit", 1);
+        soulEdit = apis.find("souledit", 1, 1);
         // Two patterns and a brush for everybody who edits. Arena has the first names as well.
         apis.offer(apis.id() + ":souledit", 1, 0)
                 .open("describe", call -> new Data().with("patterns", List.of(
@@ -35,6 +36,12 @@ public final class ArenaVisitor extends JavaPlugin {
                 .open("brush.use", call -> new Data().with("edit", tower(call.request())))
                 .register();
         apis.on("souledit:done", event -> say("the end: " + event.data()));
+        apis.on("souledit:selection", event -> {
+            Data now = event.data();
+            Object selection = now.fields().get("selection");
+            say("hears: " + (selection instanceof Data one ? one.text("kind") : "nothing") + " of "
+                    + now.uuid("player") + ", " + now.fields().get("bounds") + ", by " + now.fields().get("by"));
+        });
     }
 
     @Override
@@ -49,6 +56,11 @@ public final class ArenaVisitor extends JavaPlugin {
                 case "load" -> answer("clipboard.load", order().with("name", "java").with("file", pattern));
                 case "paste" -> answer("edit.start", order().with("do", "paste").with("clipboard", "java")
                         .with("world", "minecraft:overworld").with("at", List.of(0, 90, 0)).with("turn", 90));
+                case "chosen" -> answer("selection.get", new Data().with("player", pattern));
+                // What the one answers, the other takes.
+                case "back" -> answer("selection.set", new Data().with("player", pattern).with("selection",
+                        soulEdit.call("selection.get", new Data().with("player", pattern)).data("selection")));
+                case "choose" -> answer("selection.set", select(pattern, words[2]));
                 case "wrong" -> answer("edit.start", fill(pattern).with("colour", "red"));
                 default -> {
                     last = UUID.randomUUID();
@@ -59,6 +71,17 @@ public final class ArenaVisitor extends JavaPlugin {
             say(deed + ": " + failed.code() + ", " + failed.getMessage());
         }
         return true;
+    }
+
+    /** A selection for a player: an area as text, a selection of any kind, or nothing. */
+    private static Data select(String player, String kind) {
+        Data wanted = new Data().with("player", player);
+        return switch (kind) {
+            case "nothing" -> wanted;
+            case "area" -> wanted.with("area", ARENA);
+            default -> wanted.with("selection", new Data().with("kind", kind)
+                    .with("within", List.of(List.of(1, 70, 1), List.of(9, 78, 9))));
+        };
     }
 
     private static Data pattern(String name, String help) {

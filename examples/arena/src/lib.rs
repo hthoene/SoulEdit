@@ -12,6 +12,8 @@
 //! | `state`, `cancel` | says how far the last order is, ends it |
 //! | `check <pattern>` | says whether a pattern can be read |
 //! | `select <player>` | tells what a player has selected and selects the arena for them |
+//! | `chosen <player>` | the same for all kinds of selections, without setting one |
+//! | `choose <player> <kind>` | selects something of this kind for them, or `nothing` |
 //! | `cost <pattern>` | how long the call for an edit takes |
 //! | `copy`, `load`, `save`, `paste <name>` | copies the arena into a clipboard, loads one, saves it, pastes it: `file=own:house at=0,90,0 turn=45` |
 //! | `make`, `put`, `read <name>` | puts a clipboard together by the section, counts its blocks |
@@ -27,6 +29,7 @@
 mod brushes;
 mod clipboards;
 mod patterns;
+mod selections;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -88,6 +91,8 @@ enum Deed {
     Cancel,
     Check,
     Select,
+    Chosen,
+    Choose,
     Cost,
     Load,
     Save,
@@ -112,6 +117,8 @@ const DEEDS: Choice<Deed> = Choice(&[
     (&["cancel"], Deed::Cancel),
     (&["check"], Deed::Check),
     (&["select"], Deed::Select),
+    (&["chosen"], Deed::Chosen),
+    (&["choose"], Deed::Choose),
     (&["cost"], Deed::Cost),
     (&["load"], Deed::Load),
     (&["save"], Deed::Save),
@@ -196,6 +203,8 @@ fn run(ctx: &Ctx<'_>, deed: Deed, text: &str, fields: &str) -> Result<String, Fa
             let is_done = select(ctx, player, Some(&arena(ARENA)))?;
             Ok(format!("{before} before, done: {is_done}"))
         }
+        Deed::Chosen => selections::tell(ctx, text),
+        Deed::Choose => selections::choose(ctx, text, fields),
         Deed::Cost => cost(ctx, text),
         _ => clipboards::run(ctx, deed, text, fields),
     }
@@ -308,6 +317,7 @@ impl Plugin for ArenaPlugin {
     fn load(load: &mut Load<Self>) -> Result<Self> {
         Kit::<Arena>::new("arena", COMMANDS, |_| ()).load(load)?;
         EDITS.listen(load)?;
+        selections::listen(load)?;
         let brushes = brushes::all().into_iter();
         let all = brushes.fold(patterns::all(), Extension::brush);
         all.register(load, "arena")?;

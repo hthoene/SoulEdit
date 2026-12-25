@@ -2,6 +2,14 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## Unreleased
+
+For authors of plugins. What other plugins use already stays as it is.
+
+- **Selections of every kind:** the functions `selection.get` and `selection.set` read and set what a player has selected, spheres, cylinders, ellipsoids and convex bodies included. Only a `fuzzy` selection cannot be set, since its blocks come from a search.
+- **The event `souledit:selection`** tells that a selection has changed, by clicks, commands or a plugin. Without a listener clicking costs what it did.
+- Plugins in Java use all of this, too; `examples/arena/java` shows how. The interface `souledit` has version 1.1. The placeholder `%souledit_selection%` and the event `souledit:select` stay.
+
 ## 0.2.0 (2026-12-25)
 
 Several clipboards, any angle, transforms, backups with `/restore`, a preview for brushes, paying with items, files from the web and functions for other plugins. The files of 0.1.0 (`config.toml`, histories, clipboards, schematics) go on working.

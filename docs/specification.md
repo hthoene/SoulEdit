@@ -565,6 +565,8 @@ Worlds are named by their ids. Spaces, control characters and `%` in a name stan
 - **Reading:** the placeholder `souledit_selection` for the player answers with the selection in the world their commands work in, `souledit_world` with the id of the world chosen with `//world`, or with nothing. Both always answer while SoulEdit runs.
 - **Setting:** the plugin event `souledit:select`. Its data is the UUID of the player, a space and the text of the selection; without a text the selection is cleared. SoulEdit sets it at once and marks the event as cancelled, which here means "done". It stays unmarked, and nothing changes, if the player is not in the game, the world is not loaded or the text is not one of those above. `max-points` does not count here. The player gets no message from SoulEdit; the outline follows.
 
+**All kinds:** `selection.get` and `selection.set` of the interface read and set selections of every kind, and the event `souledit:selection` tells that one has changed. A `fuzzy` selection can only be read, without its blocks. The [reference](api.md#the-selection-of-a-player) says how.
+
 **Patterns and masks of their own:** plugins can add them, and they work wherever ours do, except as `/tracemask`. They are typed as `#name[argument]`, or `#plugin:name[argument]` if one of ours or an earlier plugin has the short name.
 
 **Brushes of their own:** `/brush <name> …`, see 11.1.

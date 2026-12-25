@@ -1,7 +1,10 @@
 //! Selections as other plugins read and set them. The texts are those of
 //! [`soulkit::selection`].
 
-use souledit_core::common::shape::{CuboidSelection, PolygonSelection, Selection};
+use souledit_core::common::pos::BlockBox;
+use souledit_core::common::shape::{
+    ConvexSelection, CuboidSelection, ExtendSelection, PolygonSelection, Selection,
+};
 use soulkit::selection::{Area, Selection as Shared};
 
 use crate::session::Selections;
@@ -10,23 +13,46 @@ use crate::session::Selections;
 /// complete.
 pub fn selected(selections: &Selections, world: &str) -> Option<Shared> {
     let selection = selections.get(world)?;
-    let region = selection.region().ok()?;
-    let area = match selection {
-        Selection::Cuboid(CuboidSelection {
-            first: Some(first),
-            second: Some(second),
-        }) => Area::Cuboid([*first, *second]),
-        Selection::Extend(_) => Area::Cuboid([region.bounds().min(), region.bounds().max()]),
-        Selection::Polygon(PolygonSelection { corners, heights }) => Area::Polygon {
-            heights: *heights,
-            corners: corners.clone(),
-        },
-        other => return Some(Shared::Other(other.kind().name().to_owned())),
+    selection.region().ok()?;
+    let Some(area) = area(selection) else {
+        return Some(Shared::Other(selection.kind().name().to_owned()));
     };
     Some(Shared::Area {
         world: world.to_owned(),
         area,
     })
+}
+
+/// A complete selection of a kind that has a text.
+pub fn area(selection: &Selection) -> Option<Area> {
+    match selection {
+        Selection::Cuboid(CuboidSelection {
+            first: Some(first),
+            second: Some(second),
+        }) => Some(Area::Cuboid([*first, *second])),
+        Selection::Extend(ExtendSelection(Some(area))) => {
+            Some(Area::Cuboid([area.min(), area.max()]))
+        }
+        Selection::Polygon(PolygonSelection { corners, heights }) if corners.len() >= 3 => {
+            Some(Area::Polygon {
+                heights: *heights,
+                corners: corners.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The box around a complete selection.
+pub fn bounds(selection: &Selection) -> Option<BlockBox> {
+    match selection {
+        // Its body takes longer to find than the box.
+        Selection::Convex(ConvexSelection { points }) => {
+            let points = points.iter().map(|&at| BlockBox::new(at, at));
+            points.reduce(|a, b| a.union(&b))
+        }
+        other => Some(other.region().ok()?.bounds()),
+    }
 }
 
 /// Selects an area in a world in place of what was selected there.

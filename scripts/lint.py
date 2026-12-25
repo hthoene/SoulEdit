@@ -50,6 +50,7 @@ SHARED = [
     "rustfmt.toml",
     "scripts/bundle.py",
     "scripts/env.sh",
+    "scripts/java.py",
     "scripts/lint.py",
     "scripts/package.sh",
     "scripts/project.py",
