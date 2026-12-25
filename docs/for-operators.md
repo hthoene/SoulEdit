@@ -335,7 +335,7 @@ Install only one of the two builds. They keep their files in different folders: 
 ## Switching things off, keeping an eye on it
 
 - **Commands nobody shall use:** `permissions.off = ["souledit.brush.butcher", "souledit.superpickaxe.*"]` takes them from everybody, operators and the console included.
-- **Blocks nobody shall use:** `blocks.disallowed = ["bedrock", "#minecraft:beds"]`; `souledit.anyblock` is the exception. Patterns with them are refused; pasting, stacking and all other edits leave them out.
+- **Blocks nobody shall use:** `blocks.disallowed = ["bedrock", "#minecraft:beds"]`; `souledit.anyblock` is the exception. Patterns with them are refused; pasting, stacking and all other edits leave them out. `water` also holds for waterlogged blocks, which come dry, and for water plants. Ice turns into water when it is broken, so name it, too.
 - **Names another plugin needs:** `commands.familiar-names = false` gives up the tools without `/tool`, such as `/tree`, with the next `/souledit reload`.
 - **Who types what:** `log.commands = true` writes every command into the server's log, and with `log.file = "commands.log"` also into this file in SoulEdit's folder. The file only grows; other programs may move it away while the server runs.
 - **When something is wrong:** `/souledit report` writes a file into `reports/` that you can attach when you ask for help: versions, changed settings, running edits and the last errors. It holds no names, addresses or paths, and it is not sent anywhere.

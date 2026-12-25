@@ -137,7 +137,7 @@ These apply to every edit; entries only name what differs.
 | Selection larger than the limit | Error before the edit, with size and limit. |
 | Change limit reached during the edit | The edit stops there. What was written stays, can be undone, and the message says that it is incomplete. |
 | Nothing matches | Success message with 0 blocks, no history entry. |
-| Forbidden block (`blocks.disallowed`) | Named in a pattern: error before the edit. From anywhere else, such as a clipboard, a schematic, `//stack`, `//move`, an image, `/restore`, `//redo` or the pattern of another plugin: that block is left out and the message names it, falling blocks included. `//undo` brings it back where it was. `souledit.anyblock` allows it. |
+| Forbidden block (`blocks.disallowed`) | Named in a pattern: error before the edit. From anywhere else, such as a clipboard, a schematic, `//stack`, `//move`, an image, `/restore`, `//redo` or the pattern of another plugin: that block is left out and the message names it, falling blocks included. Without water also a waterlogged block comes dry and water plants such as kelp stay out, where there was no water before. `//undo` brings it back where it was. `souledit.anyblock` allows it. |
 | Console without `//world` | Error that names `//world <world>`. |
 | Console and a `player` command | Error: needs a player in the game. |
 | Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. Their history has the limits of `limits.default` and ends with the next start of the server. |
