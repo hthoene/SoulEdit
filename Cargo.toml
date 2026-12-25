@@ -17,9 +17,9 @@ souledit-commands = { path = "crates/souledit-commands" }
 souledit-api = { path = "crates/souledit-api" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "d1235b908c406e423d555d2c487ee36e3cb051fa", default-features = false }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "d1235b908c406e423d555d2c487ee36e3cb051fa" }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "d1235b908c406e423d555d2c487ee36e3cb051fa" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "bd751052fac2f3a2fae3fc683511d2d564369ccf", default-features = false }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "bd751052fac2f3a2fae3fc683511d2d564369ccf" }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "bd751052fac2f3a2fae3fc683511d2d564369ccf" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 # Schematic files are compressed with gzip. Pure Rust too.
