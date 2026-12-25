@@ -5,13 +5,13 @@ usage: server.py run [--wasm]                     starts it with its console; `s
        server.py test [--wasm | --native]         tries both builds, or one, with players
        server.py measure [--wasm] <command>...    tick time and peak memory after each command
 
-Builds the packages first; SKIP_BUILD=1 uses those in dist/. The server is the first
+Builds the packages first; SKIP_BUILD=1 uses those in dist/. `test` runs up to 16 servers side by side,
+fewer on a busy machine and SERVERS=<n> at most; SERVERS=1 is one after the other. The server is the first
 release of Soulshale the plugin works with, or the program SERVER names. LAYER names a folder with
 the WebAssembly layer to use instead of the one the server fetches; the WASM build needs 0.1.4. By
 starting the server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA). `measure` needs Linux.
 """
 
-import atexit
 import ctypes
 import hashlib
 import os
@@ -19,17 +19,16 @@ import pathlib
 import platform
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import threading
 import time
 import traceback
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
 import scenarios
 from project import ID, ROOT, TARGET, VERSION
+from side_by_side import claimed, compiled_once, free_port, launched, share_out, unpacked_once
 
 RELEASE = "0.1.0-beta.39"
 GAME = "26.4.1"
@@ -114,11 +113,12 @@ class Server:
         self, wasm, console=False, settings=None, probe=None, package="", solid=False, also=(), name=None
     ):
         self.wasm = wasm
+        self.players = []
         self.folder = ROOT / "target/server" / (name or ("wasm" if wasm else "native"))
-        # Minecraft's data stays unpacked for the next start, everything else is new.
-        for entry in self.folder.glob("*"):
-            if entry.name != "cache":
-                shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+        claimed(self.folder).close()
+        # Everything is new but Minecraft's data, which is unpacked once for all servers.
+        shutil.rmtree(self.folder, ignore_errors=True)
+        unpacked_once(self.folder, CACHE, GAME)
         plugins = self.folder / "plugins" / "wasm" if wasm else self.folder / "plugins"
         (plugins / ID).mkdir(parents=True)
         if package is not None:
@@ -143,9 +143,7 @@ class Server:
             folder.mkdir()
             shutil.copy(TESTER / "plugin.toml", folder)
             shutil.copy(probe / "libprobe.so", folder)
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            self.port = 25565 if console else free.getsockname()[1]
+        self.port = 25565 if console else free_port(CACHE)
         (self.folder / "eula.txt").write_text("eula=true\n")
         properties = f"server-port={self.port}\n{SETTINGS}{SOLID if solid else ''}"
         (self.folder / "server.properties").write_text(properties)
@@ -153,19 +151,14 @@ class Server:
 
     def start(self, console=False):
         """Starts it, again if it has stopped."""
+        with compiled_once(self.folder / "plugins/wasm", TARGET / "server/compiled"):
+            self.launch(console)
+
+    def launch(self, console):
         self.lines = []
         self.news = threading.Condition()
-        self.process = subprocess.Popen(
-            [server_program()],
-            cwd=self.folder,
-            stdin=None if console else subprocess.PIPE,
-            stdout=None if console else subprocess.PIPE,
-            stderr=None if console else subprocess.STDOUT,
-            text=True,
-            errors="replace",
-            preexec_fn=let_debuggers_in if platform.system() == "Linux" else None,
-        )
-        atexit.register(self.process.kill)
+        debuggable = let_debuggers_in if platform.system() == "Linux" else None
+        self.process = launched(self.folder, [server_program()], console, preexec_fn=debuggable)
         if not console:
             threading.Thread(target=self.read, daemon=True).start()
             self.wait_for(r"Done \(", START_SECONDS)
@@ -209,6 +202,16 @@ class Server:
         self.say(command)
         return self.wait_for(pattern, seconds, start)
 
+    def ask_loaded(self, command, pattern, seconds=60):
+        """The same right after the plugin was switched on: no command works until the session of the
+        console is read."""
+        loading, until = "session is still being loaded", time.monotonic() + seconds
+        while loading in (answer := self.ask(command, f"{pattern}|{loading}")):
+            if time.monotonic() > until:
+                sys.exit(f"the session of the console is not loaded within {seconds} s")
+            time.sleep(0.1)
+        return answer
+
     def stop(self):
         """Stops it; the seconds that took. If it hangs, what its threads do is kept."""
         start = time.monotonic()
@@ -240,7 +243,8 @@ class Server:
         return folder
 
     def join(self, tester, name="Tester", op=True):
-        return Player(self, tester, name, op)
+        self.players.append(Player(self, tester, name, op))
+        return self.players[-1]
 
     def is_block(self, at, block):
         """Whether the block is there now."""
@@ -348,34 +352,63 @@ class Player:
 
 
 def test(builds):
-    """The builds side by side, each on a server of its own."""
+    """Every check with every build, shared out among servers side by side."""
     tester = build_tester()
-    with ThreadPoolExecutor() as pool:
-        for done in [pool.submit(try_build, wasm, tester) for wasm in builds]:
-            done.result()
+    kinds = {"WASM" if wasm else "native": dict(scenarios.CHECKS) for wasm in builds}
+
+    def serve(build, number, checks):
+        try_checks(build, number, checks, tester)
+
+    failed = share_out(kinds, serve, TARGET / "server/took.json")
+    for build in kinds:
+        for name, _, why in scenarios.WAITING:
+            print(f"--  {build}: {name}: not tried, {why}", flush=True)
+    if failed:
+        sys.exit("\n".join(f"FAILED  {build}: {name}: {error}" for build, name, error in failed))
 
 
-def try_build(wasm, tester):
-    build = "WASM" if wasm else "native"
-    server = Server(wasm, probe=tester)
-    # The parts, not the sentence: the console shows only the arguments of a plugin's text.
-    server.ask(f"{ID} version", rf"{re.escape(VERSION)}.*{build}.*Soulshale \S+ for Minecraft \d")
-    print(f"ok  {build}: version", flush=True)
-    # Grass below a block that a check puts there would turn to dirt now and then.
-    server.ask("gamerule random_tick_speed 0", "random_tick_speed")
-    for name, check in scenarios.CHECKS:
-        try:
+def try_checks(build, number, checks, tester):
+    """Tries what `checks` gives on one server, up to the first that fails."""
+    wasm = build == "WASM"
+    server = Server(wasm, probe=tester, name=f"{build.lower()}-{number}")
+    name = "start"
+    try:
+        # The parts, not the sentence: the console shows only the arguments of a plugin's text.
+        version = rf"{re.escape(VERSION)}.*{build}.*Soulshale \S+ for Minecraft \d"
+        server.ask_loaded(f"{ID} version", version)
+        # Grass below a block that a check puts there would turn to dirt now and then.
+        server.ask("gamerule random_tick_speed 0", "random_tick_speed")
+        for name, check in checks:
             check(server, tester)
-        except AssertionError as e:
-            lines = [str(at.lineno) for at in traceback.extract_tb(e.__traceback__)[1:]]
-            where = f"lines {', '.join(lines)} of scenarios.py, see {server.folder / 'console.log'}"
-            sys.exit(f"FAILED  {build}: {name}: {e}, {where}")
-        print(f"ok  {build}: {name}", flush=True)
-    for name, _, why in scenarios.WAITING:
-        print(f"--  {build}: {name}: not tried, {why}", flush=True)
-    if broken := [l for l in server.lines if re.search(r"ERROR|panicked|crashed", l)]:
-        sys.exit("\n".join(broken))
-    print(f"ok  {build}: stopped after {server.stop():.1f} s", flush=True)
+            broken(server)
+            print(f"ok  {build}: {name}", flush=True)
+        name = "stop"
+        if wasm:
+            # What the last check has left to do. Layer 0.1.4 reports an error if it is ended meanwhile.
+            time.sleep(1)
+        seconds = server.stop()
+        broken(server)
+        print(f"ok  {build}: version, and stopped after {seconds:.1f} s", flush=True)
+    except (SystemExit, Exception) as error:
+        server.process.kill()
+        server.process.wait()
+        # The next server empties the folder.
+        words = re.sub(r"[^a-z0-9]+", "-", f"{build} {name}".lower()).strip("-")
+        kept = TARGET / "server" / f"failed-{words[:50]}.log"
+        shutil.copy(server.folder / "console.log", kept)
+        with open(kept, "a") as log:
+            for player in server.players[-3:]:
+                heard = "\n".join(f"{at:.2f} {' '.join(words)[:300]}" for at, words in player.heard[-40:])
+                print(f"\nWhat {player.name} heard last:\n{heard}", file=log)
+        lines = [str(at.lineno) for at in traceback.extract_tb(error.__traceback__) if at.filename == scenarios.__file__]
+        where = f"lines {', '.join(lines)} of scenarios.py" if lines else f"at its {name}" if name in ("start", "stop") else "after it"
+        raise SystemExit(f"{error or type(error).__name__}, {where}, see {kept}") from error
+
+
+def broken(server):
+    """Fails if the console has an error."""
+    if errors := [line for line in server.lines if re.search(r"ERROR|panicked|crashed", line)]:
+        sys.exit("\n".join(errors))
 
 
 def measure(wasm, commands):
