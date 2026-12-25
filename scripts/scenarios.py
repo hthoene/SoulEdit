@@ -574,7 +574,11 @@ def previews(server, tester):
     # Another world and back: the client begins anew.
     player.slowly("/brush sphere gold_block 2", "/visualize 2")
     sees(count)
+    start = len(player.heard)
     server.say(f"execute in the_nether run tp {player.name} 0.5 200 0.5")
+    player.wait_for("at", start)
+    # Up, or the preview shows the bedrock above the Nether as soon as it is loaded there.
+    player.slowly("look 0 -60")
     sees(0)
     server.say(f"execute in overworld run tp {player.name} 0.5 -60 0.5")
     time.sleep(1)
