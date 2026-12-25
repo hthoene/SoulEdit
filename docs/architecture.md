@@ -830,7 +830,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S4** | WASM layer 0.1.4 released | the WASM build | there: released, and 0.1.0-beta.39 installs it | - |
 | **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | there: `soulshale.chunks` 1.9, `update_blocks`, after 0.1.0-beta.39; the WASM layer does not have it yet | none |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
-| **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
+| **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | there: after 0.1.0-beta.39 | - |
 | **S20** | Which blocks an item would change at a place, as a list, without changing them | action `item` of `/brush paint` and `/brush apply` | refused: the game logic of many items a second time, without a world | left out for good |
 | **S21** | How much light a block state takes (0 to 15), and the colour of its map colour | mask `#opacity`, colours of patterns | agreed: `soulshale.data` 1.11, `block_state_facts`, after 0.1.0-beta.39; the WASM layer does not have it yet | - |
 | **S22** | Compute the light of chunks anew | `//fixlighting` | **new** | command missing |

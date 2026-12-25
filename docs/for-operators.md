@@ -317,7 +317,7 @@ Each is about the player who sees it: selection, running edit, clipboard, limits
 - What a player types, such as the name of a schematic, is never read as a placeholder. A placeholder cannot contain a `%s` either.
 - A value is shown as plain text: colour codes in it do not become colours.
 
-The WASM build answers only when a player is asked about, and its own values are empty in its own texts. Both lie in the WebAssembly layer, still so in 0.1.4.
+In its own texts the WASM build cannot fill in its own values: they stay as they are written. The WebAssembly layer lets no plugin ask itself.
 
 ## The WASM build
 
