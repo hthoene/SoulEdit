@@ -1548,6 +1548,44 @@ def older_files(server, _):
     run(server, "//undo")
 
 
+def files_with_numbers(server, _):
+    """A .schematic from before Minecraft 1.13: what its numbers and data mean, also across chunks."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    old_files.of_1_12(folder / "numbers.schematic", (320, -60, 352))
+    server.ask("forceload add 320 352 351 367", "force|marked")
+    for line in ("//world overworld", "//pos1 320,-60,352", "//placement pos1"):
+        server.say(line)
+    start = len(server.lines)
+    server.ask("/schem load numbers", "is in your clipboard", 30)
+    server.wait_for("does not know: 253", 5, start)
+    server.wait_for("//perf neighbors on", 5, start)
+    run(server, "//paste -oe")
+    for at, block in {
+        (0, 0, 0): "red_wool",
+        (1, 0, 0): "blue_bed",
+        (2, 0, 0): "red_banner[rotation=4]",
+        (3, 0, 0): "oak_sign[rotation=4]",
+        (4, 0, 0): "oak_door[half=lower,facing=east,hinge=right]",
+        (4, 1, 0): "oak_door[half=upper,facing=east,hinge=right]",
+        (5, 0, 0): "air",
+        (15, 0, 0): "chest[facing=south,type=right]",
+        (16, 0, 0): "chest[facing=south,type=left]",
+        (15, 0, 2): "oak_leaves[distance=1,persistent=false]",
+    }.items():
+        x, y, z = at
+        expect(server, (320 + x, -60 + y, 352 + z), block)
+    wool = server.ask("data get block 335 -60 352 Items", "block data|No elements")
+    assert "red_wool" in wool and "count: 5" in wool, wool
+    sign = server.ask("data get block 323 -60 352 front_text", "block data|No elements")
+    assert "Line 1" in sign, sign
+    assert count(server, "type=armor_stand,name=Kurt") == 1, "the armour stand is missing"
+    if not server.wasm:
+        server.say("//pos2 351,-59,354")
+        run(server, "//update")
+        expect(server, (326, -60, 352), "oak_fence[east=true]")
+    run(server, "//undo")
+
+
 def snapshots(server, _):
     """What is destroyed after a backup comes back out of it: out of one of the server's own, the
     same as a .zip, and a copy of the folder."""
@@ -1877,6 +1915,7 @@ CHECKS = [
     ("placeholders, ours and those of another plugin", placeholders),
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
+    ("schematics from before 1.13", files_with_numbers),
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),

@@ -47,6 +47,7 @@
   "souledit.schematic.load.lost-entities": "%s entities could not be upgraded and were left out.",
   "souledit.schematic.load.many-entities": "The %s entities in the file were left out: your limit is %s.",
   "souledit.schematic.load.newer": "The file is of a newer version of the game.",
+  "souledit.schematic.load.unjoined": "Fences, stairs, panes, walls and redstone in this file do not join the blocks beside them yet. They do when you paste with //perf neighbors on, or with //update afterwards.",
   "souledit.schematic.load.unknown": "This server does not know: %s. Blocks of these kinds are air.",
   "souledit.schematic.load.unknown-more": "This server does not know: %s and %s more. Blocks of these kinds are air.",
   "souledit.schematic.load.upgrading": "Upgrading a schematic of an older version: %s %%. //cancel ends it.",
@@ -99,7 +100,7 @@
   "souledit.schematic.share.no-destination": "This server has no place to share builds. An operator can name one with web.destinations in config.toml.",
   "souledit.schematic.share.sending": "Your build is on its way. //cancel ends it.",
   "souledit.schematic.too-large": "The file has %s blocks; at most %s fit into your clipboard.",
-  "souledit.schematic.too-old": "The file is of a version of the game before 1.13 (data version %s). Such files cannot be loaded yet.",
+  "souledit.schematic.too-old": "The file says that it is of a version of the game before 1.13 (data version %s). Of those versions only .schematic files can be loaded.",
   "souledit.schematic.unknown": "The file is no schematic of a format that SoulEdit knows.",
   "souledit.schematic.unload.click": "Click to take out %s",
   "souledit.schematic.unload.done": "%s is no longer one of your clipboards. Left: %s.",
@@ -109,5 +110,7 @@
   "souledit.schematic.unload.kind": "the name of a schematic among your clipboards",
   "souledit.schematic.unload.not-there": "%s is not one of your clipboards. /schem unload lists them.",
   "souledit.schematic.unload.title": "Your clipboards (%s)",
-  "souledit.schematic.unread": "Files of the format %s cannot be loaded yet."
+  "souledit.schematic.unread": "Files of the format %s cannot be loaded.",
+  "souledit.schematic.upgrade-refused": "The server could not upgrade the blocks of this file: %s. Your clipboard is as it was before.",
+  "souledit.schematic.upgrade-too-large": "A part of this file would take more memory to upgrade than the server allows, so it was not loaded. Your clipboard is as it was before. In the version of the game it comes from, save it in several smaller files."
 }

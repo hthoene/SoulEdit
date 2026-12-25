@@ -1,5 +1,6 @@
 //! What is saved is loaded as it was, and nothing a file says does harm.
 
+mod legacy;
 mod litematic;
 
 use std::io::{Cursor, Read, Write};
@@ -679,7 +680,7 @@ fn what_contradicts_itself_is_damaged() {
     let no_blocks = server.load_text("", &good.replace("Blocks:", "Other:"));
     assert!(matches!(no_blocks, Err(FormatError::NoBlocks)));
     let legacy = server.load_text("Schematic", "{Materials:'Alpha',Blocks:[B;1b]}");
-    assert!(matches!(legacy, Err(FormatError::Unread("legacy"))));
+    assert!(matches!(legacy, Err(FormatError::Damaged)));
     assert!(matches!(
         server.load_text("", "{a:1}"),
         Err(FormatError::Unknown)

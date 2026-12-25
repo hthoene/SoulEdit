@@ -660,7 +660,7 @@ Deletes a schematic, or with \* all that you have saved. There is no way back.
 
 Makes a link from which your clipboard can be downloaded as a file.
 
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `download-format`
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy, default in the setting `download-format`
 - Permission: `souledit.clipboard.download`
 
 ### `/schem formats`
@@ -679,7 +679,7 @@ Lists schematics: all of a folder, those with a text in their name, yours with m
 - `-d` – Oldest first.
 - `-n` – Newest first.
 - `-p` – Shows this page. (a whole number from 1 to 100000)
-- `-f` – Only files of this format. (a format: sponge.3, sponge.2, sponge.1, structure, litematic)
+- `-f` – Only files of this format. (a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy)
 - Permission: `souledit.schematic.list`
 
 ### `/schem load <name> [format]`
@@ -687,7 +687,7 @@ Lists schematics: all of a folder, those with a text in their name, yours with m
 Loads a schematic as your clipboard. The format is found by itself.
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes; or a web address that begins with https://
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy
 - Permission: `souledit.schematic.load`
 
 ### `/schem loadall <name> [-r]`
@@ -710,7 +710,7 @@ Moves the file your clipboard was loaded from to another folder.
 Saves your clipboard as a file, turned and mirrored as it is.
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `schem-save-format`
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy, default in the setting `schem-save-format`
 - `-f` – Replaces the file if there is one.
 - Permission: `souledit.schematic.save`
 
@@ -720,7 +720,7 @@ Puts your clipboard online as a file and gives you a link to it. Without a name 
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
 - `destination` – one of the places that the settings name
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `schem-share-format`
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy, default in the setting `schem-share-format`
 - Permission: `souledit.schematic.share`
 
 ### `/schem unload [name] [-p <page>]`
@@ -2702,9 +2702,9 @@ What other plugins may do with this one.
 | `folder` | `"schematics"` | The folder of the schematics, from the folder of this file. |
 | `per-player` | `false` | Whether every player has a folder of their own in it, named by their UUID. Those with souledit.schematic.others also reach the folders of others, with the UUID before the name. |
 | `allow-symlinks` | `false` | Whether links in the folder are followed, wherever they lead. |
-| `load-older` | `true` | Whether files of older versions of the game are loaded, from Minecraft 1.13 on. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests take a while. |
+| `load-older` | `true` | Whether files of older versions of the game are loaded, also .schematic files from before Minecraft 1.13. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests take a while. |
 | `upgrade-workers` | `0` | How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0 means as many as there are. The WASM build always has one. |
-| `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. |
+| `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. The blocks of a .schematic file come all the same, only slower. |
 
 ### `[web]`
 

@@ -13,7 +13,7 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 
 **State:** the first release is [0.1.0](https://github.com/hthoene/SoulEdit/releases/tag/v0.1.0). This branch, `main`, has more, which comes with the next one: backups (`/restore`), who changed what (`//inspect`, `//frb`), several clipboards at once, any angle for `//rotate`, transforms, `//caves`, `//image`, `/visualize`, brushes in the off hand, `.litematic` files, files from the web, building with items from the inventory, outlines through a client mod, and an interface for other plugins. [All of it](CHANGELOG.md#unreleased)
 
-**Not there yet:** `.schematic` files, `//regen`, `//feature`, `//structure` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
+**Not there yet:** `//regen`, `//feature`, `//structure` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
 
 **Java plugins that need WorldEdit** do not find it with SoulEdit. More in [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md).
 

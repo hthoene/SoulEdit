@@ -7,6 +7,7 @@ use super::Format;
 use crate::clipboard::Missing;
 use crate::common::nbt::NbtError;
 use crate::common::state::DataVersion;
+use crate::upgrade::Refused;
 
 /// Why a file is not loaded or a clipboard not saved.
 #[derive(Debug)]
@@ -48,6 +49,10 @@ pub enum FormatError {
     TooOld(DataVersion),
     /// The file is of an older version of the game, and nobody is there to upgrade it.
     NotUpgraded,
+    /// To upgrade a part of the file would take more memory than the server allows.
+    UpgradeTooLarge,
+    /// The server does not upgrade the blocks of the file, and says why.
+    UpgradeRefused(String),
     /// The format has no room for so large a clipboard.
     NoRoom,
     /// The clipboard has no blocks to save.
@@ -60,6 +65,15 @@ impl From<NbtError> for FormatError {
             NbtError::Io(error) => error.into(),
             NbtError::TooLong => Self::NoRoom,
             _ => Self::Damaged,
+        }
+    }
+}
+
+impl From<Refused> for FormatError {
+    fn from(why: Refused) -> Self {
+        match why {
+            Refused::TooLarge => Self::UpgradeTooLarge,
+            Refused::Other(why) => Self::UpgradeRefused(why),
         }
     }
 }
@@ -95,6 +109,8 @@ impl fmt::Display for FormatError {
             Self::DiskFull => f.write_str("too large for a clipboard on disk"),
             Self::TooOld(version) => write!(f, "the file has the old data version {}", version.0),
             Self::NotUpgraded => f.write_str("files of older versions are not loaded"),
+            Self::UpgradeTooLarge => f.write_str("upgrading it takes too much memory"),
+            Self::UpgradeRefused(why) => write!(f, "its blocks are not upgraded: {why}"),
             Self::NoRoom => f.write_str("too large for this format"),
             Self::NoContent(missing) => write!(f, "the clipboard is empty: {missing:?}"),
         }

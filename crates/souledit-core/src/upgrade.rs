@@ -13,7 +13,7 @@ use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{EncodedCompound, Limits, NbtError, Tag, read_named};
 use crate::common::state::{Block, DataVersion, StateId, StateTable};
 
-pub(crate) use queue::{Queue, Record};
+pub(crate) use queue::{Job, Queue, Record};
 
 /// Before this version the data of trapped chests had the type of the others.
 const TRAPPED_CHESTS: DataVersion = DataVersion(1624);
@@ -39,6 +39,10 @@ pub trait Upgrade: Debug + Send + Sync {
     /// whole NBT file with an empty name. `None` if the server refuses it. Can take long.
     fn record(&self, kind: RecordKind, from: DataVersion, nbt: &[u8]) -> Option<Vec<u8>>;
 
+    /// A chunk from before Minecraft 1.13, whose blocks are numbers, as it would be now. It goes in
+    /// and comes out like a record. Can take long.
+    fn chunk(&self, from: DataVersion, nbt: &[u8]) -> Result<Vec<u8>, Refused>;
+
     /// How many jobs may [`help`](Self::help) at a time besides the one that asks.
     fn helpers(&self) -> usize;
 
@@ -47,6 +51,15 @@ pub trait Upgrade: Debug + Send + Sync {
 
     /// Lets a moment pass for the others to go on.
     fn rest(&self);
+}
+
+/// Why the server does not upgrade a chunk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// It would take more memory than the server allows for one.
+    TooLarge,
+    /// What the server says.
+    Other(String),
 }
 
 /// What a record is about.
@@ -148,6 +161,14 @@ impl Origin {
         }
     }
 
+    /// The same for data of another version than the rest.
+    pub fn with_version(&self, version: DataVersion) -> Self {
+        Self {
+            version,
+            by: self.by.clone(),
+        }
+    }
+
     /// The version.
     pub const fn version(&self) -> DataVersion {
         self.version
@@ -199,6 +220,14 @@ impl Origin {
         let mut data = data.decode(LIMITS)?;
         data.insert("id", Tag::String(TRAPPED.to_owned()));
         EncodedCompound::new(&data)
+    }
+
+    /// A chunk whose blocks are numbers as this server has it.
+    pub fn chunk(&self, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
+        match &self.by {
+            Some(by) => by.chunk(self.version, nbt),
+            None => Err(Refused::Other("it is not an old one".to_owned())),
+        }
     }
 
     /// The old data of an entity or a block entity as this server has it; `None` if it cannot be

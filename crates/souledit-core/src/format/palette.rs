@@ -57,7 +57,24 @@ impl<T> Default for Palette<T> {
     }
 }
 
+impl Strange {
+    /// Notes a name that nobody knows here.
+    pub fn tell(&mut self, name: &str) {
+        self.unknown_count += 1;
+        if self.unknown.len() < MOST_TOLD {
+            self.unknown.push(name.to_owned());
+        }
+    }
+}
+
 impl<T: Copy> Palette<T> {
+    /// Gives a known value the next number and answers it.
+    pub fn add(&mut self, value: T) -> Result<u16, FormatError> {
+        let number = u16::try_from(self.entries.len()).map_err(|_| FormatError::Damaged)?;
+        self.put(number.into(), Entry::Known(value))?;
+        Ok(number)
+    }
+
     fn put(&mut self, number: i64, entry: Entry<T>) -> Result<(), FormatError> {
         let place = u16::try_from(number).ok().filter(|&n| n != NOTHING);
         let place = usize::from(place.ok_or(FormatError::Damaged)?);
@@ -83,10 +100,7 @@ impl<T: Copy> Palette<T> {
             return *value;
         }
         match std::mem::replace(entry, Entry::Told) {
-            Entry::Unknown(name) => {
-                strange.unknown_count += 1;
-                tell(&mut strange.unknown, &name);
-            }
+            Entry::Unknown(name) => strange.tell(&name),
             Entry::Missing => strange.is_damaged = true,
             Entry::Known(_) | Entry::Told => {}
         }
@@ -144,10 +158,4 @@ pub fn state_text(state: &Compound) -> Result<String, FormatError> {
         }
     }
     Ok(text)
-}
-
-fn tell(list: &mut Vec<String>, name: &str) {
-    if list.len() < MOST_TOLD {
-        list.push(name.to_owned());
-    }
 }

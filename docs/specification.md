@@ -732,13 +732,22 @@ A file belongs to the player who has saved it; `owners.json` in the same folder 
 | `sponge.1` | yes | no | `.schem` |
 | `structure` (structure blocks) | yes | yes | `.nbt` |
 | `litematic` (client mod Litematica) | yes | no | `.litematic` |
-| `legacy` (numbers, before 1.13) | see open questions | no | `.schematic` |
+| `legacy`, also `mcedit`, `mce` and `schematic` (numbers, before 1.13) | yes | no | `.schematic` |
 
 > **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
 
 Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Unknown blocks become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; more than `max-entities` are left out, which the message says.
 
-**Files of older versions of the game**, from 1.13 on (data version 1451), are upgraded while they are read: block states, block entities, entities and biomes. A file of Sponge version 1 does not name its version and counts as 1.13.2; one of an older version of the game, or a structure without a version, is refused. A chest, sign or entity the server cannot upgrade, because it is damaged or too large (2 MiB), is left out, and the message says how many: the block stays, without its data. A block or biome nobody knows is treated as in a new file. The upgrade runs beside the tick on the threads that compute edits, behind the edits. Many full chests take a while (50,000 about 25 s on one thread): the progress is shown like that of an edit, and `//cancel` ends loading and saving. Settings: `schematics.load-older` (true), `schematics.upgrade-workers` (0: as many as there are) and `schematics.upgrade-memory-mb` (200), the memory all upgrades may take at the same time.
+**Files of older versions of the game** are upgraded while they are read: block states, block entities, entities and biomes. A file of Sponge version 1 does not name its version and counts as 1.13.2; one of an older version of the game, or a structure without a version, is refused; `.schematic` files are described below. A chest, sign or entity the server cannot upgrade, because it is damaged or too large (2 MiB), is left out, and the message says how many: the block stays, without its data. A block or biome nobody knows is treated as in a new file. The upgrade runs beside the tick on the threads that compute edits, behind the edits. Many full chests take a while (50,000 about 25 s on one thread): the progress is shown like that of an edit, and `//cancel` ends loading and saving. Settings: `schematics.load-older` (true), `schematics.upgrade-workers` (0: as many as there are) and `schematics.upgrade-memory-mb` (200), the memory all upgrades may take at the same time.
+
+**Files from before Minecraft 1.13** (`.schematic`) have numbers for blocks and do not name their version. They are only read, after the [public description](https://minecraft.wiki/w/Schematic_file_format) of the format:
+
+- NBT packed with gzip. `Width`, `Height` and `Length` are the size, `Blocks` has the lower 8 bits of each number and `Data` the data value, first along x, then z, then y. `AddBlocks` (two blocks per byte, the first in the high half) or `Add` (one per byte) have the higher bits. `WEOrigin` and `WEOffset` with `X`, `Y` and `Z` are the original place and the place it is pasted at, `TileEntities` and `Entities` the data of blocks and the entities. Everything else is left out, also the `Biomes` of MCEdit-Unified, whose form is described nowhere. `Materials` other than `Alpha` (Classic, Pocket) have other numbers and are refused.
+- All numbers are read as those of 1.12.2, the last version that wrote such files; it knows all older ones. A number no version had, which only mods used, is an unknown block: it becomes air, and the message lists the number.
+- What a number means can depend on the data of the block and on the block above or below: the colour of beds and banners, skulls, flower pots, note blocks, doors, tall plants, snow on grass. So the server upgrades the blocks as whole chunks: the box is cut along the borders of chunks into stacks of 16 × 16 blocks, up to 256 high. A door or a plant that such a cut divides, at a height that is a multiple of 256, or that the box itself divides, stays as its half alone tells: closed or open and so on may be wrong. In a file from a world of that time no cut lies within the box, since it was 256 high.
+- **Joined blocks:** these versions did not store how blocks join those beside them, and the server cannot know it from a chunk. Fences, gates in walls, panes, walls, stairs around a corner, redstone, tripwire, vines, stems and chorus plants come as if they stood alone, inside of a chunk as well as at its borders. The updates of the game join them: with `//perf neighbors on` while pasting, or by `//update` afterwards. The message says so. SoulEdit works out itself, also across the borders of chunks, what these updates do not repair: how far leaves are from a log, since those too far away decay, and the two halves of large chests. Leaves whose log is not in the file decay, as they do when their log is cut down, unless they were placed by hand.
+- Up to 1.10 the types of block entities and entities were names like `EnderChest` instead of `minecraft:ender_chest`. Data with such a type counts as data of 1.9. *Soulshale upgrades single records only from 1.12 on so far; until then the data of such a file is left out, which the message counts. Its blocks are there, also colours, skulls, flowers in pots and notes.*
+- The blocks need as much of `upgrade-memory-mb` as they have, 10 MB for a stack that is full. With less memory they are upgraded one after the other, never left out. If the server refuses a stack because it would take too much memory, or for another reason, nothing is loaded, and the message says why.
 
 **Files of Litematica** are only read. Neither original loads or writes them; FAWE only says in its error what such a file is. The format has no specification, so SoulEdit relies on what the author of the mod [answers in public](https://github.com/maruohon/litematica/issues/53) and on the documentation of two other readers, [Litemapy](https://litemapy.readthedocs.io/en/latest/litematics.html) and [mc-structure](https://github.com/Redstone-Circuit-Communication/mc-structure), not on anybody's source:
 
@@ -790,8 +799,6 @@ Sends the clipboard with its rotation applied as a file to one of the places of 
 > **`/download [format=sponge.3]`** · `souledit.clipboard.download` · rare · any · no undo
 
 The same as `/schem share` without a name, for whoever knows it from FAWE.
-
-**So far:** `.schematic` files are recognised and refused.
 
 **The engine provides:** upgrading block states, block entities, entities and biomes of older data versions; states as text, since numeric ids are only valid for one run of the server.
 
@@ -1389,7 +1396,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | `//regen` | Generating a chunk apart from the world (blocks, biomes, block entities) for a given seed | `//regen` |
 | `//feature`, `/brush feature` | Placing or planning any configured or placed feature; today only tree-like ones | features other than trees |
 | `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
-| `.schematic` files | Upgrading a chunk of a version before 1.13, whose blocks are numbers and need their neighbours and block entities (single block states, block entities, entities and biomes can be upgraded with 0.1.0-beta.39) | `.schematic` |
+| `.schematic` files from up to 1.10 | Upgrading block entities, entities and items of versions before 1.12 (data version 1139). The server has the fixes back to 1.9 for its own files, the functions for plugins refuse older data | chests, signs and entities in such files |
 | Tags after `/reload` | `registry_tags` and `tag_entries` keep answering with the tags of the start (tried with beta.38) | new tags without a restart |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
@@ -1505,12 +1512,12 @@ How new parts fit in is in section 7.3 of the [architecture plan](architecture.m
 
 ### 21.2 Waits for Soulshale
 
-Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics of older versions of the game from 1.13 on. The rest:
+Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics of older versions of the game, also `.schematic` files. The rest:
 
 | Entry | What is missing |
 |---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
-| `.schematic` files, and backups from before 1.13 (24) | upgrading whole chunks from before 1.13 (19.5) |
+| data in `.schematic` files from up to 1.10, and backups from before 1.13 (24) | upgrading block entities and entities from before 1.12 (19.5); backups can use the upgrade of whole chunks, which is there |
 | action `item` of `/brush paint` and `/brush apply` | which blocks an item would change at a place, without changing them. Otherwise neither limits, protection nor undo cover them |
 | mask `#opacity[min][max]` | how much light a block state takes, 0 to 15; the server tells its own light, map colour and the like, but not this |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
@@ -1542,7 +1549,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 The recommendations hold for the first version.
 
 1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.* Built since, section 24.
-2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* `.litematic` is there since then (section 9). The same table serves `query`, `type` and `data` in expressions.
+2. **Old and foreign schematic files:** read `.schematic` (before 1.13) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* Both are there since then (section 9). `query`, `type` and `data` in expressions have a table of the old numbers of their own.
 3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.* Built since, section 6.2.
 4. **Existing permissions:** should servers that change over be able to keep their `worldedit.*` permissions through a setting? *Recommendation: no, only `souledit.*`; a table in the documentation helps with changing over.*
 5. **Limits for everybody else:** operators may do everything; are 10 million changed blocks per edit for others who get the permission a sensible default? *Recommendation: yes, adjustable per group.*

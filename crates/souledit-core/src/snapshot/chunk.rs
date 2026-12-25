@@ -94,6 +94,19 @@ impl<'a> Names<'a> {
         })
     }
 
+    /// For content of this server's own version.
+    pub fn of_now(states: &'a StateTable, biomes: &'a BiomeTable) -> Self {
+        let now = states.data_version();
+        Self {
+            origin: Origin::new(now, now, None),
+            states,
+            biomes,
+            known_states: HashMap::new(),
+            known_biomes: HashMap::new(),
+            unknown: Vec::new(),
+        }
+    }
+
     /// The state a text stands for, "keep" for an unknown one.
     pub fn state(&mut self, text: &str) -> StateId {
         if let Some(&state) = self.known_states.get(text) {

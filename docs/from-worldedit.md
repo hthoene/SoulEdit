@@ -33,7 +33,7 @@ For the WASM build it is `plugins/wasm/souledit/schematics/`. Subfolders come al
 | `.schem` (Sponge versions 1, 2 and 3) of this version of the game | yes, with chests, signs, entities and biomes |
 | `.schem` of an older version of the game, from Minecraft 1.13 on | yes, everything in it is upgraded. Many full chests take a while; the progress is shown, and `//cancel` ends it |
 | `.nbt` of structure blocks | the same |
-| `.schematic`, from before Minecraft 1.13 | not yet |
+| `.schematic`, from before Minecraft 1.13 | yes, only loading. Turn on `//perf neighbors on` before you paste, or use `//update` after it, so that fences, panes, walls and stairs join. Chests, signs and entities of files up to Minecraft 1.10 lose their contents until Soulshale can upgrade them |
 | `.litematic` of Litematica, from Minecraft 1.13 on | yes, all regions with chests, signs and entities. Only loading: `/schem save` writes the formats above |
 
 **A file SoulEdit refuses** can be loaded and saved again with a current version of WorldEdit; the new file then loads here. `/schem save` writes Sponge version 3, which others read as well; `/schem save <name> sponge.2` is for older programs.
@@ -157,7 +157,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 
 | What | State |
 |---|---|
-| `.schematic`, from before Minecraft 1.13 | waits for Soulshale |
+| The contents of chests and signs and the entities in `.schematic` files up to Minecraft 1.10 | wait for Soulshale; the blocks are loaded |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |
