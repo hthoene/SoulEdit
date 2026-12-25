@@ -1,0 +1,9 @@
+#:schema https://soulshale.org/schemas/soulshale-plugin-1.json
+# What the plugin list on soulshale.org shows (https://soulshale.org/plugin-info).
+format = 1
+name = "SoulEdit"
+description = "World editing for builders: the commands, patterns, masks and brushes you know. Huge edits run beside the game."
+# docs/assets/logo.svg on a dark tile; the list takes no SVG.
+image = "docs/assets/icon.png"
+category = "building"
+support = "https://github.com/hthoene/SoulEdit/issues"
