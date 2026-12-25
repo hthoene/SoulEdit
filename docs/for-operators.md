@@ -24,43 +24,15 @@ Operators may do everything, everybody else nothing until a permission plugin sa
 
 ### A set for builders
 
-What is harmless on a creative server. A single permission for it will come once Soulshale can tell a denied permission from one that is not set.
+`souledit.preset.builder` gives what is harmless on a creative server: selecting, editing, clipboard, shapes, brushes, tools, biomes, moving about, their own `//undo`, and loading and saving schematics. [All it brings](reference.md#for-builders).
 
-```
-souledit.help
-souledit.version
-souledit.cui
-souledit.search
-souledit.limits
-souledit.limit
-souledit.cancel
-souledit.confirm
-souledit.placement
-souledit.global-mask
-souledit.global-transform
-souledit.selection.*
-souledit.region.*
-souledit.clipboard.*
-souledit.generation.*
-souledit.brush.*
-souledit.tool.*
-souledit.superpickaxe
-souledit.superpickaxe.area
-souledit.superpickaxe.recursive
-souledit.utility.*
-souledit.biome.*
-souledit.navigation.*
-souledit.history.undo
-souledit.history.redo
-souledit.history.clear
-souledit.schematic.load
-souledit.schematic.save
-souledit.schematic.list
-souledit.schematic.formats
-souledit.schematic.delete
-```
+- **What you deny stays denied.** Whoever has the preset but not `souledit.brush.butcher` in the permission plugin does not get that brush. A permission in `permissions.off` is not given either.
+- **It follows your permission plugin:** at once when that says that something has changed, and with every change of world. So a group can have the preset in one world only.
+- **Per world, not per place.** SoulEdit gives the permissions for the whole world a player is in. A permission plugin that allows or denies them only in a part of a world does not get asked for them there.
+- Whoever has `souledit.*` needs no preset. Operators have everything anyway.
+- It needs a newer Soulshale than 0.1.0-beta.39, and the native build.
 
-**Think twice about these:**
+It brings none of these, so give them one by one. **Think twice about them:**
 
 | Permission | Why |
 |---|---|
@@ -74,6 +46,8 @@ souledit.schematic.delete
 | `souledit.history.*.others`, `souledit.cancel.others` | taking back and stopping what others do |
 | `souledit.tool.inspect`, `souledit.history.rollback` | seeing who has changed a block with SoulEdit, and taking back with `//frb <player> <radius> <time>` what somebody has changed in an area |
 | `souledit.schematic.overwrite`, `souledit.schematic.others` | replacing and deleting files of others |
+| `souledit.brush.preset.global` | saving and deleting brushes for everybody |
+| `souledit.tool.cycler.any` | `/tool cycler` on blocks that `tools.cycler-blocks` does not name |
 
 ## Limits for groups
 

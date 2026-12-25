@@ -1640,6 +1640,37 @@ def litematica(server, _):
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
 
 
+def builders(server, tester):
+    """One permission brings those of a builder, but none that is denied, and goes with all of them,
+    also when the settings are read again."""
+    player = server.join(tester, name="Builder", op=False)
+
+    def may(line, allowed):
+        """Fails unless the player soon may, or may not, use a command."""
+        until = time.monotonic() + 10
+        while True:
+            start = len(player.heard)
+            player.slowly(line)
+            # Whoever is no operator is kicked for more than ten lines in a row.
+            time.sleep(0.8)
+            told = " ".join(" ".join(words) for _, words in player.heard[start:])
+            if told and ("nknown" not in told) == allowed:
+                return
+            assert time.monotonic() < until, f"{line}, allowed: {allowed}, told: {told}"
+
+    may("//limits", False)
+    server.ask("probe deny Builder souledit.version", "denied")
+    server.ask("probe grant Builder souledit.preset.builder", "granted")
+    may("//limits", True)
+    may("/souledit version", False)
+    may("//fast", False)
+    server.ask("souledit reload", "up to date")
+    may("//limits", True)
+    may("/souledit version", False)
+    server.ask("probe deny Builder souledit.preset.builder", "denied")
+    may("//limits", False)
+
+
 def switched_off(server, _):
     """The plugin is switched off in the middle of an edit and of a save: what was changed can be
     undone afterwards, and no half file is left."""
@@ -1881,6 +1912,7 @@ CHECKS = [
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
     ("paying for blocks from the inventory", inventory),
+    ("one permission for builders", builders),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
     ("blocks that react to an edit when asked", updates),

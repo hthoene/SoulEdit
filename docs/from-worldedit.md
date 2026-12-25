@@ -73,7 +73,7 @@ SoulEdit does not read `worldedit.*` or `fawe.*`. **For most commands put `soule
 | `fawe.cancel`, `fawe.confirm` | `souledit.cancel`, `souledit.confirm` |
 | `fawe.limit.<group>`, `fawe.limit.unlimited` | `souledit.limit.<group>`, `souledit.limit.unrestricted` |
 | `fawe.bypass` | `souledit.bypass.regions` with `souledit.limit.unrestricted` |
-| `fawe.permpack.basic` | none; [a list to copy](for-operators.md#a-set-for-builders) |
+| `fawe.permpack.basic` | [`souledit.preset.builder`](for-operators.md#a-set-for-builders) |
 | `fawe.admin` for `//wea` | `souledit.bypass.regions.switch` |
 | `fawe.worldeditregion` | `souledit.selection.allowed` |
 | `fawe.worldguard`, `fawe.plotsquared` and the like | none: protection counts for everybody who has no `souledit.bypass.regions` |

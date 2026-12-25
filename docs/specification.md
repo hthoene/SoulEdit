@@ -1551,7 +1551,8 @@ The recommendations hold for the first version.
 
 - By default all permissions are for operators only.
 - `souledit.<area>.*` and `souledit.*` give everything below them. Whether the server resolves `*` itself or SoulEdit registers these nodes has to be checked with the permission work.
-- `souledit.preset.builder` (comes once a plugin can grant many permissions at once) bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading and saving schematics. Not included: `//fast`, `//regen`, `/delchunks`, `/restorechunks`, others' history, `souledit.nbt`, `souledit.anyblock`, `souledit.limit.*`, deleting others' files.
+- `souledit.preset.builder` bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading, saving and deleting own schematics, and the general commands these need. Not included: `//fast`, `//regen`, `/delchunks`, `/restorechunks`, `/restore`, others' history, `/tool inspect`, `//frb`, `souledit.nbt`, `souledit.anyblock`, `souledit.web`, `souledit.limit.*`, `souledit.bypass.*`, deleting others' files, brushes for everybody. Generated [list](reference.md#for-builders).
+- What is set for a player, denied or allowed, is left as it is; only what nobody has set is granted, in one list for each player. It is asked anew when they join or change the world, when the permission plugin announces a change, and after `/souledit reload`. Conditions narrower than a world do not count.
 
 | Extra permission | Allows |
 |---|---|

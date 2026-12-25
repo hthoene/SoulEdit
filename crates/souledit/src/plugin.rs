@@ -18,6 +18,7 @@ use soulkit_server::sdk::{Concurrent, data_dir, warn};
 use soulkit_server::target::{by_target, default_workers, workers};
 use soulkit_server::{Soon, Texts, Wait};
 
+use crate::builders::{self, Builders};
 use crate::cui::{self, Mods};
 use crate::foreign::{self, Interface};
 use crate::input::{self, Commands};
@@ -109,6 +110,7 @@ impl ConcurrentPlugin for SoulEdit {
                     shared.map_or(Ok(()), |shared| shared.write_log())
                 })
             },
+            builders: Builders::new(Weak::clone(shared)),
             foreign: Interface::new(&state, shared, plugins),
             names: Arc::new(Names::new(state.roots())),
             state,
@@ -133,6 +135,7 @@ impl ConcurrentPlugin for SoulEdit {
         }
         input::register(load)?;
         players::register(load)?;
+        builders::register(load)?;
         cui::register(load)?;
         exchange::register(load, &shared)?;
         foreign::register(load, &shared.foreign)?;
@@ -173,6 +176,7 @@ impl ConcurrentPlugin for SoulEdit {
     }
 
     fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
+        self.shared.builders.stop();
         self.shared.chunks.stop();
         self.shared.state.stop_files();
         self.shared.previews.stop(ctx);

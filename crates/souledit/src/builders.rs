@@ -1,0 +1,155 @@
+//! Gives builders what `souledit.preset.builder` brings. The server checks the permission of each
+//! command itself, so they have to be granted, as one list for each player.
+//!
+//! The server answers from grants before it asks the permission plugin. So only what nobody has set
+//! is granted, and before asking again our own grant has to go: it would hide a later denial.
+
+use std::collections::{BTreeSet, HashMap};
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
+
+use souledit_commands::permissions::{BUILDER, missing};
+use soulkit_server::sdk::prelude::*;
+use soulkit_server::sdk::raw::commands::revoke;
+use soulkit_server::sdk::slots::Permission;
+use soulkit_server::sdk::{Concurrent, ErrorCode, grant_many, warn};
+use soulkit_server::{Soon, Wait, trouble};
+
+use crate::plugin::SoulEdit;
+use crate::server::Shared;
+
+/// A tick, so that all changes of one are looked at once.
+const TICK: Duration = Duration::from_millis(50);
+
+/// Who has been given the permissions, and who is to be looked at.
+#[derive(Debug)]
+pub struct Builders {
+    players: Mutex<Players>,
+    /// In the background: each grant makes the server put together a tree of all commands.
+    looking: Soon,
+}
+
+#[derive(Debug, Default)]
+struct Players {
+    waiting: BTreeSet<u128>,
+    grants: HashMap<u128, u64>,
+}
+
+impl Builders {
+    pub fn new(shared: Weak<Shared>) -> Self {
+        let wait = Wait {
+            quiet: TICK,
+            most: TICK,
+        };
+        let look = move || {
+            let more = shared.upgrade().is_some_and(|shared| next(&shared));
+            Ok::<_, Infallible>(more)
+        };
+        Self {
+            players: Mutex::default(),
+            looking: Soon::pieces("The permissions of builders", wait, look),
+        }
+    }
+
+    fn players(&self) -> MutexGuard<'_, Players> {
+        self.players.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Looks soon at what a player may do.
+    pub fn look(&self, player: Uuid) {
+        self.players().waiting.insert(player.to_u128());
+        self.looking.ask();
+    }
+
+    /// The same for everybody, after the settings have changed.
+    pub fn look_at_all(&self) {
+        for player in Player::online().unwrap_or_default() {
+            self.look(player.uuid());
+        }
+    }
+
+    /// A player has left, and their grant has ended with that.
+    pub fn leave(&self, player: Uuid) {
+        let mut players = self.players();
+        players.waiting.remove(&player.to_u128());
+        players.grants.remove(&player.to_u128());
+    }
+
+    fn take_back(&self, player: Uuid) -> Result<()> {
+        let grant = self.players().grants.remove(&player.to_u128());
+        match grant.map(revoke) {
+            // It has ended already, as when the player has left.
+            Some(Err(error)) if error.code() != ErrorCode::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// The server takes back all grants of a plugin that is switched off.
+    pub fn stop(&self) {
+        self.players().waiting.clear();
+        self.looking.finish();
+        *self.players() = Players::default();
+    }
+}
+
+/// Follows whose permissions change.
+pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
+    // Permission plugins can have other answers in each world. What the last one allowed must not
+    // hold in the new one even for a tick.
+    load.on::<event::PlayerChangeWorld>()
+        .handle(|plugin, _, change| {
+            let builders = &plugin.shared.builders;
+            let taken = builders.take_back(change.player());
+            builders.look(change.player());
+            taken
+        })?;
+    load.on::<event::PermissionsChanged>()
+        .handle(|plugin, _, change| {
+            // Without names any may have changed. Our own grants name what they hold, which is
+            // never the preset itself: looking again after them would never end.
+            let nodes = change.nodes();
+            if nodes.is_empty() || nodes.contains(&BUILDER) {
+                plugin.shared.builders.look(change.player());
+            }
+            Ok(())
+        })?;
+    Ok(())
+}
+
+/// Looks at the next player; whether more are waiting.
+fn next(shared: &Arc<Shared>) -> bool {
+    let Some(player) = shared.builders.players().waiting.pop_first() else {
+        return false;
+    };
+    if let Err(error) = look(shared, Uuid::from_u128(player)) {
+        trouble::note("giving a builder permissions", &error);
+        warn!("The permissions of {BUILDER} cannot be given to a player: {error}");
+    }
+    !shared.builders.players().waiting.is_empty()
+}
+
+fn look(shared: &Shared, uuid: Uuid) -> Result<()> {
+    shared.builders.take_back(uuid)?;
+    let player = Player::new(uuid);
+    let nodes = missing(&shared.state.settings().permissions, |node| {
+        Ok::<_, Error>(match player.permission_state(node)? {
+            Permission::Allow => Some(true),
+            Permission::Deny => Some(false),
+            Permission::Undefined => None,
+        })
+    })?;
+    if nodes.is_empty() {
+        return Ok(());
+    }
+    match grant_many(uuid, &nodes, true, 0) {
+        Ok(grant) => {
+            let mut players = shared.builders.players();
+            players.grants.insert(uuid.to_u128(), grant);
+            Ok(())
+        }
+        // They have left.
+        Err(error) if error.code() == ErrorCode::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}

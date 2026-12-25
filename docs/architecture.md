@@ -699,7 +699,7 @@ A session is a value behind one lock per player. The lock is held only to copy s
 
 - One node per command, registered with the default "operators". Checked when the command runs, for brushes at every click.
 - `souledit.*` and similar wildcards are left to the permission plugin. Soulshale asks the provider for the exact node and does not expand wildcards itself. Expanding them ourselves would be unsafe: the server only answers yes or no, so "explicitly denied" and "not mentioned" look the same, and a wildcard would override a denial.
-- `souledit.preset.builder` waits for a way to grant many nodes at once **[S9]**. Until then the documentation lists its nodes for copying. Nodes of other editors are not accepted; a table in the documentation helps with changing over.
+- `souledit.preset.builder` is granted as one list for each player (`souledit/src/builders.rs`), in the background, a tick after something has changed. The server answers from grants before it asks the permission plugin, so only nodes that nobody has set go into the list (`permission_state`). Our own grant hides a later denial, so it is taken back before asking again **[S9]**. Our own grants fire `PERMISSIONS_CHANGED` too; they name their nodes, never the preset, and are passed over by that. Nodes of other editors are not accepted; a table in the documentation helps with changing over.
 - Limits are a table: name, default, what it counts. Groups come from the configuration; the best value of a player's groups counts, that of `limits.default` only without a group. A `Call` asks for the groups once, when a limit is first needed; the engine only gets numbers. Everybody else may change 10 million blocks per edit.
 
 ### 6.4 Configuration
@@ -838,7 +838,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with 0.1.0-beta.39 | none; `.schematic` still needs `upgrade_chunk` |
-| **S9** | Many permissions for a player at once, or a node that brings others with it | `souledit.preset.builder` | `permission_state` has the three values now, but the server checks the node of each command itself, and every single grant sends the whole command tree | list of nodes in the documentation |
+| **S9** | What a permission is set to without the asking plugin's own grants, and a list of grants exchanged in one step | `souledit.preset.builder` | granting many at once: `commands.grant_many`, after 0.1.0-beta.39. The rest is **new** | our grant is taken back, asked and given again: two command trees and two events for each change |
 | **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, with 0.1.0-beta.39 | the command says that the server cannot |
 | **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**, the off hand too | - |
 | **S12** | `transform_states` answers | nothing, checks our tables | **new**: always `UNSUPPORTED`, also on `dev` | own tables, compared with the server's code for all states |
@@ -846,7 +846,7 @@ No workarounds on our side: a command that waits is not registered.
 
 **Gaps with use case:**
 
-- **S9:** a plugin wants to bundle permissions in one node. The server checks the node of each command itself, so the plugin has to grant them one by one, some 170 at every join. Useful: a call that grants many nodes and sends one command tree, or a node that includes others where they are not set.
+- **S9:** a plugin bundles permissions in one node and grants what nobody has set. When the permission plugin announces a change, it has to ask again, but `permission_state` answers from its own grant, `ALLOW` for all. Useful: a state that leaves out the grants of the asking plugin, and `grant_many` that takes the place of an earlier grant, with one command tree and one event, or none if nothing differs.
 - **S13:** `plan_feature` copies an area of 48 × 48 × height blocks and builds nine chunks anew for every single tree. A forest has hundreds of trees on the same area. Useful: a list of origins and seeds per call.
 
 **Observations worth reporting:** capturing a template of 64³ blocks takes 56 ms and placing it 62 to 162 ms, each in one call that cannot be split **[M]**. A reported error concerns us as well: captures with old block entities.
