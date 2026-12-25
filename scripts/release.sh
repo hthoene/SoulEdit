@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds everything of a release into dist/release/: <id>.soul with the native libraries of all
 # systems, <id>.wasm, the licences of what is in them, checksums and the notes from CHANGELOG.md.
-# With `wasm = false` below [workspace.metadata.release] in Cargo.toml the WASM build is only checked.
+# With `wasm = false` below [workspace.metadata.release] in Cargo.toml the WASM build is only checked;
+# without a wasm-plugin.toml there is none.
 # Runs on Linux and fetches the tools it needs. With --publish it then makes the GitHub release
 # v<version> from the commit that is checked out, which has to be the main branch as it is on GitHub,
 # or the branch release-<version> if main has gone on. PROFILE=trial builds much faster, to try the
@@ -130,7 +131,7 @@ pids=()
 step "licences" python3 scripts/release.py licences & pids+=($!)
 step "Linux and macOS" unix & pids+=($!)
 step "Windows" windows & pids+=($!)
-scripts/package.sh --wasm & pids+=($!)
+[[ $(python3 scripts/project.py builds) != *wasm* ]] || { scripts/package.sh --wasm & pids+=($!); }
 all "${pids[@]}" || exit 1
 
 step "$OUT" python3 scripts/release.py pack || exit 1
