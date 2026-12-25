@@ -37,6 +37,8 @@ Only on `main`, in no release yet: [build it](README.md#build) to try it.
 - Players can pay for blocks with items: with `inventory.enable = true` an edit places only what the player has in the inventory, lists what was missing, and `//undo` gives the items back. `give-back`, `free`, `never` and `free-in-creative` adjust it, and `souledit.inventory.unrestricted`, which operators have, edits for nothing. It is off by default. [How it works](docs/for-operators.md#building-with-items-from-the-inventory).
 - `/visualize` (`/vis`, `/scroll visual`) shows only you what the next click with your brush changes: 1 a block at the target, 2 all blocks that would change in glass, with the same random choices as the click. `brush.preview-block`, `preview-ticks` and `preview-blocks` adjust it.
 - Players with the client mod WorldEdit CUI see their selection in every shape without `//drawsel`. `outline.client-mod = false` switches it off, `/souledit cui` greets the mod again. Nothing is sent to players without it.
+- `/butcher`, `/remove` and other edits tell protection plugins which type an entity has: a region that spares animals does not spare monsters, and one can protect item frames and minecarts by their own rules.
+- **Needs a Soulshale newer than 0.1.0-beta.39,** and the WASM build a WebAssembly layer newer than 0.1.4. It finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.
 
 ## 0.1.0 (2026-12-24)
 

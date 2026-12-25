@@ -209,7 +209,7 @@ def trial(server, tester):
         # Whichever plugin was loaded last stops first: Arena then hears nothing any more.
         told = [l for l in server.lines[kept:] if f"the end of {long[1]}" in l or f"the end of {waiting[1]}" in l]
         report("ok ", f"{server.pair}: at the stop {len(told)} ends were told")
-    problems = [l for l in server.lines if re.search(r"panick|crashed|ERROR", l) and "WrongPhase" not in l]
+    problems = [l for l in server.lines if re.search(r"panick|crashed|ERROR", l)]
     if problems:
         server.failed.append("no crash")
         report("FAILED", f"{server.pair}:", *problems)

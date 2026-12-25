@@ -5,7 +5,7 @@ use std::fmt;
 use std::ops::RangeInclusive;
 
 use crate::common::light::SectionLight;
-use crate::common::nbt::EncodedCompound;
+use crate::common::nbt::{EncodedCompound, Tag};
 use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
 use crate::common::section::{BlockSet, SectionContent};
 use crate::common::state::StateId;
@@ -156,6 +156,14 @@ impl Entity {
     /// The chunk in which it stands.
     pub fn chunk(&self) -> ChunkPos {
         self.block().section().chunk()
+    }
+
+    /// Its type, such as `minecraft:cow`; `None` if its data name none.
+    pub fn kind(&self) -> Option<String> {
+        match self.data.decode(crate::entity::LIMITS).ok()?.remove("id")? {
+            Tag::String(id) => Some(id),
+            _ => None,
+        }
     }
 
     /// What it takes in memory.

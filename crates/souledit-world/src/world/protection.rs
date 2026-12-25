@@ -5,9 +5,9 @@ use souledit_core::common::section::BlockSet;
 use souledit_core::engine::Allowed;
 use souledit_core::world::Entity;
 use soulkit_server::sdk::services::{
-    self, Action, AreaAction, AreaAnswer, Contract, DeniedBlocks, may_area,
+    self, Action, AreaAction, AreaAnswer, Contract, DeniedBlocks, Subject, may_area, may_subject,
 };
-use soulkit_server::sdk::{self, Uuid, World};
+use soulkit_server::sdk::{self, Key, Uuid, World};
 
 /// The blocks a player may break and place.
 #[derive(Clone, Copy, Debug)]
@@ -64,8 +64,11 @@ impl Allowed for Protection {
     /// Plugins also protect single entities this way, wherever they stand.
     fn may_remove(&self, entity: &Entity) -> bool {
         let hurt = Action::Damage(Uuid::from_u128(entity.uuid));
+        // Without its type it counts as an animal.
+        let kind = entity.kind().and_then(|kind| Key::of(&kind).ok());
+        let what = Subject::new().entity_type(kind.unwrap_or(Key::NONE));
         let at = on_server(entity.block());
-        services::may(Some(self.player), hurt, self.world, at).unwrap_or(false)
+        may_subject(Some(self.player), hurt, what, self.world, at).unwrap_or(false)
     }
 }
 
