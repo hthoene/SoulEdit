@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "alloc-counter"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "alloca"
@@ -50,7 +50,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "arena"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "souledit-api",
  "soulkit",
@@ -936,7 +936,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "souledit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "souledit-api",
  "souledit-commands",
@@ -959,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "souledit-commands"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "jiff",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "souledit-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "alloc-counter",
  "crc32fast",
@@ -988,14 +988,14 @@ dependencies = [
 
 [[package]]
 name = "souledit-no-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "souledit-commands",
 ]
 
 [[package]]
 name = "souledit-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -1006,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "souledit-world"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "souledit-core",
  "soulkit",
@@ -1015,8 +1015,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit"
-version = "0.5.1"
-source = "git+https://github.com/hthoene/SoulKit?rev=ea7354d9fff38f21bd27447efb10916d4016119c#ea7354d9fff38f21bd27447efb10916d4016119c"
+version = "0.6.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=d1235b908c406e423d555d2c487ee36e3cb051fa#d1235b908c406e423d555d2c487ee36e3cb051fa"
 dependencies = [
  "serde_json",
  "toml",
@@ -1024,8 +1024,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-api"
-version = "0.5.1"
-source = "git+https://github.com/hthoene/SoulKit?rev=ea7354d9fff38f21bd27447efb10916d4016119c#ea7354d9fff38f21bd27447efb10916d4016119c"
+version = "0.6.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=d1235b908c406e423d555d2c487ee36e3cb051fa#d1235b908c406e423d555d2c487ee36e3cb051fa"
 dependencies = [
  "soulkit",
  "soulshale-plugin",
@@ -1033,8 +1033,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-server"
-version = "0.5.1"
-source = "git+https://github.com/hthoene/SoulKit?rev=ea7354d9fff38f21bd27447efb10916d4016119c#ea7354d9fff38f21bd27447efb10916d4016119c"
+version = "0.6.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=d1235b908c406e423d555d2c487ee36e3cb051fa#d1235b908c406e423d555d2c487ee36e3cb051fa"
 dependencies = [
  "serde_json",
  "soulkit",
