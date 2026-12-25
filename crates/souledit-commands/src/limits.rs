@@ -1,6 +1,6 @@
 //! Limits of what a player may do, by groups.
 
-use soulkit::config::{Entry, Part, Reader, Rule as _, Section, Whole};
+use soulkit::config::{Entry, Mark, Marks, Part, Reader, Rule as _, Section, Whole};
 
 /// The largest limit; stands for none.
 pub const UNLIMITED: u64 = u64::MAX;
@@ -166,8 +166,13 @@ what holds for a player.
     /// Only the group everybody is in: the file that is written has no other.
     fn parts(&self, path: &str) -> Vec<Part> {
         let limits = KEYS.iter().zip(ABOUT).zip(self.default.0);
-        let entries = limits
-            .map(|((key, about), limit)| Entry::new(key, about, RANGE.write(&written(limit))));
+        let entries = limits.map(|((key, about), limit)| {
+            let mut marks = Marks::of(Mark::Careful);
+            marks.none = Some(RANGE.write(&-1));
+            Entry::new(key, about, RANGE.write(&written(limit)))
+                .with_shape(RANGE.shape())
+                .with_marks(marks)
+        });
         let path = format!("{path}.default");
         vec![Part::new(&path, Self::ABOUT, entries.collect())]
     }
