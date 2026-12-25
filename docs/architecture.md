@@ -607,7 +607,7 @@ flowchart LR
 
 ### 4.2 Rotation and mirroring
 
-A rule per property, written by ourselves: `facing`, `axis`, `rotation`, the four sides of fences, `shape` of rails and stairs, `half`, `type` of chests, `hinge`, `orientation`. A state is turned when it is asked for, once per palette entry (60 ns), so no tables from state to state are kept. Compared with the server's own code for all 37,840 states, every turn around y and both mirrors, they agree except where the game leaves a build broken: it does not turn fire and chorus plants, and when mirroring it keeps the side of chests and shelves, the corner of most stairs and the direction of anvils. There ours do what the build needs. A call of the server to compare with does not work yet **[S12]**.
+A rule per property, written by ourselves: `facing`, `axis`, `rotation`, the four sides of fences, `shape` of rails and stairs, `half`, `type` of chests, `hinge`, `orientation`. A state is turned when it is asked for, once per palette entry (60 ns), so no tables from state to state are kept. Compared with the server's own code for all 37,840 states, every turn around y and both mirrors, they agree except where the game leaves a build broken: it does not turn fire and chorus plants, and when mirroring it keeps the side of chests and shelves, the corner of most stairs and the direction of anvils. There ours do what the build needs. The comparison is with `transform_states`, which answers after 0.1.0-beta.39 **[S12]**.
 
 ### 4.3 Biomes
 
@@ -843,7 +843,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S9** | What a permission is set to without the asking plugin's own grants, and a list of grants exchanged in one step | `souledit.preset.builder` | granting many at once: `commands.grant_many`, after 0.1.0-beta.39. The rest is **new** | our grant is taken back, asked and given again: two command trees and two events for each change |
 | **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, with 0.1.0-beta.39 | the command says that the server cannot |
 | **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**, the off hand too | - |
-| **S12** | `transform_states` answers | nothing, checks our tables | **new**: always `UNSUPPORTED`, also on `dev` | own tables, compared with the server's code for all states |
+| **S12** | `transform_states` answers | nothing, checks our rules | there: after 0.1.0-beta.39 | own rules for good, compared with it for all states (4.2) |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
 
 **Gaps with use case:**
