@@ -11,6 +11,7 @@
 //!   a player's name goes into the request as it is.
 //! - `/probe grant <player> <permission>` answers `granted: <permission>`; it ends when the player
 //!   leaves
+//! - `/probe create <world>` and `/probe unload <world>`: a flat world beside the others
 //! - `/probe protect <x>` answers `protected: <x>`; from there on to the east nobody may change blocks
 
 use std::fs::File;
@@ -19,6 +20,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use soulshale_plugin::abi::worlds::environment;
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::services::{
     Action, Protection, ProtectionProvider, ServicePriority, placeholder, register_placeholders,
@@ -107,6 +109,22 @@ impl ConcurrentPlugin for Probe {
                 Ok(1)
             }),
         );
+        let create = Command::literal("create").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let name = given.string("line").unwrap_or_default();
+                World::create(name, environment::NORMAL, "flat", Some(1))?;
+                given.reply(&Text::plain(format!("created: {name}")))?;
+                Ok(1)
+            }),
+        );
+        let unload = Command::literal("unload").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let name = given.string("line").unwrap_or_default();
+                World(raw::worlds::find(name)?).unload(true)?;
+                given.reply(&Text::plain(format!("unloaded: {name}")))?;
+                Ok(1)
+            }),
+        );
         load.command(
             Command::literal("probe")
                 .requires_level(2)
@@ -114,7 +132,9 @@ impl ConcurrentPlugin for Probe {
                 .then(ask)
                 .then(set)
                 .then(grant)
-                .then(protect),
+                .then(protect)
+                .then(create)
+                .then(unload),
         )?;
         Ok(Self)
     }

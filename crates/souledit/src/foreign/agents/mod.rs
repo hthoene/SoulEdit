@@ -614,6 +614,8 @@ fn find(
     let slot = shared.state.sessions.join(by.sender());
     let history = shared.state.sessions.history(&slot);
     let history = history.map_err(|error| Error::msg(error.to_string()))?;
+    // Histories know a world by its identity, which stays with it.
+    let world = &*shared.state.worlds.key(world);
     let found = match id {
         None => foreign::latest(&history, world, direction),
         Some(id) => {
@@ -689,7 +691,12 @@ fn builds(shared: &Arc<Shared>, caller: &Caller<'_>, input: &There) -> Result<Bu
     let history = shared.state.sessions.history(&slot);
     let history = history.map_err(|error| Fault::from(Error::msg(error.to_string())))?;
     let now = unix_ms();
-    let all = foreign::builds(&history, Some(&world), MOST_BUILDS).into_iter();
+    let all = foreign::builds(
+        &history,
+        Some(&shared.state.worlds.key(&world)),
+        MOST_BUILDS,
+    )
+    .into_iter();
     let all = all.map(|build| records::Known {
         build: shown(build.info.id),
         name: called(&build.info.command).to_owned(),
