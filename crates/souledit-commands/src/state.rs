@@ -17,6 +17,7 @@ use soulkit::config::Current;
 use soulkit::files::Problem;
 
 use crate::deletion::Records;
+use crate::identities::{self, Identities};
 use crate::schematic::Schematics;
 use crate::session::{Saving, Sessions, SharedPresets, Slot};
 use crate::settings::{FILE, Settings};
@@ -53,6 +54,8 @@ pub struct State {
     /// The blocks of edits such as `//move` that do not fit into the memory.
     copies: Arc<Vault>,
     saving: Mutex<SaveAll>,
+    /// Under what the edits and deleted chunks of each world are noted.
+    pub worlds: Identities,
     /// The chunks that were deleted.
     pub deleted: Records,
     /// The brushes saved for everybody.
@@ -91,8 +94,11 @@ impl State {
         let copies = Vault::new(Folder::new(folder.join("temp/copies")));
         // One that stays does no harm: nobody reads it.
         let _ = copies.clear_but(None);
+        let (worlds, problem) = Identities::open(folder.join(identities::FILE));
+        problems.extend(problem);
         let state = Self {
             room,
+            worlds,
             copies,
             saving: Mutex::default(),
             deleted: Records::new(folder.join("deleted-chunks.json")),

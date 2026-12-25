@@ -143,7 +143,7 @@ impl Shared {
         find: impl FnOnce(
             Result<History, core::HistoryError>,
             &core::Tables,
-            &dyn Fn(&str) -> bool,
+            &dyn Fn(&str) -> Option<Message>,
         ) -> Option<core::Replay>,
         pays: impl FnOnce(&core::Replay) -> Option<Paying>,
         forbidden: impl FnOnce() -> Option<Arc<Forbidden>>,
@@ -153,11 +153,12 @@ impl Shared {
         };
         let history = self.state.sessions.history(slot);
         let found = Cell::new(None);
-        let is_loaded = |world: &str| {
-            found.set(worlds::find(world));
-            found.get().is_some()
+        let missing = |key: &str| {
+            let known = &self.state.worlds;
+            found.set(known.id(key).and_then(worlds::find));
+            found.get().is_none().then(|| known.missing(key))
         };
-        let replay = find(history, &running.names(), &is_loaded);
+        let replay = find(history, &running.names(), &missing);
         let Some((replay, world)) = replay.zip(found.get()) else {
             return Ok(None);
         };
@@ -342,7 +343,7 @@ impl Replaying {
         let deleted = &self.shared.state.deleted;
         let replayed = self.shared.replayed(
             &self.slot,
-            |history, names, is_loaded| self.steps.prepare(history, names, deleted, is_loaded),
+            |history, names, missing| self.steps.prepare(history, names, deleted, missing),
             |_| self.server().pays(),
             || self.server().forbidden(),
         );
@@ -568,7 +569,7 @@ impl<P: Place> Server<P> {
         let work = match edit.recording {
             None if pays.is_none() => Work::Ready(start),
             None => self.unrecorded(start, pays),
-            Some(recording) => self.recorded(start, edit.world, recording, running.names(), pays),
+            Some(recording) => self.recorded(start, &edit.world, recording, running.names(), pays),
         };
         let order = Order {
             session: session(self.sender),
@@ -642,7 +643,7 @@ impl<P: Place> Server<P> {
     fn recorded(
         &self,
         start: Start,
-        world: String,
+        world: &str,
         recording: Recording,
         names: core::Tables,
         pays: Option<(Paying, bool)>,
@@ -653,7 +654,7 @@ impl<P: Place> Server<P> {
             time_ms: unix_ms(),
             seed: self.seed.get(),
             bounds: recording.bounds,
-            world,
+            world: self.shared.state.worlds.key(world),
             command: recording.command,
         };
         let is_paid = pays.is_some();

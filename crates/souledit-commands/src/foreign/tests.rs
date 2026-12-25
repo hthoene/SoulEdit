@@ -217,7 +217,7 @@ impl Running {
                 let history = sessions.history(&slot);
                 let replay =
                     replaying.prepare(history, &names(), &self.server.state.deleted, |world| {
-                        world == WORLD
+                        (world != WORLD).then(|| soulkit::message::Message::text(world))
                     })?;
                 Some((
                     replay.operation,

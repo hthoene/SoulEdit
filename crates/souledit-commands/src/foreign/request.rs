@@ -377,7 +377,7 @@ impl Around<'_> {
                 time_ms: self.time_ms,
                 seed: self.seed,
                 bounds: region.shape.bounds(),
-                world: region.world.clone(),
+                world: self.state.worlds.key(&region.world),
                 command: noted.chars().take(MOST_NOTED).collect(),
             },
             keep: keep_limits(&limits),

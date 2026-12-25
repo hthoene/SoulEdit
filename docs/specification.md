@@ -1205,6 +1205,8 @@ With the navigation wand, left click is `/jumpto` within `wand.navigation-range`
 
 History holds for each edit: time, command, world, box, the old and new content of every changed position (state, block entity, biome), and entities added and removed. It lies on disk, compressed, with block states as text, and outlives restarts.
 
+History belongs to the identity of a world (its UUID), not to its name. A new world under an old name counts for the edits of the old one as a world that is not loaded: `//undo` and `//redo` say so and change nothing, `//frb`, `/tool inspect`, `/restorechunks` and the rule for deleted chunks do not know them. Once the old world is there again they do. Edits from before this rule belong to the worlds that are there at the first start.
+
 > **`/undo [times=1] [player]`** · `souledit.history.undo`, for others `souledit.history.undo.others` · core · any · no undo
 
 Takes back the last edits, newest first. Each position gets its content from before the edit, also if something else changed it since. Entities the edit created disappear, removed ones return. Masks and limits do not apply; missing chunks are loaded. Protected areas apply as to every other edit: positions that whoever runs the command may not edit now are left out, together with entities there, and the message gives their number. The edit still counts as taken back (2.6). Fewer edits than asked: all there are, with the number. `times` is at most 10,000; all of them have one result message, and the first error ends them. Edits in other worlds are undone there; while that world is not loaded, the command says so and changes nothing. An undo can be cancelled and continued with a further `//undo`. Chunks that were deleted after the edit (15) are left out with their number, since the edit is no longer in them; so does `//redo`. Once `/restorechunks` has brought them back, they count again.
@@ -1232,6 +1234,10 @@ It is an edit of whoever types it: protected areas and `max-radius` count, `//un
 **`//frb #import`** reads the list of all edits anew from the files, for an operator who has changed something in the folder by hand. Otherwise nobody needs it: a list that is lost or from before this command is read by the first question. Which of several edits came last that ran at the same time in the same place is then no longer known; the one ordered last counts.
 
 If the disk is full or the entry would exceed `max-history-mb`, the edit is refused or stops, instead of going on without history; `//fast on` is the deliberate way to work without it.
+
+> **`/souledit takeback <world>`** · `souledit.takeback` · rare · any · no undo
+
+Gives a loaded world the history of the one that had its name before it, and that one the history of this world; typed again, it changes that back. For a world that has lost its identity in a move or a backup. The console names it when another world comes under a known name. Our own addition.
 
 **The engine provides:** old content read directly before each chunk is written, on the owner of the world, so that nothing that happened since is lost; writing the entry before the world; replacing block entity data as a whole, not merging it.
 
@@ -1399,6 +1405,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **No neighbour updates by default** (2.6). As in FAWE, unlike WorldEdit. `side-effects.neighbors = true` or `//perf neighbors on` gives WorldEdit's behaviour. | Speed: an update per block would undo the gain of writing whole sections. |
 | **`//fast` works without history** (18). As in FAWE; in WorldEdit it switches side effects. `fast.mode = "side-effects"` gives WorldEdit's meaning. It ends with a relog. | Speed; the end with a relog prevents edits that cannot be undone by mistake. |
 | **History, clipboard and settings outlive logout and restart** for 14 days (2.5), and undo also covers entities, biomes, trees and `/butcher` (17). WorldEdit keeps a session for 10 minutes and cannot take back everything. | Loss of data. |
+| **A new world under the name of an old one has its own history** (17), and `/souledit takeback` changes that for a world that is the same after all. The originals do not document what they do there. | Loss of data: an undo would write blocks of a deleted world into the new one. |
 | **Undo and redo leave out areas the player may not edit now** (17), as every edit does (2.6). The originals do not document what undo does there. Can be switched off. | Otherwise an old edit overwrites what somebody else has protected since. |
 | **The limits of the history hold for operators and the console too** (2.9). All other limits stay lifted for them. | Disk of the server: nobody else would ever delete that history. |
 | **Default limits for everybody but operators** (2.9), among them 10 million changes and radius 256. By default WorldEdit limits only brushes (6) and the points of a selection (20), both as here; a FAWE brush whose own default size is larger may be used up to that size. All are settings. | Tick time, memory and disk of the server. |

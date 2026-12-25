@@ -1423,6 +1423,81 @@ def deleted_chunks(server, _):
     run(server, "//set air")
 
 
+def same_name(server, _):
+    """What was done in a world stays with that world when another one gets its name, over a restart too,
+    and is there again when the world is. One command gives it to a world that has lost its identity."""
+    name = "mine"
+    folder = server.folder / "world/dimensions/minecraft" / name
+    first, second = server.folder / "first-world", server.folder / "second-world"
+    other = "another world than before with the same name"
+
+    def comes(is_other):
+        start = len(server.lines)
+        server.ask(f"probe create {name}", "created")
+        server.wait_for(rf"Loaded world {name}\b", 20, start)
+        server.ask(f"execute in minecraft:{name} run forceload add 0 0", "force|marked", 20)
+        assert any(other in line for line in server.lines[start:]) == is_other, server.lines[start:]
+        server.ask_loaded(f"//world {name}", "Commands now work|minecraft:mine")
+
+    def leaves(to):
+        server.ask(f"probe unload {name}", rf"Unloaded world {name}\b", 20)
+        if to:
+            shutil.move(folder, to)
+
+    def has(block):
+        answer = server.ask(f"execute in minecraft:{name} if block 3 100 3 {block}", r"Test (passed|failed)")
+        assert "passed" in answer, f"no {block} in {name}"
+
+    comes(False)
+    for line in ("//pos1 0,100,0", "//pos2 7,103,7", "//placement pos1"):
+        server.say(line)
+    run(server, "//set stone")
+    has("stone")
+
+    leaves(first)
+    comes(True)
+    has("air")
+    server.ask("//undo", "made in another world")
+    server.ask("//frb * 20 10m", "no such edits here")
+    run(server, "//set glass")
+    run(server, "//undo")
+    has("air")
+    server.ask("//undo", "made in another world")
+
+    leaves(second)
+    shutil.move(first, folder)
+    comes(True)
+    run(server, "//undo")
+    has("air")
+    run(server, "//redo")
+    server.stop()
+    server.start()
+    comes(False)
+    has("stone")
+
+    leaves(None)
+    for file in ("data/paper/metadata.dat", "uid.dat"):
+        (folder / file).unlink(missing_ok=True)
+    comes(True)
+    server.ask("//undo", "made in another world")
+    server.ask(f"souledit takeback {name}", "has the history of the world before it")
+    run(server, "//undo")
+    has("air")
+
+    server.stop()
+    known = next((server.folder / "plugins").rglob("souledit/worlds.json"))
+    known.write_text("{")
+    server.start()
+    server.wait_for(r"worlds\.json: The file is damaged", 5)
+    assert known.with_name("worlds.json.damaged").exists()
+    comes(False)
+    run(server, "//redo")
+    has("stone")
+    leaves(None)
+    server.ask("//world overworld", "Commands now work|overworld")
+    shutil.rmtree(folder)
+
+
 def three_worlds(server, tester):
     """Edits in three worlds at once that need more chunks than the server keeps for one plugin (512):
     copies keep what they have read, and //set beside them has to get along with what is left."""
@@ -2055,6 +2130,7 @@ CHECKS = [
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
     ("deleting chunks and bringing them back", deleted_chunks),
+    ("the history of worlds with the same name", same_name),
     ("switching the plugin off in the middle of an edit and a save", switched_off),
 ]
 
