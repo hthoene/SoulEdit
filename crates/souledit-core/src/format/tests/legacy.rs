@@ -112,6 +112,84 @@ fn data_and_entities_are_of_the_version_that_their_types_tell() {
 }
 
 #[test]
+fn data_of_1_9_to_1_11_comes_along_and_only_what_is_broken_or_older_is_missing() {
+    let mut server = Server::new();
+    let blocks = [(54, 2), (54, 2), (54, 2), (54, 2)];
+    let chest = |x: i32, id: &str, more: &str| format!("{{id:'{id}',x:{x},y:0,z:0,{more}}}");
+    let whole = "Items:[{id:'minecraft:stone',Count:1b,Damage:0s,Slot:0b}]";
+    let load = |server: &Server, id: &str, broken: &str, entities: &str| {
+        let chests = [
+            chest(0, id, whole),
+            chest(1, id, broken),
+            chest(2, id, whole),
+        ];
+        let more = format!("TileEntities:[{}],Entities:[{entities}]", chests.join(","));
+        server.load(numbered([4, 1, 1], &blocks, &more)).unwrap()
+    };
+    // 1.9 and 1.10 wrote names, 1.11 ids.
+    for (id, from) in [("Chest", 169), ("minecraft:chest", 1343)] {
+        let loaded = load(&server, id, "Broken:1b", "");
+        assert_eq!(loaded.left_out.block_entities, 1, "{id}");
+        let found = all(&server, loaded);
+        for (at, is_there) in [(0, true), (1, false), (2, true), (3, false)] {
+            let data = found[at].1.1.as_ref();
+            assert_eq!(data.is_some(), is_there, "{id}: {at}");
+            let Some(data) = data else { continue };
+            let data = data.decode(LIMITS).unwrap();
+            assert_eq!(data.get("From"), Some(&Tag::Int(from)));
+            let id = Tag::String("minecraft:chest".to_owned());
+            assert_eq!(data.get("id"), Some(&id));
+        }
+    }
+    let count = |server: &Server, chest: &str, entity: &str| {
+        let left_out = load(server, "Chest", chest, entity).left_out;
+        [left_out.block_entities, left_out.entities]
+    };
+    // As versions before 1.9 have stored it.
+    for old in [
+        "Items:[{id:54s,Count:1b,Damage:0s}]",
+        "Items:[{id:'minecraft:potion',Count:1b,Damage:8193s}]",
+        "Items:[{id:'minecraft:spawn_egg',Count:1b,Damage:90s,tag:{display:{Name:'Pig'}}}]",
+        "EntityId:'Pig'",
+    ] {
+        assert_eq!(count(&server, old, ""), [1, 0], "{old}");
+    }
+    for old in [
+        "id:'Zombie',Equipment:[{},{},{},{},{}]",
+        "id:'Zombie',HealF:20f",
+        "id:'Zombie',Riding:{id:'Chicken'}",
+        "id:'Painting',TileX:0,TileY:0,TileZ:0,Direction:2b",
+        "id:'IronChest.Gold'",
+    ] {
+        let entity = format!("{{{old},Pos:[1d,0d,0.5d]}}");
+        assert_eq!(count(&server, whole, &entity), [0, 1], "{old}");
+    }
+    // The same as 1.9 has stored it.
+    for new in [
+        "Items:[{id:'minecraft:potion',Count:1b,Damage:0s,tag:{Potion:'minecraft:water'}}]",
+        "Items:[{id:'minecraft:spawn_egg',Count:1b,Damage:0s,tag:{EntityTag:{id:'Pig'}}}]",
+        "SpawnData:{id:'Pig'}",
+    ] {
+        let entity = "{id:'Painting',Facing:2b,TileX:0,TileY:0,TileZ:0,Pos:[1d,0d,0.5d]},\
+                      {id:'ShulkerBullet',Dir:1,Pos:[1d,0d,0.5d]}";
+        assert_eq!(count(&server, new, entity), [0, 0], "{new}");
+    }
+
+    // A server that takes data from 1.12 on only.
+    let mut renaming = Renaming::new(0);
+    renaming.oldest = DataVersion(1139);
+    server.upgraders = Some(Upgraders {
+        by: Arc::new(renaming),
+        workers: 1,
+        room: upgrade_room(1 << 30),
+    });
+    let cow = "{id:'Cow',Pos:[1d,0d,0.5d]}";
+    assert_eq!(count(&server, whole, cow), [3, 1]);
+    let loaded = load(&server, "minecraft:chest", whole, "");
+    assert_eq!(loaded.left_out, LeftOut::default());
+}
+
+#[test]
 fn chests_side_by_side_are_double_also_across_chunks() {
     let server = Server::new();
     // Blocks 15 and 16 lie in different chunks.

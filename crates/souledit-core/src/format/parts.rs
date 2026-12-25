@@ -4,9 +4,10 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::ancient::version_of;
 use super::commands::{has_commands, is_of_operators};
 use super::filling::Filling;
-use super::numbered::{Numbered, version_of};
+use super::numbered::Numbered;
 use super::palette::{Palette, Strange};
 use super::{FormatError, LeftOut, Reads};
 use crate::clipboard::{Clipboard, ContentBuilder, Grid, Missing, Room};
@@ -17,7 +18,7 @@ use crate::common::section::{BlockEntity, Section};
 use crate::common::state::{Block, DataVersion, Fact, StateId, StateTable};
 use crate::engine::Permit;
 use crate::entity::{LIMITS, gather_riders, uuid};
-use crate::upgrade::{Origin, Upgraders};
+use crate::upgrade::{Origin, Upgraders, has_name};
 use crate::world::Entity;
 
 /// Farther away no block lies, whatever a file says. Leaves room to calculate.
@@ -313,7 +314,7 @@ impl Parts {
         if self.block_entities.len() as u64 >= most {
             return Err(FormatError::TooManyBlockEntities { most });
         }
-        self.has_ancient |= self.numbered.is_some() && version_of(&data).is_some();
+        self.has_ancient |= self.numbered.is_some() && has_name(&data);
         let data = EncodedCompound::new(&data)?;
         let bytes = data.as_bytes().len() + size_of::<(BlockPos, EncodedCompound)>();
         self.reserve(bytes)?;
@@ -418,7 +419,7 @@ impl Parts {
         }
         data.remove("Pos");
         if self.origin.is_old() {
-            self.has_ancient |= self.numbered.is_some() && version_of(&data).is_some();
+            self.has_ancient |= self.numbered.is_some() && has_name(&data);
             let data = EncodedCompound::new(&data)?;
             let entity = OldEntity { pos, data };
             self.reserve(entity.bytes())?;

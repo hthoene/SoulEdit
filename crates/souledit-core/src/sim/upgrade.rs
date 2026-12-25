@@ -7,7 +7,9 @@ use crate::upgrade::{RecordKind, Refused, Upgrade};
 const LIMITS: Limits = Limits::of_bytes(1 << 24);
 
 /// Upgrades by renaming: `grass_path` was the name of dirt, `hot_desert` that of the desert. Data
-/// gets a `From` with its old version; data with `Broken` is refused. Blocks with numbers become
+/// gets a `From` with its old version, and `Chest` becomes `minecraft:chest`, but for names with a
+/// dot, which nobody knows; data with `Broken` or from before [`oldest`](Self::oldest) is refused.
+/// Blocks with numbers become
 /// what [`OldNumbers`] says; a chunk with more than [`most_entities`](Self::most_entities) block
 /// entities takes too much memory.
 #[derive(Debug)]
@@ -17,6 +19,8 @@ pub struct Renaming {
     pub helpers: usize,
     /// The most block entities of a chunk.
     pub most_entities: usize,
+    /// The oldest version of data that is upgraded.
+    pub oldest: DataVersion,
 }
 
 impl Renaming {
@@ -26,6 +30,7 @@ impl Renaming {
             states: super::states(),
             helpers,
             most_entities: usize::MAX,
+            oldest: DataVersion(165),
         }
     }
 }
@@ -91,8 +96,15 @@ impl Upgrade for Renaming {
 
     fn record(&self, _: RecordKind, from: DataVersion, nbt: &[u8]) -> Option<Vec<u8>> {
         let (_, mut data) = read_named(nbt, LIMITS).ok()?;
-        if data.get("Broken").is_some() || data.get("id").is_none() {
+        if from < self.oldest || data.get("Broken").is_some() {
             return None;
+        }
+        let Some(Tag::String(id)) = data.get("id") else {
+            return None;
+        };
+        if id.starts_with(|c: char| c.is_ascii_uppercase()) && !id.contains('.') {
+            let id = format!("minecraft:{}", id.to_ascii_lowercase());
+            data.insert("id", Tag::String(id));
         }
         data.insert("From", Tag::Int(from.0));
         let mut out = Vec::new();

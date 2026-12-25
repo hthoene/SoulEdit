@@ -205,6 +205,94 @@ def of_1_12(path, corner):
     write(path, "Schematic", file)
 
 
+def before_1_12(path, corner, version):
+    """A .schematic as 1.9, 1.10 or 1.11 would have written it, 6 x 2 x 2 blocks: a chest, a sign, a
+    spawner, a frame with a clock on wool, an armour stand with a helmet and a
+    donkey with a chest. The data of two more
+    chests is broken or from before 1.9, and the type of one more entity is unknown."""
+    is_named = version != "1.11"
+
+    def kind(name, new):
+        return name if is_named else f"minecraft:{new}"
+
+    size = (6, 2, 2)
+    kinds, data = bytearray(6 * 2 * 2), bytearray(6 * 2 * 2)
+    # A frame hangs on the south side of the last one.
+    for x, (number, value) in enumerate([(54, 3), (63, 4), (52, 0), (54, 2), (54, 3), (35, 14)]):
+        kinds[x], data[x] = number, value
+
+    def stack(slot, name, count=1, damage=0, **tag):
+        more = {"tag": tag} if tag else {}
+        return {"Slot": Byte(slot), "id": f"minecraft:{name}", "Count": Byte(count), "Damage": Short(damage), **more}
+
+    items = [
+        stack(0, "wool", 5, 14),
+        stack(1, "diamond_sword", 1, 7, ench=[{"id": Short(16), "lvl": Short(5)}]),
+        stack(2, "potion", Potion="minecraft:swiftness"),
+        stack(3, "spawn_egg", EntityTag={"id": kind("PigZombie", "zombie_pigman")}),
+    ]
+    old = [{"Slot": Byte(0), "id": Short(1), "Count": Byte(1), "Damage": Short(0)}]
+    blocks = [
+        {"id": kind("Chest", "chest"), "x": 0, "Items": items},
+        {"id": kind("Sign", "sign"), "x": 1, **SIGN},
+        {"id": kind("MobSpawner", "mob_spawner"), "x": 2, "Delay": Short(20), "SpawnData": {"id": kind("Skeleton", "skeleton")}},
+        # No type at all.
+        {"x": 3, "Items": items},
+        {"id": "Chest", "x": 4, "Items": old},
+    ]
+
+    def entity(number, name, pos, **more):
+        ids = {"UUIDMost": Long(9), "UUIDLeast": Long(number)}
+        return {"id": name, "Pos": pos, "Rotation": [0.0, 0.0], **ids, **more}
+
+    x, y, z = corner
+    still = {"NoGravity": Byte(1), "Invulnerable": Byte(1)}
+    # Up to 1.10 all horses had one type.
+    donkey = {"id": "EntityHorse", "Type": 1} if is_named else {"id": "minecraft:donkey"}
+    entities = [
+        entity(
+            1,
+            kind("ItemFrame", "item_frame"),
+            [5.5, 0.5, 1.03125],
+            **{f"Tile{axis}": at for axis, at in zip("XYZ", (x + 5, y, z + 1))},
+            Facing=Byte(0),
+            Item=stack(0, "clock"),
+            ItemRotation=Byte(2),
+        ),
+        entity(
+            2,
+            kind("ArmorStand", "armor_stand"),
+            [1.5, 1.0, 1.5],
+            CustomName=f"Stand {version}",
+            ArmorItems=[{}, {}, {}, stack(0, "golden_helmet")],
+            **still,
+        ),
+        entity(
+            3,
+            donkey.pop("id"),
+            [3.5, 1.0, 1.5],
+            CustomName=f"Donkey {version}",
+            NoAI=Byte(1),
+            ChestedHorse=Byte(1),
+            Items=[stack(2, "wool", 5, 14)],
+            **donkey,
+            **still,
+        ),
+        entity(4, "IronChest.Golem", [4.5, 1.0, 1.5]),
+    ]
+    file = {
+        **{name: Short(length) for name, length in zip(("Width", "Height", "Length"), size)},
+        "Materials": "Alpha",
+        "Blocks": bytes(kinds),
+        "Data": bytes(data),
+        "TileEntities": [{"y": 0, "z": 0, **block} for block in blocks],
+        "Entities": entities,
+        **{f"WEOrigin{axis}": at for axis, at in zip("XYZ", corner)},
+        **{f"WEOffset{axis}": 0 for axis in "XYZ"},
+    }
+    write(path, "Schematic", file)
+
+
 def full_of_pots(path):
     """A .schematic with 16 x 256 x 16 flower pots, whose data is larger than what the server takes
     for a chunk."""

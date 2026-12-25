@@ -1652,6 +1652,61 @@ def files_with_numbers(server, _):
     run(server, "//undo")
 
 
+def contents_before_1_12(server, _, taken=True):
+    """What is in the chests, signs and entities of .schematic files from 1.9 to 1.11. What is broken or
+    older costs only itself. Before `soulshale.data` 1.12 the server has `taken` nothing up to 1.10."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    corner = (320, -60, 368)
+    x, y, z = corner
+    server.ask("forceload add 320 368 335 383", "force|marked")
+    for line in ("//world overworld", f"//pos1 {x},{y},{z}", "//placement pos1"):
+        server.say(line)
+
+    def block(east, path):
+        return server.ask(f"data get block {x + east} {y} {z} {path}", "block data|no block entity|No elements")
+
+    def entity(selector, path):
+        return server.ask(f"data get entity @e[{selector},limit=1] {path}", "entity data|No entity|No elements")
+
+    for version in ("1.9", "1.10", "1.11"):
+        old_files.before_1_12(folder / f"of-{version}.schematic", corner, version)
+        is_there = taken or version == "1.11"
+        start = len(server.lines)
+        server.ask(f"/schem load of-{version}.schematic", "is in your clipboard", 30)
+        blocks, entities = (2, 1) if is_there else (5, 4)
+        server.wait_for(f"The data of {blocks} chests, signs and other blocks could not be upgraded", 5, start)
+        server.wait_for(f"{entities} entities could not be upgraded", 5, start)
+        run(server, "//paste -oe")
+        for east, name in enumerate(("chest", "oak_sign[rotation=4]", "spawner", "chest", "chest", "red_wool")):
+            expect(server, (x + east, y, z), name)
+        assert "minecraft:" not in (broken := block(3, "Items")), broken
+        assert "minecraft:" not in (older := block(4, "Items")), older
+        if is_there:
+            items = block(0, "Items")
+            for part in (
+                "count: 5",
+                "minecraft:red_wool",
+                '"minecraft:damage": 7',
+                '"minecraft:sharpness": 5',
+                "minecraft:swiftness",
+                "minecraft:zombified_piglin_spawn_egg",
+            ):
+                assert part in items, f"{version}: no {part} in {items}"
+            sign = block(1, "front_text")
+            assert all(f"Line {line}" in sign for line in range(1, 5)), sign
+            assert "minecraft:skeleton" in (made := block(2, "SpawnData")), made
+            frame = f"type=item_frame,x={x + 5},y={y},z={z + 1},distance=..2"
+            assert "minecraft:clock" in (item := entity(frame, "Item")), item
+            assert f"I; {x + 5}, {y}, {z + 1}" in (place := entity(frame, "block_pos")), place
+            helmet = entity(f'type=armor_stand,name="Stand {version}"', "equipment")
+            assert "minecraft:golden_helmet" in helmet, helmet
+            carried = entity(f'type=donkey,name="Donkey {version}"', "Items")
+            assert "minecraft:red_wool" in carried, carried
+        stands = count(server, f'type=armor_stand,name="Stand {version}"')
+        assert stands == is_there, f"{version}: {stands} armour stands"
+        run(server, "//undo")
+
+
 def snapshots(server, _):
     """What is destroyed after a backup comes back out of it: out of one of the server's own, the
     same as a .zip, and a copy of the folder."""
@@ -2041,6 +2096,7 @@ CHECKS = [
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
     ("schematics from before 1.13", files_with_numbers),
+    ("the contents of schematics from 1.9 to 1.11", contents_before_1_12),
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),

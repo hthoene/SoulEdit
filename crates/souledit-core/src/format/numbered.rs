@@ -25,10 +25,6 @@ use crate::entity::LIMITS;
 use crate::snapshot::upgraded_blocks;
 use crate::upgrade::{Job, Origin, Queue};
 
-/// The data of blocks and entities had other types up to 1.10. This is 1.9, which wrote data like
-/// 1.8 and 1.10.
-const ANCIENT: DataVersion = DataVersion(169);
-
 const LEAVES: [u16; 2] = [18, 161];
 const LOGS: [u16; 2] = [17, 162];
 const CHESTS: [u16; 2] = [54, 146];
@@ -148,15 +144,6 @@ impl Numbered {
     /// Whether every block has all that a file tells of it.
     pub fn is_whole(&self) -> bool {
         self.data.is_whole() && self.high.as_ref().is_none_or(Filling::is_whole)
-    }
-}
-
-/// The version of data that a file with numbers has, if its type tells that it is older than the
-/// blocks: up to 1.10 types were names like `EnderChest`.
-pub fn version_of(data: &Compound) -> Option<DataVersion> {
-    match data.get("id") {
-        Some(Tag::String(id)) if id.starts_with(|c: char| c.is_ascii_uppercase()) => Some(ANCIENT),
-        _ => None,
     }
 }
 

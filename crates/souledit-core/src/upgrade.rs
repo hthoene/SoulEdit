@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::common::biome::{BiomeId, BiomeTable};
-use crate::common::nbt::{EncodedCompound, Limits, NbtError, Tag, read_named};
+use crate::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag, read_named};
 use crate::common::state::{Block, DataVersion, StateId, StateTable};
 
 pub(crate) use queue::{Job, Queue, Record};
@@ -240,6 +240,16 @@ impl Origin {
         let upgraded = by.record(kind, self.version, &bytes)?;
         drop(bytes);
         let (_, compound) = read_named(&upgraded[..], LIMITS).ok()?;
+        // What the server does not know comes back as it was. With such a name it is of no use.
+        if has_name(&compound) {
+            return None;
+        }
         EncodedCompound::new(&compound).ok()
     }
+}
+
+/// Whether the type of a block entity or an entity is a name like `EnderChest`, as up to
+/// Minecraft 1.10, and no id.
+pub(crate) fn has_name(data: &Compound) -> bool {
+    matches!(data.get("id"), Some(Tag::String(id)) if id.starts_with(|c: char| c.is_ascii_uppercase()))
 }
