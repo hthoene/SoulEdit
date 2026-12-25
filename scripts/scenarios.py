@@ -1002,9 +1002,9 @@ def placeholders(server, tester):
     start = len(player.heard)
     player.do("//setbiome {probe_rank}")
     told = " ".join(player.wait_for("chat", start))
-    # The WASM layer skips a plugin that asks itself, and answers with nothing.
-    volume = "" if server.folder.name == "wasm" else " 400"
-    expected = "[Watcher {probe_rank} %s] no {probe_rank}, {nobody_knows}," + volume
+    # The WASM layer skips a plugin that asks itself, so its own value stays as it is written.
+    volume = "{souledit_selection_volume}" if server.wasm else "400"
+    expected = "[Watcher {probe_rank} %s] no {probe_rank}, {nobody_knows}, " + volume
     assert told == expected, f"{told!r}, not {expected!r}"
     server.say("//setbiome {probe_rank}")
     server.wait_for(re.escape("[nobody {probe_rank} %s] no {probe_rank}, {nobody_knows}"), 10)
@@ -1884,6 +1884,7 @@ CHECKS = [
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
     ("blocks that react to an edit when asked", updates),
+    ("tags of data packs that are reloaded", reloaded_tags),
     # The last ones, because what the console has chosen before is gone afterwards.
     ("/visualize for one of two players", previews),
     ("switching the plugin off in the middle of an edit and a save", switched_off),
@@ -1891,9 +1892,7 @@ CHECKS = [
 
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is
 # there they move up to CHECKS.
-WAITING = [
-    ("tags of data packs that are reloaded", reloaded_tags, "tag_entries answers with the tags of the start"),
-]
+WAITING = []
 
 # Runs: each gets a `Bench` (bench.py) and calls `bench.record(target, what, value)`.
 
