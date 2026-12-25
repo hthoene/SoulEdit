@@ -9,7 +9,7 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use souledit_commands::permissions::{BUILDER, missing};
+use souledit_commands::permissions::{BUILDER, builder, missing};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::raw::commands::revoke;
 use soulkit_server::sdk::slots::Permission;
@@ -33,7 +33,16 @@ pub struct Builders {
 #[derive(Debug, Default)]
 struct Players {
     waiting: BTreeSet<u128>,
-    grants: HashMap<u128, u64>,
+    given: HashMap<u128, Given>,
+}
+
+/// What a player has been given last.
+#[derive(Debug)]
+struct Given {
+    /// `None` once it is taken back.
+    grant: Option<u64>,
+    /// In alphabetical order, as the server names them too.
+    nodes: Vec<&'static str>,
 }
 
 impl Builders {
@@ -73,11 +82,27 @@ impl Builders {
     pub fn leave(&self, player: Uuid) {
         let mut players = self.players();
         players.waiting.remove(&player.to_u128());
-        players.grants.remove(&player.to_u128());
+        players.given.remove(&player.to_u128());
+    }
+
+    /// Whether a change of these permissions can change what a player has to be given. Our own
+    /// grants are changes too: looking again after them would never end.
+    fn concerns(&self, player: Uuid, nodes: &[&str]) -> bool {
+        // Without names any may have changed.
+        if nodes.is_empty() || nodes.contains(&BUILDER) {
+            return true;
+        }
+        let ours = |node: &&str| builder().binary_search(node).is_ok();
+        let players = self.players();
+        let given = players.given.get(&player.to_u128());
+        nodes.iter().any(ours) && given.is_none_or(|given| given.nodes != nodes)
     }
 
     fn take_back(&self, player: Uuid) -> Result<()> {
-        let grant = self.players().grants.remove(&player.to_u128());
+        let mut players = self.players();
+        let given = players.given.get_mut(&player.to_u128());
+        let grant = given.and_then(|given| given.grant.take());
+        drop(players);
         match grant.map(revoke) {
             // It has ended already, as when the player has left.
             Some(Err(error)) if error.code() != ErrorCode::NotFound => Err(error),
@@ -106,11 +131,9 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
         })?;
     load.on::<event::PermissionsChanged>()
         .handle(|plugin, _, change| {
-            // Without names any may have changed. Our own grants name what they hold, which is
-            // never the preset itself: looking again after them would never end.
-            let nodes = change.nodes();
-            if nodes.is_empty() || nodes.contains(&BUILDER) {
-                plugin.shared.builders.look(change.player());
+            let builders = &plugin.shared.builders;
+            if builders.concerns(change.player(), &change.nodes()) {
+                builders.look(change.player());
             }
             Ok(())
         })?;
@@ -144,8 +167,12 @@ fn look(shared: &Shared, uuid: Uuid) -> Result<()> {
     }
     match grant_many(uuid, &nodes, true, 0) {
         Ok(grant) => {
+            let given = Given {
+                grant: Some(grant),
+                nodes,
+            };
             let mut players = shared.builders.players();
-            players.grants.insert(uuid.to_u128(), grant);
+            players.given.insert(uuid.to_u128(), given);
             Ok(())
         }
         // They have left.

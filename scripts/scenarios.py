@@ -1588,6 +1588,13 @@ def files_with_numbers(server, _):
         expect(server, (326, -60, 352), "oak_fence[east=true]")
     run(server, "//undo")
 
+    # What the server does not take leaves the clipboard as it is.
+    old_files.full_of_pots(folder / "pots.schematic")
+    server.ask("/schem load pots", "would take more memory to upgrade than the server allows", 60)
+    run(server, "//paste -o")
+    expect(server, (320, -60, 352), "red_wool")
+    run(server, "//undo")
+
 
 def snapshots(server, _):
     """What is destroyed after a backup comes back out of it: out of one of the server's own, the
@@ -1699,17 +1706,45 @@ def builders(server, tester):
                 return
             assert time.monotonic() < until, f"{line}, allowed: {allowed}, told: {told}"
 
+    preset = "souledit.preset.builder"
     may("//limits", False)
     server.ask("probe deny Builder souledit.version", "denied")
-    server.ask("probe grant Builder souledit.preset.builder", "granted")
+    server.ask(f"probe grant Builder {preset}", "granted")
     may("//limits", True)
     may("/souledit version", False)
     may("//fast", False)
     server.ask("souledit reload", "up to date")
     may("//limits", True)
     may("/souledit version", False)
-    server.ask("probe deny Builder souledit.preset.builder", "denied")
+    server.ask(f"probe deny Builder {preset}", "denied")
     may("//limits", False)
+    player.leave()
+
+    # The same from the permission plugin, which can answer differently in each world.
+    server.ask(f"probe answer {preset} allow overworld", "answers")
+    server.ask("probe answer souledit.version deny", "answers")
+    player = server.join(tester, name="Builder", op=False)
+    may("//limits", True)
+    may("/souledit version", False)
+    server.ask("probe answer souledit.version unset", "answers")
+    may("/souledit version", True)
+    server.ask("probe answer souledit.limits deny", "answers")
+    may("//limits", False)
+    may("/souledit version", True)
+    for world, allowed in (("the_nether", False), ("overworld", True)):
+        server.ask(f"execute in {world} run tp Builder 0 100 0", "Teleported")
+        may("/souledit version", allowed)
+        may("//limits", False)
+    server.ask("probe answer souledit.limits unset", "answers")
+    may("//limits", True)
+    # What another plugin denies for a while is there again afterwards, also if we have looked since.
+    server.ask("probe deny Builder souledit.limits 100", "denied")
+    server.ask("souledit reload", "up to date")
+    may("//limits", False)
+    may("//limits", True)
+    server.ask(f"probe answer {preset} unset overworld", "answers")
+    may("//limits", False)
+    player.leave()
 
 
 def switched_off(server, _):

@@ -205,6 +205,21 @@ def of_1_12(path, corner):
     write(path, "Schematic", file)
 
 
+def full_of_pots(path):
+    """A .schematic with 16 x 256 x 16 flower pots, whose data is larger than what the server takes
+    for a chunk."""
+    count = 16 * 256 * 16
+    # The longest name that is passed on.
+    item = "minecraft:" + "x" * 90
+    pots = [
+        {"id": "minecraft:flower_pot", "x": n % 16, "y": n // 256, "z": n // 16 % 16, "Item": item, "Data": 0}
+        for n in range(count)
+    ]
+    size = {"Width": Short(16), "Height": Short(256), "Length": Short(16)}
+    kinds = {"Blocks": bytes([140]) * count, "Data": bytes(count)}
+    write(path, "Schematic", {**size, "Materials": "Alpha", **kinds, "TileEntities": pots, "Entities": []})
+
+
 def region(position, size, palette, blocks, **more):
     """A region of a file of Litematica; `blocks` are numbers of the palette."""
     bits = max(2, (len(palette) - 1).bit_length())
