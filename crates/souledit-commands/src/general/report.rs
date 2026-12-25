@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use soulkit::command::Sender;
 use soulkit::files::{Problem, time_name};
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 use soulkit::report::{begin, differences};
 
 use crate::settings::Settings;
@@ -20,8 +20,8 @@ pub const COMMAND: Command = Command::with(&["report"], "souledit.report", |_, c
             let text = report(host, &state.settings());
             match state.write(&file, &text) {
                 Ok(()) => vec![
-                    Message::new("general.report").arg(Message::from(file).tone(Tone::Saved)),
-                    Message::new("general.report.private").tone(Tone::Quiet),
+                    Message::new("general.report").arg(file),
+                    Message::new("general.report.private"),
                 ],
                 Err(error) => vec![Problem::failed(file, &error).message()],
             }

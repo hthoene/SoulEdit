@@ -102,12 +102,12 @@ fn snapshots_are_listed_and_chosen_by_number_and_date() {
     server.type_line("/snapshot sel 3");
     assert_eq!(chosen().as_deref(), Some("2026-01-01"));
     let list = server.type_line("/snapshot list");
-    assert_eq!(list[0], "Snapshots (3)");
+    assert_eq!(list[0], "Snapshots · 3");
     assert!(
-        list[1].starts_with("1. 2026-01-03 (2026-01-03 00:00:00, "),
+        list[1].starts_with("1. 2026-01-03 · 2026-01-03 00:00:00 · "),
         "{list:?}"
     );
-    assert!(list[2].starts_with("2. world-2026-01-02_18-30-00.zip (2026-01-02 18:30:00, "));
+    assert!(list[2].starts_with("2. world-2026-01-02_18-30-00.zip · 2026-01-02 18:30:00 · "));
     // The numbers stay those of the list.
     for (path, bytes) in world("minecraft:mud") {
         server.write(&format!("backups/2026-01-04/world/{path}"), bytes);

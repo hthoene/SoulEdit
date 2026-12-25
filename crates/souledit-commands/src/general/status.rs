@@ -45,8 +45,7 @@ fn edits(mut now: Activity) -> Vec<Message> {
     now.running.sort_by_key(|edit| std::cmp::Reverse(edit.seconds));
     lines.extend(now.running.iter().take(LISTED).map(line));
     if count > LISTED {
-        let more = Message::new("general.status.more").arg(count - LISTED);
-        lines.push(more.tone(Tone::Quiet));
+        lines.push(Message::new("general.status.more").arg(count - LISTED));
     }
     let mib = |bytes: usize| bytes.div_ceil(1 << 20);
     lines.extend([
@@ -79,7 +78,7 @@ fn line(edit: &RunningEdit) -> Message {
             .arg(edit.seconds)
     };
     Message::new("general.status.edit")
-        .arg(whose.tone(Tone::Accent))
+        .arg(whose.tone(Tone::Value))
         .arg(edit.world.clone())
         .arg(what)
 }
@@ -157,6 +156,6 @@ mod tests {
         let running = (0..8).map(|at| edit(Sender::Player(at), None, 20)).collect();
         server.activity.running = running;
         let lines = server.type_line("/souledit status");
-        assert_eq!((&*lines[7], lines.len()), ("... and 3 more", 13));
+        assert_eq!((&*lines[7], lines.len()), ("and 3 more", 13));
     }
 }

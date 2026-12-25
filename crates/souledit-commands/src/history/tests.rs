@@ -544,12 +544,12 @@ fn a_click_tells_who_has_changed_a_block() {
         told,
         [
             "Edits at 5, 7, 5",
-            "30 min ago, other: dirt → sand, //set sand",
+            "30 min ago · other · dirt → sand · //set sand",
             "There are more: /tool inspect -p 2"
         ]
     );
     let told = running.server.type_line("/tool inspect -p 2");
-    let builder = "1 h ago, builder: stone → dirt, //set dirt";
+    let builder = "1 h ago · builder · stone → dirt · //set dirt";
     assert_eq!(told[1..], [builder]);
     let told = running.server.type_line("/tool inspect -p 3");
     assert_eq!(told, ["There are no more edits at 5, 7, 5."]);

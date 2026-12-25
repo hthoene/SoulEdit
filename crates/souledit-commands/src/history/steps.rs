@@ -183,7 +183,7 @@ impl Steps {
             lines.push(problem.clone().tone(Tone::Error));
         } else if state.is_exhausted && sum.end == End::Done {
             lines.push(if state.done > 0 {
-                Message::new(fewer).tone(Tone::Quiet)
+                Message::new(fewer)
             } else {
                 Message::new(nothing).tone(Tone::Error)
             });

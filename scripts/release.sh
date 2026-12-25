@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds everything of a release into dist/release/: <id>.soul with the native libraries of all
 # systems, <id>.wasm, the licences of what is in them, checksums and the notes from CHANGELOG.md.
-# With `wasm = false` below [workspace.metadata.release] in Cargo.toml the WASM build is only checked.
+# With `wasm = false` below [workspace.metadata.release] in Cargo.toml the WASM build is only checked;
+# without a wasm-plugin.toml there is none.
 # Runs on Linux and fetches the tools it needs. With --publish it then makes the GitHub release
 # v<version> from the commit that is checked out, which has to be the main branch as it is on GitHub,
 # or the branch release-<version> if main has gone on. PROFILE=trial builds much faster, to try the
@@ -44,9 +45,9 @@ clang() {
 
 # What crates call of the frameworks of macOS. Apple's SDK may not be passed on, and a linker only has
 # to know the names: the system brings the frameworks. A missing one ends the build, so add it here.
-FRAMEWORKS=$TOOLS/macos
+FRAMEWORKS=$TOOLS/macos/System/Library/Frameworks
 framework() {
-    local at=$FRAMEWORKS/System/Library/Frameworks/$1.framework names
+    local at=$FRAMEWORKS/$1.framework names
     names=$(printf ', _%s' "${@:2}")
     mkdir -p "$at" && cat >"$at/$1.tbd" <<END
 --- !tapi-tbd
@@ -70,8 +71,10 @@ targets() { rustup target add "${ZIG_TARGETS[@]%.2.28}" "$WINDOWS"; }
 # A library for macOS names itself, by default with the folder it was built in.
 unix() {
     local name="-C link-arg=-Wl,-install_name,@rpath/lib$ID.dylib"
+    # Not with SDKROOT: zig would look for all libraries below it and no longer find its own iconv.
+    name+=" -C link-arg=-F$FRAMEWORKS"
     CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS=$name CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=$name \
-        SDKROOT=$FRAMEWORKS CARGO_ZIGBUILD_ZIG_PATH=$TOOLS/zig/ziglang/zig CARGO_TARGET_DIR=$TARGET/all \
+        CARGO_ZIGBUILD_ZIG_PATH=$TOOLS/zig/ziglang/zig CARGO_TARGET_DIR=$TARGET/all \
         cargo zigbuild --locked --profile "$PROFILE" -p "$ID" "${ZIG_TARGETS[@]/#/--target=}"
 }
 
@@ -128,7 +131,7 @@ pids=()
 step "licences" python3 scripts/release.py licences & pids+=($!)
 step "Linux and macOS" unix & pids+=($!)
 step "Windows" windows & pids+=($!)
-scripts/package.sh --wasm & pids+=($!)
+[[ $(python3 scripts/project.py builds) != *wasm* ]] || { scripts/package.sh --wasm & pids+=($!); }
 all "${pids[@]}" || exit 1
 
 step "$OUT" python3 scripts/release.py pack || exit 1

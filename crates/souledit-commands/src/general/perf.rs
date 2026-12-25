@@ -36,12 +36,12 @@ pub const COMMAND: Command = Command::with(&["/perf"], "souledit.perf", |given, 
         }
         let mut lines = Vec::new();
         if input.boxed {
-            lines.push(Message::new("general.perf.title").tone(Tone::Neutral).heading());
+            lines.push(Message::new("general.perf.title").heading());
         }
         let on = call.session.with(|session| session.neighbors).unwrap_or(default);
         lines.push(state(on));
         if on {
-            lines.push(Message::new("general.perf.not-undone").tone(Tone::Quiet));
+            lines.push(Message::new("general.perf.not-undone"));
         }
         Ok(Outcome::Reply(lines))
     })
@@ -51,13 +51,13 @@ pub const COMMAND: Command = Command::with(&["/perf"], "souledit.perf", |given, 
 /// Shows the side effect; a click switches it.
 fn state(on: bool) -> Message {
     let switch = Message::new(if on { "general.perf.on" } else { "general.perf.off" })
-        .tone(Tone::Neutral)
-        .click(Click::Run(format!(
+        .tone(Tone::Accent)
+        .click(Click::Suggest(format!(
             "//perf -h neighbors {}",
             if on { "off" } else { "on" }
         )))
         .hover(Message::new("general.perf.neighbors-why"));
-    Message::new("general.perf.neighbors").arg(switch).tone(Tone::Label)
+    Message::new("general.perf.neighbors").arg(switch)
 }
 
 #[cfg(test)]

@@ -4,44 +4,84 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
-Only on `main`, in no release yet: [build it](README.md#build) to try it.
-
+- **Needs a Soulshale newer than 0.1.0-beta.39.** On beta.39 this version does not start. The WASM build needs a WebAssembly layer newer than 0.1.4. SoulEdit finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.
 - `souledit.preset.builder` gives builders everything harmless on a creative server with one permission. What you deny to a player stays denied, and it can hold in one world only. [What it brings](docs/reference.md#for-builders).
-- `/souledit report` writes a file to attach when you ask for help: versions, changed settings, running edits and the last errors, without names of players, addresses or paths. It is not sent anywhere.
-- `//perf neighbors on` lets the blocks around your edits react once an edit is through: fences connect, water flows, sand falls, redstone switches. `side-effects.neighbors = true` makes that the default for everybody, and `//update` does it for a selection. `//undo` takes back the edit, not what the blocks around did then. It needs a Soulshale newer than 0.1.0-beta.39.
-- `//nbtinfo` shows the data of the block you look at, and a click copies it; it needs `souledit.nbt`. `//getlighting` tells the light there and where you stand. `//registry block_tag log` finds ids and tags of anything the server has a list of.
-- `log.file` names a file that gets the commands of `log.commands` with their time. `butcher.max-radius` bounds `/butcher` and `/brush butcher` for everybody.
-- `/brush spline <pattern> -o` joins whole shapes: click several lines or loops of blocks, then the last one again, and a smooth hull connects them, such as a tube, a trunk or a tail. `brush.outline-reach` sets how far an outline may reach from your click.
-- `//caves` digs a network of winding tunnels and rooms into the selection. Water, lava and the blocks next to them stay, and so does what the new setting `caves.keep` lists, by default bedrock. The defaults of its ten numbers are in `[defaults]`.
+- `//perf neighbors on` lets the blocks around your edits react once an edit is through: fences connect, water flows, sand falls, redstone switches. `side-effects.neighbors = true` makes that the default for everybody, and `//update` does it for a selection. `//undo` takes back the edit, not what the blocks around did then.
+- `/schem load` reads `.schematic` files from before Minecraft 1.13 with their blocks, chests, signs and entities. Fences, panes, walls and stairs join when you paste with `//perf neighbors on`, or by `//update`. Of files up to Minecraft 1.10 only the blocks come so far, without the contents of chests and signs and without entities. The WASM build needs the grant `data.upgrade`.
+- The mask `#opacity[1][14]` finds blocks by how much light they take, from 0 for air and glass to 15 for stone.
+- `/butcher`, `/remove` and other edits tell protection plugins which type an entity has: a region that spares animals does not spare monsters, and one can protect item frames and minecarts by their own rules.
+
+## 0.2.0 (2026-12-25)
+
+Several clipboards, any angle, transforms, backups with `/restore`, a preview for brushes, paying with items, files from the web and functions for other plugins. The files of 0.1.0 (`config.toml`, histories, clipboards, schematics) go on working.
+
+### Before you update
+
+- **Needs Soulshale 0.1.0-beta.39 or newer,** as 0.1.0 did. The WASM build needs WebAssembly layer 0.1.4, which beta.39 brings along.
+- **`/worldedit`, `/we` and `/fawe` are gone:** type `/souledit` or `/se`, such as `/se reload`, also in command blocks, menus and scripts. `commands.familiar-names` now only says whether the tools also answer without `/tool`, such as `/tree`. All other commands stay.
 - Containers that a schematic holds without their contents are empty after `//paste`. Before, they kept what the container in their place had.
+- **Messages look different:** `SoulEdit »` stands in front, text is grey, values are white, and what you can click or type is gold. In `[colors]` former defaults give way to the new ones; what you have set stays, and your old file is kept as `config.before-2.toml`. The log names set colours that no longer exist: `heading-line`, `description`, `label`, `place` and `schematic`. `messages.prefix` changes the name in front, or leaves it out.
+- **Your own texts** in `lang/` stay, but some have fewer values now: `common.confirm`, `schematic.load.done`, `schematic.load.with-entities`, `schematic.loadall.one`, `schematic.loadall.done` and `snapshot.chosen` name their command themselves. What stands between backticks can be typed or clicked.
+- A click on `//confirm`, a shape, a snapshot or a switch only writes the command into the chat field; you send it yourself.
+- The new settings come into your `config.toml` by themselves at the first start. What reaches out of the game or costs players something is off until you set it: files from the web, sharing builds and paying with items.
+- **Other plugins may have SoulEdit edit** from now on. `api.enabled = false` switches that off, `api.denied-plugins` shuts single ones out.
+
+### Known limits
+
+- **After a change of biomes alone, a crash can lose more than that change.** On Soulshale 0.1.0-beta.39 a chunk in which only biomes were changed, with `//setbiome`, `//replacebiome` or the biome brush, may be saved only when it unloads. If the server crashes before that, the biomes are as before, and what was built in that chunk afterwards can be missing too. A normal stop saves everything. The fault is Soulshale's and is fixed after beta.39.
+- **Not there yet, waiting for Soulshale:** updates of the blocks around an edit (`//update`, `//perf neighbors`), the mask `#opacity`, one permission for all that builders need ([a list to copy](docs/for-operators.md#a-set-for-builders)), `.schematic` files from before Minecraft 1.13, `//regen`, `//feature` and `//structure`. [The whole list](docs/from-worldedit.md#not-there-yet)
+- The known problems of 0.1.0 with Soulshale 0.1.0-beta.39 remain: black patches after large edits, `//copy` and `//count` right after an edit in new terrain, and the line `a callback failed: status 3` of the WASM build. [What they are](CHANGELOG.md#010-2026-12-24)
+- Java plugins that need WorldEdit do not find it with SoulEdit.
+
+### Clipboard and schematics
+
+- Several clipboards at once: `/schem loadall <folder>` loads all schematics of a folder, and each `//paste` or stroke of a clipboard brush takes one of them at random, with `-r` turned at random too. `//rotate` and `//flip` turn all of them, `/schem unload` takes one out, `/schem clear` all. The limit `max-clipboards` is 100.
+- `//place` pastes the clipboard as it was copied, whatever `//rotate` and `//flip` have done. `//lazycopy` and `//lazycut` copy and cut with entities.
+- `//rotate` takes any angle, also `22.5`, without gaps in the result; several turns add up, so four times 45 is exactly 180. `//revolve` takes any count from 1 to 360. Quarter turns are as exact and fast as before.
+- The pattern `#fullcopy` puts a whole build at every block a command or brush touches: your clipboard, a schematic, or a random one of a folder, as in `/brush scatter #fullcopy[trees/][true]`. `[true][true]` behind the name turns and mirrors each at random. Its air is left out.
+- `/schem load` reads `.litematic` files of the client mod Litematica from Minecraft 1.13 on: all regions with chests, signs and entities, upgraded if they are of an older version. Saving stays with the other formats.
+- `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
+
+### Files from the web
+
+- `/schem load`, `/schem loadall`, `//image`, `/brush populateschematic`, the pattern `#fullcopy` and the brushes with images take web addresses, such as `/schem load https://example.com/house.schem`: only with `https`, the permission `souledit.web` and from servers named in `web.allowed-hosts`, which is empty by default. Servers in your own network are never asked. For players without `souledit.nbt`, command blocks, signs that run commands and the like come without their commands. [How it works](docs/for-operators.md#files-from-the-web). Native build only.
+- `/schem share` and `/download` send the clipboard to a place of your own and show players the link. [What has to answer there](docs/for-operators.md#sharing-builds); none is set by default. Native build only.
+
+### Backups and who changed what
+
 - `/restore` brings the selection back from a backup of the world, with `-b` its biomes and with `-e` its entities; `/undo` takes it back. `/snapshot list` shows the backups, `/snapshot use`, `sel`, `before` and `after` choose one, also with dates such as `"last friday"`, and `/souledit tz` sets your time zone for them.
 - It reads Soulshale's own backups, also the incremental ones, copies of folders, `.zip`, `.tar`, `.tar.gz` and `.tar.zst`, from Minecraft 1.13 on. The new settings are in `[snapshots]`; the folder is `backups` by default. The WASM build sees only backups in its own folder. Region files of Soulshale's own format are read with the ending `.swr` and with `.vwr`, which they had up to 0.1.0-beta.39.
-- `/schem load` reads `.schematic` files from before Minecraft 1.13 with their blocks, chests, signs and entities. Fences, panes, walls and stairs join when you paste with `//perf neighbors on`, or by `//update`. Of files up to Minecraft 1.10 only the blocks come so far, without the contents of chests and signs and without entities. It needs a Soulshale newer than 0.1.0-beta.39, and the WASM build the grant `data.upgrade`.
-- `/schem load` reads `.litematic` files of the client mod Litematica from Minecraft 1.13 on: all regions with chests, signs and entities, upgraded if they are of an older version. Saving stays with the other formats.
+- `/tool inspect` (`//inspect`) tells which edits have changed a block, with player, age and command: right click asks about the block, left click about the free place at its side. `tools.inspect-lines` sets how many are listed.
+- `//frb <player> <radius> <time>` takes back what a player, or with `*` anybody, has changed around you in that time, such as `//frb Alex 20 3d4h`. What somebody has changed since stays, and `//undo` takes the rollback back. It also finds the edits from before this version, as long as they are in a history.
+
+### Edits, transforms and patterns
+
+- `//gtransform` moves, turns, scales or scatters what all your edits place, `/transform` what the brush in your hand places: `#offset`, `#spread`, `#rotate`, `#scale`, `#pattern`, `#linear` and `#linear3d`, also several at once as `#rotate[0][45][0]&#offset[0][5][0]` or one at random for each block. `/transforms` lists them with examples.
+- `//caves` digs a network of winding tunnels and rooms into the selection. Water, lava and the blocks next to them stay, and so does what the new setting `caves.keep` lists, by default bedrock. The defaults of its ten numbers are in `[defaults]`.
+- `//image <image> [randomize] [complexity] [width,height]` lays a PNG file from the folder `heightmaps` on the ground as pixel art, in the blocks whose colours fit best, its upper edge in the north. See-through parts leave the blocks. A table of block colours makes the result much better.
+- `#anglecolor` darkens the ground the steeper it is. The mask `#brightness[1][15]` finds blocks that give light, `#surfaceangle[30][90][3]` the top three blocks of steep ground. `#saturate` and `#averagecolor` take a fourth value for how strongly the colour counts, and `#~` is short for `#relative`.
+- Finer colours for `#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate` and `#averagecolor`: with `scripts/block-colors.py` you make a table of block colours from your own copy of the game, and `max-complexity` works with it. [How to do it](docs/for-operators.md#finer-colours-for-colour-patterns). Without a table the colours of maps stay.
+- Colour patterns no longer put chorus flowers, which vanish, mangrove roots, waxed copper grates, pistons, budding amethyst and reinforced deepslate.
+
+### Brushes
+
+- `/visualize` (`/vis`, `/scroll visual`) shows only you what the next click with your brush changes: 1 a block at the target, 2 all blocks that would change in glass, with the same random choices as the click. `brush.preview-block`, `preview-ticks` and `preview-blocks` adjust it.
+- `/brush spline <pattern> -o` joins whole shapes: click several lines or loops of blocks, then the last one again, and a smooth hull connects them, such as a tube, a trunk or a tail. `brush.outline-reach` sets how far an outline may reach from your click.
+
+### For the server
+
+- Players can pay for blocks with items: with `inventory.enable = true` an edit places only what the player has in the inventory, lists what was missing, and `//undo` gives the items back. `give-back`, `free`, `never` and `free-in-creative` adjust it, and `souledit.inventory.unrestricted`, which operators have, edits for nothing. It is off by default. [How it works](docs/for-operators.md#building-with-items-from-the-inventory).
+- Players with the client mod WorldEdit CUI see their selection in every shape without `//drawsel`. `outline.client-mod = false` switches it off, `/souledit cui` greets the mod again. Nothing is sent to players without it.
+- `/souledit report` writes a file to attach when you ask for help: versions, changed settings, running edits and the last errors, without names of players, addresses or paths. It is not sent anywhere.
+- `//nbtinfo` shows the data of the block you look at, and a click copies it; it needs `souledit.nbt`. `//getlighting` tells the light there and where you stand. `//registry block_tag log` finds ids and tags of anything the server has a list of.
+- `log.file` names a file that gets the commands of `log.commands` with their time. `butcher.max-radius` bounds `/butcher` and `/brush butcher` for everybody.
+- `-o` of `/delchunks` also takes years, `1y`.
+
+### Other plugins
+
 - **Other plugins can have SoulEdit edit,** whether native, WASM or Java: fill and replace with any pattern and mask, for themselves or for a player with protection, limits and `//undo`, ask how far an edit is, cancel it, take it back and repeat it. They load and save schematics, copy areas, paste, turned by any angle if they like, put clipboards together block by block, and hand them to players or take them over. Authors take the crate `souledit-api`; the [reference](docs/api.md) lists all functions, `examples/arena` is a whole plugin. The new settings are in `[api]`.
 - **Patterns and masks of other plugins:** a plugin can add its own, and everybody types them like ours, as `#name[argument]` or `#plugin:name[argument]`, in every edit, brush and `//gmask`. `/patterns` and `/masks` list them with the name of their plugin.
 - **Brushes of other plugins:** `/brush name` or `/brush plugin:name` binds one, and size, material, masks, transforms, `/visualize`, limits, protection and `//undo` work as with ours. No tick waits for the plugin. Players need `souledit.brush.plugin`.
-- `/tool inspect` (`//inspect`) tells which edits have changed a block, with player, age and command: right click asks about the block, left click about the free place at its side. `tools.inspect-lines` sets how many are listed.
-- `//frb <player> <radius> <time>` takes back what a player, or with `*` anybody, has changed around you in that time, such as `//frb Alex 20 3d4h`. What somebody has changed since stays, and `//undo` takes the rollback back. It also finds the edits from before this version, as long as they are in a history.
-- `-o` of `/delchunks` also takes years, `1y`.
-- Finer colours for `#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate` and `#averagecolor`: with `scripts/block-colors.py` you make a table of block colours from your own copy of the game, and `max-complexity` works with it. [How to do it](docs/for-operators.md#finer-colours-for-colour-patterns). Without a table the colours of maps stay.
-- `//image <image> [randomize] [complexity] [width,height]` lays a PNG file from the folder `heightmaps` on the ground as pixel art, in the blocks whose colours fit best, its upper edge in the north. See-through parts leave the blocks. A table of block colours makes the result much better.
-- Colour patterns no longer put chorus flowers, which vanish, mangrove roots, waxed copper grates, pistons, budding amethyst and reinforced deepslate.
-- Several clipboards at once: `/schem loadall <folder>` loads all schematics of a folder, and each `//paste` or stroke of a clipboard brush takes one of them at random, with `-r` turned at random too. `//rotate` and `//flip` turn all of them, `/schem unload` takes one out, `/schem clear` all. The limit `max-clipboards` is 100.
-- `//place` pastes the clipboard as it was copied, whatever `//rotate` and `//flip` have done. `//lazycopy` and `//lazycut` copy and cut with entities.
-- `/schem load`, `/schem loadall`, `//image`, `/brush populateschematic`, the pattern `#fullcopy` and the brushes with images take web addresses, such as `/schem load https://example.com/house.schem`: only with `https`, the permission `souledit.web` and from servers named in `web.allowed-hosts`, which is empty by default. Servers in your own network are never asked. For players without `souledit.nbt`, command blocks, signs that run commands and the like come without their commands. [How it works](docs/for-operators.md#files-from-the-web). Native build only.
-- `/schem share` and `/download` send the clipboard to a place of your own and show players the link. [What has to answer there](docs/for-operators.md#sharing-builds); none is set by default. Native build only.
-- `//rotate` takes any angle, also `22.5`, without gaps in the result; several turns add up, so four times 45 is exactly 180. `//revolve` takes any count from 1 to 360. Quarter turns are as exact and fast as before.
-- The mask `#opacity[1][14]` finds blocks by how much light they take, from 0 for air and glass to 15 for stone. It needs a Soulshale newer than 0.1.0-beta.39.
-- `#anglecolor` darkens the ground the steeper it is. The mask `#brightness[1][15]` finds blocks that give light, `#surfaceangle[30][90][3]` the top three blocks of steep ground. `#saturate` and `#averagecolor` take a fourth value for how strongly the colour counts, and `#~` is short for `#relative`.
-- `//gtransform` moves, turns, scales or scatters what all your edits place, `/transform` what the brush in your hand places: `#offset`, `#spread`, `#rotate`, `#scale`, `#pattern`, `#linear` and `#linear3d`, also several at once as `#rotate[0][45][0]&#offset[0][5][0]` or one at random for each block. `/transforms` lists them with examples.
-- The pattern `#fullcopy` puts a whole build at every block a command or brush touches: your clipboard, a schematic, or a random one of a folder, as in `/brush scatter #fullcopy[trees/][true]`. `[true][true]` behind the name turns and mirrors each at random. Its air is left out.
-- `/schem list` takes `mine`, `global` and `-f <format>`; `/schem show` is another name of it. `/schem delete *` deletes all schematics you have saved, after `//confirm`.
-- Players can pay for blocks with items: with `inventory.enable = true` an edit places only what the player has in the inventory, lists what was missing, and `//undo` gives the items back. `give-back`, `free`, `never` and `free-in-creative` adjust it, and `souledit.inventory.unrestricted`, which operators have, edits for nothing. It is off by default. [How it works](docs/for-operators.md#building-with-items-from-the-inventory).
-- `/visualize` (`/vis`, `/scroll visual`) shows only you what the next click with your brush changes: 1 a block at the target, 2 all blocks that would change in glass, with the same random choices as the click. `brush.preview-block`, `preview-ticks` and `preview-blocks` adjust it.
-- Players with the client mod WorldEdit CUI see their selection in every shape without `//drawsel`. `outline.client-mod = false` switches it off, `/souledit cui` greets the mod again. Nothing is sent to players without it.
-- `/butcher`, `/remove` and other edits tell protection plugins which type an entity has: a region that spares animals does not spare monsters, and one can protect item frames and minecarts by their own rules.
-- **Needs a Soulshale newer than 0.1.0-beta.39,** and the WASM build a WebAssembly layer newer than 0.1.4. It finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.
 
 ## 0.1.0 (2026-12-24)
 

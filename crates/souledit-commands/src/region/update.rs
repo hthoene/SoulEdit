@@ -51,7 +51,7 @@ fn told(summary: &Summary, outside: bool) -> Vec<Message> {
     let mut lines = match &summary.end {
         End::Done => {
             let done = Message::new("region.update.done").arg(updated);
-            let not_undone = Message::new("region.update.not-undone").tone(Tone::Quiet);
+            let not_undone = Message::new("region.update.not-undone");
             vec![done.arg(seconds(summary.took_ns)), not_undone]
         }
         End::LimitReached => {
@@ -63,7 +63,7 @@ fn told(summary: &Summary, outside: bool) -> Vec<Message> {
     };
     lines.extend(missing(summary));
     if outside {
-        lines.push(Message::new("common.edit.outside").tone(Tone::Quiet));
+        lines.push(Message::new("common.edit.outside"));
     }
     lines
 }

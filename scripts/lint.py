@@ -7,7 +7,7 @@ import re
 import sys
 import tomllib
 
-from project import ID, LOCKED, PLUGIN, ROOT, run
+from project import ID, LOCKED, ROOT, WASM_MANIFEST, run
 
 MAX_LINES = 1500
 # The one file that may ask for the target.
@@ -24,7 +24,7 @@ FOREIGN_FILES = (".java", ".class", ".jar", ".kt")
 # Our own Java code: a plugin that calls ours, to try the interface from there.
 OWN_JAVA = re.compile(r"examples/[^/]+/java/\w+\.java")
 # The library knows no plugin; in the repository of a plugin there is no library.
-PLUGINS = re.compile(r"soul(edit|guard|plots)", re.IGNORECASE)
+PLUGINS = re.compile(r"soul(edit|guard|mcp|plots|worlds)", re.IGNORECASE)
 LIBRARY = "crates/soulkit"
 # What the library shares between plugins that protect places has no word that only one of them has.
 PROTECTION = "crates/soulkit-protect"
@@ -137,8 +137,8 @@ def check_manifests():
         if re.search(r"^soulkit|-(core|commands)$", crate["package"]["name"]):
             if "#![forbid(unsafe_code)]" not in (manifest.parent / "src/lib.rs").read_text():
                 problem(where, "needs `#![forbid(unsafe_code)]` in src/lib.rs")
-    if tomllib.loads((PLUGIN / "package/wasm-plugin.toml").read_text())["id"] != ID:
-        problem(PLUGIN.relative_to(ROOT) / "package/wasm-plugin.toml", "another id than plugin.toml")
+    if WASM_MANIFEST.is_file() and tomllib.loads(WASM_MANIFEST.read_text())["id"] != ID:
+        problem(WASM_MANIFEST.relative_to(ROOT), "another id than plugin.toml")
     abi = [p["source"] for p in LOCKED if p["name"] == "soulshale-abi"]
     if len(abi) != 1:
         problem("Cargo.lock", f"SDK and WASM guest name different Soulshale commits: {abi}")

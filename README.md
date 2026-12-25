@@ -11,9 +11,9 @@ World editing for [Soulshale](https://soulshale.org) servers, as a native plugin
 - **Clipboard and schematics** with rotating and mirroring, in the formats other editors read, and files of Litematica.
 - **Limits** for each permission group, and other players' protected areas stay as they are.
 
-**State:** the first release is [0.1.0](https://github.com/hthoene/SoulEdit/releases/tag/v0.1.0). This branch, `main`, has more, which comes with the next one: backups (`/restore`), who changed what (`//inspect`, `//frb`), several clipboards at once, any angle for `//rotate`, transforms, `//caves`, `//image`, `/visualize`, brushes in the off hand, `.litematic` files, files from the web, building with items from the inventory, outlines through a client mod, and an interface for other plugins. [All of it](CHANGELOG.md#unreleased)
+**State:** young, still little tested and actively developed, so back up your worlds. [What each version has brought](CHANGELOG.md)
 
-**Not there yet:** `//regen`, `//feature`, `//structure` and updates of the blocks around an edit. [The whole list](docs/from-worldedit.md#not-there-yet)
+**Not there yet:** `//regen`, `//feature` and `//structure`. [The whole list](docs/from-worldedit.md#not-there-yet)
 
 **Java plugins that need WorldEdit** do not find it with SoulEdit. More in [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md).
 

@@ -167,7 +167,7 @@ pub const COMMAND: Command = Command::with(&["/image"], "souledit.generation.ima
                 if let Outcome::Edit(edit) = &mut outcome
                     && !has_table
                 {
-                    edit.add_line(Message::new("generation.image.maps").tone(Tone::Quiet));
+                    edit.add_line(Message::new("generation.image.maps"));
                 }
                 Ok(outcome)
             })),

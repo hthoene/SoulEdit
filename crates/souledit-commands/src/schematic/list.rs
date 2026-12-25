@@ -308,10 +308,10 @@ impl List {
             Err(fault) => return vec![fault.what.tone(Tone::Error)],
         };
         if self.found.is_empty() {
-            lines.push(Message::new("schematic.list.nothing").tone(Tone::Quiet));
+            lines.push(Message::new("schematic.list.nothing"));
         }
         if is_cut {
-            lines.push(Message::new("schematic.list.cut").arg(self.found.len()).tone(Tone::Error));
+            lines.push(Message::new("schematic.list.cut").arg(self.found.len()));
         }
         lines
     }
@@ -330,7 +330,7 @@ impl List {
         let data = self.shelf.path(&found.key).ok().and_then(|path| fs::metadata(path).ok());
         let bytes = data.map_or(0, |data| data.len());
         Message::new("schematic.list.line")
-            .arg(Message::text(name).tone(Tone::Saved))
+            .arg(Message::text(name).tone(Tone::Accent))
             .arg(file_size(bytes))
             .arg(format_of(name).unwrap_or_default())
             .click(Click::Suggest(load))

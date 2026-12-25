@@ -41,11 +41,11 @@ pub const COMMAND: Command = Command::with(&["list"], "souledit.snapshot.list", 
             let page = page(title, &rows, input.page, &command, |(number, snapshot)| {
                 let passed = now.saturating_sub(snapshot.time.as_millisecond());
                 Message::new("snapshot.list.line")
-                    .arg(Message::from(*number).tone(Tone::Value))
+                    .arg(*number)
                     .arg(Message::text(&snapshot.name).tone(Tone::Accent))
                     .arg(shown(snapshot.time, zone))
                     .arg(age(u64::try_from(passed).unwrap_or(0)))
-                    .click(Click::Run(format!("/snapshot use {}", snapshot.name)))
+                    .click(Click::Suggest(format!("/snapshot use {}", snapshot.name)))
             });
             lines.extend(page.unwrap_or_else(|fault| vec![fault.what.tone(Tone::Error)]));
             lines

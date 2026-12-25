@@ -321,7 +321,7 @@ pub(crate) fn remarks(loaded: &Loaded) -> Vec<Message> {
         tell(Message::new("schematic.load.newer"));
     }
     if loaded.is_unjoined {
-        lines.push(Message::new("schematic.load.unjoined").tone(Tone::Quiet));
+        lines.push(Message::new("schematic.load.unjoined"));
     }
     lines
 }

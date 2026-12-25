@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use souledit_core::snapshot::{Choice, Finder, Found, Search, Snapshot, SnapshotError, Zone};
-use soulkit::message::{Click, Message, Tone};
+use soulkit::message::{Message, Tone};
 
 use super::{date, passed_over, shown, told};
 use crate::session::Slot;
@@ -60,13 +60,9 @@ pub fn choose(
 /// Lets `/restore` take a snapshot.
 pub fn set(slot: &Slot, snapshot: &Snapshot, zone: &Zone) -> Message {
     slot.change(|session| session.snapshot = Some(snapshot.name.clone()));
-    let restore = Message::text("/restore")
-        .tone(Tone::Command)
-        .click(Click::Suggest("/restore".to_owned()));
     Message::new("snapshot.chosen")
         .arg(snapshot.name.as_str())
         .arg(shown(snapshot.time, zone))
-        .arg(restore)
 }
 
 /// The moment a text means in a time zone.

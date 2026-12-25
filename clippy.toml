@@ -4,4 +4,4 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 too-many-lines-threshold = 150
 # Proper names that are no code: doc comments write them without backticks.
-doc-valid-idents = ["..", "MiniMessage", "SoulEdit", "SoulGuard", "SoulKit", "SoulPlots", "WorldEdit"]
+doc-valid-idents = ["..", "MiniMessage", "SoulEdit", "SoulGuard", "SoulKit", "SoulMCP", "SoulPlots", "SoulWorlds", "WorldEdit"]

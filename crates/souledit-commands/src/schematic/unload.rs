@@ -88,9 +88,8 @@ fn list(all: &Clipboards, shelf: &Shelf, number: Option<usize>) -> Result<Vec<Me
     page(title, &keys, number, &command, |key| {
         let name = shelf.shown(key);
         Message::text(name)
-            .tone(Tone::Saved)
-            .click(Click::Run(format!("{command} {}", quoted(name))))
-            .hover(Message::new("schematic.unload.click").arg(name))
+            .tone(Tone::Accent)
+            .click(Click::Suggest(format!("{command} {}", quoted(name))))
     })
 }
 

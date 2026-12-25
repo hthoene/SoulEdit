@@ -88,7 +88,7 @@ impl Distribution {
         let title = Message::new("selection.distr.title").arg(grouped(self.all));
         page(title, &self.counts, number, command, |&(state, count)| {
             Message::new("selection.distr.line")
-                .arg(Message::from(percent(count, self.all)).tone(Tone::Value))
+                .arg(percent(count, self.all))
                 .arg(self.name(state))
                 .arg(grouped(count))
         })

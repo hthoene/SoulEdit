@@ -30,7 +30,7 @@ Operators may do everything, everybody else nothing until a permission plugin sa
 - **It follows your permission plugin:** at once when that says that something has changed, and with every change of world. So a group can have the preset in one world only.
 - **Per world, not per place.** SoulEdit gives the permissions for the whole world a player is in. A permission plugin that allows or denies them only in a part of a world does not get asked for them there.
 - Whoever has `souledit.*` needs no preset. Operators have everything anyway.
-- It needs a newer Soulshale than 0.1.0-beta.39, and the native build.
+- It needs a newer Soulshale than 0.1.0-beta.39.
 
 It brings none of these, so give them one by one. **Think twice about them:**
 
