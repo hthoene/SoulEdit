@@ -331,7 +331,10 @@ impl Compute {
             column.left_out += left_out;
             if changed > 0
                 && let Some(forbidden) = &self.forbidden
-                && let Some((refused, rest)) = forbidden.refuse(&mut section)
+                && let Some((refused, rest)) = forbidden.refuse(
+                    self.view.section(self.chunk.section(section.y)),
+                    &mut section,
+                )
             {
                 column.forbidden.extend(refused);
                 changed = rest;
