@@ -228,20 +228,21 @@ fn chunk(version: i32) -> BackupChunk {
     }
 }
 
-/// The files of a world with that chunk.
-fn world(root: &str, chunk: &BackupChunk, is_own: bool) -> Vec<(String, Vec<u8>)> {
+/// The files of a world with that chunk; the region files have this ending.
+fn world(root: &str, chunk: &BackupChunk, ending: &str) -> Vec<(String, Vec<u8>)> {
     let at = chunk.pos();
-    if is_own {
+    if ending != "mca" {
+        let is_old = ending == "vwr";
         // Another server had other numbers.
         let table = states();
         let mut files = vec![
             (
-                format!("{root}/region/r.0.0.vwr"),
-                own_region(&[(at, chunk.own(&table))]),
+                format!("{root}/region/r.0.0.{ending}"),
+                own_region(&[(at, chunk.own(&table))], is_old),
             ),
             (
-                format!("{root}/entities/r.0.0.vwr"),
-                own_region(&[(at, chunk.entities())]),
+                format!("{root}/entities/r.0.0.{ending}"),
+                own_region(&[(at, chunk.entities())], is_old),
             ),
         ];
         if chunk.version != NOW {
@@ -319,10 +320,10 @@ fn every_kind_of_copy_gives_everything_back() {
     ];
     let cases = names
         .into_iter()
-        .flat_map(|name| [(name, false), (name, true)]);
-    side_by_side(cases, |(name, is_own)| {
+        .flat_map(|name| ["mca", "swr", "vwr"].map(|ending| (name, ending)));
+    side_by_side(cases, |(name, ending)| {
         let folder = Folder::new();
-        let files = world(&format!("2026-01-31/{OVERWORLD}"), &chunk(NOW), is_own);
+        let files = world(&format!("2026-01-31/{OVERWORLD}"), &chunk(NOW), ending);
         let within = |at: usize| files[at].0.trim_start_matches("2026-01-31/").to_owned();
         let files: Vec<_> = (0..files.len())
             .map(|at| (within(at), files[at].1.clone()))
@@ -362,9 +363,9 @@ fn every_kind_of_copy_gives_everything_back() {
 #[test]
 fn older_versions_come_back_as_they_would_be_now() {
     for version in [1700, 2600, 3000] {
-        for is_own in [false, true] {
+        for ending in ["mca", "swr"] {
             // Soulshale is younger than that.
-            if is_own && version < 3000 {
+            if ending == "swr" && version < 3000 {
                 continue;
             }
             let folder = Folder::new();
@@ -372,7 +373,7 @@ fn older_versions_come_back_as_they_would_be_now() {
             if version < 2844 {
                 old.sections.remove(0);
             }
-            for (path, bytes) in world(&format!("world-2026-01-31/{OVERWORLD}"), &old, is_own) {
+            for (path, bytes) in world(&format!("world-2026-01-31/{OVERWORLD}"), &old, ending) {
                 let path = path.replace(
                     "world-2026-01-31/soulshale",
                     "world-2026-01-31/world/soulshale",
@@ -504,7 +505,7 @@ fn the_choice_decides_which_one_it_is() {
 #[test]
 fn unpacking_and_entities_have_their_limits() {
     let folder = Folder::new();
-    let files = world(OVERWORLD, &chunk(NOW), false);
+    let files = world(OVERWORLD, &chunk(NOW), "mca");
     folder.write("2026-01-31.tar.gz", &tar(&borrowed(&files), true));
     let small = Asked {
         most_unpacked: 5000,
@@ -526,12 +527,37 @@ fn unpacking_and_entities_have_their_limits() {
 }
 
 #[test]
+fn a_region_with_both_endings_stays_as_it_is() {
+    for endings in [["swr", "vwr"], ["vwr", "swr"]] {
+        let folder = Folder::new();
+        let files = endings.map(|ending| world(OVERWORLD, &chunk(NOW), ending));
+        folder.write("2026-01-31.zip", &zip(&borrowed(&files.concat()), true));
+        let restored = run(&folder.0, Asked::chunk());
+        assert_eq!(restored.block([0, 0, 0]), "keep");
+        assert_eq!(restored.entities.len(), 0);
+        assert_eq!(restored.left(), [(ChunkError::Doubled, 1)]);
+    }
+}
+
+#[test]
+fn unknown_versions_of_region_files_are_refused() {
+    for ending in ["swr", "vwr"] {
+        let folder = Folder::new();
+        let mut files = world(OVERWORLD, &chunk(NOW), ending);
+        files[0].1[4] = 2;
+        folder.write("2026-01-31.zip", &zip(&borrowed(&files), false));
+        let restored = run(&folder.0, Asked::chunk());
+        assert_eq!(restored.block([0, 0, 0]), "keep");
+        assert_eq!(restored.left(), [(ChunkError::Damaged, 1)]);
+    }
+}
+
+#[test]
 fn damaged_files_do_no_harm() {
     let mut rng = Rng::new(7);
     let mut kinds = Vec::new();
-    for is_own in [false, true] {
-        let old = if is_own { 3000 } else { NOW };
-        let files = world(OVERWORLD, &chunk(old), is_own);
+    for (ending, old) in [("mca", NOW), ("swr", 3000)] {
+        let files = world(OVERWORLD, &chunk(old), ending);
         let list = borrowed(&files);
         kinds.push(("2026-01-31.zip".to_owned(), zip(&list, true)));
         kinds.push(("2026-01-31.zip".to_owned(), zip(&list, false)));

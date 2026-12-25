@@ -1424,7 +1424,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`//deform` fetches blocks from at most 65,536 chunks** (7), unless all of them lie within 128 blocks of their targets. The originals name no limit. | Memory: every chunk that blocks are fetched from has to be kept as it was before the edit. |
 | **Veins of `//ore` have at most 1,000 blocks** and at most 1,000 start in a chunk (10.2). The originals name no limit. | Speed: every chunk computes the veins of its neighbours that reach into it. |
 | **`//caves` has upper limits** for its numbers (10.2). The originals name none. | Speed: every chunk computes the caves of its neighbours that reach into it. |
-| **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.vwr`. |
+| **Region files are named without `.mca`** (15), as `r.0.-1`. | Soulshale: its own format has files ending in `.swr`, up to 0.1.0-beta.39 in `.vwr`. |
 | **`/delchunks` asks for `//confirm`** (15). Can be switched off. Of the others only `/schem delete *` asks. | Loss of data: `//undo` does not bring the chunks back, only `/restorechunks`, for some days and only where nobody has been since. |
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
@@ -1445,7 +1445,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`/schem loadall <address>` loads one schematic** (9). | FAWE does not document what an address may lead to; an archive would be one more format to unpack. |
 | **Own names for permissions and settings** (`souledit.*`, 23). A table in the documentation helps with changing over. | SoulEdit is a plugin of its own; decided in section 22. |
 | **`snapshots.folder` is `backups` by default** (24), not empty. | Soulshale puts its own backups there, so `/restore` works without setting anything. |
-| **More kinds of backups are read** (24): `.tar.gz`, `.tar.zst`, Soulshale's own and its `.vwr` files. | Soulshale makes them; packed archives need no program installed beside the server. |
+| **More kinds of backups are read** (24): `.tar.gz`, `.tar.zst`, Soulshale's own and its `.swr` and `.vwr` files. | Soulshale makes them; packed archives need no program installed beside the server. |
 | **A backup without a time in its name counts** (24), with the time of its file. | Otherwise it would be missing in the list without a word. |
 | **`/snapshot sel` keeps to the list the player has seen** (24). | A backup made in between would otherwise move the numbers, and the wrong one would come back. |
 | **Damaged chunks are left out and counted** (24); a damaged backup is passed over with its name if none was asked for. | Whatever can still be saved comes back. |
@@ -1728,7 +1728,7 @@ Inside lie the worlds, each with one file for 32 × 32 chunks:
 | File | Content |
 |---|---|
 | `.mca` | the game's format: NBT for each chunk, packed with gzip, zlib, LZ4 or not at all; chunks above 1 MB beside it as `.mcc` |
-| `.vwr` | Soulshale's own: records of their own form with checksums, packed with zstd. Blocks are numbers there; the list `soulshale/ids-<version>.txt.zst` in the folder of the world names them |
+| `.swr`, up to Soulshale 0.1.0-beta.39 `.vwr` | Soulshale's own: records of their own form with checksums, packed with zstd. Blocks are numbers there; the list `soulshale/ids-<version>.txt.zst` in the folder of the world names them |
 
 - **Folders of worlds** differ between Soulshale, the game before and after 26.1 (`DIM-1`, `dimensions/…`) and Spigot (`world_nether`). All are found, also some folders deep in an archive. A backup of only what is in the folder of a world counts if its name begins with that of the world, or if it lies in a folder with that name; otherwise another world could come back.
 - **Memory:** no file is held as a whole. A step reads at most 128 KiB, a chunk is at most 128 MiB unpacked, 64 region files are open at most, 10,000 backups are listed at most. What has to be unpacked goes to the disk, up to `snapshots.max-unpacked-mb` (4,096).
@@ -1750,7 +1750,7 @@ Inside lie the worlds, each with one file for 32 × 32 chunks:
 Brings the blocks of the selection back as they were in a snapshot: the named one, else the chosen one, else the newest that can be read. `-b` also brings biomes back, `-e` entities. The answer says which snapshot it was and of when.
 
 - **An edit like every other:** limits, protected areas, `//gmask`, `//cancel` and `//undo` hold. Chests, signs and the like come back with their content.
-- **Chunks that cannot be had stay as they are:** those that are not in the snapshot, are damaged, or are too old. The answer counts them for each reason. A damaged chunk does not keep the others back.
+- **Chunks that cannot be had stay as they are:** those that are not in the snapshot, are damaged, or are too old, and those whose region file is there both as `.swr` and as `.vwr`: Soulshale uses neither of the two either, since only a person can know which one is right. The answer counts them for each reason. A damaged chunk does not keep the others back.
 - **Blocks this server does not know** leave what is there; the answer names them.
 - **Entities** keep their identity: one that is still in the world is not made a second time, and those that came since stay.
 

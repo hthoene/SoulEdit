@@ -45,6 +45,9 @@ pub struct OldSection {
 pub enum ChunkError {
     /// It cannot be read.
     Damaged,
+    /// The snapshot has its region file with both endings of Soulshale, and only a person can know
+    /// which one is right. Soulshale does not use such a region either.
+    Doubled,
     /// The snapshot does not have it, or it was not finished then.
     Missing,
     /// A version has written it whose blocks had numbers.

@@ -93,6 +93,7 @@ fn about(
     for (error, text) in [
         (ChunkError::Missing, "snapshot.restore.missing"),
         (ChunkError::Damaged, "snapshot.restore.damaged"),
+        (ChunkError::Doubled, "snapshot.restore.doubled"),
         (ChunkError::TooOld, "snapshot.restore.too-old"),
         (ChunkError::Unnamed, "snapshot.restore.unnamed"),
         (ChunkError::NotUpgraded, "snapshot.restore.not-upgraded"),
