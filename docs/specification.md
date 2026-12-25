@@ -137,7 +137,7 @@ These apply to every edit; entries only name what differs.
 | Selection larger than the limit | Error before the edit, with size and limit. |
 | Change limit reached during the edit | The edit stops there. What was written stays, can be undone, and the message says that it is incomplete. |
 | Nothing matches | Success message with 0 blocks, no history entry. |
-| Forbidden block in a pattern (`blocks.disallowed`) | Error before the edit; `souledit.anyblock` allows it. |
+| Forbidden block (`blocks.disallowed`) | Named in a pattern: error before the edit. From anywhere else, such as a clipboard, a schematic, `//stack`, `//move`, an image, `/restore`, `//redo` or the pattern of another plugin: that block is left out and the message names it, falling blocks included. `//undo` brings it back where it was. `souledit.anyblock` allows it. |
 | Console without `//world` | Error that names `//world <world>`. |
 | Console and a `player` command | Error: needs a player in the game. |
 | Command blocks and other senders | Refused unless `senders.command-blocks = true`; then they share one session per block position, without permission checks beyond that setting. Their history has the limits of `limits.default` and ends with the next start of the server. |
@@ -1329,10 +1329,10 @@ Off by default, as in WorldEdit. With `inventory.enable = true` an edit places o
 - **What pays:** items in the hotbar and the inventory, first the hotbar. Renamed, enchanted or filled items do not, nor what is worn or in the off hand.
 - **Prices:** the item that places the block; two for double slabs, as many as there are for layers of snow, candles, pickles, eggs and petals, and for each side of lichen and veins; one for both halves of doors, beds and tall plants. Where the same item was there before, only the difference counts, so turning stairs costs nothing. `free` names blocks and tags that cost nothing, by default water, lava and fire, `never` those that nobody who pays can place. Blocks without an item cannot be placed, nor those that hold more than their item: grown crops, full composters and beehives, charged respawn anchors, portal frames with an eye.
 - **Too few items:** they go to the first blocks in the order of the edit, and the lower half of a door may be paid without the upper one being placed or the other way round, as with any mask.
-- **Nothing is doubled:** contents of chests, texts of signs and other data of blocks are not pasted by those who pay, nor are entities. `//move -e` still moves them.
+- **Nothing is doubled:** contents of chests, texts of signs and other data of blocks are not pasted by those who pay, nor are entities. `//move -e` still moves them. Where an edit only changes the state of a block, such as the side a chest faces, `//undo` and `//redo` leave in it what is there now; entities that were moved keep what they hold, too, and one that is gone does not come back.
 - **`//undo`** gives the items back to whoever has paid, for each block that still stands there; a block of the same item that was changed since is left alone. `//redo` pays again. An edit that nobody has paid gives nothing back.
 - **What an edit removes** gives nothing. With `give-back = true` its items go into the inventory as far as they fit, the rest is gone. `//undo` then takes the items of the blocks it puts back, and leaves out what is missing. So it does with blocks that the super pickaxe has dropped.
-- **However an edit ends,** finished, cancelled, at a limit, by an error, what was paid and not placed comes back, once. What does not fit into the inventory drops at the player's feet. If the player has left or the server stops, it waits in their session and comes when they join again, as long as the session is kept (`session.keep-days`). A crash of the server can cost the items of the edits that were running.
+- **However an edit ends,** finished, cancelled, at a limit, by an error, what was paid and not placed comes back, once. What does not fit into the inventory drops at the player's feet. If the player is dead, it comes after the respawn. If they have left or the server stops, it waits in their session and comes when they join again, as long as the session is kept (`session.keep-days`). A crash of the server can cost the items of the edits that were running.
 
 ## 19. What the engine has to provide
 
@@ -1429,6 +1429,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Who pays for blocks gets no contents and no entities** (18), and pays for candles, layers and double slabs by their number. The originals do not say what they do there. | Otherwise a copied chest would double what is in it. |
+| **`blocks.disallowed` leaves blocks out of every edit** (2.8). WorldEdit documents the list for patterns only, FAWE for all edits with `universal-disallowed-blocks`, on by default, without saying what becomes of the blocks. | As FAWE by default. A list that one `//copy` gets around protects nothing, and leaving out keeps the rest of a build. |
 | **The setting is `inventory.enable`,** and operators do not pay by default (18). In WorldEdit it is `use-inventory.enable`, with a permission for whoever may do without. | Operators have all permissions of SoulEdit unless they are taken from them. |
 | **Files of Litematica are loaded** (9). Neither original does. | Builders on a server get many builds only in this format; it adds a format and changes nothing else. |
 | **`/brush spline` joins outlines only with `-o`** (11.4). FAWE's documentation describes the brush that way without a flag. | Builders use the curve through points far more often; both are there. |
@@ -1548,7 +1549,7 @@ The recommendations hold for the first version.
 | Extra permission | Allows |
 |---|---|
 | `souledit.nbt` | block entity data in patterns, and seeing it |
-| `souledit.anyblock` | blocks from `blocks.disallowed` |
+| `souledit.anyblock` | placing blocks from `blocks.disallowed` |
 | `souledit.limit.<group>`, `souledit.limit.unrestricted` | limits of a group, none at all |
 | `souledit.history.undo.others`, `.redo.others`, `.clear.others`, `.list.others` | the history of others |
 | `souledit.cancel.others` | cancelling edits of others |

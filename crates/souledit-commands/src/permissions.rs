@@ -8,7 +8,7 @@ pub const UNPAID: &str = "souledit.inventory.unrestricted";
 pub const EXTRA: &[(&str, &str)] = &[
     (
         "souledit.anyblock",
-        "Blocks of `blocks.disallowed` in patterns.",
+        "Placing the blocks of `blocks.disallowed`.",
     ),
     (
         "souledit.bypass.regions",

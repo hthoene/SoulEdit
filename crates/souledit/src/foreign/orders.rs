@@ -12,12 +12,12 @@ use souledit_commands::foreign::{
     SaveRequest, Step, Touched,
 };
 use souledit_commands::session::{Sender, Slot};
-use souledit_core::engine::{Allowed, End, Progress, RecordError, SessionId, Summary};
+use souledit_core::engine::{Allowed, End, Forbidden, Progress, RecordError, SessionId, Summary};
 use souledit_core::history::Direction;
 use souledit_world::{Handle, Listener, Protection, Start, Work};
 use soulkit::message::{Message, Tone};
 use soulkit_api::{Fault, Taken};
-use soulkit_server::sdk::Uuid;
+use soulkit_server::sdk::{Player, Uuid};
 use soulkit_server::worlds;
 
 use super::{around, words};
@@ -329,6 +329,11 @@ fn submit(shared: &Arc<Shared>, session: SessionId, job: Job) {
                     },
                     // As if they repeated it themselves, or it would give their items for nothing.
                     |replay| replay.payer().and_then(|payer| pays(&shared, payer)),
+                    || match slot.sender() {
+                        // Plugins have a history of their own under an id like that of a player.
+                        Sender::Player(id) if is_online(id) => forbidden(&shared, id),
+                        _ => None,
+                    },
                 )?;
                 Ok(replayed.map(|(start, _)| start))
             }))
@@ -347,11 +352,21 @@ fn pays(shared: &Arc<Shared>, player: u128) -> Option<Paying> {
     Server::new(Arc::clone(shared), Sender::Player(player), Anywhere).pays()
 }
 
+/// The blocks a player may not place.
+fn forbidden(shared: &Arc<Shared>, player: u128) -> Option<Arc<Forbidden>> {
+    Server::new(Arc::clone(shared), Sender::Player(player), Anywhere).forbidden()
+}
+
+fn is_online(id: u128) -> bool {
+    Player::new(Uuid::from_u128(id)).info().is_ok()
+}
+
 /// What the engine gets for an edit.
 fn work(shared: &Arc<Shared>, foreign: ForeignEdit, report: &mut Report) -> Work {
     let ForeignEdit {
         edit,
         keeping,
+        player,
         protected_for,
         payer,
         told,
@@ -379,6 +394,7 @@ fn work(shared: &Arc<Shared>, foreign: ForeignEdit, report: &mut Report) -> Work
         limit: edit.limit,
         generate: edit.generate,
         allowed: protection.map(|protection| Box::new(protection) as Box<dyn Allowed>),
+        forbidden: player.and_then(|player| forbidden(shared, player)),
         breaker: None,
         payment: None,
         recorder: None,

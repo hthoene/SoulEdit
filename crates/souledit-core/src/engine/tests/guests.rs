@@ -238,6 +238,7 @@ fn crowd<const SMALL: bool>() {
                 limit: (rng.below(3) == 0).then(|| u64::from(rng.below(30_000))),
                 generate: true,
                 allowed: None,
+                forbidden: None,
                 breaker: None,
                 payment: None,
                 recorder: Some(Box::new(TestRecorder {
@@ -273,6 +274,7 @@ fn a_limit_holds_where_a_brush_had_chunks_computed_out_of_turn() {
             limit: Some(25_000),
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: None,

@@ -93,7 +93,7 @@ They stand in `plugins/souledit/config.toml`, each with its default and an expla
 | `defaultChangeLimit`, `maxChangeLimit` | `max-changes` in `[limits.default]`, here 10,000,000 instead of none |
 | `maxRadius`, `maxBrushRadius` | `max-radius` (here 256 instead of none), `max-brush-radius` |
 | `maxPolygonalPoints`, `maxPolyhedronPoints` | `max-points` |
-| `disallowedBlocks` | `blocks.disallowed`, empty by default |
+| `disallowedBlocks` | `blocks.disallowed`, empty by default; holds for clipboards and all other edits, too, as `universal-disallowed-blocks` of FAWE |
 | `wandItem`, `navigationWand`, `navigationWandMaxDistance` | `wand.item`, `wand.navigation-item`, `wand.navigation-range` |
 | `maxSuperPickaxeSize`, `superPickaxeDrop`, `superPickaxeManyDrop` | `superpickaxe.max-range`, `superpickaxe.drops`, `superpickaxe.drops-many` |
 | `navigationUseGlass` | `navigation.hold` |

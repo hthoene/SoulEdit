@@ -7,7 +7,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::Shape;
 use souledit_core::engine::{
-    End, Failure as Broken, Missing, Progress, RecordError, Summary, Urgency,
+    End, Failure as Broken, Lack, Missing, Progress, RecordError, Summary, Urgency,
 };
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
@@ -408,9 +408,13 @@ pub fn missing(summary: &Summary) -> impl Iterator<Item = Message> {
     let left_out = left_out.into_iter().filter(|&(_, count)| count > 0);
     let left_out =
         left_out.map(|(text, count)| Message::new(text).arg(grouped(count)).tone(Tone::Error));
-    let unpaid = [("common.edit.no-item", false), ("common.edit.unpaid", true)];
-    let unpaid = unpaid.map(|(text, has_item)| {
-        let all = summary.unpaid.iter().filter(|one| one.has_item == has_item);
+    let unpaid = [
+        ("common.edit.disallowed", Lack::Forbidden),
+        ("common.edit.no-item", Lack::NoItem),
+        ("common.edit.unpaid", Lack::Item),
+    ];
+    let unpaid = unpaid.map(|(text, why)| {
+        let all = summary.unpaid.iter().filter(|one| one.why == why);
         let names = listed(all)?;
         Some(Message::new(text).arg(names).tone(Tone::Error))
     });
@@ -574,14 +578,14 @@ mod tests {
         assert!(quiet.unwrap().starts_with("1,234 blocks were left out"));
         assert!(lines(&summary, false)[2].starts_with("1,234 blocks were left out"));
         summary.left_out = 0;
-        let missing = |name: &str, count, has_item| Missing {
+        let missing = |name: &str, count, why| Missing {
             name: name.into(),
             count,
-            has_item,
+            why,
         };
         summary.unpaid = (1..=11)
-            .map(|count| missing("minecraft:stone", 1000 * count, true))
-            .chain([missing("minecraft:spawner", 2, false)])
+            .map(|count| missing("minecraft:stone", 1000 * count, Lack::Item))
+            .chain([missing("minecraft:spawner", 2, Lack::NoItem)])
             .collect();
         let told = lines(&summary, false);
         assert!(told[2].contains(": 2 spawner"), "{told:?}");

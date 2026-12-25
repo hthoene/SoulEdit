@@ -4,7 +4,7 @@ mod guests;
 mod paying;
 mod rehearsing;
 
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -15,7 +15,7 @@ use guests::{Guest, Pending};
 use super::budget::{Cost, units};
 use super::compute::{
     Column, Compute, Computed, Content, Correction, Job, Packing, Place, Queue, Record, Report,
-    Waits, close,
+    Waits, close, is_same,
 };
 use super::entities::{EntityJob, EntityWork};
 use super::loading::{Loading, Missing};
@@ -26,13 +26,14 @@ use super::searching::{Columns, Search, Searching};
 use super::view::{Grid, OldColumn, OldLight, View, ViewCache};
 use super::waiting::Shelf;
 use super::{
-    Allowed, Edit, EditId, End, Executor, Failure, Progress, Recorder, Rehearsal, SessionId,
-    Summary, Urgency,
+    Allowed, Edit, EditId, End, Executor, Failure, Forbidden, Progress, Recorder, Rehearsal,
+    SessionId, Summary, Urgency,
 };
 use crate::common::biome::BiomeId;
 use crate::common::light::SectionLight;
 use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::{Section, SectionContent, SectionPool};
+use crate::common::state::StateId;
 use crate::op::{Operation, SearchStep};
 use crate::world::{WorldAccess, WorldError};
 
@@ -96,6 +97,7 @@ pub(super) struct Running {
     /// Only if its chunks have to be computed one after another.
     in_order: Option<Arc<Queue>>,
     allowed: Option<Arc<dyn Allowed>>,
+    forbidden: Option<Arc<Forbidden>>,
     breaker: Option<u128>,
     plan: Plan,
     position: Position,
@@ -176,6 +178,8 @@ pub(super) struct Running {
     counted: u64,
     changed: u64,
     left_out: u64,
+    /// Blocks it may not place, and how many it has left out.
+    refused: HashMap<StateId, u64>,
     not_loaded: HashSet<ChunkPos>,
     started_ns: u64,
 }
@@ -289,6 +293,7 @@ impl Running {
             heights,
             in_order: None,
             allowed: edit.allowed.map(Arc::from),
+            forbidden: edit.forbidden,
             breaker: edit.breaker,
             position: Position::default(),
             begun: false,
@@ -337,6 +342,7 @@ impl Running {
             counted: 0,
             changed: 0,
             left_out: 0,
+            refused: HashMap::new(),
             not_loaded: HashSet::new(),
             started_ns,
         };
@@ -681,6 +687,7 @@ impl Running {
             chunk,
             operation,
             allowed: self.allowed.clone(),
+            forbidden: self.forbidden.clone(),
             terms: self.till.as_ref().map(|till| Arc::clone(&till.terms)),
             cancelled: Arc::clone(&self.cancelled),
             view,
@@ -1275,6 +1282,9 @@ impl Running {
             tools.loading.release(world, column.chunk);
         }
         self.left_out += u64::from(column.left_out);
+        for &(state, count) in &column.forbidden {
+            *self.refused.entry(state).or_default() += u64::from(count);
+        }
         tools.give_column(column);
     }
 
@@ -1335,7 +1345,11 @@ impl Running {
         if self.recorded && self.recorder.is_none() {
             return;
         }
-        if let Some(job) = work.job(&mut self.recorder, self.allowed.as_ref()) {
+        if let Some(job) = work.job(
+            &mut self.recorder,
+            self.allowed.as_ref(),
+            self.forbidden.as_ref(),
+        ) {
             self.jobs += 1;
             tools.run(self.id, self.urgency, || {
                 let (job, result) = job.run();
@@ -1441,9 +1455,8 @@ impl Running {
             }
             None => tools.give_area(self.area.take()),
         }
-        let unpaid = self.till.take().map(|till| till.close());
         let summary = Summary {
-            unpaid: unpaid.unwrap_or_default(),
+            unpaid: self.unpaid(),
             end: match self.end.clone() {
                 Some(end) => end,
                 None if self.limit_reached => End::LimitReached,
@@ -1481,17 +1494,4 @@ impl Running {
             running_ns: now_ns - self.started_ns,
         }
     }
-}
-
-/// Whether two contents are equal. The server gives an unchanged section with the same palette
-/// again, so the slow comparison is rare.
-fn is_same(one: &SectionContent, two: &SectionContent) -> bool {
-    fn section<T: Copy + Eq>(one: &Section<T>, two: &Section<T>) -> bool {
-        one.palette() == two.palette() && one.indices() == two.indices() || one == two
-    }
-    let biomes = match (&one.biomes, &two.biomes) {
-        (Some(one), Some(two)) => section(one, two),
-        _ => true,
-    };
-    biomes && section(&one.blocks, &two.blocks) && one.block_entities == two.block_entities
 }

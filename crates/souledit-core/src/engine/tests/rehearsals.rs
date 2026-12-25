@@ -38,6 +38,7 @@ fn edit(session: u128, operation: Operation, limit: Option<u64>) -> Edit {
         limit,
         generate: false,
         allowed: Some(Box::new(West(2))),
+        forbidden: None,
         breaker: None,
         payment: None,
         recorder: None,
