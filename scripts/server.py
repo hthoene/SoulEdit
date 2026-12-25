@@ -132,6 +132,7 @@ class Server:
                 shutil.copytree(layer, self.folder / "plugins/wasm", dirs_exist_ok=True)
         for folder, source in also:
             place = self.folder / folder / source.name
+            place.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(source, place) if source.is_dir() else shutil.copy(source, place)
         if wasm:
             # Tells of a call that takes longer than the target.
