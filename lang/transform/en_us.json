@@ -1,9 +1,9 @@
 {
   "souledit.transform.error.none": "A transform is missing here.",
-  "souledit.transform.error.single-share": "A share needs a second transform to share with. #offset[0][0][0] leaves the other blocks where they are.",
-  "souledit.transform.error.unknown": "There is no transform %s. /transforms shows all.",
-  "souledit.transform.in-order": "The formula of this edit builds on what it did at other blocks, so no transform can move the result. //gtransform and /transform remove one.",
-  "souledit.transform.kind": "a transform, such as #offset[0][5][0] or #rotate[0][45][0]",
+  "souledit.transform.error.single-share": "A share needs a second transform to share with. `#offset[0][0][0]` leaves the other blocks where they are.",
+  "souledit.transform.error.unknown": "There is no transform %s. `/transforms` shows all.",
+  "souledit.transform.in-order": "The formula of this edit builds on what it did at other blocks, so no transform can move the result. `//gtransform` and `/transform` remove one.",
+  "souledit.transform.kind": "a transform, such as `#offset[0][5][0]` or `#rotate[0][45][0]`",
   "souledit.transform.linear": "The transforms in turn, block by block",
   "souledit.transform.linear3d": "The transforms in diagonal stripes",
   "souledit.transform.offset": "Places the blocks some blocks further on",
@@ -12,5 +12,5 @@
   "souledit.transform.scale": "Makes the edit larger or smaller, seen from where you click or build",
   "souledit.transform.spread": "Places each block at a random place nearby",
   "souledit.transform.too-scattered": "With this transform the edit would have to look at too much of the world at once. Choose a smaller region.",
-  "souledit.transform.unusable": "The transform of //gtransform, %s, does not work here: %s"
+  "souledit.transform.unusable": "The transform of `//gtransform`, %s, does not work here: %s"
 }

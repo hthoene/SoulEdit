@@ -6,7 +6,7 @@ use souledit_core::common::pos::BlockBox;
 use souledit_core::op::{BiomeCount, BiomeShares};
 use soulkit::arguments;
 use soulkit::command::Switch;
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use super::region;
 use crate::edit::{finished, grouped, missing};
@@ -46,7 +46,7 @@ pub const COMMAND: Command = Command::with(&["biomeinfo"], "souledit.biome.info"
             let mut lines = vec![title.heading()];
             lines.extend(shares.iter().map(|&(biome, count)| {
                 Message::new("biome.biomeinfo.share")
-                    .arg(Message::from(percent(count, all)).tone(Tone::Value))
+                    .arg(percent(count, all))
                     .arg(biomes.name(biome).unwrap_or_default())
                     .arg(grouped(count))
             }));

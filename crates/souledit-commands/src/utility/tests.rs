@@ -145,7 +145,7 @@ fn a_search_ends_at_the_limit_and_says_so() {
         "/removebelow 32",
     ] {
         let told = server.type_line(line);
-        assert!(told[0].contains("at most 30"), "{line}: {told:?}");
+        assert!(told[0].contains("At most 30"), "{line}: {told:?}");
     }
     assert!(server.edits.borrow().is_empty());
 }
@@ -384,5 +384,5 @@ fn a_radius_nobody_has_typed_comes_from_the_settings_and_is_cut_to_the_limit() {
         usage(&server, "/removenear"),
         "/removenear <mask> [radius=3]"
     );
-    assert!(server.type_line("/removenear stone 4")[0].contains("at most 3"));
+    assert!(server.type_line("/removenear stone 4")[0].contains("At most 3"));
 }

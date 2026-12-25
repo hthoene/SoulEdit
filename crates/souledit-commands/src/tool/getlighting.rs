@@ -1,6 +1,6 @@
 //! `//getlighting`: the light where one stands and at the block one looks at.
 
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use super::info::light_of;
 use crate::{Command, Outcome};
@@ -9,7 +9,7 @@ pub const COMMAND: Command = Command::with(&["/getlighting"], "souledit.tool.inf
         let range = call.settings.trace.max_range;
         let here = call.host.position().and_then(|at| call.host.look(at, false));
         let there = call.host.target(range).and_then(|at| call.host.look(at, false));
-        let line = |key, light| Message::new(key).arg(light_of(light)).tone(Tone::Neutral);
+        let line = |key, light| Message::new(key).arg(light_of(light));
         let mut lines = Vec::new();
         if let Some(here) = here {
             lines.push(line("tool.getlighting.here", here.light));
@@ -19,7 +19,7 @@ pub const COMMAND: Command = Command::with(&["/getlighting"], "souledit.tool.inf
                 lines.push(line("tool.getlighting.target", there.light));
                 lines.extend(there.light_above.map(|light| line("tool.info.light-above", light)));
             }
-            None => lines.push(Message::new("common.no-target").arg(range).tone(Tone::Quiet)),
+            None => lines.push(Message::new("common.no-target").arg(range)),
         }
         Ok(Outcome::Reply(lines))
     })

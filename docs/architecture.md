@@ -698,7 +698,7 @@ A session is a value behind one lock per player. The lock is held only to copy s
 - Keys in code without the plugin's name (`general.version`), texts in `lang/<area>/en_us.json`, in English only. The package script merges the areas into one file, so that tickets do not collide in one large file.
 - Soulshale renders a plugin's keys in the language of each player. Admins override single texts or add a language in `plugins/souledit/lang/<locale>.json`. The console is no player, so its texts are filled in by us.
 - Errors of parsers carry a position; the message shows the input with the place marked.
-- **Colours:** a message names its kind with a `Tone` of SoulKit, never a colour. `commands/colors.rs` has the settings of `[colors]` and gives each tone its colour; `Shared::read_texts` hands the palette over at the start and at a reload. Which kind has which colour is in section 2.10 of the specification.
+- **Colours:** a message names its kind with a `Tone` of SoulKit, never a colour. `commands/colors.rs` makes the section `[colors]` with SoulKit's `color_settings!` and has the defaults of former versions; `Shared::read_texts` hands the palette and the name in front over at the start and at a reload. Which kind has which colour is in section 2.10 of the specification.
 
 ### 6.6 Placeholders
 
@@ -765,7 +765,7 @@ The line is a small macro that declares the module and adds it to the list, for 
 
 **A command** is `Command::with(names, permission, |given, call| …)`, then what differs from the default: `.within(&GROUP)`, `.text("region.walls")`, `.takes(Input::PARAMS)`, `.player()`, `.familiar(names)`. Its arguments are a structure of `arguments! { struct Input for SoulEdit { … } }`. There is no other form.
 
-**The tone of its messages:** a result has none, it gets its colour as a whole. Everything returned as an error becomes red by itself; what is only told, but went wrong, gets `Tone::Error`. Hints get `Tone::Quiet`, titles `.heading()`, descriptions in lists `Tone::Neutral`. Parts of a line get a tone only where it helps to read a list: `Label`, `Value`, `Accent` for names to click, `Command` for a command to type. Lists in pages come from `page`, which does this for the title and the page number. A new kind of message is a tone in SoulKit and a setting in `commands/colors.rs`.
+**The tone of its messages:** a result has none: its text is grey and what is put into it white. Everything returned as an error becomes red up to its first full stop by itself; what is only told, but went wrong, gets `Tone::Error`. Titles are `.heading()`, names to click `Tone::Accent`, a whole sentence put into another one `Tone::Quiet`. What can be typed stands between backticks in the language file. Lists in pages come from `page`, which does this for the title and the pages, and `Message::dotted` puts ` · ` between parts of a line.
 
 ### 7.2 What comes for free
 

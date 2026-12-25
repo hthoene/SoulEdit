@@ -1,8 +1,8 @@
 {
-  "souledit.expression.error.no-value": "A value is missing here, such as 5, x or (x+1).",
+  "souledit.expression.error.no-value": "A value is missing here. Type one such as `5`, `x` or `(x+1)`.",
   "souledit.expression.error.expected": "Here has to come: %s",
   "souledit.expression.error.unexpected": "%s does not fit here.",
-  "souledit.expression.error.unknown-variable": "Nothing is known about %s. Give it a value first, such as a=5.",
+  "souledit.expression.error.unknown-variable": "Nothing is known about %s. Give it a value first, such as `a=5`.",
   "souledit.expression.error.unknown-function": "There is no function %s.",
   "souledit.expression.error.wrong-count": "The number of values is wrong. It has to be: %s",
   "souledit.expression.error.no-variable": "Only a variable can be changed, such as a or x.",

@@ -130,7 +130,10 @@ fn files_that_cannot_be_read_and_too_many_are_refused() {
     server.write("schematics/heap/a.schem", "no schematic");
     let loaded = told(&server, "/schem loadall heap");
     assert!(loaded.contains("You have 3 clipboards"), "{loaded}");
-    assert!(loaded.contains("left out: 1 (heap/a.schem)"), "{loaded}");
+    assert!(
+        loaded.contains("left out: 1, such as heap/a.schem"),
+        "{loaded}"
+    );
     server.write("schematics/broken/a.schem", "no schematic");
     let none = told(&server, "/schem loadall broken");
     assert!(none.contains("Your clipboard is as it was"), "{none}");

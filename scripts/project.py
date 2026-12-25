@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What the scripts have to know about this repository, read from its manifests.
 
-usage: project.py id | wasm-rev | affected
+usage: project.py id | builds | wasm-rev | affected
 """
 
 import json
@@ -17,6 +17,8 @@ TARGET = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
 # The variable PLUGIN names another one, such as examples/tour.
 PLUGIN = ROOT / (os.environ.get("PLUGIN") or ("." if (ROOT / "package").is_dir() else "examples/warps"))
 ID = tomllib.loads((PLUGIN / "package/plugin.toml").read_text())["id"]
+# A plugin that needs what the sandbox does not offer has none and is built natively only.
+WASM_MANIFEST = PLUGIN / "package/wasm-plugin.toml"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 # What the tests of the plugin's commands compare with the code.
 COMPARED = ("lang/", "docs/reference.md")
@@ -81,6 +83,8 @@ if __name__ == "__main__":
     match sys.argv[1:]:
         case ["id"]:
             print(ID, end="")
+        case ["builds"]:
+            print("native wasm" if WASM_MANIFEST.is_file() else "native", end="")
         case ["wasm-rev"]:
             print(wasm_rev(), end="")
         case ["affected"]:

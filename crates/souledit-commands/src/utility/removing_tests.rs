@@ -62,7 +62,7 @@ fn butcher_reaches_as_far_as_told() {
     );
     assert_eq!(
         server.type_line("/butcher 300")[0],
-        "The radius 300 is too large; at most 256 is allowed for you."
+        "The radius 300 is too large. At most 256 is allowed for you."
     );
     server.configure("butcher.default-radius = 300");
     let server = server.again();
@@ -81,7 +81,7 @@ fn butcher_keeps_to_the_bound_of_the_server() {
     assert_eq!(gone(&server, "/butcher", &mobs), [0]);
     assert_eq!(gone(&server, "/butcher -1", &mobs), [0]);
     assert_eq!(gone(&server, "/butcher 3", &mobs), [0]);
-    let too_large = ["The radius 4 is too large; at most 3 is allowed for you."];
+    let too_large = ["The radius 4 is too large. At most 3 is allowed for you."];
     assert_eq!(server.type_line("/butcher 4"), too_large);
     assert_eq!(
         gone(&server, "/remove items -1", &mobs),

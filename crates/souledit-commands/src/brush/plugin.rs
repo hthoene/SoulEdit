@@ -215,10 +215,8 @@ pub fn list_group(group: &'static Group, host: &dyn Host) -> Vec<Message> {
             let form = format!("/brush {name}{pattern} [radius={}]", entry.size());
             let form = format!("{form} {}", entry.usage());
             let about = Message::new("general.patterns.of-plugin");
-            Message::new("common.help.line")
-                .arg(Message::text(form.trim_end()).tone(Tone::Accent))
-                .arg(about.arg(entry.help()).arg(entry.plugin()))
-                .tone(Tone::Neutral)
+            let about = about.arg(Message::text(entry.help()).tone(Tone::Quiet)).arg(entry.plugin());
+            Message::dotted([Message::text(form.trim_end()).tone(Tone::Accent), about])
         }));
     }
     lines

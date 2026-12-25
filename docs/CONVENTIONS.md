@@ -159,7 +159,8 @@ similar_names = "allow"
 
 ## Configuration, texts, permissions
 
-- **As much as possible is a setting:** limits, defaults, behaviour, messages, colours, and switching features off. Whoever writes a fixed value asks whether a server operator might want another one; then it goes into `config.toml`. The default is what the original does.
+- **As much as possible is a setting:** limits, defaults, behaviour, messages, colours, and switching features off. Whoever writes a fixed value asks whether a server operator might want another one; then it goes into `config.toml`. The default is what the original does, except for the look of messages.
+- **One look for all chat messages:** [chat-design.md](https://github.com/hthoene/SoulKit/blob/main/docs/chat-design.md) has the rules for colours, the name in front, refusals and lists, also where the original does it differently. SoulKit follows most of them by itself; a rule that does not fit is changed there, not left out in one plugin.
 - **No settings** are values that protect data or bound the memory, unless every value the check admits is safe. A comment at the value says so.
 - **Settings cost nothing on hot paths:** they are read once per command or edit and handed on.
 - `config.toml` is read into typed settings with defaults and checks. Every key has a comment in the default file. The file has a `config-version`. Settings of a new version are added to existing files; what an admin has written stays.

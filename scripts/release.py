@@ -14,7 +14,7 @@ import tomllib
 import zipfile
 
 from bundle import DIST, PROFILE, WASM, languages, manifest
-from project import ID, ROOT, TARGET, VERSION, run
+from project import ID, ROOT, TARGET, VERSION, WASM_MANIFEST, run
 
 OUT = DIST / "release"
 LICENCES = OUT / "THIRD-PARTY-LICENSES"
@@ -30,7 +30,7 @@ SYSTEMS = {
 WORKSPACE = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
 REPOSITORY = WORKSPACE["package"]["repository"]
 # A plugin can leave its WASM build out of releases.
-HAS_WASM = WORKSPACE.get("metadata", {}).get("release", {}).get("wasm", True)
+HAS_WASM = WASM_MANIFEST.is_file() and WORKSPACE.get("metadata", {}).get("release", {}).get("wasm", True)
 PACKAGES = [f"{ID}.soul", f"{ID}.wasm"] if HAS_WASM else [f"{ID}.soul"]
 SUMS = OUT / "SHA256SUMS"
 

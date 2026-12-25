@@ -44,7 +44,7 @@ pub const COMMAND: Command = Command::with(&["/history"], "souledit.history.list
                 // Of a file that cannot be read the list still knows the rest.
                 let typed = history.info(entry.number).map_or_else(|_| "?".to_owned(), |info| info.command);
                 Message::new("history.edits.line")
-                    .arg(Message::from(*number).tone(Tone::Value))
+                    .arg(*number)
                     .arg(Message::text(typed).tone(Tone::Accent))
                     .arg(age(now.saturating_sub(entry.time_ms)))
                     .arg(grouped(entry.changed))

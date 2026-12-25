@@ -351,10 +351,10 @@ pub fn finished(summary: &Summary, outside: bool, is_recorded: bool) -> Vec<Mess
     }
     lines.extend(missing(summary));
     if outside {
-        lines.push(Message::new("common.edit.outside").tone(Tone::Quiet));
+        lines.push(Message::new("common.edit.outside"));
     }
     if !is_recorded && summary.changed > 0 {
-        lines.push(Message::new("common.edit.no-history").tone(Tone::Quiet));
+        lines.push(Message::new("common.edit.no-history"));
     }
     lines
 }

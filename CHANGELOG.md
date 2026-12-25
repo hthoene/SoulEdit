@@ -11,6 +11,9 @@ Several clipboards, any angle, transforms, backups with `/restore`, a preview fo
 - **Needs Soulshale 0.1.0-beta.39 or newer,** as 0.1.0 did. The WASM build needs WebAssembly layer 0.1.4, which beta.39 brings along.
 - **`/worldedit`, `/we` and `/fawe` are gone:** type `/souledit` or `/se`, such as `/se reload`, also in command blocks, menus and scripts. `commands.familiar-names` now only says whether the tools also answer without `/tool`, such as `/tree`. All other commands stay.
 - Containers that a schematic holds without their contents are empty after `//paste`. Before, they kept what the container in their place had.
+- **Messages look different:** `SoulEdit »` stands in front, text is grey, values are white, and what you can click or type is gold. In `[colors]` former defaults give way to the new ones; what you have set stays, and your old file is kept as `config.before-2.toml`. The log names set colours that no longer exist: `heading-line`, `description`, `label`, `place` and `schematic`. `messages.prefix` changes the name in front, or leaves it out.
+- **Your own texts** in `lang/` stay, but some have fewer values now: `common.confirm`, `schematic.load.done`, `schematic.load.with-entities`, `schematic.loadall.one`, `schematic.loadall.done` and `snapshot.chosen` name their command themselves. What stands between backticks can be typed or clicked.
+- A click on `//confirm`, a shape, a snapshot or a switch only writes the command into the chat field; you send it yourself.
 - The new settings come into your `config.toml` by themselves at the first start. What reaches out of the game or costs players something is off until you set it: files from the web, sharing builds and paying with items.
 - **Other plugins may have SoulEdit edit** from now on. `api.enabled = false` switches that off, `api.denied-plugins` shuts single ones out.
 

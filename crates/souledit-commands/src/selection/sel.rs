@@ -34,7 +34,7 @@ pub const COMMAND: Command = Command::with(&["/sel", ";", "/desel", "/deselect"]
             kind
         });
         let mut lines = vec![match input.shape {
-            Some(_) => Message::new("selection.sel.shape").arg(line(kind, Tone::Plain)),
+            Some(_) => Message::new("selection.sel.shape").arg(line(kind, Tone::Plain).tone(Tone::Quiet)),
             None => Message::new("selection.sel.cleared"),
         }];
         if input.default {
@@ -91,10 +91,9 @@ impl Kind<SoulEdit> for OneShape {
             .map(|kind| Chosen { kind, mask: None })
             .ok_or_else(|| {
                 let lines = SelectionKind::ALL.iter().flat_map(|&kind| {
-                    let click = Click::Run(format!("//sel {}", kind.name()));
-                    let explained = Message::new("selection.sel.choose").arg(kind.name());
-                    let line = line(kind, Tone::Accent).tone(Tone::Neutral);
-                    [Message::text("\n"), line.click(click).hover(explained)]
+                    let click = Click::Suggest(format!("//sel {}", kind.name()));
+                    let line = line(kind, Tone::Accent).tone(Tone::Quiet);
+                    [Message::text("\n  "), line.click(click)]
                 });
                 let first = Message::new("selection.sel.unknown");
                 Fault::all(text, Message::join([first].into_iter().chain(lines)))

@@ -58,13 +58,13 @@ mod tests {
             [
                 "//limit [blocks]",
                 "Sets how many blocks an edit of yours may change.",
-                "blocks – a whole number from -1 to 9223372036854775807",
+                "blocks · a whole number from -1 to 9223372036854775807",
                 "Permission: souledit.limit",
             ]
         );
         let search = server.type_line("//help searchitem");
         assert_eq!(search[2], "Also: //search, //l");
-        assert!(search.iter().any(|line| line.starts_with("-p – Shows another page. ")));
+        assert!(search.iter().any(|line| line.starts_with("-p · Shows another page. ")));
         assert_eq!(server.type_line("//help -s //limit").len(), 1);
     }
 }

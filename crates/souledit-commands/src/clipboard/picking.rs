@@ -105,7 +105,7 @@ impl Picked {
     /// Which one it was, if there are several.
     pub fn named(&self) -> Option<Message> {
         let name = self.name.clone()?;
-        Some(Message::new("clipboard.picked").arg(name).tone(Tone::Quiet))
+        Some(Message::new("clipboard.picked").arg(name))
     }
 
     /// What is told when the paste is over.

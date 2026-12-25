@@ -76,15 +76,15 @@ fn shares_are_told_the_largest_first() {
         run(&server, &mut world, "/biomeinfo"),
         [
             "Biomes of 3 blocks",
-            "66.66 % minecraft:plains (2)",
-            "33.33 % minecraft:desert (1)"
+            "66.66 % · minecraft:plains · 2",
+            "33.33 % · minecraft:desert · 1"
         ]
     );
     world.set_biome(block([20, 70, 5]), BiomeId::new(DESERT).unwrap());
     let target = run(&server, &mut world, "/biomeinfo -t");
-    assert_eq!(target[1..], ["100.00 % minecraft:desert (1)"]);
+    assert_eq!(target[1..], ["100.00 % · minecraft:desert · 1"]);
     let here = run(&server, &mut world, "/biomeinfo -p");
-    assert_eq!(here[1..], ["100.00 % minecraft:plains (1)"]);
+    assert_eq!(here[1..], ["100.00 % · minecraft:plains · 1"]);
 }
 
 #[test]

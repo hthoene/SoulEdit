@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use souledit_core::common::pos::{BlockBox, ChunkPos};
 use souledit_core::common::shape::Shape;
-use soulkit::message::{Click, Message, Tone};
+use soulkit::message::{Message, Tone};
 
 use crate::edit::grouped;
 use crate::limits::Limit;
@@ -195,12 +195,10 @@ fn by_region(chunks: impl IntoIterator<Item = ChunkPos>) -> BTreeMap<[i32; 2], V
 
 /// The command that brings chunks back, to click.
 fn back(number: usize) -> Message {
-    let command = match number {
+    Message::typed(match number {
         1 => "/restorechunks".to_owned(),
         _ => format!("/restorechunks {number}"),
-    };
-    let click = Click::Suggest(command.clone());
-    Message::text(command).tone(Tone::Command).click(click)
+    })
 }
 
 /// What somebody has to know before they confirm; `count` says how many chunks.

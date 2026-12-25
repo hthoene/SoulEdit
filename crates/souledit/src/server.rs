@@ -185,8 +185,9 @@ impl Shared {
 
     /// Reads the texts an admin has changed and takes the colours of the settings. Touches files.
     pub fn read_texts(&self) -> Vec<Problem> {
-        self.texts
-            .use_palette(self.state.settings().colors.palette());
+        let settings = self.state.settings();
+        self.texts.use_palette(settings.colors.palette());
+        self.texts.use_name(&settings.messages.prefix);
         self.texts.read(&self.state.texts())
     }
 }

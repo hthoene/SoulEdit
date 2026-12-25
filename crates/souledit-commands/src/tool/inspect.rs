@@ -104,7 +104,7 @@ impl Task for Inspecting {
 
 impl Inspecting {
     fn tell(&self, page: &Page) -> Vec<Message> {
-        let at = Message::from(shown(self.at)).tone(Tone::Place);
+        let at = shown(self.at);
         let mut lines = Vec::new();
         if page.touches.is_empty() {
             lines.push(Message::new(if self.page > 1 {
@@ -125,7 +125,7 @@ impl Inspecting {
             let next = format!("/tool inspect -p {}", self.page + 1);
             let click = Click::Run(next.clone());
             let next = Message::text(next).tone(Tone::Command).click(click);
-            lines.push(Message::new("tool.inspect.more").arg(next).tone(Tone::Quiet));
+            lines.push(Message::new("tool.inspect.more").arg(next));
         }
         lines
     }
@@ -133,14 +133,13 @@ impl Inspecting {
     fn line(&self, touch: &Touch, now: u64) -> Message {
         let ms = now.saturating_sub(touch.time_ms);
         let (whose, named) = owner(&touch.session, &*self.names);
-        let short = |state: &str| Message::text(state.replace("minecraft:", "")).tone(Tone::Value);
+        let short = |state: &str| state.replace("minecraft:", "");
         Message::new("tool.inspect.line")
             .arg(age(ms))
             .arg(whose.tone(Tone::Accent))
             .arg(short(&touch.before))
             .arg(short(&touch.after))
-            .arg(Message::text(&touch.command))
-            .tone(Tone::Neutral)
+            .arg(touch.command.as_str())
             .click(Click::Suggest(format!(
                 "//frb {named} {} {}",
                 self.radius,

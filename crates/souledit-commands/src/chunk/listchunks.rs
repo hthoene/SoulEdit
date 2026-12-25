@@ -50,14 +50,14 @@ mod tests {
         select(&server, [-1, 0, 0], [15, 5, 15]);
         assert_eq!(
             server.type_line("/listchunks"),
-            ["Chunks: 2", "-1, 0 (r.-1.0)", "0, 0 (r.0.0)"]
+            ["Chunks: 2", "-1, 0 · r.-1.0", "0, 0 · r.0.0"]
         );
         // The corners of its box have no blocks.
         server.type_line("//sel cyl");
         server.type_line("//pos1 24,0,24");
         server.type_line("//pos2 52,0,52");
         let round = server.type_line("/listchunks");
-        assert_eq!(round[0], "Chunks: 21", "{round:?}");
+        assert_eq!(round[0], "Chunks: 21 · page 1 of 3", "{round:?}");
         select(&server, [0, 0, 0], [20_000, 0, 20_000]);
         assert!(server.type_line("/listchunks")[0].contains("1,048,576"));
     }

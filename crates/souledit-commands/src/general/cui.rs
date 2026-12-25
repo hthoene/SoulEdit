@@ -1,6 +1,6 @@
 //! `/souledit cui`: greets the client mod that draws selections once more.
 
-use soulkit::message::{Message, Tone};
+use soulkit::message::Message;
 
 use crate::{Command, Outcome};
 
@@ -11,7 +11,7 @@ pub const COMMAND: Command = Command::with(&["cui"], "souledit.cui", |_, call| {
         Ok(Outcome::reply(if call.host.greet_client_mod() {
             Message::new("general.cui.shown")
         } else {
-            Message::new("general.cui.missing").tone(Tone::Quiet)
+            Message::new("general.cui.missing")
         }))
     })
 .within(&super::SOULEDIT)

@@ -197,7 +197,7 @@ fn limits_hold_for_the_clipboard() {
     server.configure(row);
     server.denied.push(UNRESTRICTED);
     select(&server, [0, 0, 0], [100, 0, 0]);
-    assert!(server.type_line("//copy")[0].contains("at most 100"));
+    assert!(server.type_line("//copy")[0].contains("At most 100"));
     for x in 0..2 {
         put(&mut world, [x, 0, 0], "chest");
         let data = EncodedCompound::new(&Compound::new()).unwrap();
