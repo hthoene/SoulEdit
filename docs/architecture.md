@@ -201,7 +201,7 @@ sequenceDiagram
 | 5. Sequence | background | Results are put back into plan order. The change limit is counted here, so it always stops at the same block. |
 | 6. Record | background | Append to the history file. |
 | 7. Apply | world thread | Compare, write, count. |
-| 8. Follow-up | world thread | Add entities (2.10); neighbour updates if switched on. |
+| 8. Follow-up | world thread | Add entities (2.10); updates of the game if switched on (2.12). |
 | 9. Finish | background | Closing record, message, next edit of the session. |
 
 **Decision: read on the world's thread with `chunks::read`, not with captures.** Captures are the usual advice for large reads. The measurements decide otherwise:
@@ -440,6 +440,19 @@ flowchart LR
 - **Taking it away:** the real blocks are read and sent as soon as the picture changes, and when the plugin is switched off. If a rehearsal takes longer than one look, the old picture goes first. In another world the client has forgotten them anyway.
 - **Brushes of other plugins:** the look gives a question instead of an edit (`Next::Ask`), with the seed of the next click. The answer becomes the edit to rehearse. While the plugin still thinks about a former target, the block at the target is shown and nothing more is asked (13.5).
 - **Left out:** brushes that run commands or change entities, and the click with which `copypaste` copies; they show the block at the target.
+
+### 2.12 Updates of the game
+
+Only if `//perf neighbors on`, the setting or `//update` asks for them (`engine/updating.rs`, `engine/running/updating.rs`). An edit without them pays one look at an empty field per written chunk.
+
+1. **Noting.** Each written chunk goes to a background job, which notes the blocks that are not "keep", or for `//update` those of the selection. It asks once per section where the player may edit, for these blocks and the six around each, and takes out what touches a denied one.
+2. **Waiting.** A section is packed as the words of its bit set that differ from the one before: 20 bytes for a box, 524 for a random mix. The marks take permits like old sections that wait, and go to a file of the edit when these take three quarters of the pool.
+3. **Running.** When all blocks and entities are there and the jobs are back, `SHAPES` for all chunks in the order of the plan, then `NEIGHBORS` for all. `SHAPES` only reaches the marked blocks themselves, but a torch that lost its hold stands beside one. So the job that fetches the marks adds the six blocks around each for this pass, also in the chunks beside, and leaves out those that touch a denied one. Along a border between two chunks some blocks are updated twice, which changes nothing the second time. The marks of 64 chunks are fetched ahead by jobs. A call takes as many blocks as fit into what is left of the budget by the cost learned so far, at least 256, at most 65,536 as the server allows. Between two calls the engine looks at its budget, and brushes go first.
+
+- **Chunks:** the 3x3 around a chunk have to be loaded, or they are requested and held as in 2.8. So chunks loaded for the edit stay after they are written, as far as there are holds. If a chunk beside it does not come, the blocks at that side get no updates and the message names the chunk.
+- **Other edits:** the updates wait for earlier edits that still work around the chunk, but hold up no later one. If they change what a later edit has read, that edit finds it out before it writes, as with any change from outside (3).
+- **Ending:** a cancelled or failed edit drops what is left. The limit of changes cuts the marks of `//update` at the exact block before the first pass; the blocks added for `SHAPES` do not count.
+- **History:** nothing of what the updates do is recorded.
 
 ---
 
@@ -815,7 +828,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S2** | event for bulk edits, `write_as`, `capture_read` | logging, SoulGuard | reported to Soulshale | no reports |
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
 | **S4** | WASM layer 0.1.4 released | the WASM build | there: released, and 0.1.0-beta.39 installs it | - |
-| **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | **new** | no updates |
+| **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | there: `soulshale.chunks` 1.9, `update_blocks`, after 0.1.0-beta.39; the WASM layer does not have it yet | none |
 | **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | **new** | long ticks with heavy formulas |
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | bug, tried with beta.38 and Soulshale's `dev` of 2026-12-24: the event comes, the answer is old | tags as at the start; SoulEdit already reads them again after each reload |
 | **S20** | Which blocks an item would change at a place, as a list, without changing them | action `item` of `/brush paint` and `/brush apply` | **new** | action missing |

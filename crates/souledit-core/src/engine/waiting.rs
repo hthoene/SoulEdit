@@ -129,7 +129,7 @@ impl Shelf {
     }
 
     /// Writes bytes and answers where they are.
-    fn append(&self, bytes: &[u8]) -> Result<u64, RecordError> {
+    pub(super) fn append(&self, bytes: &[u8]) -> Result<u64, RecordError> {
         let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
         if file.is_none() {
             let (name, new) = self.memory.create_file()?;
@@ -148,7 +148,7 @@ impl Shelf {
         Ok(at)
     }
 
-    fn read(&self, from: u64, to: u64) -> Result<Vec<u8>, RecordError> {
+    pub(super) fn read(&self, from: u64, to: u64) -> Result<Vec<u8>, RecordError> {
         let mut bytes = vec![0; usize::try_from(to - from).unwrap_or(0)];
         let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(open) = &mut *file {

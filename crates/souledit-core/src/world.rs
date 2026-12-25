@@ -7,7 +7,7 @@ use std::ops::RangeInclusive;
 use crate::common::light::SectionLight;
 use crate::common::nbt::EncodedCompound;
 use crate::common::pos::{BlockPos, ChunkPos, SectionPos};
-use crate::common::section::SectionContent;
+use crate::common::section::{BlockSet, SectionContent};
 use crate::common::state::StateId;
 
 pub use crate::foreign::Later;
@@ -41,6 +41,16 @@ pub trait WorldAccess {
         breaker: u128,
     ) -> Result<u32, WorldError>;
 
+    /// Runs the game's updates for blocks of a loaded chunk that are already there, at most
+    /// [`MAX_UPDATED`] and no section twice. What they set off may change any block around, and load
+    /// chunks: those around it should be loaded before.
+    fn update(
+        &mut self,
+        chunk: ChunkPos,
+        blocks: &[(i32, BlockSet)],
+        kind: UpdateKind,
+    ) -> Result<(), WorldError>;
+
     /// Whether a chunk can be read and written now.
     fn is_loaded(&self, chunk: ChunkPos) -> bool;
 
@@ -73,6 +83,20 @@ pub trait WorldAccess {
     /// A requested chunk is no longer needed, whether it has arrived or not: the world saves and
     /// unloads it soon, unless something else keeps it.
     fn release(&mut self, chunk: ChunkPos);
+}
+
+/// The most blocks of one call to [`WorldAccess::update`].
+pub const MAX_UPDATED: u32 = 65_536;
+
+/// What the game does for a block that is already there. Edits run the first one for all their
+/// blocks before the second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateKind {
+    /// It takes its shape from the blocks around: fences connect, water and sand start to move,
+    /// what has no hold breaks.
+    Shapes,
+    /// It and the six blocks around hear of a change: redstone reacts.
+    Neighbors,
 }
 
 /// Why the world could not be read or written.

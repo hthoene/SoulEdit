@@ -7,7 +7,7 @@ use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
 use souledit_core::common::shape::Shape;
 use souledit_core::common::state::StateId;
-use souledit_core::engine::{Summary, Urgency};
+use souledit_core::engine::{Summary, Updates, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
 use souledit_core::op::{EntityOperation, Operation, TreePlanner};
@@ -366,6 +366,8 @@ pub struct NewEdit {
     pub is_quiet: bool,
     /// Whether the blocks it replaces drop as if the player had broken them.
     pub drops: bool,
+    /// Which blocks get the updates of the game once all of them are there.
+    pub updates: Option<Updates>,
     /// What the history notes; `None` for an edit that cannot be taken back.
     pub recording: Option<Recording>,
     /// What is told when it is over, in place of [`finished`](crate::edit::finished).

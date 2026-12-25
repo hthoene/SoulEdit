@@ -7,7 +7,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::Shape;
 use souledit_core::engine::{
-    End, Failure as Broken, Missing, Progress, RecordError, Summary, Urgency,
+    End, Failure as Broken, Missing, Progress, RecordError, Summary, Updates, Urgency,
 };
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
@@ -168,15 +168,29 @@ impl Call<'_> {
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
         self.may_wait(self.sender)?;
         let (region, operation) = self.transformed(region, operation)?;
-        let (volume, asks_from) = (region.shape.bounds().volume(), self.settings.confirm.blocks);
+        self.confirm_volume(region.shape.bounds().volume())?;
+        Ok(Outcome::Edit(self.placed_edit(region, operation)?))
+    }
+
+    /// Lets an edit of so many blocks go on only after `//confirm`, if the settings say so.
+    pub fn confirm_volume(&self, volume: u64) -> Result<(), Failure> {
+        let asks_from = self.settings.confirm.blocks;
         // Command blocks have nobody who could answer.
-        if asks_from > 0
-            && volume > asks_from
-            && matches!(self.sender, Sender::Console | Sender::Player(_))
-        {
+        let can_answer = matches!(self.sender, Sender::Console | Sender::Player(_));
+        if asks_from > 0 && volume > asks_from && can_answer {
             self.confirm(|| Message::new("common.edit.confirm").arg(grouped(volume)))?;
         }
-        Ok(Outcome::Edit(self.placed_edit(region, operation)?))
+        Ok(())
+    }
+
+    /// Whether the blocks around the edits of the sender react, as `//perf` or the settings say.
+    fn updates(&self) -> Option<Updates> {
+        let (fast, chosen) = self
+            .session
+            .with(|session| (session.fast, session.neighbors));
+        let is_on = chosen.unwrap_or(self.settings.side_effects.neighbors);
+        let is_off = fast && self.settings.fast.mode == FastMode::SideEffects;
+        (is_on && !is_off).then_some(Updates::Changed)
     }
 
     /// The edit of a click. It goes first if it is small, and says nothing when all is well.
@@ -240,6 +254,7 @@ impl Call<'_> {
             urgency: Urgency::Bulk,
             is_quiet: false,
             drops: false,
+            updates: self.updates(),
             recording: self.recording(region.shape.bounds()),
             tell: None,
             then: None,
@@ -467,6 +482,9 @@ pub fn progress(progress: &Progress, waiting: usize) -> Message {
     if progress.is_reading {
         return Message::new("common.edit.reading").arg(percent);
     }
+    if progress.is_updating {
+        return Message::new("common.edit.updating").arg(percent);
+    }
     let tenths = (progress.running_ns / 100_000_000).max(1);
     let speed = grouped(progress.changed * 10 / tenths);
     let shown = if waiting == 0 {
@@ -554,6 +572,7 @@ mod tests {
             entities: 0,
             left_out: 0,
             not_loaded: 0,
+            updated: 0,
             unpaid: Vec::new(),
             took_ns: 2_080_000_000,
         };

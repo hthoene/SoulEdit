@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use souledit_core::common::light::SectionLight;
 use souledit_core::common::pos::{ChunkPos, SectionPos};
-use souledit_core::common::section::SectionContent;
+use souledit_core::common::section::{BlockSet, SectionContent};
 use souledit_core::common::state::StateSet;
-use souledit_core::world::{Entity, WorldAccess, WorldError};
+use souledit_core::world::{Entity, UpdateKind, WorldAccess, WorldError};
 use soulkit_server::sdk::abi::chunks::chunk_state;
 use soulkit_server::sdk::{ChunkHold, Ctx, Error, ErrorCode, Uuid, World, WorldHandle, error, raw};
 use soulkit_server::trouble;
@@ -162,6 +162,15 @@ impl WorldAccess for LiveWorld<'_> {
             error!("the server does not take all items that blocks drop: {e}");
         }
         Ok(changed)
+    }
+
+    fn update(
+        &mut self,
+        chunk: ChunkPos,
+        blocks: &[(i32, BlockSet)],
+        kind: UpdateKind,
+    ) -> Result<(), WorldError> {
+        chunks::update(self.ctx, self.world, chunk, blocks, kind).map_err(|e| failure(chunk, &e))
     }
 
     fn is_loaded(&self, chunk: ChunkPos) -> bool {

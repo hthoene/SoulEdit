@@ -124,6 +124,7 @@ fn chunks_that_never_were_are_generated_only_if_wanted() {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         });
         let summary = sim.finish().remove(0).summary;
         assert_eq!((summary.end, summary.not_loaded), (End::Done, left_out));
@@ -226,6 +227,7 @@ fn a_survey_loads_chunks_and_takes_those_that_never_were_for_air() {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     });
     let summary = sim.finish().remove(0).summary;
     assert_eq!((summary.changed, summary.not_loaded), (0, 1));

@@ -5,10 +5,12 @@ use std::ops::RangeInclusive;
 use souledit_core::common::biome::BiomeId;
 use souledit_core::common::light::SectionLight;
 use souledit_core::common::pos::{ChunkPos, SECTION_BLOCKS};
-use souledit_core::common::section::{Section, SectionContent};
+use souledit_core::common::section::{BlockSet, Section, SectionContent};
 use souledit_core::common::state::StateId;
+use souledit_core::world::UpdateKind;
 use soulkit_server::sdk::chunk::{
-    BiomeDetail, Biomes, ChunkRead, ChunkSections, ChunkWrite, KEEP_BIOME,
+    BiomeDetail, Biomes, BlockUpdates, ChunkRead, ChunkSections, ChunkWrite, KEEP_BIOME,
+    SectionMask,
 };
 use soulkit_server::sdk::{BlockState, Ctx, Error, Result, WorldHandle, raw};
 
@@ -130,6 +132,29 @@ pub fn write(
     all.set_block_entities_nbt(block_entities);
     let how = ChunkWrite::new().replace_block_entities();
     ctx.world(world).write_chunk(chunk.x, chunk.z, all, how)
+}
+
+/// Runs the server's updates for blocks of a loaded chunk that are already there.
+pub fn update(
+    ctx: &Ctx<'_>,
+    world: WorldHandle,
+    chunk: ChunkPos,
+    blocks: &[(i32, BlockSet)],
+    kind: UpdateKind,
+) -> Result<()> {
+    let masks = blocks.iter().map(|(y, set)| {
+        let mut mask = SectionMask::new(*y);
+        *mask.words_mut() = *set.words();
+        mask
+    });
+    let masks: Vec<_> = masks.collect();
+    let updates = match kind {
+        UpdateKind::Shapes => BlockUpdates::Shapes,
+        UpdateKind::Neighbors => BlockUpdates::Neighbors,
+    };
+    let world = ctx.world(world);
+    world.update_blocks(chunk.x, chunk.z, &masks, updates)?;
+    Ok(())
 }
 
 fn server_biomes(biomes: &Section<BiomeId>) -> [u32; SECTION_BLOCKS] {

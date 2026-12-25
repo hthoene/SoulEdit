@@ -1,8 +1,10 @@
 //! One edit while it runs: what it has read, computed, recorded and written.
 
+mod entities;
 mod guests;
 mod paying;
 mod rehearsing;
+mod updating;
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::ops::RangeInclusive;
@@ -17,12 +19,13 @@ use super::compute::{
     Column, Compute, Computed, Content, Correction, Job, Packing, Place, Queue, Record, Report,
     Waits, close,
 };
-use super::entities::{EntityJob, EntityWork};
+use super::entities::EntityWork;
 use super::loading::{Loading, Missing};
 use super::memory::{Memory, SECTION_BYTES};
 use super::paying::Till;
 use super::plan::{ChunkArea, Plan, Position};
 use super::searching::{Columns, Search, Searching};
+use super::updating::UpdateWork;
 use super::view::{Grid, OldColumn, OldLight, View, ViewCache};
 use super::waiting::Shelf;
 use super::{
@@ -67,6 +70,8 @@ pub(super) enum Step {
     ReadEarly,
     Write,
     Entities,
+    /// Runs updates for what is written.
+    Update,
 }
 
 /// What came of reading a chunk.
@@ -123,6 +128,8 @@ pub(super) struct Running {
     closing: bool,
 
     entities: Option<EntityWork>,
+    /// Only if the game's updates follow.
+    updates: Option<Box<UpdateWork>>,
     /// Whether there is a recorder at all, also while a job has it.
     recorded: bool,
     recorder: Option<Box<dyn Recorder>>,
@@ -278,6 +285,9 @@ impl Running {
         let heights = world.heights();
         let till = edit.payment.map(|payment| Box::new(Till::new(payment)));
         let may_create = till.as_ref().is_none_or(|till| till.terms.keeps_data);
+        let updates = edit
+            .updates
+            .map(|what| Box::new(UpdateWork::new(what, memory, edit.limit)));
         let mut running = Self {
             id,
             session: edit.session,
@@ -305,6 +315,7 @@ impl Running {
             end: None,
             closing: false,
             entities: edit.entities.map(|all| EntityWork::new(all, may_create)),
+            updates,
             recorded: edit.recorder.is_some(),
             recorder: edit.recorder,
             till,
@@ -374,23 +385,9 @@ impl Running {
 
     /// Whether it still reads or changes something in the chunk, or may do so.
     pub fn uses(&self, chunk: ChunkPos) -> bool {
-        self.plan.holds(chunk, self.position) || self.holds_entities(chunk)
-    }
-
-    /// Whether later edits have to leave the entities of a chunk alone.
-    fn holds_entities(&self, chunk: ChunkPos) -> bool {
-        self.entities.as_ref().is_some_and(|work| work.holds(chunk))
-    }
-
-    /// The work with entities, if it is its turn and not that of the search or the blocks.
-    fn entities_first(&self) -> Option<&EntityWork> {
-        self.entities.as_ref().filter(|work| {
-            if self.search.is_some() {
-                !work.lets_search()
-            } else {
-                !work.lets_blocks_change()
-            }
-        })
+        self.plan.holds(chunk, self.position)
+            || self.holds_entities(chunk)
+            || self.updates_near(chunk)
     }
 
     /// Every chunk it reads or changes.
@@ -441,6 +438,7 @@ impl Running {
             .area
             .filter(|area| self.position.area < area.len());
         let ahead: Box<dyn Iterator<Item = ChunkPos>> = match (&self.search, area) {
+            _ if let Some(chunks) = self.updates.as_ref().and_then(|w| w.next_chunks()) => chunks,
             _ if let Some(work) = self.entities_first() => work.next_chunks(),
             (Some(search), _) => Box::new(search.to_read.iter().rev().copied()),
             (None, Some(area)) => {
@@ -500,6 +498,12 @@ impl Running {
         if self.end.is_some() {
             // Only what a guest has seen already.
             return may_write().then_some(Step::Write);
+        }
+        if let Some(chunk) = self.next_update() {
+            let around = ChunkArea::around(chunk, 1);
+            let is_held = |edit: &Self| around.iter().any(|at| edit.holds(at));
+            let may_go_on = !self.waits_to_read && !earlier.iter().any(is_held);
+            return may_go_on.then_some(Step::Update);
         }
         if let Some(work) = self.entities_first() {
             let is_held = work.next_chunk().is_some_and(|chunk| {
@@ -1271,77 +1275,12 @@ impl Running {
         while self.written_beyond.remove(&self.position.written) {
             self.position.written += 1;
         }
-        if self.loads && !self.has_guest_at(column.chunk) {
+        // Those whose blocks get updates are needed once more.
+        if self.loads && self.updates.is_none() && !self.has_guest_at(column.chunk) {
             tools.loading.release(world, column.chunk);
         }
         self.left_out += u64::from(column.left_out);
-        tools.give_column(column);
-    }
-
-    /// Reads, removes or adds the next entities.
-    pub fn change_entities<E: Executor>(
-        &mut self,
-        tools: &mut Tools<E>,
-        world: &mut impl WorldAccess,
-    ) -> Result<(), WorldError> {
-        let Some(work) = &mut self.entities else {
-            return Ok(());
-        };
-        match work.step(world, &tools.memory, &self.missing) {
-            Err(WorldError::NotLoaded(_)) => {
-                self.loads = true;
-                self.waits_to_read = true;
-            }
-            result => result?,
-        }
-        self.go_on_with_entities(tools);
-        Ok(())
-    }
-
-    /// Takes the entities back after a job.
-    pub fn changed_entities<E: Executor>(
-        &mut self,
-        tools: &mut Tools<E>,
-        mut job: EntityJob,
-        result: Result<(), Failure>,
-    ) {
-        self.jobs -= 1;
-        self.recorder = job.recorder.take();
-        if let Err(failure) = result {
-            self.end_early(tools, End::Failed(failure));
-        }
-        if let Some(work) = &mut self.entities {
-            work.done(job, self.end.is_some());
-        }
-        self.record(tools);
-    }
-
-    /// Has the next job for the entities done, if it is time for it.
-    pub fn go_on_with_entities<E: Executor>(&mut self, tools: &Tools<E>) {
-        let blocks_are_done = self.blocks_are_done();
-        let Some(work) = &mut self.entities else {
-            return;
-        };
-        if self.search.is_none() {
-            work.search_is_done();
-        }
-        if work.lets_blocks_change() && blocks_are_done {
-            if self.limit_reached {
-                work.end();
-            } else {
-                work.blocks_are_done();
-            }
-        }
-        if self.recorded && self.recorder.is_none() {
-            return;
-        }
-        if let Some(job) = work.job(&mut self.recorder, self.allowed.as_ref()) {
-            self.jobs += 1;
-            tools.run(self.id, self.urgency, || {
-                let (job, result) = job.run();
-                Content::Entities(Box::new(job), result)
-            });
-        }
+        self.note_updates(tools, column);
     }
 
     /// Ends the edit before it is complete. What waits is dropped; jobs come back first.
@@ -1359,6 +1298,9 @@ impl Running {
             self.cancelled.store(true, Relaxed);
         }
         if let Some(work) = &mut self.entities {
+            work.end();
+        }
+        if let Some(work) = &mut self.updates {
             work.end();
         }
         if let Some(till) = &mut self.till {
@@ -1409,7 +1351,8 @@ impl Running {
     /// Whether nothing is left to do but to close it.
     pub fn is_over(&self) -> bool {
         let has_entities = self.entities.as_ref().is_some_and(|work| !work.is_over());
-        self.blocks_are_done() && !has_entities && !self.closing
+        let has_updates = self.updates.as_ref().is_some_and(|work| !work.is_over());
+        self.blocks_are_done() && !has_entities && !has_updates && !self.closing
     }
 
     /// Whether there is nothing more to do for the blocks.
@@ -1441,6 +1384,11 @@ impl Running {
             }
             None => tools.give_area(self.area.take()),
         }
+        let updated = self.updates.as_ref().map_or(0, |work| work.updated);
+        if let Some(work) = self.updates.take() {
+            // Perhaps there is a file to delete.
+            tools.executor.run(Urgency::Bulk, move || drop(work));
+        }
         let unpaid = self.till.take().map(|till| till.close());
         let summary = Summary {
             unpaid: unpaid.unwrap_or_default(),
@@ -1450,6 +1398,7 @@ impl Running {
                 None => End::Done,
             },
             changed: self.changed,
+            updated,
             entities: self.entities.as_ref().map_or(0, |work| work.changed),
             left_out: self.left_out + self.entities.as_ref().map_or(0, |work| work.left_out),
             not_loaded: self.not_loaded.len() as u64,
@@ -1471,10 +1420,13 @@ impl Running {
             Some(search) => (search.seen, self.plan.len()),
             None => (self.written_chunks(), self.chunks),
         };
+        let updating = self.updates.as_ref().and_then(|work| work.progress());
+        let (done, chunks) = updating.unwrap_or((done, chunks));
         Progress {
             id: self.id,
             session: self.session,
             is_reading: self.search.is_some(),
+            is_updating: updating.is_some(),
             changed: self.changed,
             done: done.min(chunks),
             chunks,

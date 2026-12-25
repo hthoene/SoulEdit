@@ -207,6 +207,7 @@ fn start(world: World, operation: Operation) -> Start {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     }
 }
 

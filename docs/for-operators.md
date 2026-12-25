@@ -103,6 +103,7 @@ Edits are computed beside the ticks and written in slices, at most `engine.tick-
 
 - **The server stutters while somebody edits:** lower `tick-budget-ms`. Edits take longer then.
 - **Edits are too slow, and there is time left in the ticks:** raise it.
+- **Edits are too slow and `side-effects.neighbors` is on:** the server updates every changed block one by one then. Switch it off and use `//update` where blocks have to react.
 - **`engine.workers`** says how many threads compute, by default half of the processor's cores and at most 8.
 
 These settings need a restart. Measured numbers with their conditions are in the [architecture, section 9.2](architecture.md#92-performance-targets).

@@ -49,5 +49,10 @@
   "souledit.region.stack.flag-r": "Counts the offset in blocks instead of sizes of the selection.",
   "souledit.region.stack.flag-s": "Selects the last copy.",
   "souledit.region.stack.help": "Repeats the selection, each copy next to the one before.",
+  "souledit.region.update.cancelled": "Cancelled. The updates that have run stay.",
+  "souledit.region.update.done": "%s blocks updated in %s s.",
+  "souledit.region.update.help": "Lets the blocks of the selection react: fences connect, water flows, sand falls. //undo does not take that back.",
+  "souledit.region.update.limit-reached": "The updates have stopped at your limit of %s blocks.",
+  "souledit.region.update.not-undone": "//undo does not take back what they have changed.",
   "souledit.region.walls.help": "Sets the sides of the selection, without floor and ceiling."
 }

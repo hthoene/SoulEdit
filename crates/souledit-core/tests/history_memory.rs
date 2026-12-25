@@ -73,6 +73,7 @@ fn peaks(chunks: i32) -> [usize; 2] {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        updated: 0,
         unpaid: Vec::new(),
         took_ns: 0,
     };

@@ -120,11 +120,13 @@ fn roll_back(call: &Call<'_>, player: Who, radius: u32, time_ms: u64) -> Answer 
         move |time_ms| state.deleted.gone(&world, time_ms),
     );
     let found = rollback.found();
-    // As for an undo, neither the global masks nor the most blocks of an edit count.
+    // As for an undo, neither the global masks nor the most blocks of an edit count, and nothing
+    // reacts to what comes back.
     let edit = call.unmasked_edit(region, Operation::Search(Box::new(rollback)));
     let is_recorded = edit.recording.is_some();
     Ok(Outcome::Edit(NewEdit {
         limit: None,
+        updates: None,
         tell: Some(Tell::new(move |summary| about(&found, summary, is_recorded))),
         ..edit
     }))

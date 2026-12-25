@@ -35,6 +35,7 @@ const fn never(end: End) -> Summary {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        updated: 0,
         unpaid: Vec::new(),
         took_ns: 0,
     }
@@ -382,17 +383,18 @@ fn work(shared: &Arc<Shared>, foreign: ForeignEdit, report: &mut Report) -> Work
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     };
     let pays = payer.and_then(|payer| pays(shared, payer));
     let pays = pays.map(|pays| (pays, false));
     let Some(keeping) = keeping else {
         // At once, or a later edit on the same chunks could overtake it.
         let payment = shared.pay(pays).map(|(payment, _)| payment);
-        return Work::Ready(Start { payment, ..start });
+        return Work::Ready(Box::new(Start { payment, ..start }));
     };
     if pays.is_none() && keeping.is_open() {
         return match recorded(shared, start, keeping, None) {
-            Ok(start) => Work::Ready(start),
+            Ok(start) => Work::Ready(Box::new(start)),
             Err(problem) => Work::Prepare(Box::new(move || Err(problem))),
         };
     }

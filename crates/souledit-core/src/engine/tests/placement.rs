@@ -134,6 +134,7 @@ fn threads_plan_things_once_too() {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     });
     while !engine.is_idle() {
         engine.slice(&mut world, 30_000_000);

@@ -569,6 +569,7 @@ fn new_edit(
         urgency: Urgency::Bulk,
         is_quiet: false,
         drops: false,
+        updates: None,
         recording: None,
         tell: None,
         then: None,

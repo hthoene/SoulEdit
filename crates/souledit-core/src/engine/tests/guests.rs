@@ -244,6 +244,7 @@ fn crowd<const SMALL: bool>() {
                     log,
                     fail_after: usize::MAX,
                 })),
+                updates: None,
             });
             sim.engine.read_interactive(&mut sim.world);
             sim.tick(4);
@@ -276,6 +277,7 @@ fn a_limit_holds_where_a_brush_had_chunks_computed_out_of_turn() {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         });
         for _ in 0..start {
             sim.tick(12);

@@ -12,6 +12,7 @@ use super::entities::EntityJob;
 use super::memory::{Memory, Permit};
 use super::paying::{Bill, Items, Share, Terms};
 use super::searching::Search;
+use super::updating::{Fetching, Noting};
 use super::view::{OldColumn, View, ViewCache};
 use super::waiting::{Packed, Shelf};
 use super::{Allowed, Change, EditId, End, Failure, Piece, Recorder, Summary, Urgency};
@@ -52,6 +53,10 @@ pub(super) enum Content {
     /// What could not be paid is left out.
     Shared(Box<Share>),
     Entities(Box<EntityJob>, Result<(), Failure>),
+    /// The blocks of a written chunk are noted for their updates.
+    Noted(Box<Noting>),
+    /// They are there again.
+    Fetched(Box<Fetching>),
     Closed(Summary),
 }
 

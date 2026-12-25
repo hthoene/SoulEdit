@@ -104,7 +104,7 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 
 1. **Reads see the world as it was before the edit.** An edit never sees its own changes, unless its entry describes several passes (`//smooth 5`). `//replace ~spawner glowstone` therefore adds exactly one layer, whatever the order of chunks.
 2. **Random choices depend only on the edit's seed and the position**, not on the order in which blocks are computed. Undo followed by redo gives the same blocks.
-3. **Blocks are set silently:** no neighbour updates, no drops, no block-placed effects. Sand floats, water does not flow and fences keep their connections until something updates them. FAWE works this way, WorldEdit runs the updates. `side-effects.neighbors = true` in the configuration makes that the default for everybody, `//perf neighbors on` switches it for one session, `//update` catches up on a selection.
+3. **Blocks are set silently:** no neighbour updates, no drops, no block-placed effects. Sand floats, water does not flow and fences keep their connections until something updates them. FAWE works this way, WorldEdit runs the updates. `side-effects.neighbors = true` in the configuration makes that the default for everybody, `//perf neighbors on` switches it for one session, `//update` catches up on a selection. Section 18 says at `//perf` what then happens.
 4. **Light, heightmaps and points of interest** always follow the new blocks.
 5. **Block entities:** a new block gets fresh data, or the data of the pattern or clipboard. The data of the replaced block goes to history; containers do not drop their contents. If only the state changes and the block stays the same kind (`^[facing=east]`), its data is kept.
 6. A position whose new block equals the old one (state and block entity data) and whose biome stays the same is **not a change**: it does not count for limits, history or the result message. A position where only the biome changes is one.
@@ -661,9 +661,9 @@ As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#sm
 
 Lets every non-air block of the region drop in its column until it lies on something, keeping the order. Everything but air falls and carries what is above it, water and plants too; block entities keep their data. Places left empty get the pattern. With `-m` nothing falls out of the selection, otherwise blocks fall to the first ground below.
 
-> **`//update [side effects=neighbors]`** · `souledit.region.update` · common · world · undo
+> **`//update [side effects=neighbors]`** · `souledit.region.update` · common · world · not undoable
 
-Runs neighbour and shape updates for every block of the region: water flows, sand falls, fences and stairs connect, unsupported torches break. Undo covers changes inside the region and up to one block around it, as far as they happen during the edit; what water or sand does in later ticks is not part of it, and the message says so.
+Runs shape and neighbour updates for every block of the region: water flows, sand falls, fences and stairs connect, unsupported torches break and drop, redstone reacts. The region may be as large as for any edit, `max-changes` counts the updated blocks, and protected blocks and those right beside them get no updates. Global masks and the transform do not count: the command sets nothing by itself. `//undo` does not take back what the updates change, as for all indirect changes in the original, and the message says so.
 
 > **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
 
@@ -1265,7 +1265,15 @@ Switches whether protected areas hold up one's edits, with commands, brushes, to
 
 > **`//perf [-h] [side effect] [on|off]`** · `souledit.perf` · common · any · no undo
 
-Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) runs neighbour updates after the blocks are written, as `//update` does. **So far** it can be switched but has no effect, which the command says when it is on: Soulshale cannot run these updates for blocks that are there already.
+Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) lets the blocks around the edits react, as `//update` does:
+
+- Once all blocks and entities of an edit are there, every block it has changed and the six around each take their shape from their neighbours, in all chunks, and then the changed ones tell their neighbours. So no block reacts to one that the edit still has to replace.
+- Blocks right beside a protected one are written but get no updates, since these could change the protected one.
+- An observer beside a changed block pulses even if it looks elsewhere: Soulshale updates a block from all sides at once.
+- The history knows what the edit has replaced, not what the updates set off: water that has flowed, sand that has fallen, a torch that broke, a fence next to the edit that has connected. `//undo` leaves that, and `//perf` says so when it is on.
+- `//undo`, `//redo` and `//frb` run no updates: they bring back exactly what was there, and an update could break it again.
+- An edit that is cancelled or fails runs none, or no more. `//update` catches up on it.
+- Edits of other plugins run none.
 
 > **`//limit [blocks|-1]`** · `souledit.limit` · common · any · no undo
 
@@ -1350,7 +1358,7 @@ The requirements that shape the architecture, collected from the areas above.
 ### 19.2 Writing
 
 1. **Groups of sections per write**, with blocks, biomes and block entities together and a mask for "keep". A chunk can take more than one tick. No order of single blocks is needed, since nothing reacts: torches, doors and water arrive with their final state. Between two writes the game goes on, so an update from outside may still reach an unfinished edge.
-2. **Updates are a separate pass** after all blocks are written, over changed positions and their neighbours (`//perf neighbors on`, `//update`).
+2. **Updates are a separate pass** after all blocks are written, over the changed positions and their neighbours (`//perf neighbors on`, `//update`).
 3. **Block entities:** read with the old block, replaced as a whole, removed without drops.
 4. **Entities** are not part of chunk data: they are read, spawned and removed on the owner of the world, after the blocks (hanging ones need their wall), and undone before them.
 5. **Unloaded chunks** are requested ahead, a limited number at once, held while needed and released afterwards.
@@ -1483,6 +1491,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `//frb`: the edits of others on top of those taken back, and what a history can no longer tell, are not documented; ours never touches what somebody has changed since. A click with `/tool inspect` lists ten edits, the originals leave the number open.
 - Transforms: the documentation names them and their arguments, but not the center of `#rotate` and `#scale`, what wins where two blocks meet, what becomes of the data of a block that is there several times, or which masks look where. Section 25 has our choices.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
+- Whether `//undo` runs updates while they are on: documented is only that indirect changes, such as flowing water and attached blocks that pop off, are not recorded. Ours runs none (18).
 
 ## 21. After the first version
 
@@ -1501,7 +1510,6 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 | Entry | What is missing |
 |---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
-| `//update`, `//perf neighbors on`, `side-effects.neighbors` | running updates for blocks that are there already (19.5) |
 | `.schematic` files, and backups from before 1.13 (24) | upgrading whole chunks from before 1.13 (19.5) |
 | action `item` of `/brush paint` and `/brush apply` | which blocks an item would change at a place, without changing them. Otherwise neither limits, protection nor undo cover them |
 | mask `#opacity[min][max]` | how much light a block state takes, 0 to 15; the server tells its own light, map colour and the like, but not this |

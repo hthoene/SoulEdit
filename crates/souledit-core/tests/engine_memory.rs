@@ -63,6 +63,7 @@ fn allocations(rows: i32) -> usize {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         });
         while !engine.is_idle() {
             engine.slice(&mut world, 0);

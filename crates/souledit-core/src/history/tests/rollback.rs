@@ -103,6 +103,7 @@ impl Many {
             breaker: None,
             payment: None,
             recorder: Some(Box::new(recorder)),
+            updates: None,
         });
     }
 

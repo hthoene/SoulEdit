@@ -539,6 +539,13 @@ Repeats the selection, each copy next to the one before.
 - `-m` – Only copies blocks that match this mask. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.region.stack`
 
+### `//update [effect=neighbors]`
+
+Lets the blocks of the selection react: fences connect, water flows, sand falls. //undo does not take that back.
+
+- `effect` – one of: neighbors
+- Permission: `souledit.region.update`
+
 ### `//walls <pattern>`
 
 Sets the sides of the selection, without floor and ceiling.
@@ -2428,6 +2435,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.region.smooth` | operators | `//smooth` |
 | `souledit.region.snowsmooth` | operators | `//snowsmooth` |
 | `souledit.region.stack` | operators | `//stack` |
+| `souledit.region.update` | operators | `//update` |
 | `souledit.region.walls` | operators | `//walls` |
 | `souledit.registry` | operators | `//registry` |
 | `souledit.reload` | operators | `/souledit reload` |
@@ -2622,7 +2630,7 @@ The colours of messages: black, dark_blue, dark_green, dark_aqua, dark_red, dark
 
 | Setting | Default | What it does |
 |---|---|---|
-| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower. Players switch it for themselves with //perf. Has no effect yet: it waits for a function of Soulshale. |
+| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower, and //undo does not take back what the blocks do then. Players switch it for themselves with //perf. |
 
 ### `[chunks]`
 

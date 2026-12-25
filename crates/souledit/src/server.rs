@@ -169,6 +169,7 @@ impl Shared {
             breaker: None,
             payment,
             recorder: Some(replay.recorder),
+            updates: None,
         };
         Ok(Some((start, world)))
     }
@@ -540,10 +541,11 @@ impl<P: Place> Server<P> {
                 .map(|player| player.uuid().to_u128()),
             payment: None,
             recorder: None,
+            updates: edit.updates,
         };
         let pays = self.pays().map(|pays| (pays, edit.drops));
         let work = match edit.recording {
-            None if pays.is_none() => Work::Ready(start),
+            None if pays.is_none() => Work::Ready(Box::new(start)),
             None => self.unrecorded(start, pays),
             Some(recording) => self.recorded(start, edit.world, recording, running.names(), pays),
         };
@@ -588,9 +590,10 @@ impl<P: Place> Server<P> {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         };
         let work = match self.pays() {
-            None => Work::Ready(start),
+            None => Work::Ready(Box::new(start)),
             Some(pays) => {
                 let shared = Arc::clone(&self.shared);
                 Work::Prepare(Box::new(move || {
@@ -645,7 +648,7 @@ impl<P: Place> Server<P> {
         };
         let slot = self.shared.state.sessions.get(self.sender);
         if let Some(history) = slot.history().filter(|_| !is_paid) {
-            return Work::Ready(with(history));
+            return Work::Ready(Box::new(with(history)));
         }
         let shared = Arc::clone(&self.shared);
         Work::Prepare(Box::new(move || {

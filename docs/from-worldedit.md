@@ -158,7 +158,6 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | What | State |
 |---|---|
 | `.schematic`, from before Minecraft 1.13 | waits for Soulshale |
-| `//update`, `//perf neighbors on`, `side-effects.neighbors` | wait for Soulshale. The switch and the setting are there but have no effect |
 | `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
 | The action `item` of `/brush paint` and `/brush apply`, `#opacity`, `//fixlighting` | wait for Soulshale |

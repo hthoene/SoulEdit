@@ -1204,6 +1204,59 @@ def reloaded_tags(server, tester):
     server.say("reload")
 
 
+def updates(server, _):
+    """Blocks that react to an edit, only when asked, also across the border of two chunks."""
+    server.ask("forceload add 800 800 831 831", "force loaded")
+
+    def select(low, high):
+        for number, corner in enumerate((low, high), 1):
+            server.say(f"//pos{number} {','.join(map(str, corner))}")
+
+    server.say("//world overworld")
+    ends = (814, -60, 808), (817, -60, 808)
+    alone, joined = (f"oak_fence[east={is_joined},west={is_joined}]" for is_joined in ("false", "true"))
+    border = [(815, -60, 808), (816, -60, 808)]
+    select(*ends)
+    run(server, "//set oak_fence")
+    for at in border:
+        stays(server, at, alone)
+    server.ask("//update", r"\b4 blocks updated in")
+    for at in border:
+        expect(server, at, joined)
+    run(server, "//undo")
+    server.ask("//perf neighbors on", "neighbors: on")
+    run(server, "//set oak_fence")
+    for at in border:
+        expect(server, at, joined)
+    run(server, "//undo")
+    # What reacts beside the edit, across the border: a lamp, and a torch that loses its hold.
+    server.ask("setblock 816 -60 808 redstone_lamp", "Changed")
+    server.ask("setblock 815 -60 807 stone", "Changed")
+    server.ask("setblock 816 -60 807 wall_torch[facing=east]", "Changed")
+    select((815, -60, 808), (815, -60, 808))
+    run(server, "//set redstone_block")
+    expect(server, (816, -60, 808), "redstone_lamp[lit=true]")
+    select((815, -60, 807), (815, -60, 807))
+    run(server, "//set air")
+    expect(server, (816, -60, 807), "air")
+    # An undo brings back what the edit has replaced, but not the torch.
+    run(server, "//undo")
+    expect(server, (815, -60, 807), "stone")
+    stays(server, (816, -60, 807), "air")
+    # Sand falls, and stays where it is after the undo.
+    select((810, -50, 820), (820, -50, 822))
+    run(server, "//set sand")
+    expect(server, (815, -50, 821), "air")
+    expect(server, (815, -60, 821), "sand", 10)
+    run(server, "//undo")
+    stays(server, (815, -60, 821), "sand")
+    server.ask("//perf neighbors off", "neighbors: off")
+    run(server, "//set sand")
+    stays(server, (815, -50, 821), "sand")
+    select((800, -60, 800), (831, -50, 831))
+    run(server, "//set air")
+
+
 def reading(server, _):
     """The commands that read the selection or the clipboard."""
     server.ask("forceload add 144 144 175 175", "force loaded")
@@ -1795,6 +1848,7 @@ CHECKS = [
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is
 # there they move up to CHECKS.
 WAITING = [
+    ("blocks that react to an edit when asked", updates, "the pinned server has no update_blocks yet"),
     ("tags of data packs that are reloaded", reloaded_tags, "tag_entries answers with the tags of the start"),
 ]
 

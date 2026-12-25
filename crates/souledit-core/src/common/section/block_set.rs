@@ -204,6 +204,20 @@ impl BlockSet {
         }))
     }
 
+    /// The first `most` blocks in index order.
+    #[must_use]
+    pub fn first(&self, most: u32) -> Self {
+        let mut left = most;
+        Self::from_words(self.words.map(|word| {
+            let mut kept = word;
+            while kept.count_ones() > left {
+                kept &= !(1 << kept.ilog2());
+            }
+            left -= kept.count_ones();
+            kept
+        }))
+    }
+
     /// The blocks in index order.
     pub fn iter(&self) -> impl Iterator<Item = BlockIndex> + '_ {
         self.words.iter().enumerate().flat_map(|(at, &word)| {
@@ -325,6 +339,10 @@ mod tests {
         }
         assert_eq!(a.count() + not.count(), 4096);
         assert_eq!(a.iter().collect::<BlockSet>(), a);
+        for most in [0, 1, 700, 4096] {
+            let first: BlockSet = a.iter().take(most).collect();
+            assert_eq!(a.first(u32::try_from(most).unwrap()), first);
+        }
     }
 
     #[test]

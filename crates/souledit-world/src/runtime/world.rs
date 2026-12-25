@@ -308,6 +308,7 @@ fn edit(session: SessionId, start: Start) -> Edit {
         allowed: start.allowed,
         breaker: start.breaker,
         payment: start.payment,
+        updates: start.updates,
         recorder: start.recorder,
     }
 }
@@ -441,6 +442,7 @@ mod tests {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         };
         Message::Start(session, start, Box::new(Silent), handle.cloned())
     }

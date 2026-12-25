@@ -35,6 +35,7 @@ const NOTHING: Summary = Summary {
     entities: 0,
     left_out: 0,
     not_loaded: 0,
+    updated: 0,
     unpaid: Vec::new(),
     took_ns: 0,
 };
@@ -111,6 +112,7 @@ impl Running {
             breaker: None,
             payment: None,
             recorder: Some(recorder),
+            updates: None,
         });
         for _ in 0..1_000 {
             self.engine.slice(&mut self.world, 30_000_000);
