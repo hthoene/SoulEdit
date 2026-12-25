@@ -39,14 +39,26 @@ struct Probe;
 /// whether it is allowed.
 static ANSWERS: Mutex<Vec<(String, Option<String>, bool)>> = Mutex::new(Vec::new());
 
+/// Which world each player is in. [`Player::position`] does not know it yet when they join.
+static WORLDS: Mutex<Vec<(Uuid, String)>> = Mutex::new(Vec::new());
+
+fn arrives(player: Uuid, there: &Location) -> Result<()> {
+    let world = World(there.world).dimension()?;
+    let mut worlds = WORLDS.lock().unwrap_or_else(PoisonError::into_inner);
+    worlds.retain(|(known, _)| *known != player);
+    worlds.push((player, world));
+    Ok(())
+}
+
 fn may(player: Uuid, node: &str) -> Permission {
+    let worlds = WORLDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let there = worlds.iter().find(|(known, _)| *known == player);
+    let there = there.map(|(_, world)| world.clone());
+    drop(worlds);
     let answers = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);
-    let holds = |place: &Option<String>| match place {
-        Some(world) => Player::new(player)
-            .position()
-            .and_then(|there| World(there.world).dimension())
-            .is_ok_and(|name| name.ends_with(world)),
-        None => true,
+    let holds = |place: &Option<String>| match (place, &there) {
+        (Some(world), Some(there)) => there.ends_with(world),
+        (place, _) => place.is_none(),
     };
     let found = answers
         .iter()
@@ -77,6 +89,12 @@ impl ConcurrentPlugin for Probe {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let select = load.event_kind("souledit:select")?;
         permission_provider(may)?;
+        load.on::<event::PlayerJoin>().handle(|_, ctx, join| {
+            let player = join.player();
+            arrives(player, &ctx.player(player).entity().location()?)
+        })?;
+        load.on::<event::PlayerChangeWorld>()
+            .handle(|_, _, change| arrives(change.player(), &change.to()))?;
         // A value that looks like a placeholder and like an argument.
         register_placeholders("probe", ServicePriority::Normal, |player, name| {
             let player = player.and_then(|player| Player::new(player).name().ok());

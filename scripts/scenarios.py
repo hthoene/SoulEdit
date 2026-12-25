@@ -1584,7 +1584,7 @@ def files_with_numbers(server, _):
     assert count(server, "type=armor_stand,name=Kurt") == 1, "the armour stand is missing"
     if not server.wasm:
         server.say("//pos2 351,-59,354")
-        run(server, "//update")
+        server.ask("//update", "blocks updated in")
         expect(server, (326, -60, 352), "oak_fence[east=true]")
     run(server, "//undo")
 
