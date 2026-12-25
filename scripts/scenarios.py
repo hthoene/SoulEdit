@@ -1828,12 +1828,190 @@ def inventory(server, tester):
     server.ask("souledit reload", "up to date")
 
 
+class Paying:
+    """A player who is no operator and pays for blocks, on a server that forbids lava, until the end
+    of a `with`. `inside` is an area that it keeps loaded."""
+
+    def __init__(self, server, tester, name, inside, nodes):
+        self.server, self.inside = server, inside
+        self.config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+        self.before = self.config.read_text()
+        paying = re.sub(r"(\[inventory\](?:\n.*)*?\nenable = )false", r"\1true", self.before)
+        paying = re.sub(r"\ndisallowed = \[.*?\]", '\ndisallowed = ["lava"]', paying)
+        assert '["lava"]' in paying and "enable = true" in paying, paying
+        self.config.write_text(paying)
+        server.ask("souledit reload", "up to date")
+        x1, y1, z1, x2, y2, z2 = inside
+        server.ask(f"forceload add {x1} {z1} {x2} {z2}", "force load")
+        self.player = server.join(tester, name=name, op=False)
+        server.say(f"gamemode survival {name}")
+        for node in nodes:
+            server.ask(f"probe grant {name} souledit.{node}", "granted")
+        self.player.go(x1, y2, z1)
+
+    def __enter__(self):
+        return self
+
+    def types(self, *lines):
+        """Whoever is no operator is kicked for more than ten lines in a row."""
+        for line in lines:
+            each_done(self.player, line)
+            time.sleep(0.9)
+
+    def __exit__(self, *_):
+        self.player.leave()
+        self.server.ask("fill {} {} {} {} {} {} air".format(*self.inside), "filled")
+        self.config.write_text(self.before)
+        self.server.ask("souledit reload", "up to date")
+
+
+def no_contents_twice(server, tester):
+    """An undo never fills again what somebody who pays has emptied since."""
+    nodes = ("selection.pos", "history.undo", "history.redo", "region.replace", "region.move")
+    with Paying(server, tester, "Emptier", (880, -41, 847, 926, -38, 852), nodes) as paying:
+        player, types = paying.player, paying.types
+        # What holds something, looking north. All of it is taken out by hand after the edit.
+        items = 'Items:[{Slot:0b,id:"minecraft:diamond",count:1}]'
+        holders = [
+            ("chest", items, "Items"), ("trapped_chest", items, "Items"), ("barrel", items, "Items"),
+            ("hopper", items, "Items"), ("dispenser", items, "Items"), ("dropper", items, "Items"),
+            ("furnace", items, "Items"), ("shulker_box", items, "Items"),
+            ("decorated_pot", 'item:{id:"minecraft:diamond",count:1}', "item"),
+            ("chiseled_bookshelf", items.replace("diamond", "book"), "Items"),
+            ("campfire", items.replace("diamond", "potato") + ",CookingTotalTimes:[I;99999,0,0,0]", "Items"),
+            ("lectern", 'Book:{id:"minecraft:writable_book",count:1}', "Book"),
+            ("copper_chest", items, "Items"),
+        ]
+        places = [(880 + 2 * number, -40, 848) for number in range(len(holders))]
+        for (x, y, z), (block, data, _) in zip(places, holders):
+            server.ask(f"setblock {x} {y} {z} {block}[facing=north]{{{data}}}", "Changed")
+        last = places[-1][0]
+        player.give("hotbar.0", "waxed_copper_chest 1")
+        types("//pos1 880,-40,848", f"//pos2 {last},-40,848", "//replace !air ^[facing=south]")
+        types(f"//pos1 {last},-40,848", "//replace copper_chest waxed_copper_chest")
+        expect(server, places[-1], "waxed_copper_chest")
+
+        def holds(at, key):
+            answer = server.ask(f"data get block {at[0]} {at[1]} {at[2]} {key}", "block data|No elements|Found no")
+            return "minecraft:" in answer.split("data: ")[-1] and "block data" in answer
+
+        for at, (block, _, key) in zip(places, holders):
+            if block != "copper_chest":
+                expect(server, at, f"{block}[facing=south]")
+            assert holds(at, key), f"{block} is empty after it was turned"
+            server.ask(f"data remove block {at[0]} {at[1]} {at[2]} {key}", "Modified")
+        for line in ("//undo", "//redo", "//undo"):
+            types(line, line)
+            twice = [block for at, (block, _, key) in zip(places, holders) if holds(at, key)]
+            assert not twice, f"{line} fills {twice} again"
+        for at, (block, _, _) in zip(places, holders):
+            expect(server, at, f"{block}[facing=north]")
+
+        # The same with what stands and hangs around, moved together with its blocks.
+        server.ask(f"summon chest_minecart 912.5 -40 848.5 {{Tags:[moved],NoGravity:1b,{items}}}", "Summoned")
+        server.ask("setblock 912 -40 851 stone", "Changed")
+        server.ask('summon item_frame 912 -40 850 {Tags:[moved],Facing:2b,Item:{id:"minecraft:diamond",count:1}}', "Summoned")
+        types("//pos1 910,-41,847", "//pos2 914,-38,851", "//move -e 8 east")
+        for kind, x in (("chest_minecart", 920.5), ("item_frame", 920.5)):
+            server.ask(f"execute positioned {x} -40 849 if entity @e[type={kind},tag=moved,distance=..3]", "Test passed")
+        server.ask("data remove entity @e[type=chest_minecart,tag=moved,limit=1] Items", "Modified")
+        server.ask("data remove entity @e[type=item_frame,tag=moved,limit=1] Item", "Modified")
+        types("//undo")
+        for kind, key in (("chest_minecart", "Items"), ("item_frame", "Item")):
+            server.ask(f"execute positioned 912.5 -40 849 if entity @e[type={kind},tag=moved,distance=..3]", "Test passed")
+            answer = server.ask(f"data get entity @e[type={kind},tag=moved,limit=1] {key}", "entity data|No elements|Found no")
+            assert "diamond" not in answer, f"//undo fills the {kind} again"
+        server.ask("kill @e[tag=moved]", "Killed")
+        types("//redo", "//undo")
+        server.ask("execute if entity @e[tag=moved]", "Test failed")
+
+
+def forbidden_anywhere(server, tester):
+    """A forbidden block gets into the world by no command, but an undo brings it back."""
+    nodes = ("selection.pos", "history.undo", "history.redo", "region.set", "region.stack", "clipboard.copy", "clipboard.paste")
+    with Paying(server, tester, "Smuggler", (928, -41, 847, 945, -38, 864), nodes) as paying:
+        player, types = paying.player, paying.types
+        # Lava is free, but nobody may place it.
+        server.ask("fill 928 -41 847 945 -41 864 stone", "filled")
+        server.ask("setblock 930 -40 848 lava", "Changed")
+        types("//pos1 930,-40,848", "//pos2 930,-40,848", "//copy", "//stack 1 east")
+        types("//pos1 934,-40,860", "//pos2 936,-40,862")
+        start = len(player.heard)
+        types("//set #clipboard")
+        hears(player, start, "9 lava")
+        player.go(940, -39, 850)
+        types("//paste")
+        for at in ((931, -40, 848), (934, -40, 860), (936, -40, 862), (940, -39, 850)):
+            assert not server.is_block(at, "lava[level=0]"), f"lava at {at}"
+        types("//pos1 930,-40,848", "//pos2 930,-40,848", "//set air", "//undo")
+        expect(server, (930, -40, 848), "lava")
+
+
+def no_refund_lost(server, tester):
+    """What an undo gives back reaches somebody who dies meanwhile."""
+    nodes = ("selection.pos", "history.undo", "region.set")
+    with Paying(server, tester, "Mortal", (896, -41, 880, 911, -38, 895), nodes) as paying:
+        player, types = paying.player, paying.types
+
+        def held():
+            answer = server.ask("clear Mortal stone_bricks 0", "Found|No items")
+            number = re.search(r"Found (\d+)", answer)
+            return int(number[1]) if number else 0
+
+        # They die at every moment of an undo.
+        server.ask("setblock 905 -45 850 bedrock", "Changed")
+        server.ask("spawnpoint Mortal 905 -44 850", "spawn point")
+        for delay in (0.1, 0.13, 0.16, 0.19, 0.22, 0.25):
+            server.say("clear Mortal")
+            server.say("kill @e[type=item]")
+            for slot in range(9):
+                player.give(f"hotbar.{slot}", "stone_bricks 64")
+            types("//pos1 898,-41,882", "//pos2 909,-38,893")
+            types("//set stone_bricks")
+            assert held() == 0, "576 are not enough"
+            player.do("//undo")
+            time.sleep(delay)
+            server.ask("kill Mortal", "Killed")
+            time.sleep(0.6)
+            start = len(player.heard)
+            player.do("respawn")
+            player.wait_for("at", start)
+            until = time.monotonic() + 8
+            while (there := held()) < 576:
+                assert time.monotonic() < until, f"{there} of 576 left, dead after {delay} s"
+                server.say("execute as @e[type=item] run tp @s Mortal")
+                time.sleep(0.3)
+            assert there == 576, f"{there} in place of 576"
+            expect(server, (898, -41, 882), "air")
+
+        # Who leaves while they are dead gets it only after the respawn, too.
+        server.say("clear Mortal")
+        for slot in range(9):
+            player.give(f"hotbar.{slot}", "stone_bricks 64")
+        types("//set stone_bricks")
+        server.ask("kill Mortal", "Killed")
+        time.sleep(0.6)
+        types("//undo")
+        player.leave()
+        player = paying.player = server.join(tester, name="Mortal", op=False)
+        time.sleep(1.5)
+        assert held() == 0, "a dead player has got items"
+        player.do("respawn")
+        until = time.monotonic() + 8
+        while held() < 576:
+            assert time.monotonic() < until, f"{held()} of 576 after a new start of the game"
+            time.sleep(0.3)
+
+
 # In any order and on any server: each selects what it needs and leaves nothing behind. The longest
 # come first, because servers side by side share them out.
 CHECKS = [
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
     ("/visualize for one of two players", previews),
     ("paying for blocks from the inventory", inventory),
+    ("nothing twice by an undo of somebody who pays", no_contents_twice),
+    ("blocks that are forbidden", forbidden_anywhere),
+    ("no refund lost by dying", no_refund_lost),
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),

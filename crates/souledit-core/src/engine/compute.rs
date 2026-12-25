@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::allowed::leave_out;
+use super::allowed::{Forbidden, Refused, leave_out};
 use super::budget::units;
 use super::entities::EntityJob;
 use super::memory::{Memory, Permit};
@@ -17,7 +17,7 @@ use super::waiting::{Packed, Shelf};
 use super::{Allowed, Change, EditId, End, Failure, Piece, Recorder, Summary, Urgency};
 use crate::common::biome::BiomeId;
 use crate::common::pos::{BlockIndex, ChunkPos, SECTION_BLOCKS, SectionPos};
-use crate::common::section::{BlockSet, SectionContent};
+use crate::common::section::{BlockSet, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::op::Operation;
 use crate::world::{Later, OldWorld};
@@ -87,6 +87,7 @@ pub(super) struct Compute {
     pub chunk: ChunkPos,
     pub operation: Arc<Operation>,
     pub allowed: Option<Arc<dyn Allowed>>,
+    pub forbidden: Option<Arc<Forbidden>>,
     pub terms: Option<Arc<Terms>>,
     pub cancelled: Arc<AtomicBool>,
     pub view: View,
@@ -161,6 +162,8 @@ pub(super) struct Column {
     pub changed: Vec<u32>,
     /// Positions that would have changed but may not.
     pub left_out: u32,
+    /// Blocks that it may not place, and how many it has left out.
+    pub forbidden: Refused,
     /// So many of them are written.
     pub written: usize,
     /// What they replace, for the recorder.
@@ -327,6 +330,13 @@ impl Compute {
                 drop_unchanged(&self.view, self.chunk, allowed, &mut section);
             column.left_out += left_out;
             if changed > 0
+                && let Some(forbidden) = &self.forbidden
+                && let Some((refused, rest)) = forbidden.refuse(&mut section)
+            {
+                column.forbidden.extend(refused);
+                changed = rest;
+            }
+            if changed > 0
                 && let Some((refused, rest)) = terms.and_then(|terms| terms.refuse(&mut section))
             {
                 column.dues().refused.extend(refused);
@@ -481,7 +491,7 @@ pub(super) struct Dues {
     /// What it was to place where something else is now that costs more. This is left as it is.
     pub given_up: Vec<SectionContent>,
     /// The blocks that no item places, and how many were left out.
-    pub refused: Vec<(StateId, u32)>,
+    pub refused: Refused,
 }
 
 impl Column {
@@ -501,6 +511,7 @@ impl Column {
             sections: Vec::new(),
             changed: Vec::new(),
             left_out: 0,
+            forbidden: Vec::new(),
             written: 0,
             old: None,
             corrected: Vec::new(),
@@ -685,4 +696,17 @@ pub(super) fn close(
         summary.end = End::Failed(failure);
     }
     summary
+}
+
+/// Whether two contents are equal. The server gives an unchanged section with the same palette
+/// again, so the slow comparison is rare.
+pub(super) fn is_same(one: &SectionContent, two: &SectionContent) -> bool {
+    fn section<T: Copy + Eq>(one: &Section<T>, two: &Section<T>) -> bool {
+        one.palette() == two.palette() && one.indices() == two.indices() || one == two
+    }
+    let biomes = match (&one.biomes, &two.biomes) {
+        (Some(one), Some(two)) => section(one, two),
+        _ => true,
+    };
+    biomes && section(&one.blocks, &two.blocks) && one.block_entities == two.block_entities
 }

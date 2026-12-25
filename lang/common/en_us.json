@@ -13,6 +13,7 @@
   "souledit.common.confirm": "Type `//confirm` within %s seconds to go on.",
   "souledit.common.edit.all-outside": "All of it lies above or below the world.",
   "souledit.common.edit.cancelled": "Cancelled. %s blocks are changed already.",
+  "souledit.common.edit.disallowed": "You may not use these blocks, so they were left out: %s",
   "souledit.common.edit.done": "%s blocks changed in %s s.",
   "souledit.common.edit.failed": "The edit has stopped: %s %s blocks are changed already.",
   "souledit.common.edit.global-mask.kept-out": "The global mask %s kept all blocks out. %s removes it.",

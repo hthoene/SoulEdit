@@ -1,6 +1,7 @@
 //! Undo and redo: an operation that takes its blocks from the file of an edit, and a recorder that
 //! adds to this file what the world holds instead of what the edit had left there.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -18,6 +19,7 @@ use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::StateId;
 use crate::common::storage::Storage;
 use crate::engine::{Change, End, EntityChange, EntityTruth, RecordError, Recorder, Summary};
+use crate::entity::brought_back;
 use crate::op::{ColumnOperation, EntityOperation, Operation, Reach, is_sparse};
 use crate::prices::Prices;
 use crate::world::{Entity, OldWorld};
@@ -68,6 +70,23 @@ struct Careful {
     others: Mutex<HashMap<SectionPos, BlockSet>>,
     /// Whether entities are only moved, and not made.
     only_moves: bool,
+    entities: Mutex<Moving>,
+}
+
+/// The entities of an undo or redo that somebody pays for. After one that was cancelled comes an
+/// undo. It adds what the file names as removed alone, and moves what the file names as added too if
+/// it finds it in the world. So the file never names one as removed alone that is in the world, and
+/// nobody gets what is in it twice.
+#[derive(Debug, Default)]
+struct Moving {
+    /// Those that the edit has only moved, as far as they are not removed yet.
+    moves: HashSet<u128>,
+    /// Those that were moved, as they were when they were removed.
+    went: Vec<Entity>,
+    /// Those that are added.
+    added: Vec<Entity>,
+    /// Those that the edit had added until a replay was cancelled on their way.
+    former: Vec<Entity>,
 }
 
 /// Removes the entities that the edit has added and brings back those it has removed, or the other
@@ -261,6 +280,7 @@ impl<S: Storage> Settles for Turn<S> {
             earns: settlement.as_ref().is_some_and(|all| all.terms.earns),
             others: Mutex::default(),
             only_moves,
+            entities: Mutex::default(),
         };
         // Nobody asks twice.
         let _ = shared.careful.set(careful);
@@ -274,21 +294,69 @@ impl<S: Storage> Settles for Turn<S> {
 
 impl<S: Storage> EntityOperation for ReplayEntities<S> {
     fn removed(&mut self) -> Result<Vec<Entity>, RecordError> {
-        let [added, removed] = self.shared.entities()?;
-        let (to_remove, to_add) = match self.shared.direction {
+        let ([added, removed], former) = self.shared.entities()?;
+        let (to_remove, mut to_add) = match self.shared.direction {
             Direction::Undo => (added, removed),
             Direction::Redo => (removed, added),
         };
-        self.to_add = to_add;
-        if self.shared.careful.get().is_some_and(|c| c.only_moves) {
-            let known: HashSet<_> = to_remove.iter().map(|entity| entity.uuid).collect();
-            self.to_add.retain(|entity| known.contains(&entity.uuid));
+        if let Some(careful) = self.shared.careful.get() {
+            let mut moves: HashSet<_> = to_remove.iter().map(|entity| entity.uuid).collect();
+            if careful.only_moves {
+                to_add.retain(|entity| moves.contains(&entity.uuid));
+            }
+            let arrive: HashSet<_> = to_add.iter().map(|entity| entity.uuid).collect();
+            moves.retain(|uuid| arrive.contains(uuid));
+            let mut moving = lock(&careful.entities);
+            (moving.moves, moving.former) = (moves, former);
         }
+        self.to_add = to_add;
         Ok(to_remove)
     }
 
+    fn asks_who_went(&self) -> bool {
+        self.shared.careful.get().is_some()
+    }
+
+    fn went(&mut self, mut entities: Vec<Entity>) {
+        let Some(careful) = self.shared.careful.get() else {
+            return;
+        };
+        let mut moving = lock(&careful.entities);
+        entities.retain(|entity| moving.moves.remove(&entity.uuid));
+        let went: HashMap<_, _> = entities.iter().map(|e| (e.uuid, e)).collect();
+        let mut arriving = Vec::new();
+        for entity in &mut self.to_add {
+            if let Some(now) = went.get(&entity.uuid) {
+                // If its data cannot be read, it comes back as it was then and not empty.
+                *entity = brought_back(entity, now).unwrap_or_else(|_| Entity {
+                    pos: entity.pos,
+                    ..(*now).clone()
+                });
+                arriving.push(entity.clone());
+            }
+        }
+        // Until they arrive they are nowhere, and the next undo brings them back.
+        let gone: Vec<_> = entities.iter().map(|entity| nobody(entity.uuid)).collect();
+        let at_first = match self.shared.direction {
+            Direction::Undo => &arriving,
+            Direction::Redo => &entities,
+        };
+        let noted = self.shared.note_entities(EntityChange::Added, &gone);
+        let noted = noted.and_then(|()| self.shared.note_entities(EntityChange::Removed, at_first));
+        if let Err(error) = noted {
+            self.shared.fail(error);
+        }
+        moving.went = entities;
+    }
+
     fn added(&mut self) -> Result<Vec<Entity>, RecordError> {
-        Ok(std::mem::take(&mut self.to_add))
+        let mut to_add = std::mem::take(&mut self.to_add);
+        if let Some(careful) = self.shared.careful.get() {
+            // Somebody else has what is still among them.
+            let moves = &lock(&careful.entities).moves;
+            to_add.retain(|entity| !moves.contains(&entity.uuid));
+        }
+        Ok(to_add)
     }
 }
 
@@ -303,16 +371,26 @@ impl<S: Storage> Shared<S> {
         record.unpack()
     }
 
-    /// The entities that the edit has added and those that it has removed.
-    fn entities(&self) -> Result<[Vec<Entity>; 2], HistoryError> {
+    /// The entities that the edit has added and those that it has removed, and those it had added
+    /// before.
+    fn entities(&self) -> Result<([Vec<Entity>; 2], Vec<Entity>), HistoryError> {
         let load = |record: &mut Record, place| self.load(record, place);
-        let mut lists = self.contents.read_entities(load)?;
+        let (mut lists, former) = self.contents.read_entities_with_former(load)?;
         if !self.gone.is_empty() {
             for list in &mut lists {
                 list.retain(|entity| !self.gone.contains(&entity.chunk()));
             }
         }
-        Ok(lists)
+        Ok((lists, former))
+    }
+
+    fn note_entities(&self, list: EntityChange, entities: &[Entity]) -> Result<(), RecordError> {
+        if entities.is_empty() {
+            return Ok(());
+        }
+        let mut journal = lock(&self.journal);
+        journal.add_entities(list, entities, &self.tables)?;
+        journal.commit(u64::MAX)
     }
 
     fn fail(&self, error: RecordError) {
@@ -371,6 +449,9 @@ impl<S: Storage> Shared<S> {
                     [&mut *old, &mut *new],
                     |record, place| self.load(record, place),
                 )?;
+                if let Some(careful) = self.careful.get() {
+                    careful.forget_kept(old, new);
+                }
                 match self.direction {
                     Direction::Undo => with(at, new, old, compared)?,
                     Direction::Redo => with(at, old, new, compared)?,
@@ -522,6 +603,7 @@ impl<S: Storage> ReplayOperation<S> {
                 put(into, to, &set_values(&to.blocks), &biomes);
                 return Ok(());
             };
+            let world = &*careful.seen(world, from, to);
             let own = self.shared.own_blocks(careful, world, from, to, compared);
             self.shared
                 .note_truth(chunk, world, from, to, Some(&own), compared)?;
@@ -542,6 +624,37 @@ impl<S: Storage> ReplayOperation<S> {
 }
 
 impl Careful {
+    /// Leaves out the data of blocks that the edit has only turned or the like. What was in them
+    /// has stayed in them, and somebody may have taken it out.
+    fn forget_kept(&self, old: &mut SectionContent, new: &mut SectionContent) {
+        let (before, after) = (&old.blocks, &new.blocks);
+        for entities in [&mut old.block_entities, &mut new.block_entities] {
+            entities.retain(|entity| {
+                let [was, is] = [before, after].map(|blocks| blocks.get(entity.block));
+                !self.prices.keeps_data(was, is)
+            });
+        }
+    }
+
+    /// The world without the data of these blocks where they still are.
+    fn seen<'a>(
+        &self,
+        world: &'a SectionContent,
+        from: &SectionContent,
+        to: &SectionContent,
+    ) -> Cow<'a, SectionContent> {
+        let is_kept = |entity: &BlockEntity| {
+            let [is, was, will] = [world, from, to].map(|content| content.blocks.get(entity.block));
+            self.prices.keeps_data(was, will) && self.prices.keeps_data(is, was)
+        };
+        if !world.block_entities.iter().any(is_kept) {
+            return Cow::Borrowed(world);
+        }
+        let mut seen = world.clone();
+        seen.block_entities.retain(|entity| !is_kept(entity));
+        Cow::Owned(seen)
+    }
+
     /// Where the world does not hold the blocks of the edit.
     fn not_of_edit(
         &self,
@@ -648,6 +761,8 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
             match old.iter().find(|section| section.y == at.y) {
                 Some(world) => {
                     let careful = self.shared.careful.get();
+                    let seen = careful.map(|careful| careful.seen(world, from, to));
+                    let world = seen.as_deref().unwrap_or(world);
                     let own = careful
                         .map(|c| Box::new(self.shared.own_blocks(c, world, from, to, compared)));
                     let own = own.as_deref();
@@ -659,8 +774,30 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
         })
     }
 
-    fn record_entities(&mut self, _: EntityChange, _: &[Entity]) -> Result<(), RecordError> {
+    fn record_entities(
+        &mut self,
+        change: EntityChange,
+        entities: &[Entity],
+    ) -> Result<(), RecordError> {
         // The file has them.
+        let Some(careful) = self.shared.careful.get() else {
+            return Ok(());
+        };
+        self.shared.check()?;
+        if change == EntityChange::Added {
+            // From now on they are in the world.
+            let mut moving = lock(&careful.entities);
+            moving.added = entities.to_vec();
+            if self.shared.direction == Direction::Undo {
+                let there: Vec<_> = entities.iter().map(|entity| nobody(entity.uuid)).collect();
+                self.shared.note_entities(EntityChange::Removed, &there)?;
+            } else {
+                let went: HashSet<_> = moving.went.iter().map(|entity| entity.uuid).collect();
+                moving.added.retain(|entity| went.contains(&entity.uuid));
+                self.shared
+                    .note_entities(EntityChange::Added, &moving.added)?;
+            }
+        }
         Ok(())
     }
 
@@ -669,9 +806,34 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
         change: EntityChange,
         truths: &[EntityTruth],
     ) -> Result<(), RecordError> {
+        let careful = self.shared.careful.get();
+        let [known_as, other] = match self.shared.direction {
+            Direction::Undo => [EntityChange::Added, EntityChange::Removed],
+            Direction::Redo => [EntityChange::Removed, EntityChange::Added],
+        };
         if change == EntityChange::Added {
             // Those that are not added are there, or never will be.
-            return Ok(());
+            let Some(careful) = careful else {
+                return Ok(());
+            };
+            let mut moving = lock(&careful.entities);
+            let untouched: HashSet<_> = truths.iter().filter_map(EntityTruth::untouched).collect();
+            let is_untouched = |entity: &mut Entity| untouched.contains(&entity.uuid);
+            let mut left: Vec<_> = moving.added.extract_if(.., is_untouched).collect();
+            if self.shared.direction == Direction::Redo {
+                left = left.iter().map(|entity| nobody(entity.uuid)).collect();
+            }
+            return self.shared.note_entities(other, &left);
+        }
+        if let Some(careful) = careful {
+            // Somebody has taken or killed them, so they do not come back at the other place.
+            let moves = &lock(&careful.entities).moves;
+            let gone = truths.iter().filter_map(|truth| match truth {
+                EntityTruth::Gone(uuid) if moves.contains(uuid) => Some(nobody(*uuid)),
+                _ => None,
+            });
+            self.shared
+                .note_entities(other, &gone.collect::<Vec<_>>())?;
         }
         let is_mixed = self.shared.is_mixed && self.shared.careful.get().is_none();
         let entities: Vec<_> = truths
@@ -683,13 +845,7 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
                 EntityTruth::Gone(_) | EntityTruth::Untouched(_) => None,
             })
             .collect();
-        let known_as = match self.shared.direction {
-            Direction::Undo => EntityChange::Added,
-            Direction::Redo => EntityChange::Removed,
-        };
-        let mut journal = lock(&self.shared.journal);
-        journal.add_entities(known_as, &entities, &self.shared.tables)?;
-        journal.commit(u64::MAX)
+        self.shared.note_entities(known_as, &entities)
     }
 
     fn flush(&mut self) -> Result<(), RecordError> {
@@ -704,6 +860,23 @@ impl<S: Storage> Recorder for ReplayRecorder<S> {
             || !summary.unpaid.is_empty();
         if self.shared.careful.get().is_some() {
             self.note_end(unwritten, is_done && !is_mixed)?;
+        }
+        if is_done
+            && self.shared.direction == Direction::Undo
+            && let Some(careful) = self.shared.careful.get()
+        {
+            // No undo follows, but a redo, which needs them all.
+            let Moving {
+                went,
+                added,
+                former,
+                ..
+            } = &mut *lock(&careful.entities);
+            went.append(former);
+            let there: HashSet<_> = added.iter().map(|entity| entity.uuid).collect();
+            went.retain(|entity| there.contains(&entity.uuid));
+            self.shared.note_entities(EntityChange::Added, went)?;
+            self.shared.note_entities(EntityChange::Removed, added)?;
         }
         self.flush()?;
         self.shared.check()?;
@@ -753,14 +926,17 @@ impl<S: Storage> ReplayRecorder<S> {
             let Some(change) = changes.iter().find(|change| change.new.y == at.y) else {
                 return Ok(());
             };
-            let mut left = differing_blocks(to, change.old, compared);
+            let seen = self.shared.careful.get();
+            let seen = seen.map(|careful| careful.seen(change.old, from, to));
+            let old = seen.as_deref().unwrap_or(change.old);
+            let mut left = differing_blocks(to, old, compared);
             left.intersect(&differing_blocks(from, to, compared));
             left.subtract(&set_values(&change.new.blocks));
             if left.is_empty() {
                 return Ok(());
             }
             let mut truth = SectionContent::keep(at.y);
-            put(&mut truth, change.old, &left, &BlockSet::EMPTY);
+            put(&mut truth, old, &left, &BlockSet::EMPTY);
             self.shared.add_truth(true, chunk, &truth)
         })
     }

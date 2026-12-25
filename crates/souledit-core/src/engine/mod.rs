@@ -26,13 +26,13 @@ mod tests;
 mod view;
 mod waiting;
 
-pub use allowed::Allowed;
+pub use allowed::{Allowed, Forbidden};
 pub use budget::Settings;
 pub use edit::{Edit, EditId, End, Failure, Finished, Progress, SessionId, Summary};
 pub use executor::{Executor, Piece, Urgency};
 pub use memory::Memory;
 pub(crate) use memory::Permit;
-pub use paying::{Answer, Charge, Items, Missing, Payment, Purse, Terms, Unpaid, merge};
+pub use paying::{Answer, Charge, Items, Lack, Missing, Payment, Purse, Terms, Unpaid, merge};
 pub use plan::retain_unused;
 pub use recorder::{Change, EntityChange, EntityTruth, RecordError, Recorder};
 pub use rehearsal::{Rehearsal, Rehearsed};

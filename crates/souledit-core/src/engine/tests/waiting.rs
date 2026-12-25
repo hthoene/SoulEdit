@@ -80,6 +80,7 @@ fn old_sections_that_wait_are_packed_and_go_to_disk_when_memory_is_short() {
                 limit: None,
                 generate: true,
                 allowed: None,
+                forbidden: None,
                 breaker: None,
                 payment: None,
                 recorder: Some(Box::new(TestRecorder {

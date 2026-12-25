@@ -8,6 +8,7 @@
 //! - `break <dx> <dy> <dz>`: a left click on it
 //! - `seen <state>`: how many blocks the client shows with this state, of those it was told one by one
 //! - `message <channel> <text>`: a plugin message of a mod
+//! - `respawn`: leaves the screen that a dead player sees
 //! - `bytes`: how many bytes came from the server so far
 
 use std::collections::HashMap;
@@ -144,6 +145,9 @@ impl Player {
             ["message", channel, text] => self.client.send(&to::CustomPayload {
                 channel: Identifier::new(channel).expect("a channel"),
                 data: RawBytes(text.as_bytes().to_vec()),
+            }),
+            ["respawn"] => self.client.send(&to::ClientCommand {
+                action: to::ClientCommandAction::PerformRespawn,
             }),
             ["bytes"] => {
                 say(&format!("bytes {}", self.client.stream_mut().bytes));

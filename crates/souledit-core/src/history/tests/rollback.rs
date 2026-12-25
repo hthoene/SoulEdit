@@ -100,6 +100,7 @@ impl Many {
             limit: None,
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: Some(Box::new(recorder)),

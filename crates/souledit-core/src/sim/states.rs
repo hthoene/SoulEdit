@@ -14,6 +14,26 @@ pub fn states() -> StateTable {
     states_of(DataVersion(4000))
 }
 
+/// Its tags, with the blocks in them.
+const TAGS: [(&str, &[&str]); 13] = [
+    ("minecraft:wool", &["white_wool", "red_wool"]),
+    ("minecraft:stairs", &["oak_stairs", "spruce_stairs"]),
+    ("minecraft:logs", &["oak_log", "spruce_log"]),
+    ("minecraft:nothing", &[]),
+    ("minecraft:supports_vegetation", &["dirt", "grass_block"]),
+    ("minecraft:dirt", &["dirt"]),
+    ("minecraft:grass_blocks", &["grass_block"]),
+    ("minecraft:base_stone_overworld", &["stone"]),
+    ("minecraft:sand", &["sand"]),
+    ("minecraft:small_flowers", &["poppy"]),
+    ("minecraft:support_override_snow_layer", &["mud"]),
+    ("minecraft:cannot_support_snow_layer", &["ice"]),
+    (
+        "minecraft:copper_chests",
+        &["copper_chest", "exposed_copper_chest"],
+    ),
+];
+
 /// The same as another version of the game had them.
 #[allow(
     clippy::expect_used,
@@ -135,6 +155,8 @@ pub fn states_of(version: DataVersion) -> StateTable {
         ("minecraft:coarse_dirt", &[Solid, FullCube], &[]),
         ("minecraft:mud", &[Solid], &[]),
         ("minecraft:trapped_chest", &[BlockEntity], &[]),
+        ("minecraft:copper_chest", &[BlockEntity], &[]),
+        ("minecraft:exposed_copper_chest", &[BlockEntity], &[]),
     ];
     let mut builder = StateTableBuilder::new(version);
     let mut first = 0;
@@ -150,21 +172,7 @@ pub fn states_of(version: DataVersion) -> StateTable {
             .add_block(name, id, id, states)
             .expect("regular blocks");
     }
-    let tags: [(&str, &[&str]); 12] = [
-        ("minecraft:wool", &["white_wool", "red_wool"]),
-        ("minecraft:stairs", &["oak_stairs", "spruce_stairs"]),
-        ("minecraft:logs", &["oak_log", "spruce_log"]),
-        ("minecraft:nothing", &[]),
-        ("minecraft:supports_vegetation", &["dirt", "grass_block"]),
-        ("minecraft:dirt", &["dirt"]),
-        ("minecraft:grass_blocks", &["grass_block"]),
-        ("minecraft:base_stone_overworld", &["stone"]),
-        ("minecraft:sand", &["sand"]),
-        ("minecraft:small_flowers", &["poppy"]),
-        ("minecraft:support_override_snow_layer", &["mud"]),
-        ("minecraft:cannot_support_snow_layer", &["ice"]),
-    ];
-    for (tag, blocks) in tags {
+    for (tag, blocks) in TAGS {
         let blocks = blocks.iter().copied();
         builder.add_tag(tag, blocks).expect("known blocks");
     }

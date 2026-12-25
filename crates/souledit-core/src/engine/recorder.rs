@@ -72,6 +72,16 @@ pub enum EntityTruth {
     Untouched(u128),
 }
 
+impl EntityTruth {
+    /// The id of an entity that was left as it is.
+    pub const fn untouched(&self) -> Option<u128> {
+        match self {
+            Self::Untouched(uuid) => Some(*uuid),
+            Self::Was(_) | Self::Gone(_) => None,
+        }
+    }
+}
+
 /// Why content could not be kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecordError {

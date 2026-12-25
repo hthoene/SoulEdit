@@ -34,7 +34,13 @@ pub trait EntityOperation: Debug + Send {
     /// left out.
     fn removed(&mut self) -> Result<Vec<Entity>, RecordError>;
 
-    /// Takes those that were removed, as they were at that moment. Not called if there are none.
+    /// Whether it wants to know which ones [went](Self::went).
+    fn asks_who_went(&self) -> bool {
+        self.waits_for_search()
+    }
+
+    /// Takes those that were removed, as they were at that moment. Not called if there are none or
+    /// it does not [ask](Self::asks_who_went).
     fn went(&mut self, entities: Vec<Entity>) {
         drop(entities);
     }
