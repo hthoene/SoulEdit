@@ -33,6 +33,7 @@ pub const STRUCTURE: Format = Format {
             corner: [0; 3],
             offset: [0; 3],
             version: DataVersion(outline.int("DataVersion").unwrap_or(0)),
+            has_numbers: false,
             entities: outline.length("entities"),
             is_relative: true,
             content: Box::new(Reading::default()),

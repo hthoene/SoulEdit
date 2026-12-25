@@ -11,7 +11,7 @@ const ENTITIES: usize = 128;
 #[derive(Debug)]
 pub struct Upgrading {
     parts: Parts,
-    queue: Queue,
+    queue: Queue<Record>,
     /// The next record to upgrade: a block entity or, behind them, an entity.
     next: usize,
     /// How many are upgraded.
@@ -24,7 +24,7 @@ pub struct Upgrading {
 impl Upgrading {
     /// Begins with what a file has; gives it back if there is nothing to do.
     pub fn new(parts: Parts) -> Result<Self, Box<Parts>> {
-        let count = parts.block_entities.len() + parts.old_entities.len();
+        let count = parts.records();
         match parts.upgrade().filter(|_| count > 0) {
             Some((origin, upgraders)) => Ok(Self {
                 parts,
@@ -38,9 +38,11 @@ impl Upgrading {
         }
     }
 
-    /// How many records are upgraded, and how many there are.
+    /// How many records are upgraded, and how many there are. Stacks of blocks that were upgraded
+    /// before count too.
     pub const fn progress(&self) -> [usize; 2] {
-        [self.done, self.count]
+        let before = self.parts.named;
+        [before + self.done, before + self.count]
     }
 
     /// Goes on with a few records; `true` once all are upgraded.
@@ -55,14 +57,17 @@ impl Upgrading {
                 Record {
                     kind: RecordKind::BlockEntity,
                     number,
+                    version: parts.version_of(data),
                     data: data.clone(),
                 }
             } else {
                 let number = number - first;
+                let data = &parts.old_entities.get(number)?.data;
                 Record {
                     kind: RecordKind::Entity,
                     number,
-                    data: parts.old_entities.get(number)?.data.clone(),
+                    version: parts.version_of(data),
+                    data: data.clone(),
                 }
             };
             *next += 1;

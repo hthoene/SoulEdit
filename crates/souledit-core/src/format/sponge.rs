@@ -144,6 +144,7 @@ fn header(
         corner,
         offset,
         version: DataVersion(version.unwrap_or(UNNAMED_VERSION)),
+        has_numbers: false,
         entities: outline.length(&format!("{within}Entities")),
         is_relative: false,
         content: Box::new(Reading {

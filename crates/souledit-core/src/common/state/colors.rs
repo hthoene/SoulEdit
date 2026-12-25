@@ -1,22 +1,10 @@
 //! The colours of blocks, for patterns that look for a similar one. They are those somebody has
-//! measured; blocks without have those of maps, of which the server tells the number of each
-//! state's. Everything that asks for a colour asks here.
+//! measured; blocks without have those of maps, which the server tells for each state. Everything
+//! that asks for a colour asks here.
 
 use std::sync::OnceLock;
 
 use super::{Block, BlockId, Fact, Look, Measured, StateId, StateSet, StateTable};
-
-/// The colours by their number, from 1 on, as the format of map files is publicly described.
-const ON_MAPS: [u32; 61] = [
-    0x7f_b238, 0xf7_e9a3, 0xc7_c7c7, 0xff_0000, 0xa0_a0ff, 0xa7_a7a7, 0x00_7c00, 0xff_ffff,
-    0xa4_a8b8, 0x97_6d4d, 0x70_7070, 0x40_40ff, 0x8f_7748, 0xff_fcf5, 0xd8_7f33, 0xb2_4cd8,
-    0x66_99d8, 0xe5_e533, 0x7f_cc19, 0xf2_7fa5, 0x4c_4c4c, 0x99_9999, 0x4c_7f99, 0x7f_3fb2,
-    0x33_4cb2, 0x66_4c33, 0x66_7f33, 0x99_3333, 0x19_1919, 0xfa_ee4d, 0x5c_dbd5, 0x4a_80ff,
-    0x00_d93a, 0x81_5631, 0x70_0200, 0xd1_b1a1, 0x9f_5224, 0x95_576c, 0x70_6c8a, 0xba_8524,
-    0x67_7535, 0xa0_4d4e, 0x39_2923, 0x87_6b62, 0x57_5c5c, 0x7a_4958, 0x4c_3e5c, 0x4c_3223,
-    0x4c_522a, 0x8e_3c2e, 0x25_1610, 0xbd_3031, 0x94_3f61, 0x5c_191d, 0x16_7e86, 0x3a_8e8c,
-    0x56_2c3e, 0x14_b485, 0x64_6464, 0xd8_af93, 0x7f_a796,
-];
 
 /// Words in the names of blocks that do not stay as they are where they are put, that one can look
 /// through, or that nobody can take away or wants back.
@@ -142,9 +130,8 @@ impl BlockColors {
         let measured = self.measured.as_ref();
         let look = measured.and_then(|all| all.look(table.block_of(state)?.name()));
         look.or_else(|| {
-            let number = usize::from(table.map_color(state)).checked_sub(1)?;
             Some(Look {
-                color: Color::rgb(*ON_MAPS.get(number)?),
+                color: Color::rgb(table.map_color(state)?),
                 unevenness: measured.map_or(0, |_| MOST_UNEVEN),
             })
         })

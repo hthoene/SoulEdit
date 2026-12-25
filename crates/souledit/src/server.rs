@@ -50,6 +50,7 @@ use soulkit_server::sdk::{
 };
 use soulkit_server::{Soon, Texts, Who, trouble, who, worlds};
 
+use crate::builders::Builders;
 use crate::chunks;
 use crate::cui::{self, Mods};
 use crate::facts;
@@ -84,6 +85,8 @@ pub struct Shared {
     pub mods: Mods,
     /// Who is shown what the next click with a brush does.
     pub previews: Previews,
+    /// Who has the permissions of builders.
+    pub builders: Builders,
     /// Items on their way back to players.
     pub returns: Returns,
     /// Deletes chunks.
@@ -888,8 +891,10 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     }
 
     fn reload_texts(&self) -> Vec<Problem> {
-        // The settings are read by now, and may let another plugin in or shut one out.
+        // The settings are read by now, and may let another plugin in or shut one out, or switch
+        // permissions off.
         self.shared.foreign.look_soon();
+        self.shared.builders.look_at_all();
         self.shared.read_texts()
     }
 }

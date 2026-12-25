@@ -154,6 +154,72 @@ def structure_of_1_13(path):
     write(path, "", file)
 
 
+def of_1_12(path, corner):
+    """A .schematic of 1.12.2, whose blocks are numbers. Every block at x 15 of the corner's chunk has
+    its other half or its trunk in the next one: 32 x 2 x 3 blocks."""
+    size = (32, 2, 3)
+    kinds, data = bytearray(32 * 2 * 3), bytearray(32 * 2 * 3)
+
+    def put(x, y, z, kind, value=0):
+        at = (y * 3 + z) * 32 + x
+        kinds[at], data[at] = kind, value
+
+    put(0, 0, 0, 35, 14)
+    put(1, 0, 0, 26, 0)
+    put(2, 0, 0, 176, 4)
+    put(3, 0, 0, 63, 4)
+    put(4, 0, 0, 64, 0)
+    put(4, 1, 0, 64, 9)
+    put(5, 0, 0, 253)
+    put(6, 0, 0, 85)
+    put(7, 0, 0, 85)
+    put(15, 0, 0, 54, 3)
+    put(16, 0, 0, 54, 3)
+    put(16, 0, 2, 17, 0)
+    put(15, 0, 2, 18, 0)
+    wool = {"Slot": Byte(3), "id": "minecraft:wool", "Damage": Short(14), "Count": Byte(5)}
+    entities = [
+        {"id": "minecraft:bed", "x": 1, "y": 0, "z": 0, "color": 11},
+        {"id": "minecraft:banner", "x": 2, "y": 0, "z": 0, "Base": 1},
+        {"id": "minecraft:sign", "x": 3, "y": 0, "z": 0, **SIGN},
+        {"id": "minecraft:chest", "x": 15, "y": 0, "z": 0, "Items": [wool]},
+    ]
+    stand = {
+        "id": "minecraft:armor_stand",
+        "Pos": [10.5, 0.0, 1.5],
+        "UUIDMost": Long(3),
+        "UUIDLeast": Long(4),
+        "CustomName": "Kurt",
+        "NoGravity": Byte(1),
+    }
+    file = {
+        **{name: Short(length) for name, length in zip(("Width", "Height", "Length"), size)},
+        "Materials": "Alpha",
+        "Blocks": bytes(kinds),
+        "Data": bytes(data),
+        "TileEntities": entities,
+        "Entities": [stand],
+        **{f"WEOrigin{axis}": at for axis, at in zip("XYZ", corner)},
+        **{f"WEOffset{axis}": 0 for axis in "XYZ"},
+    }
+    write(path, "Schematic", file)
+
+
+def full_of_pots(path):
+    """A .schematic with 16 x 256 x 16 flower pots, whose data is larger than what the server takes
+    for a chunk."""
+    count = 16 * 256 * 16
+    # The longest name that is passed on.
+    item = "minecraft:" + "x" * 90
+    pots = [
+        {"id": "minecraft:flower_pot", "x": n % 16, "y": n // 256, "z": n // 16 % 16, "Item": item, "Data": 0}
+        for n in range(count)
+    ]
+    size = {"Width": Short(16), "Height": Short(256), "Length": Short(16)}
+    kinds = {"Blocks": bytes([140]) * count, "Data": bytes(count)}
+    write(path, "Schematic", {**size, "Materials": "Alpha", **kinds, "TileEntities": pots, "Entities": []})
+
+
 def region(position, size, palette, blocks, **more):
     """A region of a file of Litematica; `blocks` are numbers of the palette."""
     bits = max(2, (len(palette) - 1).bit_length())

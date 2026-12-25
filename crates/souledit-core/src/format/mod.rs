@@ -8,8 +8,10 @@
 mod commands;
 mod error;
 mod filling;
+mod legacy;
 mod litematic;
 mod load;
+mod numbered;
 mod outline;
 mod palette;
 mod parts;
@@ -39,6 +41,7 @@ pub const FORMATS: &[&Format] = &[
     &sponge::V1,
     &structure::STRUCTURE,
     &litematic::LITEMATIC,
+    &legacy::LEGACY,
 ];
 
 /// A format of schematic files.

@@ -32,6 +32,7 @@ crate::parse::named! {
     has_light,
     no_light,
     brightness,
+    opacity,
     distance,
     x_axis,
     y_axis,

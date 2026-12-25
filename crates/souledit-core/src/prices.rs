@@ -243,8 +243,7 @@ mod tests {
             let infos = states.iter().map(|values| StateInfo {
                 text: format!("{name}{values}"),
                 facts: Vec::from_iter((name == "minecraft:air").then_some(Fact::Air)),
-                map_color: 0,
-                light: 0,
+                ..StateInfo::default()
             });
             builder.add_block(&name, first, first, infos).unwrap();
         }

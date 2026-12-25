@@ -2,6 +2,7 @@
 
 #![deny(unsafe_code)]
 
+mod builders;
 mod chunks;
 mod cui;
 mod exchange;

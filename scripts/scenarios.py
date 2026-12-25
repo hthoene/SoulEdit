@@ -1132,6 +1132,9 @@ def rare_patterns(server, tester):
         server.ask(f"fill 210 -60 {213 + z} 220 {-59 + 2 * z} {213 + z} stone", "filled")
     server.ask("setblock 209 -60 209 glowstone", "Changed")
     assert count("#brightness[15][15]") == 1
+    if not server.wasm:
+        assert count("#opacity[15][15]") == count("#fullcube") > 256
+        assert count("#opacity[0][0]") == count("#air")
     assert count("#surfaceangle[40][90]") == count("/[40d][90d][-o]") > 0
     assert count("#surfaceangle[0][90][2]") > count("#surfaceangle[0][90]")
     run(server, "//replace stone #anglecolor")
@@ -1548,6 +1551,51 @@ def older_files(server, _):
     run(server, "//undo")
 
 
+def files_with_numbers(server, _):
+    """A .schematic from before Minecraft 1.13: what its numbers and data mean, also across chunks."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    old_files.of_1_12(folder / "numbers.schematic", (320, -60, 352))
+    server.ask("forceload add 320 352 351 367", "force|marked")
+    for line in ("//world overworld", "//pos1 320,-60,352", "//placement pos1"):
+        server.say(line)
+    start = len(server.lines)
+    server.ask("/schem load numbers", "is in your clipboard", 30)
+    server.wait_for("does not know: 253", 5, start)
+    server.wait_for("//perf neighbors on", 5, start)
+    run(server, "//paste -oe")
+    for at, block in {
+        (0, 0, 0): "red_wool",
+        (1, 0, 0): "blue_bed",
+        (2, 0, 0): "red_banner[rotation=4]",
+        (3, 0, 0): "oak_sign[rotation=4]",
+        (4, 0, 0): "oak_door[half=lower,facing=east,hinge=right]",
+        (4, 1, 0): "oak_door[half=upper,facing=east,hinge=right]",
+        (5, 0, 0): "air",
+        (15, 0, 0): "chest[facing=south,type=right]",
+        (16, 0, 0): "chest[facing=south,type=left]",
+        (15, 0, 2): "oak_leaves[distance=1,persistent=false]",
+    }.items():
+        x, y, z = at
+        expect(server, (320 + x, -60 + y, 352 + z), block)
+    wool = server.ask("data get block 335 -60 352 Items", "block data|No elements")
+    assert "red_wool" in wool and "count: 5" in wool, wool
+    sign = server.ask("data get block 323 -60 352 front_text", "block data|No elements")
+    assert "Line 1" in sign, sign
+    assert count(server, "type=armor_stand,name=Kurt") == 1, "the armour stand is missing"
+    if not server.wasm:
+        server.say("//pos2 351,-59,354")
+        server.ask("//update", "blocks updated in")
+        expect(server, (326, -60, 352), "oak_fence[east=true]")
+    run(server, "//undo")
+
+    # What the server does not take leaves the clipboard as it is.
+    old_files.full_of_pots(folder / "pots.schematic")
+    server.ask("/schem load pots", "would take more memory to upgrade than the server allows", 60)
+    run(server, "//paste -o")
+    expect(server, (320, -60, 352), "red_wool")
+    run(server, "//undo")
+
+
 def snapshots(server, _):
     """What is destroyed after a backup comes back out of it: out of one of the server's own, the
     same as a .zip, and a copy of the folder."""
@@ -1638,6 +1686,65 @@ def litematica(server, _):
     assert "[353.5d, -60.0d, 340.5d]" in pig, pig
     run(server, "//undo")
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
+
+
+def builders(server, tester):
+    """One permission brings those of a builder, but none that is denied, and goes with all of them,
+    also when the settings are read again."""
+    player = server.join(tester, name="Builder", op=False)
+
+    def may(line, allowed):
+        """Fails unless the player soon may, or may not, use a command."""
+        until = time.monotonic() + 10
+        while True:
+            start = len(player.heard)
+            player.slowly(line)
+            # Whoever is no operator is kicked for more than ten lines in a row.
+            time.sleep(0.8)
+            told = " ".join(" ".join(words) for _, words in player.heard[start:])
+            if told and ("nknown" not in told) == allowed:
+                return
+            assert time.monotonic() < until, f"{line}, allowed: {allowed}, told: {told}"
+
+    preset = "souledit.preset.builder"
+    may("//limits", False)
+    server.ask("probe deny Builder souledit.version", "denied")
+    server.ask(f"probe grant Builder {preset}", "granted")
+    may("//limits", True)
+    may("/souledit version", False)
+    may("//fast", False)
+    server.ask("souledit reload", "up to date")
+    may("//limits", True)
+    may("/souledit version", False)
+    server.ask(f"probe deny Builder {preset}", "denied")
+    may("//limits", False)
+    player.leave()
+
+    # The same from the permission plugin, which can answer differently in each world.
+    server.ask(f"probe answer {preset} allow overworld", "answers")
+    server.ask("probe answer souledit.version deny", "answers")
+    player = server.join(tester, name="Builder", op=False)
+    may("//limits", True)
+    may("/souledit version", False)
+    server.ask("probe answer souledit.version unset", "answers")
+    may("/souledit version", True)
+    server.ask("probe answer souledit.limits deny", "answers")
+    may("//limits", False)
+    may("/souledit version", True)
+    for world, allowed in (("the_nether", False), ("overworld", True)):
+        server.ask(f"execute in {world} run tp Builder 0 100 0", "Teleported")
+        may("/souledit version", allowed)
+        may("//limits", False)
+    server.ask("probe answer souledit.limits unset", "answers")
+    may("//limits", True)
+    # What another plugin denies for a while is there again afterwards, also if we have looked since.
+    server.ask("probe deny Builder souledit.limits 100", "denied")
+    server.ask("souledit reload", "up to date")
+    may("//limits", False)
+    may("//limits", True)
+    server.ask(f"probe answer {preset} unset overworld", "answers")
+    may("//limits", False)
+    player.leave()
 
 
 def switched_off(server, _):
@@ -1877,10 +1984,12 @@ CHECKS = [
     ("placeholders, ours and those of another plugin", placeholders),
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
+    ("schematics from before 1.13", files_with_numbers),
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
     ("paying for blocks from the inventory", inventory),
+    ("one permission for builders", builders),
     ("deleting chunks and bringing them back", deleted_chunks),
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
     ("blocks that react to an edit when asked", updates),
