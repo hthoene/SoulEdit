@@ -44,9 +44,10 @@ pub fn sweeping(shared: Weak<Shared>) -> Soon {
 }
 
 impl Interface {
-    /// The folder of a plugin, if it can be reached. It need not be there.
+    /// The folder of a plugin, if it can be reached. It need not be there. Agents have none.
     pub fn home(&self, plugin: &Plugin) -> Option<PathBuf> {
-        home_of(self.plugins.as_ref()?, plugin)
+        let plugins = self.plugins.as_ref().filter(|_| !plugin.is_agent());
+        home_of(plugins?, plugin)
     }
 
     /// Keeps a clipboard that an order has brought.

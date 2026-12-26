@@ -128,6 +128,7 @@ fn a_brush_and_a_huge_edit_that_met_are_taken_back_in_any_order() {
                 limit: None,
                 generate: true,
                 allowed: None,
+                forbidden: None,
                 breaker: None,
                 payment: None,
                 recorder: Some(recorder),

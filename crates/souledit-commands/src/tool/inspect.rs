@@ -53,11 +53,12 @@ fn ask(call: &Call<'_>, world: String, at: BlockPos, page: usize) -> Answer {
     let tables = sessions.tables();
     let tables = tables.ok_or_else(|| Message::new("common.starting"))?;
     let running = Arc::new(());
+    let noted = call.state.worlds.key(&world);
     let is_busy = call.session.change(|session| {
         let last = session.inspected.as_ref();
         let is_busy = last.is_some_and(|last| last.running.strong_count() > 0);
         if !is_busy {
-            let (world, running) = (world.clone(), Arc::downgrade(&running));
+            let running = Arc::downgrade(&running);
             session.inspected = Some(Inspected { world, at, running });
         }
         is_busy
@@ -69,7 +70,7 @@ fn ask(call: &Call<'_>, world: String, at: BlockPos, page: usize) -> Answer {
     let pages = ((page - 1).saturating_mul(lines), lines);
     let ledger = Arc::clone(sessions.ledger());
     Ok(Outcome::now(Inspecting {
-        inspection: Inspection::new(ledger, tables, (world, at), pages),
+        inspection: Inspection::new(ledger, tables, (noted, at), pages),
         names: call.host.names(),
         at,
         page,

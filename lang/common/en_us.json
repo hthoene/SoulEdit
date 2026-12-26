@@ -16,6 +16,7 @@
   "souledit.common.edit.cancelled_other": "Cancelled. %s blocks are changed already.",
   "souledit.common.edit.done_one": "%s block changed in %s s.",
   "souledit.common.edit.done_other": "%s blocks changed in %s s.",
+  "souledit.common.edit.disallowed": "You may not use these blocks, so they were left out: %s",
   "souledit.common.edit.failed": "The edit has stopped: %s %s blocks are changed already.",
   "souledit.common.edit.global-mask.kept-out": "The global mask %s kept all blocks out. %s removes it.",
   "souledit.common.edit.global-mask.not-placed": "The global mask %s let no block be placed. %s removes it.",

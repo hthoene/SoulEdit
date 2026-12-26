@@ -165,6 +165,13 @@ Shows what SoulEdit is doing and what it costs.
 
 - Permission: `souledit.status`
 
+### `/souledit takeback <world>`
+
+Gives a world the history of the one that had its name before, such as after a move or from a backup.
+
+- `world` – a loaded world
+- Permission: `souledit.takeback`
+
 ### `/toggleplace`
 
 Switches between building where you stand and at the first position.
@@ -2293,7 +2300,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 
 | Permission | Default | Allows |
 |---|---|---|
-| `souledit.anyblock` | operators | Blocks of `blocks.disallowed` in patterns. |
+| `souledit.anyblock` | operators | Placing the blocks of `blocks.disallowed`. |
 | `souledit.biome.info` | operators | `/biomeinfo` |
 | `souledit.biome.list` | operators | `/biomelist` |
 | `souledit.biome.replace` | operators | `//replacebiome` |
@@ -2476,6 +2483,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.superpickaxe.area` | operators | `/superpickaxe area` |
 | `souledit.superpickaxe.bedrock` | operators | Breaking bedrock with the super pickaxe. |
 | `souledit.superpickaxe.recursive` | operators | `/superpickaxe recursive` |
+| `souledit.takeback` | operators | `/souledit takeback` |
 | `souledit.timezone` | operators | `/souledit tz` |
 | `souledit.tool.cycler` | operators | `/tool cycler` |
 | `souledit.tool.cycler.any` | operators | `/tool cycler` on blocks that `tools.cycler-blocks` does not name. |
@@ -2581,8 +2589,8 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `seconds` | `30` | Seconds within which //confirm has to follow a command that asks for it. |
-| `blocks` | `0` | Edits that cover more blocks than this ask for it. 0 means that none does. |
+| `seconds` | `30` | Seconds within which //confirm has to follow a command that asks for it. Unit: seconds. |
+| `blocks` | `0` | Edits that cover more blocks than this ask for it. 0 means that none does. Unit: blocks. `0`: none. |
 | `delete-chunks` | `true` | Whether /delchunks asks for it. |
 | `delete-schematics` | `true` | Whether /schem delete \* asks for it. |
 
@@ -2591,13 +2599,13 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 | Setting | Default | What it does |
 |---|---|---|
 | `show` | `true` | Whether players see above the hotbar how far a long edit is. |
-| `after-seconds` | `2` | Seconds an edit has to run before they do. |
+| `after-seconds` | `2` | Seconds an edit has to run before they do. Unit: seconds. |
 
 ### `[blocks]`
 
 | Setting | Default | What it does |
 |---|---|---|
-| `disallowed` | `[]` | Blocks that nobody without the permission souledit.anyblock may use in a pattern, such as ["bedrock", "#minecraft:beds"]. With # in front they are tags of the game. |
+| `disallowed` | `[]` | Blocks that nobody without the permission souledit.anyblock may place, such as ["bedrock", "#minecraft:beds"]: a pattern with them is refused, and pasting, stacking and all other edits leave them out. Only //undo brings back what was there. With # in front they are tags of the game. |
 
 ### `[patterns]`
 
@@ -2630,7 +2638,7 @@ The colours of messages. Each is black, dark_blue, dark_green, dark_aqua, dark_r
 
 | Setting | Default | What it does |
 |---|---|---|
-| `keep-days` | `14` | Days until the selection, clipboard, history and settings of a player who does not come back are deleted. |
+| `keep-days` | `14` | Days until the selection, clipboard, history and settings of a player who does not come back are deleted. Unit: days. |
 
 ### `[side-effects]`
 
@@ -2643,11 +2651,11 @@ The colours of messages. Each is black, dark_blue, dark_green, dark_aqua, dark_r
 | Setting | Default | What it does |
 |---|---|---|
 | `generate-missing` | `true` | Whether edits generate chunks that nobody has ever been to. With false they leave them out and tell their number. Commands that only read never generate any. |
-| `restore-days` | `14` | Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back. |
-| `restore-mb` | `4096` | Megabytes of disk for that. The oldest deletions go first; the last one stays whatever its size. |
-| `min-free-mb` | `1024` | /delchunks stops when fewer megabytes than this are free on the disk. |
-| `keep-spawn` | `2` | Chunks around the spawn of the world that /delchunks leaves alone, in each direction. In the End it is the exit portal, which does not come back. -1 means that it leaves none alone. |
-| `keep-homes` | `-1` | The same around beds, respawn anchors and the places where players have died or left the game. |
+| `restore-days` | `14` | Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back. Unit: days. |
+| `restore-mb` | `4096` | Megabytes of disk for that. The oldest deletions go first; the last one stays whatever its size. Unit: MB. |
+| `min-free-mb` | `1024` | /delchunks stops when fewer megabytes than this are free on the disk. Unit: MB. |
+| `keep-spawn` | `2` | Chunks around the spawn of the world that /delchunks leaves alone, in each direction. In the End it is the exit portal, which does not come back. -1 means that it leaves none alone. Unit: chunks. `-1`: none. |
+| `keep-homes` | `-1` | The same around beds, respawn anchors and the places where players have died or left the game. Unit: chunks. `-1`: none. |
 
 ### `[fast]`
 
@@ -2675,11 +2683,11 @@ The colours of messages. Each is black, dark_blue, dark_green, dark_aqua, dark_r
 
 | Setting | Default | What it does |
 |---|---|---|
-| `tick-budget-ms` | `8` | Milliseconds per tick and world that edits may take on the world's thread. The server needs about as much again on other threads, to compute light and to send the blocks. All settings of this section take effect after a restart. |
-| `target-tick-ms` | `40` | Ticks shall not take longer than this many milliseconds: the closer they are, the less time edits get. |
-| `min-budget-ms` | `1` | Milliseconds per tick that edits always get, so that they end on an overloaded server too. |
-| `memory-mb` | `0` | Megabytes of blocks that all running edits hold together at most, however large they are. 0 means 256, in the WASM build 32. There it has to fit, together with the clipboards, into the memory of the plugin, 128 MiB unless plugins/wasm/permissions.toml allows more. |
-| `workers` | `0` | Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build always has one. |
+| `tick-budget-ms` | `8` | Milliseconds per tick and world that edits may take on the world's thread. The server needs about as much again on other threads, to compute light and to send the blocks. Unit: ms. **Counts after a restart.** |
+| `target-tick-ms` | `40` | Ticks shall not take longer than this many milliseconds: the closer they are, the less time edits get. Unit: ms. **Counts after a restart.** |
+| `min-budget-ms` | `1` | Milliseconds per tick that edits always get, so that they end on an overloaded server too. Unit: ms. **Counts after a restart.** |
+| `memory-mb` | `0` | Megabytes of blocks that all running edits hold together at most, however large they are. 0 means 256, in the WASM build 32. There it has to fit, together with the clipboards, into the memory of the plugin, 128 MiB unless plugins/wasm/permissions.toml allows more. Unit: MB. **Counts after a restart.** |
+| `workers` | `0` | Threads that compute edits. 0 means half of the processor's cores, at most 8. The WASM build always has one. Unit: threads. **Counts after a restart.** |
 
 ### `[api]`
 
@@ -2691,15 +2699,16 @@ What other plugins may do with this one.
 | `denied-plugins` | `[]` | The ids of plugins that may not, each in quotes. |
 | `max-open-orders` | `64` | How many orders of one plugin may wait or run at a time. An order is what takes longer than a moment. |
 | `log-changes` | `false` | Whether each change another plugin makes is a line in the log. |
-| `max-changed-blocks` | `-1` | The most blocks that an edit of another plugin may change; then it stops. -1 means no limit. If the edit is for a player, the limits of that player hold instead. |
-| `clipboard-minutes` | `10` | After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that plugin is switched off. |
+| `max-changed-blocks` | `-1` | The most blocks that an edit of another plugin may change; then it stops. -1 means no limit. If the edit is for a player, the limits of that player hold instead. Unit: blocks. `-1`: none. |
+| `max-changed-blocks-of-agents` | `5000000` | The same for a build of an AI agent, which other plugins such as SoulMCP let in. Unit: blocks. `-1`: none. |
+| `clipboard-minutes` | `10` | After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that plugin is switched off. Unit: minutes. |
 
 ### `[clipboard]`
 
 | Setting | Default | What it does |
 |---|---|---|
-| `memory-mb` | `0` | Megabytes of memory that the clipboards of all players and the blocks of running //move and //stack take together at most. What does not fit goes to disk. 0 means 64, in the WASM build 16. Takes effect after a restart. |
-| `max-file-mb` | `0` | Megabytes of disk that a clipboard takes at most. Every player's clipboard is kept there for the next visit. 0 means 1024, in the WASM build 256. |
+| `memory-mb` | `0` | Megabytes of memory that the clipboards of all players and the blocks of running //move and //stack take together at most. What does not fit goes to disk. 0 means 64, in the WASM build 16. Unit: MB. **Counts after a restart.** |
+| `max-file-mb` | `0` | Megabytes of disk that a clipboard takes at most. Every player's clipboard is kept there for the next visit. 0 means 1024, in the WASM build 256. Unit: MB. |
 
 ### `[schematics]`
 
@@ -2709,8 +2718,8 @@ What other plugins may do with this one.
 | `per-player` | `false` | Whether every player has a folder of their own in it, named by their UUID. Those with souledit.schematic.others also reach the folders of others, with the UUID before the name. |
 | `allow-symlinks` | `false` | Whether links in the folder are followed, wherever they lead. |
 | `load-older` | `true` | Whether files of older versions of the game are loaded, also .schematic files from before Minecraft 1.13. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests take a while. |
-| `upgrade-workers` | `0` | How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0 means as many as there are. The WASM build always has one. |
-| `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. The blocks of a .schematic file come all the same, only slower. |
+| `upgrade-workers` | `0` | How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0 means as many as there are. The WASM build always has one. Unit: threads. |
+| `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. The blocks of a .schematic file come all the same, only slower. Unit: MB. |
 
 ### `[web]`
 
@@ -2718,9 +2727,9 @@ What other plugins may do with this one.
 |---|---|---|
 | `allowed-hosts` | `[]` | The servers from which players with the permission souledit.web may load schematics and images, as in /schem load https://example.com/house.schem. Each name means only itself, "\*.example.com" all names below it, and "example.com:8443" a port other than 443. With an empty list nobody loads anything. Name only servers you trust with what lies on them. Servers in your own network are never asked. The WASM build has no access to the web at all. |
 | `destinations` | `{}` | Where /schem share and /download send a clipboard, by the name players choose it with: { site = "https://example.com/upload/secret" }. The first one in the order of the names counts when none is named. A program of yours has to answer there; docs/for-operators.md says how. Only the operator sees the address, so it can hold a secret. With none nobody can share. |
-| `max-file-mb` | `50` | The most megabytes of a file that is loaded or shared. |
-| `max-unpacked-mb` | `1024` | The most megabytes of a loaded schematic once it is unpacked. |
-| `timeout-seconds` | `60` | Seconds that a file may take on its way. |
+| `max-file-mb` | `50` | The most megabytes of a file that is loaded or shared. Unit: MB. |
+| `max-unpacked-mb` | `1024` | The most megabytes of a loaded schematic once it is unpacked. Unit: MB. |
+| `timeout-seconds` | `60` | Seconds that a file may take on its way. Unit: seconds. |
 | `max-transfers` | `4` | How many files may be on their way or, once they have come, be read at once, for all players together. Everybody has one at a time. |
 | `certificates` | `""` | A PEM file with certificates of authorities to trust besides those of the system, from the folder of this file. "" means only those of the system. |
 
@@ -2731,7 +2740,7 @@ What other plugins may do with this one.
 | `folder` | `"backups"` | The folder with the backups of the worlds, out of which /restore brings back a selection. It is only read. From the folder of the server, for the WASM build from the folder of this file; the default is where Soulshale puts its own backups. Copies of folders, .zip, .tar, .tar.gz and .tar.zst files work too, if the time is in their name. "" switches /restore and /snapshot off. |
 | `time-zone` | `""` | The time zone of the times in the names of the backups, and of dates typed by players who have not chosen one with /souledit tz: a name such as "Europe/Berlin" or a distance such as "+02:00". "" is that of the system. The times in the names of Soulshale's own backups are always in UTC. |
 | `load-older` | `true` | Whether backups of older versions of the game can be used, from Minecraft 1.13 on. Their blocks, chests, signs, entities and biomes are upgraded, with the threads and the memory of [schematics]. |
-| `max-unpacked-mb` | `4096` | Megabytes of disk that a /restore may take until it is over. Backups that are packed have to be unpacked first, but only the parts of them that are needed. |
+| `max-unpacked-mb` | `4096` | Megabytes of disk that a /restore may take until it is over. Backups that are packed have to be unpacked first, but only the parts of them that are needed. Unit: MB. |
 
 ### `[wand]`
 
@@ -2739,7 +2748,7 @@ What other plugins may do with this one.
 |---|---|---|
 | `item` | `"minecraft:wooden_axe"` | The item that selects: left click sets the first point, right click the second. |
 | `navigation-item` | `"minecraft:compass"` | The item //wand -n gives, to move with. |
-| `navigation-range` | `100` | How many blocks away a block may be to which a left click with that wand goes. |
+| `navigation-range` | `100` | How many blocks away a block may be to which a left click with that wand goes. Unit: blocks. |
 
 ### `[selection]`
 
@@ -2755,14 +2764,14 @@ What other plugins may do with this one.
 | `line-block` | `"minecraft:red_concrete"` | The block the lines of //drawsel are made of. Changes of this section show with the next change of the selection. |
 | `first-block` | `"minecraft:lime_stained_glass"` | The block around the first point. |
 | `point-block` | `"minecraft:light_blue_stained_glass"` | The block around all other points. |
-| `line-width` | `0.06` | How thick the lines are, in blocks. |
+| `line-width` | `0.06` | How thick the lines are, in blocks. Unit: blocks. |
 | `client-mod` | `true` | Whether players with the client mod WorldEdit CUI see their selection through it, without typing //drawsel. Nothing is sent to players without it. |
 
 ### `[trace]`
 
 | Setting | Default | What it does |
 |---|---|---|
-| `max-range` | `300` | How many blocks away a block may be that a player looks at, for commands such as //hpos1. |
+| `max-range` | `300` | How many blocks away a block may be that a player looks at, for commands such as //hpos1. Unit: blocks. |
 
 ### `[brush]`
 
@@ -2771,41 +2780,41 @@ What other plugins may do with this one.
 | `allow-blocks` | `true` | Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush. |
 | `max-waiting` | `10` | How many clicks with brushes and tools wait for the edit of an earlier one. Further ones do nothing. max-waiting of the limits holds too. |
 | `image-folder` | `"heightmaps"` | The folder of the images for //image and for brushes such as heightmap, from the folder of this file. The images are PNG files. |
-| `max-image-size` | `4096` | The most pixels such an image may have along each side. |
+| `max-image-size` | `4096` | The most pixels such an image may have along each side. Unit: pixels. |
 | `max-schematics` | `100` | The most schematics that a brush reads from a folder. |
-| `copy-reach` | `32` | How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory it needs meanwhile grows with the cube of this. |
-| `outline-reach` | `128` | How many blocks from the clicked one an outline may reach that /brush spline -o joins. |
+| `copy-reach` | `32` | How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory it needs meanwhile grows with the cube of this. Unit: blocks. |
+| `outline-reach` | `128` | How many blocks from the clicked one an outline may reach that /brush spline -o joins. Unit: blocks. |
 | `max-commands` | `100` | The most commands that one click with the command brushes runs. |
 | `max-saved` | `50` | The most brushes that a player can save with /savebrush. |
 | `max-shared` | `200` | The most brushes that can be saved for everybody with /savebrush -g. |
-| `preview-ticks` | `4` | How many ticks pass between two looks at where a player with /visualize aims. |
+| `preview-ticks` | `4` | How many ticks pass between two looks at where a player with /visualize aims. Unit: ticks. |
 | `preview-block` | `"minecraft:glass"` | The block that shows them what the next click changes. |
-| `preview-blocks` | `4096` | The most blocks they are shown at once. Of a click that changes more they see the box around it, in the lines of [outline]. |
+| `preview-blocks` | `4096` | The most blocks they are shown at once. Of a click that changes more they see the box around it, in the lines of [outline]. Unit: blocks. |
 | `natural-blocks` | `["#minecraft:dirt", "#minecraft:grass_blocks", "#minecraft:base_stone_overworld", "#minecraft:base_stone_nether", "#minecraft:sand", "#minecraft:terracotta", "#minecraft:ice", "#minecraft:coal_ores", "#minecraft:copper_ores", "#minecraft:iron_ores", "#minecraft:gold_ores", "#minecraft:redstone_ores", "#minecraft:lapis_ores", "#minecraft:diamond_ores", "#minecraft:emerald_ores", "minecraft:grass_block", "minecraft:podzol", "minecraft:mycelium", "minecraft:mud", "minecraft:moss_block", "minecraft:pale_moss_block", "minecraft:gravel", "minecraft:clay", "minecraft:sandstone", "minecraft:red_sandstone", "minecraft:snow_block", "minecraft:powder_snow", "minecraft:calcite", "minecraft:dripstone_block", "minecraft:sulfur", "minecraft:cinnabar", "minecraft:magma_block", "minecraft:obsidian", "minecraft:soul_sand", "minecraft:soul_soil", "minecraft:crimson_nylium", "minecraft:warped_nylium", "minecraft:end_stone"]` | What /brush smooth -n takes for natural ground: blocks, and with # in front the tags of the game. It leaves out everything else, such as buildings. |
 
 ### `[butcher]`
 
 | Setting | Default | What it does |
 |---|---|---|
-| `default-radius` | `-1` | The radius of /butcher when none is typed. -1 means all loaded chunks of the world. |
-| `max-radius` | `-1` | How far /butcher and /brush butcher reach at most, for everybody. -1 means no limit but max-radius and max-brush-radius of the player. |
+| `default-radius` | `-1` | The radius of /butcher when none is typed. -1 means all loaded chunks of the world. Unit: blocks. |
+| `max-radius` | `-1` | How far /butcher and /brush butcher reach at most, for everybody. -1 means no limit but max-radius and max-brush-radius of the player. Unit: blocks. `-1`: none. |
 
 ### `[tools]`
 
 | Setting | Default | What it does |
 |---|---|---|
 | `cycler-blocks` | `[]` | The blocks that /tool cycler works on, such as ["oak_stairs", "lever"]. With an empty list it works on all. The permission souledit.tool.cycler.any has the same effect for a single player. |
-| `deltree-max-blocks` | `10000` | How many blocks a tree may have that /tool deltree removes. A larger one stays. |
-| `deltree-range` | `64` | How far from the clicked block, in each direction, it looks for the tree. |
-| `info-max-length` | `1000` | How many characters of a block's data /tool info shows. |
+| `deltree-max-blocks` | `10000` | How many blocks a tree may have that /tool deltree removes. A larger one stays. Unit: blocks. |
+| `deltree-range` | `64` | How far from the clicked block, in each direction, it looks for the tree. Unit: blocks. |
+| `info-max-length` | `1000` | How many characters of a block's data /tool info shows. Unit: characters. |
 | `inspect-lines` | `10` | How many edits /tool inspect lists on a page. |
-| `inspect-radius` | `10` | The radius of the //frb that a click on such a line fills in. |
+| `inspect-radius` | `10` | The radius of the //frb that a click on such a line fills in. Unit: blocks. |
 
 ### `[superpickaxe]`
 
 | Setting | Default | What it does |
 |---|---|---|
-| `max-range` | `5` | How far /superpickaxe area and recursive may reach. |
+| `max-range` | `5` | How far /superpickaxe area and recursive may reach. Unit: blocks. |
 | `drops` | `true` | Whether a block that the super pickaxe breaks drops as an item. |
 | `drops-many` | `true` | The same for /superpickaxe area and recursive, which break many blocks at once. |
 
@@ -2813,8 +2822,8 @@ What other plugins may do with this one.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `max-wall` | `6` | How thick a wall may be that /thru goes through, and how far away it may begin. |
-| `max-drop` | `2` | How many blocks lower than before the ground behind the wall may be. |
+| `max-wall` | `6` | How thick a wall may be that /thru goes through, and how far away it may begin. Unit: blocks. |
+| `max-drop` | `2` | How many blocks lower than before the ground behind the wall may be. Unit: blocks. |
 | `hold` | `"glass"` | What keeps players up after /ceil and /up: "glass" puts a block of glass below their feet, "flight" lets them fly, if they may; for others it is glass too. |
 
 ### `[naturalize]`
@@ -2824,15 +2833,15 @@ What other plugins may do with this one.
 | `ground` | `["#minecraft:dirt", "#minecraft:grass_blocks", "#minecraft:base_stone_overworld"]` | What //naturalize takes for ground and turns into grass, dirt and stone: blocks, and with # in front the tags of the game. |
 | `top` | `"minecraft:grass_block"` | The block on top. |
 | `soil` | `"minecraft:dirt"` | The block below it. |
-| `soil-depth` | `3` | How many layers of that there are. |
+| `soil-depth` | `3` | How many layers of that there are. Unit: blocks. |
 | `stone` | `"minecraft:stone"` | The block of all deeper layers. |
 
 ### `[plants]`
 
 | Setting | Default | What it does |
 |---|---|---|
-| `height` | `10` | How many blocks above and below you /forestgen and /pumpkins look for ground. |
-| `pumpkin-density` | `2.0` | In how many percent of the columns with grass /pumpkins starts a patch. |
+| `height` | `10` | How many blocks above and below you /forestgen and /pumpkins look for ground. Unit: blocks. |
+| `pumpkin-density` | `2.0` | In how many percent of the columns with grass /pumpkins starts a patch. Unit: %. |
 | `left-out` | `["minecraft:wither_rose"]` | Flowers that //flora does not plant. |
 
 ### `[caves]`
@@ -2943,22 +2952,22 @@ Limits for everybody but operators, who have souledit.limit.unrestricted. Only t
 
 | Setting | Default | What it does |
 |---|---|---|
-| `max-changes` | `10000000` | Changed blocks of an edit. |
-| `max-volume` | `50000000` | Blocks an edit may look at: the volume of the selection or shape. |
-| `max-waiting` | `10` | Edits of a player that wait behind the running one. |
-| `max-radius` | `256` | Radius of generation and utility commands. |
-| `max-brush-radius` | `6` | Size of brushes. |
-| `max-iterations` | `20` | Passes of smoothing. |
-| `max-clipboard` | `50000000` | Volume of a clipboard or a loaded schematic. |
-| `max-clipboards` | `100` | Clipboards that /schem loadall fills at once. |
-| `max-entities` | `1000` | Entities an edit creates. |
-| `max-block-entities` | `50000` | Block entities an edit creates. |
-| `max-points` | `20` | Points of polygon, convex and curve selections. |
-| `max-delete-chunks` | `1000` | Chunks that /delchunks deletes at once. |
-| `max-history-days` | `7` | Days of history kept per player. |
-| `max-history-mb` | `1024` | Megabytes of history kept per player. |
-| `max-schematics` | `200` | Number of schematics stored per player. |
-| `max-schematic-mb` | `200` | Megabytes of schematics stored per player. |
+| `max-changes` | `10000000` | Changed blocks of an edit. Unit: blocks. `-1`: none. |
+| `max-volume` | `50000000` | Blocks an edit may look at: the volume of the selection or shape. Unit: blocks. `-1`: none. |
+| `max-waiting` | `10` | Edits of a player that wait behind the running one. `-1`: none. |
+| `max-radius` | `256` | Radius of generation and utility commands. Unit: blocks. `-1`: none. |
+| `max-brush-radius` | `6` | Size of brushes. Unit: blocks. `-1`: none. |
+| `max-iterations` | `20` | Passes of smoothing. `-1`: none. |
+| `max-clipboard` | `50000000` | Volume of a clipboard or a loaded schematic. Unit: blocks. `-1`: none. |
+| `max-clipboards` | `100` | Clipboards that /schem loadall fills at once. `-1`: none. |
+| `max-entities` | `1000` | Entities an edit creates. `-1`: none. |
+| `max-block-entities` | `50000` | Block entities an edit creates. `-1`: none. |
+| `max-points` | `20` | Points of polygon, convex and curve selections. `-1`: none. |
+| `max-delete-chunks` | `1000` | Chunks that /delchunks deletes at once. Unit: chunks. `-1`: none. |
+| `max-history-days` | `7` | Days of history kept per player. Unit: days. `-1`: none. |
+| `max-history-mb` | `1024` | Megabytes of history kept per player. Unit: MB. `-1`: none. |
+| `max-schematics` | `200` | Number of schematics stored per player. `-1`: none. |
+| `max-schematic-mb` | `200` | Megabytes of schematics stored per player. Unit: MB. `-1`: none. |
 
 ---
 

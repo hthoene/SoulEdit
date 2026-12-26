@@ -107,13 +107,14 @@ fn roll_back(call: &Call<'_>, player: Who, radius: u32, time_ms: u64) -> Answer 
     let region = call.inside(place.world, Arc::new(cube))?;
     let sessions = &call.state.sessions;
     let tables = sessions.tables().ok_or_else(|| Message::new("common.starting"))?;
-    let (state, world) = (Arc::clone(call.state), region.world.clone());
+    let state = Arc::clone(call.state);
+    let world = state.worlds.key(&region.world);
     let rollback = Rollback::new(
         Arc::clone(sessions.ledger()),
         tables,
         whose,
         (
-            region.world.clone(),
+            world.clone(),
             region.shape.bounds(),
             now_ms().saturating_sub(time_ms),
         ),

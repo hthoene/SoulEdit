@@ -12,6 +12,7 @@
 - [Protected areas and SoulGuard](#protected-areas-and-soulguard)
 - [Building with items from the inventory](#building-with-items-from-the-inventory)
 - [Other plugins that edit](#other-plugins-that-edit)
+- [AI agents that build](#ai-agents-that-build)
 - [Placeholders](#placeholders)
 - [The WASM build](#the-wasm-build)
 - [Switching things off, keeping an eye on it](#switching-things-off-keeping-an-eye-on-it)
@@ -104,6 +105,7 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 | `brushes.json` | brushes saved for everybody with `/savebrush -g`, once there are any | with `/deletebrush -g` |
 | `sessions/edits.log` | the list of all edits for `/tool inspect` and `//frb`, some 80 bytes for each. If it is lost, it is made anew from the histories | nothing; lines of edits that are gone go by themselves |
 | `deleted-chunks.json` | which chunks were deleted, once there are any | with the last history from before that |
+| `worlds.json` | which worlds have had which name, so that [each keeps its own history](#a-new-world-under-an-old-name) | never by itself |
 | `temp/` | what running edits do not keep in memory, what `/restore` unpacks, and files on their way from the web or to it | with the edit, or at the next start |
 
 - **History:** each player keeps edits for `max-history-days` (7) and up to `max-history-mb` (1,024 MB), operators and the console too; the oldest go first. An edit of 10 million blocks takes about 2 to 14 MB. If the disk is full, an edit stops instead of going on without a history.
@@ -111,6 +113,16 @@ Everything is in `plugins/souledit/`, with the WASM build in `plugins/wasm/soule
 - **With many players or a small disk** lower `max-history-mb`, `clipboard.max-file-mb` and `max-schematic-mb`. At worst, every player who was there within `keep-days` takes all three.
 - **After a crash** a player can still take back what an edit had written: the history reaches the disk before the world changes.
 - **Moving to another server:** copy the whole folder while the server is stopped.
+
+## A new world under an old name
+
+The history belongs to a world, not to its name. Each world has an identity, a UUID in its folder that the server makes. If you delete a world and make a new one with the same name, `//undo`, `//redo`, `//frb`, `/tool inspect` and `/restorechunks` leave the edits of the old one alone, and `//undo` says that the edit was made in another world. Nothing is deleted: once the old world is there again, such as from a backup, its edits are there as well, as long as the limits of the history keep them.
+
+- **When the identity changes although it is the same world:** some ways of copying a world leave its identity out (`data/paper/metadata.dat`, in older worlds `uid.dat`). The console then says that this is another world than before. `/souledit takeback <world>` gives it the history of the one that had the name before; the same command changes that back. It needs the permission `souledit.takeback`.
+- **When the ground changes although the identity stays:** SoulWorlds says so after `/worlds regen` and when it brings back an earlier state of the same world. The history then begins anew, and the former one is there again once SoulWorlds has brought the former ground back under the same name. Here, too, `/souledit takeback <world>` changes it. Edits in the moment between the opening of the new world and its history count for the former one.
+- **After the update** the edits so far belong to the worlds that are there at the first start.
+- **If `worlds.json` is damaged** it is kept beside as `worlds.json.damaged`, the console says so, and the edits from before count for the worlds that are there then.
+- **A renamed world** begins without a history: SoulEdit looks for it only under its name.
 
 ## Deleting chunks
 
@@ -237,7 +249,7 @@ SoulEdit asks Soulshale before it changes anything, and Soulshale asks whatever 
 - **It costs next to nothing** with a plugin that answers for whole boxes, as SoulPlots does. Others are asked about each changed block, which takes time beside the ticks and not in them.
 - **SoulGuard's WASM build** needs the grant `services.provide`, or SoulEdit does not hear about its regions: `/wasm grant soulguard services.provide`.
 
-Other plugins read and set selections as the [specification, section 6.3](specification.md#63-for-other-plugins) describes.
+Other plugins read and set selections and hear when one changes, as the [reference for authors](api.md#the-selection-of-a-player) describes.
 
 ## Building with items from the inventory
 
@@ -248,7 +260,7 @@ On a survival server players can edit with what they have:
 enable = true
 ```
 
-- **An edit places only what the player has** and takes it out of the inventory. The rest stays as it was, and the message lists the items that were missing. `//undo` gives back the items of the blocks that still stand there.
+- **An edit places only what the player has** and takes it out of the inventory. The rest stays as it was, and the message lists the items that were missing. `//undo` gives back the items of the blocks that still stand there; what is in a chest stays as it is.
 - **Operators do not pay**, because they have `souledit.inventory.unrestricted`. Take it from them to try it out. `free-in-creative = true` spares everybody in creative mode.
 - **What an edit removes is gone.** With `give-back = true` its items go into the inventory as far as they fit. Then `//cut` digs out whole hills for nothing, so set `max-changes` as well.
 - **`free` and `never`** list blocks that cost nothing and blocks that nobody who pays can place, such as `never = ["spawner", "#beds"]`. Water, lava and fire are free.
@@ -268,6 +280,30 @@ Plugins can have SoulEdit edit, for themselves or for a player. `[api]` in `conf
 - **Plugins in the WASM build** need `/wasm grant <plugin> plugins.call.souledit` first. If SoulEdit itself is the WASM build, it needs `/wasm grant souledit plugins.call.<plugin>` for the patterns, masks and brushes of a plugin. If you switch it on while the server runs, `/souledit reload` makes it look for them.
 
 The [reference for authors](api.md) lists all functions.
+
+## AI agents that build
+
+A plugin that lets AI agents onto the server, such as [SoulMCP](https://github.com/hthoene/SoulMCP), finds functions of SoulEdit with which they build: look at an area, build in several steps that one undo takes back, undo, redo, copy, and schematics. SoulEdit needs no setting for it; without such a plugin nothing runs.
+
+- **Who may:** that plugin decides which agents may build, and in which worlds.
+- **What belongs to somebody** is left out: regions with owners or members of SoulGuard, plots with an owner of SoulPlots, and what other plugins protect. The agent learns how many blocks and whose. It can ask to change them all the same, and then a person has to agree. What is claimed while a build runs counts within a few seconds. Regions without owners and members count as the server's, so agents may build there; give them an owner to keep agents out.
+- **WASM builds need grants for that,** and without them an agent is refused and told which one is missing: `/wasm grant soulguard services.provide`, the same for `soulplots`, and for SoulEdit's own WASM build `/wasm grant souledit plugins.call.soulguard` and `plugins.call.soulplots`.
+- **Limits:** `api.max-changed-blocks-of-agents` (5000000) for each build, `api.max-open-orders`, and the limits for everybody in `[limits]`. `blocks.disallowed` holds, too.
+- **An area:** that plugin can say that an agent builds only within a box of one world. SoulEdit then changes no block, biome or entity outside of it, and generates no chunk there. The agent learns that something was left out.
+- **For a player:** that plugin can say that an agent builds for a player who is in the game and has allowed it. Then it builds as they would themself: with the permissions of the same commands, their limits (those for agents hold as well), their regions and plots, their `//gmask`, and if blocks cost something, with their items. The build is in their history, so `//undo` takes it back; the agent can take back only builds of its own, and only when they are next. It stops when the player leaves. **Rights of operators do not count:** whoever passes regions or plots as an operator has the agent build only where strangers may, and in places where they are owner or member by name, not through a group. Blocks in `blocks.disallowed` stay forbidden, and asking to change what belongs to others is not possible.
+- **Biomes and entities** come along when the agent asks for them, with the same limits, protection and undo.
+- **Undo:** each agent has a history of its own that no player's `//undo` touches, and none of players is touched by agents. It takes room as that of a player does.
+- **Switching it off:** `api.denied-plugins = ["soulmcp"]`, or `api.enabled = false` for all plugins.
+
+## Pages in SoulPanel (draft)
+
+With SoulPanel, the settings of SoulEdit and the limits of groups can be changed in a browser. This is a **draft**: pages and what they need may still change in any release. SoulEdit needs no setting for it, and without SoulPanel nothing runs.
+
+- **Settings:** all of `config.toml`, by topic, with title, explanation, range and default. A change counts at once, as after `/souledit reload`. Those that count only after a restart say so.
+- **Limits for groups:** make a group, set what it may, or remove it. What it does not set comes [from the limits for everybody](#limits-for-groups) and is shown as such. The page writes `[limits.<name>]`; the right `souledit.limit.<name>` you still give in your plugin for rights. A new name has only a-z, 0-9, `_` and `-`. To rename a group, make a new one and remove the old one, since its players need another right, too.
+- **By hand as well:** you can go on editing `config.toml`. If somebody has changed a value there meanwhile, the page says so and does not write over it. Comments and order stay.
+- **Secrets are not shown:** the addresses in `web.destinations` can hold one, so the page only says whether some are set.
+- **Who may:** SoulPanel decides who sees and changes pages. Settings and limits that give power over the server are marked, so that it can ask for more. `api.denied-plugins = ["soulpanel"]` shuts it out, `api.enabled = false` all plugins.
 
 ## Placeholders
 
@@ -310,7 +346,7 @@ Install only one of the two builds. They keep their files in different folders: 
 ## Switching things off, keeping an eye on it
 
 - **Commands nobody shall use:** `permissions.off = ["souledit.brush.butcher", "souledit.superpickaxe.*"]` takes them from everybody, operators and the console included.
-- **Blocks nobody shall use:** `blocks.disallowed = ["bedrock", "#minecraft:beds"]`; `souledit.anyblock` is the exception.
+- **Blocks nobody shall use:** `blocks.disallowed = ["bedrock", "#minecraft:beds"]`; `souledit.anyblock` is the exception. Patterns with them are refused; pasting, stacking and all other edits leave them out. `water` also holds for waterlogged blocks, which come dry, and for water plants. Ice turns into water when it is broken, so name it, too.
 - **Names another plugin needs:** `commands.familiar-names = false` gives up the tools without `/tool`, such as `/tree`, with the next `/souledit reload`.
 - **Who types what:** `log.commands = true` writes every command into the server's log, and with `log.file = "commands.log"` also into this file in SoulEdit's folder. The file only grows; other programs may move it away while the server runs.
 - **When something is wrong:** `/souledit report` writes a file into `reports/` that you can attach when you ask for help: versions, changed settings, running edits and the last errors. It holds no names, addresses or paths, and it is not sent anywhere.

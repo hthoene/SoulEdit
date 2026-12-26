@@ -18,6 +18,7 @@ use soulkit::files::Problem;
 use soulkit::records::OneRecord;
 
 use crate::deletion::Records;
+use crate::identities::{self, Identities};
 use crate::schematic::Schematics;
 use crate::session::{Saving, Sessions, SharedPresets, Slot};
 use crate::settings::{FILE, Settings};
@@ -41,7 +42,7 @@ const PICTURES: usize = 128 << 20;
 #[derive(Debug)]
 pub struct State {
     folder: PathBuf,
-    settings: Current<Settings>,
+    settings: Arc<Current<Settings>>,
     colors: RwLock<Arc<BlockColors>>,
     /// What other plugins have added to patterns and masks.
     foreign: RwLock<Arc<Names>>,
@@ -54,6 +55,8 @@ pub struct State {
     /// The blocks of edits such as `//move` that do not fit into the memory.
     copies: Arc<Vault>,
     saving: Mutex<SaveAll>,
+    /// Under what the edits and deleted chunks of each world are noted.
+    pub worlds: Identities,
     /// The chunks that were deleted.
     pub deleted: Records,
     /// The brushes saved for everybody.
@@ -94,8 +97,11 @@ impl State {
         let copies = Vault::new(Folder::new(folder.join("temp/copies")));
         // One that stays does no harm: nobody reads it.
         let _ = copies.clear_but(None);
+        let (worlds, problem) = Identities::open(folder.join(identities::FILE));
+        problems.extend(problem);
         let state = Self {
             room,
+            worlds,
             copies,
             saving: Mutex::default(),
             deleted: Records::new(folder.join("deleted-chunks.json")),
@@ -105,7 +111,7 @@ impl State {
             transfers: Arc::new(Transfers::new(folder.join("temp/web"))),
             unpacking: Unpacking::new(folder.join("temp/backups")),
             server,
-            settings,
+            settings: Arc::new(settings),
             colors: RwLock::default(),
             foreign: RwLock::default(),
             sessions: Sessions::new(folder.join("sessions"), Arc::clone(&clipboards)),
@@ -124,9 +130,17 @@ impl State {
 
     /// Reads the settings again. If anything is wrong, the old ones stay. Touches files.
     pub fn reload(&self) -> Vec<Problem> {
-        let problems = self.settings.reload();
+        self.settings.reload()
+    }
+
+    /// The settings with their file, for whoever changes them there.
+    pub const fn current(&self) -> &Arc<Current<Settings>> {
+        &self.settings
+    }
+
+    /// Does what has to follow a change of the settings.
+    pub fn settings_changed(&self) {
         self.sessions.limit_clipboards(self.max_file());
-        problems
     }
 
     /// The colours of the blocks as they are now.

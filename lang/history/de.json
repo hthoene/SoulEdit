@@ -21,6 +21,7 @@
   "souledit.history.frb.unreadable": "%s Bearbeitungen sind nicht lesbar, deshalb bleibt, was sie geändert haben.",
   "souledit.history.frb.who": "der Name oder die UUID eines Spielers, `*` für alle, `#console` oder `#import`",
   "souledit.history.no-such-edit": "Im Verlauf gibt es keine Bearbeitung mit dieser ID.",
+  "souledit.history.not-the-next": "Sie ist nicht mehr die nächste: Der Spieler hat seitdem etwas anderes bearbeitet oder rückgängig gemacht.",
   "souledit.history.other-format": "Den Verlauf dieser Bearbeitung hat eine andere Version von SoulEdit geschrieben. `//clearhistory` löscht ihn.",
   "souledit.history.redo.cancelled": "Abgebrochen. %s Blöcke sind schon wiederholt. `//undo` nimmt sie zurück.",
   "souledit.history.redo.done_one": "Wiederholte Bearbeitungen: %s. %s Block in %s s geändert.",
@@ -36,5 +37,8 @@
   "souledit.history.undo.nothing": "Es gibt nichts rückgängig zu machen.",
   "souledit.history.unknown-name": "Im Verlauf dieser Bearbeitung steht %s, und das kennt dieser Server nicht. `//clearhistory` löscht ihn.",
   "souledit.history.unusable": "Der Verlauf lässt sich nicht lesen oder schreiben: %s",
-  "souledit.history.world-gone": "Diese Bearbeitung war in %s, und diese Welt ist nicht geladen."
+  "souledit.history.world-changed": "%s ist eine andere Welt als vorher mit demselben Namen. Der Verlauf der alten bleibt bei ihr. Gehört er zu dieser Welt, etwa nach einem Umzug oder aus einem Backup, holt %s ihn zurück.",
+  "souledit.history.world-gone": "Diese Bearbeitung war in %s, und diese Welt ist nicht geladen.",
+  "souledit.history.world-other": "Diese Bearbeitung war in einer anderen Welt, die vorher %s hieß. Gehört sie zur jetzigen, etwa nach einem Umzug oder aus einem Backup, holt %s ihren Verlauf zurück.",
+  "souledit.history.worlds-damaged": "Die Datei ist beschädigt: %s Sie bleibt als %s erhalten. Die Bearbeitungen von davor zählen für die Welten, die jetzt da sind."
 }

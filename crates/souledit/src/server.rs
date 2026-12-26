@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::thread;
 use std::time::{Instant, SystemTime};
 
-use souledit_commands::blocks::narrow;
+use souledit_commands::blocks::{disallowed, narrow};
 use souledit_commands::global_mask::KeptOut;
 use souledit_commands::history::{self, Steps};
 use souledit_commands::log::CommandLog;
@@ -25,7 +25,9 @@ use souledit_commands::{
 use souledit_core::common::context::{BlockContent, NoBlock};
 use souledit_core::common::pos::{BlockPos, ChunkPos};
 use souledit_core::common::state::{Fact, StateId, StateSet};
-use souledit_core::engine::{Allowed, Payment, Progress, Rehearsal, SessionId, Summary, Urgency};
+use souledit_core::engine::{
+    Allowed, Forbidden, Payment, Progress, Rehearsal, SessionId, Summary, Urgency,
+};
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::TreePlanner;
@@ -53,6 +55,7 @@ use soulkit_server::{Soon, Texts, Who, trouble, who, worlds};
 use crate::builders::Builders;
 use crate::chunks;
 use crate::cui::{self, Mods};
+use crate::exchange;
 use crate::facts;
 use crate::foreign::Interface;
 use crate::input::{Commands, carry_out};
@@ -135,30 +138,34 @@ impl Shared {
     }
 
     /// An undo or redo of an edit of this session, which `find` looks up, and its world. It may
-    /// change everything. `pays` answers how it is paid. Touches files.
+    /// change everything. `pays` answers how it is paid, `forbidden` what a redo leaves out; an
+    /// undo only brings back what was there. Touches files.
     pub fn replayed(
         self: &Arc<Self>,
         slot: &Slot,
         find: impl FnOnce(
             Result<History, core::HistoryError>,
             &core::Tables,
-            &dyn Fn(&str) -> bool,
+            &dyn Fn(&str) -> Option<Message>,
         ) -> Option<core::Replay>,
         pays: impl FnOnce(&core::Replay) -> Option<Paying>,
+        forbidden: impl FnOnce() -> Option<Arc<Forbidden>>,
     ) -> Result<Option<(Start, World)>, core::HistoryError> {
         let Some(running) = self.running.get() else {
             return Ok(None);
         };
         let history = self.state.sessions.history(slot);
         let found = Cell::new(None);
-        let is_loaded = |world: &str| {
-            found.set(worlds::find(world));
-            found.get().is_some()
+        let missing = |key: &str| {
+            let known = &self.state.worlds;
+            found.set(known.id(key).and_then(worlds::find));
+            found.get().is_none().then(|| known.missing(key))
         };
-        let replay = find(history, &running.names(), &is_loaded);
+        let replay = find(history, &running.names(), &missing);
         let Some((replay, world)) = replay.zip(found.get()) else {
             return Ok(None);
         };
+        let forbidden = replay.is_redo().then(forbidden).flatten();
         let payment = purse::replay(self, running, pays(&replay), &replay)?;
         let start = Start {
             whose: slot.sender(),
@@ -169,12 +176,23 @@ impl Shared {
             limit: None,
             generate: self.state.settings().chunks.generate_missing,
             allowed: None,
+            forbidden,
             breaker: None,
             payment,
             recorder: Some(replay.recorder),
             updates: None,
         };
         Ok(Some((start, world)))
+    }
+
+    /// The blocks that somebody with these permissions may not place.
+    pub fn forbidden(&self, may: impl Fn(&str) -> bool) -> Option<Arc<Forbidden>> {
+        let settings = self.state.settings();
+        if settings.blocks.disallowed.is_empty() {
+            return None;
+        }
+        let states = self.running.get()?.tables().states;
+        Forbidden::new(disallowed(&settings, &states, may), states)
     }
 
     /// Brings the commands that wait into the file of `log.file`. Touches files.
@@ -185,6 +203,41 @@ impl Shared {
         // It has been switched off meanwhile.
         self.log.clear();
         Ok(())
+    }
+
+    /// Does what follows a change of the settings that has not come with `/souledit reload`.
+    pub fn settings_changed(self: &Arc<Self>) {
+        let mut problems = self.follow_settings();
+        if let Some(running) = self.running.get() {
+            problems.extend(self.state.unknown(&running.tables().states));
+        }
+        self.texts.log(&problems);
+        self.change_names();
+    }
+
+    /// Does what follows every change of the settings, however it came. Touches files.
+    fn follow_settings(&self) -> Vec<Problem> {
+        self.state.settings_changed();
+        // They may let another plugin in or shut one out, or switch permissions off.
+        self.foreign.look_soon();
+        self.builders.look_at_all();
+        self.read_texts()
+    }
+
+    /// Answers to the names of commands the settings want.
+    fn change_names(self: &Arc<Self>) {
+        let shared = Arc::clone(self);
+        let change = move |ctx: &Ctx<'_>| {
+            let commands = Arc::new(Commands(Arc::clone(&shared)));
+            let roots = shared.state.roots();
+            shared
+                .names
+                .change::<crate::plugin::SoulEdit, Concurrent>(ctx, roots, &commands)
+        };
+        if let Err(e) = scheduler::run_on(Owner::Global, 0, change) {
+            trouble::note("changing the names of commands", &e);
+            error!("The names of the commands cannot be changed: {e}");
+        }
     }
 
     /// Reads the texts an admin has changed and takes the colours of the settings. Touches files.
@@ -288,7 +341,7 @@ impl Listener for Report {
             if let Some(line) = told.or_else(kept_out).or_else(tell) {
                 self.server.tell_click(line);
             }
-            self.server.tell_client_mod();
+            self.server.tell_selection();
             return;
         }
         let mut lines = match self.tell.take() {
@@ -298,7 +351,7 @@ impl Listener for Report {
         lines.extend(self.kept_out.told(summary));
         self.server.send(lines);
         // What tells the result may have changed the selection.
-        self.server.tell_client_mod();
+        self.server.tell_selection();
         // A new clipboard, or files that nobody uses any more.
         self.server.shared.saving.ask();
     }
@@ -341,8 +394,9 @@ impl Replaying {
         let deleted = &self.shared.state.deleted;
         let replayed = self.shared.replayed(
             &self.slot,
-            |history, names, is_loaded| self.steps.prepare(history, names, deleted, is_loaded),
+            |history, names, missing| self.steps.prepare(history, names, deleted, missing),
             |_| self.server().pays(),
+            || self.server().forbidden(),
         );
         let (start, world) = replayed.unwrap_or_else(|error| {
             self.steps.failed(&error);
@@ -513,6 +567,11 @@ impl<P: Place> Server<P> {
         Some(Box::new(self.protection(world)?))
     }
 
+    /// The blocks that the sender may not place.
+    pub fn forbidden(&self) -> Option<Arc<Forbidden>> {
+        self.shared.forbidden(|node| self.may(node))
+    }
+
     /// Where the sender may change something in a world; `None` for everywhere.
     pub fn protection(&self, world: World) -> Option<Protection> {
         let protection = Protection::of(self.player()?.uuid(), world)?;
@@ -543,6 +602,7 @@ impl<P: Place> Server<P> {
             limit: edit.limit,
             generate: edit.generate,
             allowed: self.allowed(world),
+            forbidden: self.forbidden(),
             breaker: self
                 .player()
                 .filter(|_| edit.drops)
@@ -555,7 +615,7 @@ impl<P: Place> Server<P> {
         let work = match edit.recording {
             None if pays.is_none() => Work::Ready(Box::new(start)),
             None => self.unrecorded(start, pays),
-            Some(recording) => self.recorded(start, edit.world, recording, running.names(), pays),
+            Some(recording) => self.recorded(start, &edit.world, recording, running.names(), pays),
         };
         let order = Order {
             session: session(self.sender),
@@ -595,6 +655,7 @@ impl<P: Place> Server<P> {
             limit: edit.limit,
             generate: false,
             allowed: self.allowed(world),
+            forbidden: self.forbidden(),
             breaker: None,
             payment: None,
             recorder: None,
@@ -629,7 +690,7 @@ impl<P: Place> Server<P> {
     fn recorded(
         &self,
         start: Start,
-        world: String,
+        world: &str,
         recording: Recording,
         names: core::Tables,
         pays: Option<(Paying, bool)>,
@@ -640,7 +701,7 @@ impl<P: Place> Server<P> {
             time_ms: unix_ms(),
             seed: self.seed.get(),
             bounds: recording.bounds,
-            world,
+            world: self.shared.state.worlds.key(world),
             command: recording.command,
         };
         let is_paid = pays.is_some();
@@ -714,7 +775,7 @@ impl<P: Place> Server<P> {
         let tell = move |(lines, next): (Vec<Message>, Option<Next>)| {
             server.send(lines);
             server.shared.saving.ask();
-            server.tell_client_mod();
+            server.tell_selection();
             let carried_out = next.map(|next| carry_out(&server, next(&server)));
             if let Some(Err(e)) = carried_out {
                 trouble::note("going on after a task", &e);
@@ -745,9 +806,10 @@ impl<P: Place> Server<P> {
         });
     }
 
-    /// Shows the player's client mod a selection that has changed in the background.
-    fn tell_client_mod(&self) {
-        if let Err(error) = cui::tell(&self.shared, self.sender) {
+    /// Tells a selection that has changed in the background.
+    fn tell_selection(&self) {
+        let slot = self.shared.state.sessions.get(self.sender);
+        if let Err(error) = exchange::changed(&self.shared, &slot, None) {
             warn!("The client mod for outlines cannot be told: {error}");
         }
     }
@@ -891,11 +953,8 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
     }
 
     fn reload_texts(&self) -> Vec<Problem> {
-        // The settings are read by now, and may let another plugin in or shut one out, or switch
-        // permissions off.
-        self.shared.foreign.look_soon();
-        self.shared.builders.look_at_all();
-        self.shared.read_texts()
+        self.shared.foreign.settings_read();
+        self.shared.follow_settings()
     }
 }
 
@@ -1050,18 +1109,7 @@ impl<P: Place> Host for Server<P> {
     }
 
     fn change_names(&self) {
-        let shared = Arc::clone(&self.shared);
-        let change = move |ctx: &Ctx<'_>| {
-            let commands = Arc::new(Commands(Arc::clone(&shared)));
-            let roots = shared.state.roots();
-            shared
-                .names
-                .change::<crate::plugin::SoulEdit, Concurrent>(ctx, roots, &commands)
-        };
-        if let Err(e) = scheduler::run_on(Owner::Global, 0, change) {
-            trouble::note("changing the names of commands", &e);
-            error!("The names of the commands cannot be changed: {e}");
-        }
+        self.shared.change_names();
     }
 
     fn greet_client_mod(&self) -> bool {

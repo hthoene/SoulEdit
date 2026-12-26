@@ -81,7 +81,11 @@ impl Running {
         if self.recorded && self.recorder.is_none() {
             return;
         }
-        if let Some(job) = work.job(&mut self.recorder, self.allowed.as_ref()) {
+        if let Some(job) = work.job(
+            &mut self.recorder,
+            self.allowed.as_ref(),
+            self.forbidden.as_ref(),
+        ) {
             self.jobs += 1;
             tools.run(self.id, self.urgency, || {
                 let (job, result) = job.run();

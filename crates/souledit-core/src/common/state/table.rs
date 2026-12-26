@@ -6,6 +6,9 @@ use std::ops::{Range, RangeInclusive};
 
 use super::{StateId, StateSet};
 
+/// Tags of blocks that keep their data when one turns into another of the same tag.
+const WEATHERING: [&str; 2] = ["copper_chests", "copper_golem_statues"];
+
 /// The game's number for the form of its saved data. Block names, properties and NBT that leave
 /// the process are always stored together with it, so that they can be upgraded later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -251,6 +254,19 @@ impl StateTable {
     /// The id of that kind of block.
     pub fn id_of(&self, state: StateId) -> Option<BlockId> {
         self.owners.get(usize::from(state.get())).copied()
+    }
+
+    /// Whether a block keeps its data, such as the contents of a chest, if its state turns from one
+    /// into the other: the same block does, and copper chests and golems that weather or are waxed.
+    pub fn keeps_data(&self, from: StateId, to: StateId) -> bool {
+        let (Some(from), Some(to)) = (self.id_of(from), self.id_of(to)) else {
+            return false;
+        };
+        let are_both = |name: &str| {
+            let blocks = self.tag(name).unwrap_or(&[]);
+            blocks.contains(&from) && blocks.contains(&to)
+        };
+        from == to || WEATHERING.iter().any(|name| are_both(name))
     }
 
     /// The block of a name; without a namespace it is one of `minecraft:`.

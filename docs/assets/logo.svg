@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 200 200" role="img" aria-label="SoulEdit">
+ <title>SoulEdit</title>
+ <defs><mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+  <rect width="200" height="200" fill="#fff"/>
+  <polygon points="79.1,157.8 71.6,111.1 108.9,66.4 163,6.6 192.5,27.3 154.8,98.5 125.7,148.9" fill="#000"/>
+ </mask></defs>
+ <g mask="url(#cut)">
+  <polygon points="100,82.4 169,122.4 100,162.4 31,122.4" fill="#e3b85c"/>
+  <polygon points="31,122.4 100,162.4 100,180 31,140" fill="#c08a2e"/>
+  <polygon points="169,122.4 100,162.4 100,180 169,140" fill="#8f6018"/>
+ </g>
+ <polygon points="86,148 82.9,114.1 101.9,95.7 115.8,105.4" fill="#e3b85c"/>
+ <polygon points="86,148 118.9,139.3 129.8,115.2 115.8,105.4" fill="#c08a2e"/>
+ <polygon points="106.5,89.1 115.7,76 129.6,85.7 120.4,98.9" fill="#e3b85c"/>
+ <polygon points="134.3,108.6 143.5,95.5 129.6,85.7 120.4,98.9" fill="#8f6018"/>
+ <polygon points="124.4,72.3 159.3,25.9 171.5,25.9 134.2,79.2" fill="#e3b85c"/>
+ <polygon points="144,86.1 175.6,37.4 171.5,25.9 134.2,79.2" fill="#c08a2e"/>
+</svg>

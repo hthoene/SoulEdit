@@ -3,6 +3,7 @@
 mod block;
 mod change;
 pub(crate) mod choices;
+mod drawn;
 pub(crate) mod gather;
 mod grammar;
 pub mod named;
@@ -21,6 +22,7 @@ use crate::op::Reach;
 use crate::world::OldWorld;
 
 pub use change::Change;
+pub use drawn::{Drawing, Drawn, NoDrawing};
 pub(crate) use grammar::{elsewhere, pattern, share, shares};
 pub use grammar::{parse, suggest};
 pub use plan::PatternPlan;

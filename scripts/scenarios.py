@@ -63,6 +63,14 @@ def each_done(player, *lines):
             time.sleep(0.02)
 
 
+def hears(player, start, part, seconds=20):
+    """Waits until the player reads this. What they were told before can still come after `start`."""
+    until = time.monotonic() + seconds
+    while part not in (told := " ".join(" ".join(words) for _, words in player.heard[start:])):
+        assert time.monotonic() < until, f"no {part!r} in {told}"
+        time.sleep(0.02)
+
+
 def builder(server, tester, **options):
     """A player at HOME with a stick in the hand who looks at AIM."""
     player = server.join(tester, **options)
@@ -74,7 +82,7 @@ def builder(server, tester, **options):
 
 
 def edit_from_console(server, _):
-    server.ask("forceload add 32 32 63 63", "force loaded")
+    server.ask("forceload add 32 32 63 63", "force load")
     for line in ("//world overworld", "//pos1 32,-60,32", "//pos2 63,-40,63"):
         server.say(line)
     corner = (63, -40, 63)
@@ -88,7 +96,7 @@ def edit_from_console(server, _):
 
 def status(server, _):
     """What /souledit status tells while an edit runs and afterwards."""
-    server.ask("forceload add 512 512 767 767", "force loaded")
+    server.ask("forceload add 512 512 767 767", "force load")
     for line in ("//world overworld", "//pos1 512,-60,512", "//pos2 767,250,767", "//set 50%stone,50%dirt"):
         server.say(line)
 
@@ -235,7 +243,7 @@ def limit_groups(server, tester):
     config.write_text(f"{before}\n{groups}")
     server.ask("souledit reload", "up to date|again|read")
     player = server.join(tester, name="Novice", op=False)
-    server.ask("forceload add 176 176 191 191", "force loaded")
+    server.ask("forceload add 176 176 191 191", "force load")
 
     def grant(node):
         server.ask(f"probe grant Novice souledit.{node}", "granted")
@@ -294,6 +302,8 @@ def chests(server, tester):
 def container_vehicles(server, tester):
     """Vehicles with a container that are cut, pasted and moved: what is in them is there once, always."""
     player = builder(server, tester, name="Driver")
+    # What other checks have dropped.
+    server.say("kill @e[type=item]")
     for kind in ("chest_minecart", "hopper_minecart", "oak_chest_boat"):
         container_vehicle(server, player, kind)
     player.leave()
@@ -393,7 +403,7 @@ def global_masks(server, tester):
 
 def transforms(server, tester):
     """`//gtransform` for commands and brushes, `/transform` for one brush, and what `/undo` makes of it."""
-    server.ask("forceload add 240 208 271 223", "force loaded")
+    server.ask("forceload add 240 208 271 223", "force load")
     for line in ("//world overworld", "//pos1 250,-50,210", "//pos2 253,-47,213", "/placement pos1"):
         server.say(line)
     source, moved = (250, -50, 210), (257, -47, 210)
@@ -432,7 +442,7 @@ def transforms(server, tester):
 
 def whole_builds(server, tester):
     """`#fullcopy` with a brush and a command, from the clipboard, a file and a folder, and its undo."""
-    server.ask("forceload add 272 208 303 239", "force loaded")
+    server.ask("forceload add 272 208 303 239", "force load")
     chest = "chest[facing=west]{Items:[{Slot:0b,id:'minecraft:diamond',count:3}]}"
     player = builder(server, tester, name="Settler")
     server.ask("setblock 0 -60 0 gold_block", "Changed")
@@ -767,7 +777,7 @@ def has_biome(server, at, biome):
 
 
 def biomes(server, _):
-    server.ask("forceload add 100 100 131 131", "force loaded")
+    server.ask("forceload add 100 100 131 131", "force load")
     for line in ("//world overworld", "//pos1 101,-60,101", "//pos2 121,-50,111"):
         server.say(line)
     inside, outside = (121, -50, 111), (121, -49, 111)
@@ -791,6 +801,8 @@ def biomes(server, _):
 
 def entities(server, tester):
     player = builder(server, tester, name="Farmer")
+    # What other checks have dropped.
+    server.say("kill @e[type=item]")
     # A peaceful world has no monsters.
     server.ask("difficulty easy", "Easy|easy")
     still = "NoAI:1b,PersistenceRequired:1b"
@@ -842,7 +854,10 @@ def tools(server, tester):
     player.slowly("/repl gold_block", click)
     expect(server, AIM, "gold_block")
     # A left click only takes the block, also in creative mode.
-    player.slowly("break 2 -1 0", click)
+    start = len(player.heard)
+    player.slowly("break 2 -1 0")
+    hears(player, start, "now places minecraft:grass_block")
+    player.slowly(click)
     expect(server, AIM, "grass_block")
     stays(server, (2, -61, 0), "grass_block")
     player.slowly("/undo")
@@ -954,7 +969,7 @@ def heights(server, tester):
     # The stone is in the way: the player stays.
     start = len(player.heard)
     player.slowly("/up 9")
-    assert "in the way" in " ".join(player.wait_for("chat", start))
+    hears(player, start, "in the way")
     # The server may repeat a position that a slow client has not confirmed in time.
     moved = [words for _, words in player.heard[start:] if words[0] == "at" and words[1:] != ["0.5", "-57", "0.5"]]
     assert not moved, moved
@@ -1018,7 +1033,7 @@ def other_plugins(server, tester):
     # A player's command runs on the owner of their world.
     start = len(player.heard)
     player.slowly(f"/probe select {player.name} {box}")
-    assert player.wait_for("chat", start) == ["selected:", "true"]
+    hears(player, start, "chat selected: true")
     player.slowly("//sel sphere", "//pos1 0,-60,0", "//pos2 3,-60,0")
     reads("other sphere|")
     selects("")
@@ -1083,7 +1098,7 @@ def placeholders(server, tester):
 
 def generation(server, _):
     """Each command that builds, and its undo, high above the ground or on the grass."""
-    server.ask("forceload add 64 64 111 111", "force loaded")
+    server.ask("forceload add 64 64 111 111", "force load")
     for line in ("//world overworld", "//pos1 80,0,80", "//pos2 84,4,84", "/placement pos1"):
         server.say(line)
     at = (80, 0, 80)
@@ -1130,9 +1145,12 @@ def generation(server, _):
             server.say(line)
         run(server, f"//set {block}")
     server.say("//pos2 95,20,95")
-    found = changed(run(server, "//ores"))
-    assert 500 < found < 5000, f"{found} blocks of ore"
-    run(server, "//undo")
+    # One try gave 529 to 991 blocks in 490 tries, once 464.
+    found = 0
+    for _ in range(3):
+        found += changed(run(server, "//ores"))
+        run(server, "//undo")
+    assert 1500 < found < 15000, f"{found} blocks of ore in three tries"
     found = changed(run(server, "//ore deepslate sculk 20 100 50 -20 20"))
     # 120 tries gave 1,456 to 2,167.
     assert 1200 < found < 2500, f"{found} blocks in veins"
@@ -1145,7 +1163,7 @@ def generation(server, _):
 
 def rare_patterns(server, tester):
     """Noise, colours, light, slope, and patterns that count from the clicked block or remember."""
-    server.ask("forceload add 208 208 223 223", "force loaded")
+    server.ask("forceload add 208 208 223 223", "force load")
     for line in ("//world overworld", "//pos1 208,-60,208", "//pos2 223,-45,223"):
         server.say(line)
 
@@ -1213,7 +1231,7 @@ def rare_patterns(server, tester):
 
 def reloaded_tags(server, tester):
     """Tags of a data pack that change while the server runs, for new edits and a brush bound before."""
-    server.ask("forceload add 240 240 255 255", "force loaded")
+    server.ask("forceload add 240 240 255 255", "force load")
     for line in ("//world overworld", "//pos1 240,-60,240", "//pos2 255,-57,255"):
         server.say(line)
     pack = server.folder / "world/datapacks/trial"
@@ -1356,7 +1374,7 @@ def updates(server, tester):
 
 def reading(server, _):
     """The commands that read the selection or the clipboard."""
-    server.ask("forceload add 144 144 175 175", "force loaded")
+    server.ask("forceload add 144 144 175 175", "force load")
     for line in ("//world overworld", "//pos1 150,-50,150", "//pos2 153,-48,155"):
         server.say(line)
     run(server, "//set oak_log")
@@ -1503,6 +1521,81 @@ def deleted_chunks(server, _):
     run(server, "//set air")
 
 
+def same_name(server, _):
+    """What was done in a world stays with that world when another one gets its name, over a restart too,
+    and is there again when the world is. One command gives it to a world that has lost its identity."""
+    name = "mine"
+    folder = server.folder / "world/dimensions/minecraft" / name
+    first, second = server.folder / "first-world", server.folder / "second-world"
+    other = "another world than before with the same name"
+
+    def comes(is_other):
+        start = len(server.lines)
+        server.ask(f"probe create {name}", "created")
+        server.wait_for(rf"Loaded world {name}\b", 20, start)
+        server.ask(f"execute in minecraft:{name} run forceload add 0 0", "force|marked", 20)
+        assert any(other in line for line in server.lines[start:]) == is_other, server.lines[start:]
+        server.ask_loaded(f"//world {name}", "Commands now work|minecraft:mine")
+
+    def leaves(to):
+        server.ask(f"probe unload {name}", rf"Unloaded world {name}\b", 20)
+        if to:
+            shutil.move(folder, to)
+
+    def has(block):
+        answer = server.ask(f"execute in minecraft:{name} if block 3 100 3 {block}", r"Test (passed|failed)")
+        assert "passed" in answer, f"no {block} in {name}"
+
+    comes(False)
+    for line in ("//pos1 0,100,0", "//pos2 7,103,7", "//placement pos1"):
+        server.say(line)
+    run(server, "//set stone")
+    has("stone")
+
+    leaves(first)
+    comes(True)
+    has("air")
+    server.ask("//undo", "made in another world")
+    server.ask("//frb * 20 10m", "no such edits here")
+    run(server, "//set glass")
+    run(server, "//undo")
+    has("air")
+    server.ask("//undo", "made in another world")
+
+    leaves(second)
+    shutil.move(first, folder)
+    comes(True)
+    run(server, "//undo")
+    has("air")
+    run(server, "//redo")
+    server.stop()
+    server.start()
+    comes(False)
+    has("stone")
+
+    leaves(None)
+    for file in ("data/paper/metadata.dat", "uid.dat"):
+        (folder / file).unlink(missing_ok=True)
+    comes(True)
+    server.ask("//undo", "made in another world")
+    server.ask(f"souledit takeback {name}", "has the history of the world before it")
+    run(server, "//undo")
+    has("air")
+
+    server.stop()
+    known = next((server.folder / "plugins").rglob("souledit/worlds.json"))
+    known.write_text("{")
+    server.start()
+    server.wait_for(r"worlds\.json: The file is damaged", 5)
+    assert known.with_name("worlds.json.damaged").exists()
+    comes(False)
+    run(server, "//redo")
+    has("stone")
+    leaves(None)
+    server.ask("//world overworld", "Commands now work|overworld")
+    shutil.rmtree(folder)
+
+
 def three_worlds(server, tester):
     """Edits in three worlds at once that need more chunks than the server keeps for one plugin (512):
     copies keep what they have read, and //set beside them has to get along with what is left."""
@@ -1559,7 +1652,7 @@ def older_files(server, _):
     old_files.structure_of_1_13(folder / "old-structure.nbt")
     # The WASM build has memory for about ten layers.
     old_files.full_chests(folder / "old-chests.schem", (320, -60, 320), 8 if server.wasm else 40)
-    server.ask("forceload add 320 320 351 351", "force loaded")
+    server.ask("forceload add 320 320 351 351", "force load")
     for line in ("//world overworld", "//pos1 320,-60,332", "//placement pos1"):
         server.say(line)
 
@@ -1778,7 +1871,7 @@ def litematica(server, _):
     """A file of Litematica: listed, loaded, with its regions, data and entities in their places."""
     folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
     old_files.litematic(folder / "builds" / "two.litematic")
-    server.ask("forceload add 352 320 383 351", "force loaded")
+    server.ask("forceload add 352 320 383 351", "force load")
     for line in ("//world overworld", "//pos1 352,-60,340", "//placement pos1"):
         server.say(line)
     server.ask("/schem list builds", "two.litematic")
@@ -1868,6 +1961,7 @@ def switched_off(server, _):
     def off_and_on():
         server.ask(f"soulshale plugins disable {ID}", "is disabled", 30)
         server.ask(f"soulshale plugins enable {ID}", "is enabled", 30)
+        server.ask_loaded(area[0], "Commands now work in")
         for line in area:
             server.say(line)
 
@@ -1966,7 +2060,7 @@ def inventory(server, tester):
     assert '"glass", ' in paying and paying.count("enable = true") > before.count("enable = true"), paying
     config.write_text(paying)
     server.ask("souledit reload", "up to date")
-    server.ask("forceload add 848 848 863 863", "force loaded")
+    server.ask("forceload add 848 848 863 863", "force load")
     server.ask("setblock 848 -40 848 chest", "Changed")
     server.ask("item replace block 848 -40 848 container.0 with diamond 5", "Replaced")
     player = server.join(tester, name="Buyer", op=False)
@@ -2043,7 +2137,7 @@ def inventory(server, tester):
 
     time.sleep(2)
     # They leave while a long undo runs, so the items wait for them in their session.
-    server.ask("forceload add 848 848 975 975", "force loaded")
+    server.ask("forceload add 848 848 975 975", "force load")
     player.slowly("//pos1 848,0,848", "//pos2 975,90,975")
     tells("//set 9%stone,91%glass", "stone")
     has("stone", 64)
@@ -2065,7 +2159,200 @@ def inventory(server, tester):
     server.ask("souledit reload", "up to date")
 
 
+class Paying:
+    """A player who is no operator and pays for blocks, on a server that forbids lava and water, until
+    the end of a `with`. `inside` is an area that it keeps loaded."""
+
+    def __init__(self, server, tester, name, inside, nodes):
+        self.server, self.inside = server, inside
+        self.config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+        self.before = self.config.read_text()
+        paying = re.sub(r"(\[inventory\](?:\n.*)*?\nenable = )false", r"\1true", self.before)
+        paying = re.sub(r"\ndisallowed = \[.*?\]", '\ndisallowed = ["lava", "water"]', paying)
+        assert '["lava", "water"]' in paying and "enable = true" in paying, paying
+        self.config.write_text(paying)
+        server.ask("souledit reload", "up to date")
+        x1, y1, z1, x2, y2, z2 = inside
+        server.ask(f"forceload add {x1} {z1} {x2} {z2}", "force load")
+        self.player = server.join(tester, name=name, op=False)
+        server.say(f"gamemode survival {name}")
+        for node in nodes:
+            server.ask(f"probe grant {name} souledit.{node}", "granted")
+        self.player.go(x1, y2, z1)
+
+    def __enter__(self):
+        return self
+
+    def types(self, *lines):
+        """Whoever is no operator is kicked for more than ten lines in a row."""
+        for line in lines:
+            each_done(self.player, line)
+            time.sleep(0.9)
+
+    def __exit__(self, *_):
+        self.player.leave()
+        self.server.ask("fill {} {} {} {} {} {} air".format(*self.inside), "filled")
+        self.config.write_text(self.before)
+        self.server.ask("souledit reload", "up to date")
+
+
+def no_contents_twice(server, tester):
+    """An undo never fills again what somebody who pays has emptied since."""
+    nodes = ("selection.pos", "history.undo", "history.redo", "region.replace", "region.move")
+    with Paying(server, tester, "Emptier", (880, -41, 847, 926, -38, 852), nodes) as paying:
+        player, types = paying.player, paying.types
+        # What holds something, looking north. All of it is taken out by hand after the edit.
+        items = 'Items:[{Slot:0b,id:"minecraft:diamond",count:1}]'
+        holders = [
+            ("chest", items, "Items"), ("trapped_chest", items, "Items"), ("barrel", items, "Items"),
+            ("hopper", items, "Items"), ("dispenser", items, "Items"), ("dropper", items, "Items"),
+            ("furnace", items, "Items"), ("shulker_box", items, "Items"),
+            ("decorated_pot", 'item:{id:"minecraft:diamond",count:1}', "item"),
+            ("chiseled_bookshelf", items.replace("diamond", "book"), "Items"),
+            ("campfire", items.replace("diamond", "potato") + ",CookingTotalTimes:[I;99999,0,0,0]", "Items"),
+            ("lectern", 'Book:{id:"minecraft:writable_book",count:1}', "Book"),
+            ("copper_chest", items, "Items"),
+        ]
+        places = [(880 + 2 * number, -40, 848) for number in range(len(holders))]
+        for (x, y, z), (block, data, _) in zip(places, holders):
+            server.ask(f"setblock {x} {y} {z} {block}[facing=north]{{{data}}}", "Changed")
+        last = places[-1][0]
+        player.give("hotbar.0", "waxed_copper_chest 1")
+        types("//pos1 880,-40,848", f"//pos2 {last},-40,848", "//replace !air ^[facing=south]")
+        types(f"//pos1 {last},-40,848", "//replace copper_chest waxed_copper_chest")
+        expect(server, places[-1], "waxed_copper_chest")
+
+        def holds(at, key):
+            answer = server.ask(f"data get block {at[0]} {at[1]} {at[2]} {key}", "block data|No elements|Found no")
+            return "minecraft:" in answer.split("data: ")[-1] and "block data" in answer
+
+        for at, (block, _, key) in zip(places, holders):
+            if block != "copper_chest":
+                expect(server, at, f"{block}[facing=south]")
+            assert holds(at, key), f"{block} is empty after it was turned"
+            server.ask(f"data remove block {at[0]} {at[1]} {at[2]} {key}", "Modified")
+        for line in ("//undo", "//redo", "//undo"):
+            types(line, line)
+            twice = [block for at, (block, _, key) in zip(places, holders) if holds(at, key)]
+            assert not twice, f"{line} fills {twice} again"
+        for at, (block, _, _) in zip(places, holders):
+            expect(server, at, f"{block}[facing=north]")
+
+        # The same with what stands and hangs around, moved together with its blocks.
+        server.ask(f"summon chest_minecart 912.5 -40 848.5 {{Tags:[moved],NoGravity:1b,{items}}}", "Summoned")
+        server.ask("setblock 912 -40 851 stone", "Changed")
+        server.ask('summon item_frame 912 -40 850 {Tags:[moved],Facing:2b,Item:{id:"minecraft:diamond",count:1}}', "Summoned")
+        types("//pos1 910,-41,847", "//pos2 914,-38,851", "//move -e 8 east")
+        for kind, x in (("chest_minecart", 920.5), ("item_frame", 920.5)):
+            server.ask(f"execute positioned {x} -40 849 if entity @e[type={kind},tag=moved,distance=..3]", "Test passed")
+        server.ask("data remove entity @e[type=chest_minecart,tag=moved,limit=1] Items", "Modified")
+        server.ask("data remove entity @e[type=item_frame,tag=moved,limit=1] Item", "Modified")
+        types("//undo")
+        for kind, key in (("chest_minecart", "Items"), ("item_frame", "Item")):
+            server.ask(f"execute positioned 912.5 -40 849 if entity @e[type={kind},tag=moved,distance=..3]", "Test passed")
+            answer = server.ask(f"data get entity @e[type={kind},tag=moved,limit=1] {key}", "entity data|No elements|Found no")
+            assert "diamond" not in answer, f"//undo fills the {kind} again"
+        server.ask("kill @e[tag=moved]", "Killed")
+        types("//redo", "//undo")
+        server.ask("execute if entity @e[tag=moved]", "Test failed")
+
+
+def forbidden_anywhere(server, tester):
+    """A forbidden block gets into the world by no command, but an undo brings it back."""
+    nodes = ("selection.pos", "history.undo", "history.redo", "region.set", "region.stack", "clipboard.copy", "clipboard.paste")
+    with Paying(server, tester, "Smuggler", (928, -41, 847, 945, -38, 864), nodes) as paying:
+        player, types = paying.player, paying.types
+        # Lava is free, but nobody may place it.
+        server.ask("fill 928 -41 847 945 -41 864 stone", "filled")
+        server.ask("setblock 930 -40 848 lava", "Changed")
+        types("//pos1 930,-40,848", "//pos2 930,-40,848", "//copy", "//stack 1 east")
+        types("//pos1 934,-40,860", "//pos2 936,-40,862")
+        start = len(player.heard)
+        types("//set #clipboard")
+        hears(player, start, "9 lava")
+        player.go(940, -39, 850)
+        types("//paste")
+        for at in ((931, -40, 848), (934, -40, 860), (936, -40, 862), (940, -39, 850)):
+            assert not server.is_block(at, "lava[level=0]"), f"lava at {at}"
+        types("//pos1 930,-40,848", "//pos2 930,-40,848", "//set air", "//undo")
+        expect(server, (930, -40, 848), "lava")
+
+        # Water does not hide in other blocks either.
+        server.ask("setblock 930 -40 852 oak_slab[waterlogged=true]", "Changed")
+        player.give("hotbar.0", "oak_slab 1")
+        types("//pos1 930,-40,852", "//pos2 930,-40,852", "//copy")
+        player.go(940, -39, 856)
+        start = len(player.heard)
+        types("//paste")
+        hears(player, start, "1 water")
+        expect(server, (940, -39, 856), "oak_slab[waterlogged=false]")
+
+
+def no_refund_lost(server, tester):
+    """What an undo gives back reaches somebody who dies meanwhile."""
+    nodes = ("selection.pos", "history.undo", "region.set")
+    with Paying(server, tester, "Mortal", (896, -41, 880, 911, -38, 895), nodes) as paying:
+        player, types = paying.player, paying.types
+
+        def held():
+            answer = server.ask("clear Mortal stone_bricks 0", "Found|No items")
+            number = re.search(r"Found (\d+)", answer)
+            return int(number[1]) if number else 0
+
+        # They die at every moment of an undo.
+        server.ask("setblock 905 -45 850 bedrock", "Changed")
+        server.ask("spawnpoint Mortal 905 -44 850", "spawn point")
+        for delay in (0.1, 0.13, 0.16, 0.19, 0.22, 0.25):
+            server.say("clear Mortal")
+            server.say("kill @e[type=item]")
+            for slot in range(9):
+                player.give(f"hotbar.{slot}", "stone_bricks 64")
+            types("//pos1 898,-41,882", "//pos2 909,-38,893")
+            types("//set stone_bricks")
+            assert held() == 0, "576 are not enough"
+            player.do("//undo")
+            time.sleep(delay)
+            server.ask("kill Mortal", "Killed")
+            time.sleep(0.6)
+            start = len(player.heard)
+            player.do("respawn")
+            player.wait_for("at", start)
+            until = time.monotonic() + 8
+            while (there := held()) < 576:
+                assert time.monotonic() < until, f"{there} of 576 left, dead after {delay} s"
+                server.say("execute as @e[type=item] run tp @s Mortal")
+                time.sleep(0.3)
+            assert there == 576, f"{there} in place of 576"
+            expect(server, (898, -41, 882), "air")
+
+        # Who leaves while they are dead gets it only after the respawn, too.
+        server.say("clear Mortal")
+        for slot in range(9):
+            player.give(f"hotbar.{slot}", "stone_bricks 64")
+        types("//set stone_bricks")
+        server.ask("kill Mortal", "Killed")
+        time.sleep(0.6)
+        types("//undo")
+        player.leave()
+        player = paying.player = server.join(tester, name="Mortal", op=False)
+        time.sleep(1.5)
+        assert held() == 0, "a dead player has got items"
+        player.do("respawn")
+        until = time.monotonic() + 8
+        while held() < 576:
+            assert time.monotonic() < until, f"{held()} of 576 after a new start of the game"
+            time.sleep(0.3)
+
+
+# In any order and on any server: each selects what it needs and leaves nothing behind. The longest
+# come first, because servers side by side share them out.
 CHECKS = [
+    ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
+    ("/visualize for one of two players", previews),
+    ("paying for blocks from the inventory", inventory),
+    ("nothing twice by an undo of somebody who pays", no_contents_twice),
+    ("blocks that are forbidden", forbidden_anywhere),
+    ("no refund lost by dying", no_refund_lost),
     ("//set, //undo, //redo and //replace from the console", edit_from_console),
     ("the status while an edit runs", status),
     ("sphere, cylinder, smooth, mask and undo of brushes", brushes),
@@ -2106,6 +2393,7 @@ CHECKS = [
     ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
     ("blocks that react to an edit when asked", updates),
     ("tags of data packs that are reloaded", reloaded_tags),
+    ("the history of worlds with the same name", same_name),
     # The last ones, because what the console has chosen before is gone afterwards.
     ("/visualize for one of two players", previews),
     ("switching the plugin off in the middle of an edit and a save", switched_off),
@@ -2135,7 +2423,7 @@ def select(server, area, more=0):
     for x in range(x1, x2, 256):
         for z in range(z1, z2, 256):
             to = f"{min(x + 255, x2)} {min(z + 255, z2)}"
-            server.ask(f"forceload add {x} {z} {to}", "force loaded", 60)
+            server.ask(f"forceload add {x} {z} {to}", "force load", 60)
     for line in ("//world overworld", f"//pos1 {x1},{y1},{z1}", f"//pos2 {x2 - more},{y2},{z2}"):
         server.say(line)
     server.ask("//size", "[Bb]locks|[Vv]olume")
@@ -2183,7 +2471,7 @@ def not_loaded(bench):
     for name, area in (("100", LARGE), ("200", ((x1, y1, z1), (2 * x2 - x1 + 1, y2, z2)))):
         server = bench.server(probe=True, solid=True)
         select(server, area)
-        server.ask("forceload remove all", "force loaded")
+        server.ask("forceload remove all", "force load")
         # The server lets go of chunks some seconds after the last use.
         time.sleep(10)
         server.settle()
@@ -2289,7 +2577,7 @@ def record_waits(bench, target, name, found):
 def brushes_alone(bench):
     """T4: brushes around a block of bedrock in the air that they do not change."""
     server = bench.server(probe=True)
-    server.ask("forceload add -32 -32 47 47", "force loaded")
+    server.ask("forceload add -32 -32 47 47", "force load")
     time.sleep(1)
     server.ask("setblock 0 0 24 bedrock", "Changed")
     # The box of the largest is just what still counts as a brush: 29,791 blocks.

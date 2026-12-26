@@ -14,6 +14,44 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `brushes.json`, the brushes saved for everybody, is no longer written over when you edit it while the server runs: `/souledit reload` reads it, and what a newer version of SoulEdit has written into it stays.
 - The mask `#opacity[1][14]` finds blocks by how much light they take, from 0 for air and glass to 15 for stone.
 - `/butcher`, `/remove` and other edits tell protection plugins which type an entity has: a region that spares animals does not spare monsters, and one can protect item frames and minecarts by their own rules.
+- **AI agents can build:** with [SoulMCP](https://github.com/hthoene/SoulMCP), or any plugin that follows the same agreement, an agent looks at an area, builds in steps that one undo takes back, copies, pastes, uses schematics, and undoes and repeats its own builds. What belongs to somebody in SoulGuard or SoulPlots is left out unless a person agrees. The new setting `api.max-changed-blocks-of-agents` (5000000) limits a build. [For operators](docs/for-operators.md#ai-agents-that-build).
+- **Agents can build for a player, within an area, and with biomes and entities.** For a player who has allowed it an agent builds as they would themself, with their limits, regions, plots and undo, but without rights of operators. The plugin that lets the agent in says so, by version 1.4 of the agreement for agents. A step can set a biome or paste the entities and biomes of a clipboard. A region or plot claimed while a build runs now counts, too.
+- **An agent changes nothing where it is not known what is protected.** Without `services.provide` for the WASM build of SoulGuard or SoulPlots, an agent that built for a player also built in the regions and plots of others. Without `plugins.call.soulguard` or `plugins.call.soulplots` for the WASM build of SoulEdit, it could do so without a player, too. Now it is refused and reads which grant is missing. The native builds were not affected.
+- **The settings and the limits of groups as pages of SoulPanel,** as a draft: the pages may still change in any release. All settings stand under a title in six groups, with range, unit, explanation and default. Groups (`souledit.limit.<name>`) are made, changed and removed there, and what a group does not set shows the value for everybody. A change counts at once, like after `/souledit reload`, or says that it waits for a restart. It stands in `config.toml`, and what somebody has changed there by hand meanwhile is not written over. Without SoulPanel nothing changes. [For operators](docs/for-operators.md#pages-in-soulpanel-draft).
+- **A group with a dot in its name needs quotes:** `[limits."vip.gold"]`. Without them it was taken for the same group before; now `/souledit reload` and the start name it as a mistake.
+- **`/se reload` says which changed settings wait for a restart:** those of `[engine]` and `clipboard.memory-mb`. `docs/reference.md` names unit, "none" and restart beside each setting. What is wrong with an address in `web.destinations` is told without details, since the address can hold a secret.
+
+- **A new world under an old name has a history of its own.** After deleting a world and making one with the same name, `//undo` and `//frb` wrote blocks of the old one into it. Now edits and deleted chunks belong to the identity of a world. Once the old world is back, so is its history. If a world has lost its identity in a move, the console says so and `/souledit takeback <world>` brings the history back. The edits so far belong to the worlds that are there at the first start; nothing has to be converted. More in `docs/for-operators.md`.
+- **New ground has a history of its own, too.** After `/worlds regen` of [SoulWorlds](https://github.com/hthoene/SoulWorlds), or when it brings back an earlier state of a world, `//undo` no longer writes blocks of the former ground into the new one. Once the former ground is back, so is its history.
+
+For authors of plugins. What other plugins use already stays as it is.
+
+- **Selections of every kind:** the functions `selection.get` and `selection.set` read and set what a player has selected, spheres, cylinders, ellipsoids and convex bodies included. Only a `fuzzy` selection cannot be set, since its blocks come from a search.
+- **The event `souledit:selection`** tells that a selection has changed, by clicks, commands or a plugin. Without a listener clicking costs what it did.
+- Plugins in Java use all of this, too; `examples/arena/java` shows how. The interface `souledit` has version 1.1. The placeholder `%souledit_selection%` and the event `souledit:select` stay.
+
+## 0.2.1 (2026-12-25)
+
+Three corrections for servers on which players pay for blocks (`[inventory] enable = true`) or that use `blocks.disallowed`. If yours is one of them, update soon. Nothing else has changed.
+
+### Before you update
+
+- **Nothing to convert:** `config.toml`, histories, clipboards and schematics of 0.2.0 go on working. Put the new file in place of the old one and start the server again. Needs Soulshale 0.1.0-beta.39 or newer, as 0.2.0 did.
+- If you have listed containers under `never`, set `free = []` or taken `souledit.region.move` away because of these faults, you can undo that afterwards.
+- `blocks.disallowed` now holds for pasting, stacking and all other edits, too. Whoever is to go on placing such blocks needs the permission `souledit.anyblock`.
+
+### Fixed
+
+- **`//undo` no longer doubles items.** Whoever paid for blocks could turn a filled chest with `//replace`, take the items out, and `//undo` filled the chest again. The same went for every block that holds something, for copper chests that were waxed or scraped, and for minecarts with chests, item frames and armour stands after `//move -e`; also with `//redo`. Now a block or entity that is still there keeps what is in it at that moment. Without payment `//undo` goes on restoring contents as they were.
+  *Until you update:* list what holds items under `never`, such as `never = ["chest", "trapped_chest", "barrel", "#minecraft:shulker_boxes", "#minecraft:copper_chests", "hopper", "dispenser", "dropper", "furnace", "blast_furnace", "smoker", "brewing_stand", "crafter", "decorated_pot", "chiseled_bookshelf", "#minecraft:wooden_shelves", "#minecraft:campfires", "lectern", "jukebox"]`, and take the permission `souledit.region.move` from those who pay. Edits made before can still be undone, so clear the histories of those players with `/clearhistory <player>`.
+- **`blocks.disallowed` holds for everything that places blocks,** not only for patterns that name them: pasting, `#clipboard` and `#fullcopy`, schematics, stacking, moving, brushes, images, `/restore`, `//redo`, and what other plugins do for a player. Such blocks are left out, and the message names them. `//undo` still brings back what was there. Lava costs nothing with `[inventory]`, so one copied block of it was enough to fill a hole with it although it was forbidden. With `water` in the list waterlogged blocks come without their water, and water plants such as kelp stay out, where there was no water before.
+  *Until you update:* set `free = []`; then nobody who pays can place water, lava or fire.
+- **Items from an `//undo` no longer vanish when the player dies.** They come after the respawn, also when the player leaves or the server stops before that.
+
+### Known limits
+
+- After a crash of the server `//undo` can in rare cases still bring back old contents of a container, if somebody has broken and placed that block again by hand since the edit.
+- The known limits of 0.2.0 remain.
 
 ## 0.2.0 (2026-12-25)
 

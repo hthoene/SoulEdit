@@ -60,6 +60,7 @@ fn allocations(rows: i32) -> usize {
             entities: None,
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: None,

@@ -9,8 +9,9 @@ use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, event, scheduler, warn};
 use soulkit_server::trouble;
 
+use crate::foreign;
 use crate::plugin::SoulEdit;
-use crate::purse::Returns;
+use crate::purse::{self, Returns};
 use crate::server::Shared;
 use crate::{cui, outline, preview};
 
@@ -22,9 +23,16 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
         let sender = Sender::Player(leave.player().to_u128());
         plugin.shared.state.sessions.quit(sender);
         plugin.shared.builders.leave(leave.player());
+        foreign::left(&plugin.shared, leave.player());
+        plugin.shared.returns.forget(leave.player());
         save(&plugin.shared);
         Ok(())
     })?;
+    load.on::<event::PlayerRespawn>()
+        .handle(|plugin, _, respawn| {
+            purse::look_after(&plugin.shared, respawn.player());
+            Ok(())
+        })?;
     Ok(())
 }
 

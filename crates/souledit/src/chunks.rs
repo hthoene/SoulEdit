@@ -112,7 +112,7 @@ fn begin(
 }
 
 /// Deletes chunks and tells the sender what has become of them.
-pub fn delete(server: &Server<impl server::Place>, order: NewDeletion) {
+pub fn delete(server: &Server<impl server::Place>, mut order: NewDeletion) {
     let sender = server.sender;
     let begun = Message::new("chunk.delchunks.begun");
     run(server, Job::Delete(sender), Some(begun), move |server| {
@@ -120,6 +120,7 @@ pub fn delete(server: &Server<impl server::Place>, order: NewDeletion) {
             return vec![world_gone(order.world)];
         };
         let shared = &server.shared;
+        order.world = shared.state.worlds.key(&order.world);
         let settings = shared.state.settings();
         let is_cancelled = || shared.chunks.stop.load(Relaxed);
         let deleted = &shared.state.deleted;
@@ -128,12 +129,14 @@ pub fn delete(server: &Server<impl server::Place>, order: NewDeletion) {
 }
 
 /// Brings deleted chunks back and tells the sender how many.
-pub fn restore(server: &Server<impl server::Place>, order: NewRestoring) {
+pub fn restore(server: &Server<impl server::Place>, mut order: NewRestoring) {
     run(server, Job::Other, None, move |server| {
-        match Field::of(server, &order.world) {
-            Some(field) => deletion::restore(&order, &field, &server.shared.state.deleted),
-            None => vec![world_gone(order.world)],
-        }
+        let Some(field) = Field::of(server, &order.world) else {
+            return vec![world_gone(order.world)];
+        };
+        let state = &server.shared.state;
+        order.world = state.worlds.key(&order.world);
+        deletion::restore(&order, &field, &state.deleted)
     });
 }
 
@@ -166,7 +169,10 @@ fn world_gone(world: String) -> Message {
 
 /// Deletes for good what the settings no longer keep.
 fn tidy(shared: &Shared) {
-    let ground = |world: &str| Field::new(shared, worlds::find(world)?, None);
+    let ground = |key: &str| {
+        let world = shared.state.worlds.id(key).and_then(worlds::find)?;
+        Field::new(shared, world, None)
+    };
     let settings = shared.state.settings();
     if let Err(e) = deletion::tidy(&shared.state.deleted, &settings, now_ms(), ground) {
         trouble::note("removing deleted chunks", &"not removed");

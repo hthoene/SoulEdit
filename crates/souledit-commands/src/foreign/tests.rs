@@ -16,6 +16,7 @@ use souledit_core::engine::{
 };
 use souledit_core::history::Direction;
 use souledit_core::op::{EntityOperation, Operation};
+use souledit_core::pattern::Drawing;
 use souledit_core::sim::{SimClock, SimExecutor, SimWorld};
 use souledit_core::world::OldWorld as _;
 use soulkit::selection::Area;
@@ -58,6 +59,7 @@ struct Running {
     /// The engine knows them by their ids here.
     orders: Orders<Turn, u128>,
     clipboards: Clipboards,
+    bound: Bound,
     /// Handed on and not yet with the engine.
     inbox: RefCell<Vec<(SessionId, Turn)>>,
     queue: Queue<Turn>,
@@ -130,6 +132,7 @@ impl Running {
             plugin: Plugin::new("my-arena"),
             orders: Orders::default(),
             clipboards: Clipboards::default(),
+            bound: Bound::default(),
             inbox: RefCell::default(),
             queue: Queue::default(),
             engine: Engine::new(workers, memory, Settings::default()),
@@ -158,6 +161,7 @@ impl Running {
             now_ms: self.now_ms.get(),
             time_ms: 1_000,
             seed: 1,
+            bound: self.bound,
         };
         ask(&around)
     }
@@ -217,7 +221,7 @@ impl Running {
                 let history = sessions.history(&slot);
                 let replay =
                     replaying.prepare(history, &names(), &self.server.state.deleted, |world| {
-                        world == WORLD
+                        (world != WORLD).then(|| soulkit::message::Message::text(world))
                     })?;
                 Some((
                     replay.operation,
@@ -241,6 +245,7 @@ impl Running {
             limit,
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder,
@@ -299,6 +304,7 @@ impl Running {
             limit: None,
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: Some(replay.recorder),
@@ -569,6 +575,7 @@ fn what_cannot_be_carried_out_is_refused_with_a_reason() {
         now_ms: 0,
         time_ms: 0,
         seed: 1,
+        bound: Bound::default(),
     };
     assert_eq!(around.check(TextKind::Pattern, "50%dirt,stone"), Ok(()));
     assert_eq!(around.check(TextKind::Mask, ">dirt"), Ok(()));
@@ -868,4 +875,237 @@ fn a_waiting_order_is_cancelled_and_a_stop_ends_all_others() {
     assert_eq!(ends[3].1, Ending::Stopped);
     let over = sim.orders.cancel(&sim.plugin, 2);
     assert!(matches!(over, Some(Cancelled::Over(_))));
+}
+
+/// A build of an agent.
+fn build(id: u128, parts: Vec<BuildPart>) -> EditRequest {
+    let step = Step::Build {
+        world: WORLD.to_owned(),
+        name: "a hut".to_owned(),
+        parts,
+    };
+    EditRequest { step, ..small(id) }
+}
+
+fn fill([min, max]: [[i32; 3]; 2], pattern: &str, mask: Option<&str>) -> BuildPart {
+    let area = BlockBox::new(block(min), block(max));
+    BuildPart {
+        making: Making::Fill(Arc::new(area), Some(pattern.to_owned())),
+        mask: mask.map(str::to_owned),
+        biome: None,
+    }
+}
+
+#[test]
+fn a_build_of_several_parts_is_one_edit_and_one_undo() {
+    let mut sim = Running::new("foreign-build");
+    sim.plugin = Plugin::agent("soulmcp", "helper");
+    let rows = ["DD", "D "].map(str::to_owned).to_vec();
+    let drawing = Drawing::new(block([20, 5, 0]), &[rows], &['D'], 2).unwrap();
+    let parts = vec![
+        fill(SMALL, "glass", None),
+        fill([[1, 1, 1], [8, 8, 8]], "air", None),
+        fill([[0, 0, 0], [9, 0, 9]], "dirt", Some("glass")),
+        BuildPart {
+            making: Making::Draw(Arc::new(drawing), vec!["dirt".to_owned()]),
+            mask: None,
+            biome: None,
+        },
+    ];
+    let ended = sim.run(build(7, parts));
+    assert_eq!((ended.end, ended.changed), (Ending::Done, 1_000 + 6));
+    assert!(sim.is_all([[1, 1, 1], [8, 8, 8]], "air"));
+    assert!(sim.is_all([[0, 0, 0], [9, 0, 9]], "dirt"));
+    assert!(sim.is_all([[0, 9, 0], [9, 9, 9]], "glass"));
+    assert!(sim.is_all([[20, 6, 1], [20, 6, 1]], "dirt"));
+    assert!(sim.is_all([[21, 5, 1], [21, 6, 1]], "stone"));
+
+    let sessions = &sim.server.state.sessions;
+    let history = sessions
+        .history(&sessions.join(sim.plugin.sender()))
+        .unwrap();
+    let known = builds(&history, Some(WORLD), 5);
+    assert_eq!(known.len(), 1);
+    assert_eq!((known[0].info.id, known[0].is_undone), (7, false));
+    assert_eq!(known[0].info.command, "soulmcp/helper: a hut");
+    assert_eq!(builds(&history, Some("minecraft:other"), 5), []);
+    let next = |direction| latest(&history, WORLD, direction).map(|info| info.id);
+    assert_eq!(
+        (next(Direction::Undo), next(Direction::Redo)),
+        (Some(7), None)
+    );
+    assert_eq!(sim.undo(8, 7).end, Ending::Done);
+    assert!(sim.is_all([[0, 0, 0], [21, 9, 9]], "stone"));
+    assert_eq!(
+        (next(Direction::Undo), next(Direction::Redo)),
+        (None, Some(7))
+    );
+}
+
+#[test]
+fn a_mistake_in_a_part_names_it_and_nothing_is_ordered() {
+    let sim = Running::new("foreign-build-wrong");
+    let refused = |parts| sim.make(build(7, parts)).unwrap_err();
+    let wrong = refused(vec![
+        fill(SMALL, "dirt", None),
+        fill(SMALL, "no_block", None),
+    ]);
+    let Refused::InPart(1, why) = wrong else {
+        panic!("{wrong:?}");
+    };
+    assert!(matches!(
+        *why,
+        Refused::Unreadable {
+            kind: TextKind::Pattern,
+            ..
+        }
+    ));
+    let huge = [[0, 0, 0], [20_000, 9, 20_000]];
+    assert!(matches!(
+        refused(vec![fill(huge, "dirt", None)]),
+        Refused::Limit(..)
+    ));
+    assert_eq!(wrong_field(&refused(Vec::new())), Some("steps"));
+}
+
+#[test]
+fn an_area_is_counted_without_a_change() {
+    let mut sim = Running::new("foreign-count");
+    sim.run(small(7));
+    let area = BlockBox::new(block([0, 0, 0]), block([9, 9, 19]));
+    let count = |mask| sim.around(|around| around.count(WORLD.to_owned(), area, mask));
+    let (all, counted) = count(None).unwrap();
+    let (_, unknown) = count(Some("dirt")).unwrap();
+    let order = Order {
+        id: 8,
+        kind: Kind::Copy,
+        player: None,
+        keeper: Keeper::Nobody,
+        touched: None,
+    };
+    sim.enter(order, Work::Edit(Box::new(all))).unwrap();
+    sim.finish();
+    let names: Vec<_> = counted
+        .get()
+        .unwrap()
+        .iter()
+        .map(|(name, n)| (&**name, *n))
+        .collect();
+    assert_eq!(names.iter().map(|(_, n)| n).sum::<u64>(), 2_000);
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(unknown.get().is_none());
+}
+
+#[test]
+fn a_build_stays_in_the_area_of_its_agent() {
+    let mut sim = Running::new("foreign-area");
+    sim.plugin = Plugin::agent("soulmcp", "helper");
+    let area = |x: i32| BlockBox::new(block([x, 0, 0]), block([x + 31, 31, 31]));
+    sim.bound.area = Some(area(0));
+    let parts = || vec![fill([[-40, 0, 0], [40, 0, 0]], "dirt", None)];
+    let made = sim.make(build(7, parts())).unwrap();
+    // The guard of the engine cuts what lies in the same section.
+    let bounds = BlockBox::new(block([0, 0, 0]), block([31, 0, 0]));
+    assert_eq!(made.edit.operation.bounds(), bounds);
+    assert_eq!(made.keeping.unwrap().info().bounds, bounds);
+    sim.run(build(8, parts()));
+    assert!(sim.is_all([[-40, 0, 0], [-1, 0, 0]], "stone"));
+    assert!(sim.is_all([[32, 0, 0], [40, 0, 0]], "stone"));
+    sim.bound.area = Some(area(1_000));
+    assert!(matches!(
+        sim.make(build(9, parts())),
+        Err(Refused::Failed(_))
+    ));
+}
+
+#[test]
+fn whoever_builds_for_a_player_is_bound_as_they_are() {
+    let mut sim = Running::new("foreign-behalf");
+    sim.plugin = Plugin::agent("soulmcp", "helper");
+    sim.bound.player = Some(ANNA);
+    let order = |id, pattern: &str| EditRequest {
+        player: Some(ANNA),
+        ..build(id, vec![fill(SMALL, pattern, None)])
+    };
+    assert!(sim.make(order(1, "chest{a:1}")).is_ok());
+    sim.server.denied.push("souledit.nbt");
+    assert!(matches!(
+        sim.make(order(1, "chest{a:1}")),
+        Err(Refused::InPart(0, _))
+    ));
+    // The limit of agents holds for a player without limits as well.
+    assert_eq!(sim.make(order(1, "dirt")).unwrap().edit.limit, Some(5_000));
+    let own = |limit| {
+        let slot = sim.server.state.sessions.get(Sender::Player(ANNA));
+        slot.change(|session| session.change_limit = limit);
+        sim.make(order(1, "dirt")).unwrap().edit.limit
+    };
+    assert_eq!(own(Some(70)), Some(70));
+    assert_eq!(own(None), Some(5_000));
+
+    sim.server.type_line("//gmask !stone");
+    assert_eq!(sim.run(order(2, "dirt")).changed, 0);
+    sim.server.type_line("//gmask");
+    assert_eq!(sim.run(order(3, "dirt")).changed, 1_000);
+    let sessions = &sim.server.state.sessions;
+    let kept = kept(sessions, Sender::Player(ANNA));
+    assert_eq!(kept.last().unwrap(), "3 soulmcp/helper: a hut");
+
+    sim.bound.player = Some(77);
+    assert_eq!(sim.make(order(4, "dirt")).unwrap_err(), Refused::Offline);
+}
+
+#[test]
+fn an_undo_for_a_player_is_only_for_the_next_edit() {
+    let mut sim = Running::new("foreign-in-turn");
+    for id in [1, 2] {
+        let mut request = small(id);
+        request.player = Some(ANNA);
+        request.step = set(id, SMALL, if id == 1 { "dirt" } else { "sand" }).step;
+        sim.run(request);
+    }
+    let sessions = &sim.server.state.sessions;
+    let history = || sessions.history(&sessions.get(Sender::Player(ANNA)));
+    let ask = |edit, direction| {
+        let replaying = Replaying::new(edit, direction).in_turn();
+        let deleted = &sim.server.state.deleted;
+        let found = replaying.prepare(history(), &names(), deleted, |_| None);
+        (found.is_some(), replaying.problem().is_some())
+    };
+    assert_eq!(ask(1, Direction::Undo), (false, true));
+    assert_eq!(ask(2, Direction::Undo), (true, false));
+}
+
+#[test]
+fn a_shape_gets_a_biome_and_undo_brings_the_old_one_back() {
+    let mut sim = Running::new("foreign-biome");
+    let part = |biome: &str, pattern: Option<&str>| BuildPart {
+        making: Making::Fill(
+            Arc::new(BlockBox::new(block([0, 0, 0]), block([15, 15, 15]))),
+            pattern.map(str::to_owned),
+        ),
+        mask: Some("stone".to_owned()),
+        biome: Some(biome.to_owned()),
+    };
+    let desert = tables().biomes.find("desert").unwrap();
+    let biome = |sim: &Running| {
+        let section = sim.world.section(block([0, 0, 0]).section()).unwrap();
+        section
+            .biomes
+            .as_ref()
+            .unwrap()
+            .get(block([3, 3, 3]).index())
+    };
+    let before = biome(&sim);
+    assert_ne!(before, desert);
+    let ended = sim.run(build(1, vec![part("desert", Some("dirt"))]));
+    assert_eq!((ended.end, ended.changed), (Ending::Done, 4_096));
+    assert_eq!(biome(&sim), desert);
+    assert!(sim.is_all([[0, 0, 0], [15, 15, 15]], "dirt"));
+    sim.undo(2, 1);
+    assert_eq!(biome(&sim), before);
+    let refused = sim
+        .make(build(3, vec![part("no_biome", None)]))
+        .unwrap_err();
+    assert!(matches!(refused, Refused::InPart(0, why) if wrong_field(&why) == Some("biome")));
 }

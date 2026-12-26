@@ -29,8 +29,8 @@ use crate::web::{Stop, Turn};
 use crate::{Command, Failure, Group, Host, SoulEdit, settings};
 
 pub use list::quoted;
-pub(crate) use name::with_extension;
 pub use name::{FileOrFolder, SchematicName};
+pub(crate) use name::{format_of, with_extension};
 pub(crate) use reading::{
     Asker, Opened, Order, Reading, Source, Unread, lost_commands, order, remarks,
 };

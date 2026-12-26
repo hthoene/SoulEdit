@@ -18,6 +18,7 @@ mod plugin;
 mod preview;
 mod purse;
 mod reload;
+mod renewed;
 mod server;
 
 soulkit_server::sdk::export_plugin!(concurrent plugin::SoulEdit);

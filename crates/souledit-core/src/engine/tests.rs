@@ -14,10 +14,10 @@ use crate::common::state::{StateId, StateSet, StateTable};
 use crate::common::testing::{Rng, side_by_side};
 use crate::engine::{
     Allowed, Change, Edit, End, Engine, EntityChange, EntityTruth, Executor, Failure, Finished,
-    Memory, Piece, RecordError, Recorder, SessionId, Settings, Summary, Urgency,
+    Forbidden, Lack, Memory, Piece, RecordError, Recorder, SessionId, Settings, Summary, Urgency,
 };
 use crate::mask::{Mask, States};
-use crate::op::{BlockOperation, ColumnOperation, Fill, Operation, Reach};
+use crate::op::{BlockOperation, ColumnOperation, EntityOperation, Fill, Operation, Reach};
 use crate::pattern::named::SetBiome;
 use crate::pattern::{self, Single};
 use crate::sim::{SimClock, SimExecutor, SimWorld, landscape, states};
@@ -108,6 +108,7 @@ impl<const SMALL: bool> Simulation<SMALL> {
             limit: None,
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: None,
@@ -488,6 +489,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             limit: Some(123_456),
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: None,
@@ -581,6 +583,7 @@ fn what_is_not_allowed_stays_and_is_counted() {
         limit: None,
         generate: true,
         allowed: Some(Box::new(Inside(allowed))),
+        forbidden: None,
         breaker: None,
         payment: None,
         recorder: None,
@@ -593,6 +596,164 @@ fn what_is_not_allowed_stays_and_is_counted() {
     assert_eq!(summary.left_out, asked.volume() - inside);
     let is_dirt = |&at: &BlockPos| sim.world.state(at) == Some(id("dirt"));
     assert!(blocks(asked).all(|at| is_dirt(&at) == allowed.contains(at)));
+}
+
+/// Lava and dirt in turns, as a pattern makes them that knows of no list.
+#[derive(Debug)]
+struct Turns(BlockBox);
+
+impl BlockOperation for Turns {
+    fn bounds(&self) -> BlockBox {
+        self.0
+    }
+    fn reach(&self) -> Reach {
+        Reach::NONE
+    }
+    fn compute(&self, at: SectionPos, _: &dyn OldWorld, new: &mut SectionContent) {
+        for index in crate::common::pos::BlockIndex::all() {
+            let block = at.block(index);
+            if self.0.contains(block) {
+                let state = if block.x % 2 == 0 { "lava" } else { "dirt" };
+                new.blocks.set(index, id(state));
+            }
+        }
+    }
+}
+
+/// Adds these entities.
+#[derive(Debug)]
+struct Falling(Vec<Entity>);
+
+impl EntityOperation for Falling {
+    fn removed(&mut self) -> Result<Vec<Entity>, RecordError> {
+        Ok(Vec::new())
+    }
+
+    fn added(&mut self) -> Result<Vec<Entity>, RecordError> {
+        Ok(std::mem::take(&mut self.0))
+    }
+}
+
+#[test]
+fn forbidden_blocks_are_left_out_wherever_they_come_from() {
+    let falling = |uuid: u128, name: &str| {
+        let mut block = Compound::new();
+        block.insert("Name", Tag::String(format!("minecraft:{name}")));
+        let mut data = Compound::new();
+        data.insert("id", Tag::String("minecraft:falling_block".to_owned()));
+        data.insert("BlockState", Tag::Compound(block));
+        Entity {
+            uuid,
+            pos: [1.5; 3],
+            data: EncodedCompound::new(&data).unwrap(),
+        }
+    };
+    let mut sim = Sim::new(4, 1);
+    let bounds = area([0, 0, 0], [20, 20, 20]);
+    let place = BlockPos::new(4, 3, 3);
+    sim.world.set_state(place, id("lava"));
+    let states = Arc::new(states());
+    let lava = states.find("lava").unwrap();
+    let all = states.block(lava).states();
+    let forbidden = Forbidden::new(all.filter_map(|n| states.state(n)).collect(), states);
+    sim.engine.submit(Edit {
+        session: SessionId(1),
+        urgency: Urgency::Bulk,
+        operation: Operation::Block(Box::new(Turns(bounds))),
+        entities: Some(Box::new(Falling(vec![
+            falling(1, "sand"),
+            falling(2, "lava"),
+        ]))),
+        limit: None,
+        generate: true,
+        allowed: None,
+        forbidden,
+        breaker: None,
+        payment: None,
+        recorder: None,
+        updates: None,
+    });
+    let summary = sim.finish().remove(0).summary;
+    let world = &sim.world;
+    let is = |state| blocks(bounds).filter(move |at| world.state(*at) == Some(id(state)));
+    assert_eq!(is("lava").collect::<Vec<_>>(), [place]);
+    let missing = &summary.unpaid[0];
+    assert_eq!(
+        (&*missing.name, missing.why),
+        ("minecraft:lava", Lack::Forbidden)
+    );
+    assert_eq!(missing.count, is("stone").count() as u64);
+    assert_eq!(summary.changed, is("dirt").count() as u64);
+    assert_eq!((summary.entities, summary.left_out), (1, 1));
+}
+
+/// One block after the other, along x.
+#[derive(Debug)]
+struct Line([StateId; 8]);
+
+impl BlockOperation for Line {
+    fn bounds(&self) -> BlockBox {
+        area([0, 0, 0], [7, 0, 0])
+    }
+    fn reach(&self) -> Reach {
+        Reach::NONE
+    }
+    fn compute(&self, at: SectionPos, _: &dyn OldWorld, new: &mut SectionContent) {
+        for index in crate::common::pos::BlockIndex::all() {
+            let block = at.block(index);
+            if self.bounds().contains(block) {
+                new.blocks
+                    .set(index, self.0[usize::try_from(block.x).unwrap()]);
+            }
+        }
+    }
+}
+
+#[test]
+fn forbidden_water_comes_in_no_other_block_either() {
+    let [wet, dry] = ["true", "false"].map(|is| id(&format!("spruce_stairs[waterlogged={is}]")));
+    let states = Arc::new(states());
+    let water = states.block(states.find("water").unwrap()).states();
+    let water = water.filter_map(|number| states.state(number)).collect();
+    let mut sim = Sim::new(4, 1);
+    // What is there, what is to come and what comes of it.
+    let cases = [
+        ("stone", wet, dry),
+        ("water", wet, wet),
+        ("spruce_stairs[waterlogged=true]", wet, wet),
+        ("spruce_stairs[waterlogged=false]", wet, dry),
+        ("stone", id("kelp"), id("stone")),
+        ("water", id("kelp"), id("kelp")),
+        ("stone", id("water"), id("stone")),
+        ("stone", dry, dry),
+    ];
+    for (x, (old, ..)) in (0..).zip(&cases) {
+        sim.world.set_state(BlockPos::new(x, 0, 0), id(old));
+    }
+    sim.engine.submit(Edit {
+        session: SessionId(1),
+        urgency: Urgency::Bulk,
+        operation: Operation::Block(Box::new(Line(cases.map(|(_, new, _)| new)))),
+        entities: None,
+        limit: None,
+        generate: true,
+        allowed: None,
+        forbidden: Forbidden::new(water, states),
+        breaker: None,
+        payment: None,
+        recorder: None,
+        updates: None,
+    });
+    let summary = sim.finish().remove(0).summary;
+    for (x, (old, _, then)) in (0..).zip(cases) {
+        let is = sim.world.state(BlockPos::new(x, 0, 0));
+        assert_eq!(is, Some(then), "{x}: on {old}");
+    }
+    let [missing] = &summary.unpaid[..] else {
+        panic!("{:?}", summary.unpaid)
+    };
+    assert_eq!((&*missing.name, missing.count), ("minecraft:water", 4));
+    assert_eq!(summary.changed, 4);
 }
 
 #[test]
@@ -642,6 +803,7 @@ fn changed_biomes_count_as_changes() {
         limit,
         generate: true,
         allowed: None,
+        forbidden: None,
         breaker: None,
         payment: None,
         recorder: None,
@@ -806,6 +968,7 @@ fn recorded<const SMALL: bool>(
         limit: None,
         generate: true,
         allowed: None,
+        forbidden: None,
         breaker: None,
         payment: None,
         recorder: Some(Box::new(TestRecorder {
@@ -943,6 +1106,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         limit: Some(1000),
         generate: true,
         allowed: None,
+        forbidden: None,
         breaker: None,
         payment: None,
         recorder: None,
@@ -1003,6 +1167,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         limit: None,
         generate: true,
         allowed: None,
+        forbidden: None,
         breaker: None,
         payment: None,
         recorder: None,

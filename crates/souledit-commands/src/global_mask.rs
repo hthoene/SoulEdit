@@ -13,7 +13,7 @@ use souledit_core::common::pos::SectionPos;
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shared::{self, Shared};
 use souledit_core::engine::{End, Summary};
-use souledit_core::mask::Mask;
+use souledit_core::mask::{Mask, MaskPlan};
 use souledit_core::op::{Operation, Reach};
 use souledit_core::world::{Later, OldWorld};
 use soulkit::command::Kind;
@@ -71,6 +71,26 @@ impl GlobalMasks {
             Which::Target => self.target.as_ref(),
             Which::Source => self.source.as_ref(),
         }
+    }
+
+    /// The operation as these masks allow it, for somebody who does not type it themself. What they
+    /// refer to is looked up at the edit.
+    pub(crate) fn limit<E>(
+        &self,
+        mut operation: Operation,
+        context: &Context,
+        read: impl Fn(&str) -> Result<MaskPlan, E>,
+    ) -> Result<Operation, E> {
+        for which in [Which::Target, Which::Source] {
+            if let Some(mask) = self.get(which) {
+                let mask = Arc::from(read(&mask.text)?.into_mask(&context.states));
+                operation = match which {
+                    Which::Target => operation.masked(mask),
+                    Which::Source => operation.placing(mask),
+                };
+            }
+        }
+        Ok(operation)
     }
 }
 

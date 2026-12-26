@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use souledit_commands::identities::{self, Identities};
 use souledit_commands::log::CommandLog;
 use souledit_commands::permissions::EXTRA;
 use souledit_commands::settings::Engine;
@@ -12,11 +13,12 @@ use souledit_commands::{ClipboardRoom, RENAMED_TEXTS, State};
 use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
 use souledit_world::{Config, Edits, read_tables};
+use soulkit::files::Problem;
 use soulkit_server::register::Names;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, data_dir, warn};
 use soulkit_server::target::{by_target, default_workers, workers};
-use soulkit_server::{Soon, Texts, Wait};
+use soulkit_server::{Soon, Texts, Wait, worlds};
 
 use crate::builders::{self, Builders};
 use crate::cui::{self, Mods};
@@ -76,6 +78,43 @@ fn config(engine: &Engine) -> Config {
             target_tick_ns: ns(engine.target_tick_ms),
             ..Settings::default()
         },
+    }
+}
+
+impl SoulEdit {
+    /// Finds out whether these worlds, which are loaded, are those that had their names before.
+    fn look_at(&self, worlds: impl IntoIterator<Item = World>) {
+        let known = &self.shared.state.worlds;
+        for world in worlds {
+            let name = worlds::name(world).zip(worlds::identity(world));
+            if let Some((name, identity)) = name
+                && known.loaded(&name.id, identity)
+            {
+                self.shared.texts.log(&[Identities::notice(&name.id)]);
+            }
+        }
+        self.save_worlds_soon();
+    }
+
+    /// Notes in the background which worlds have had a name.
+    pub(crate) fn save_worlds_soon(&self) {
+        if let Some(running) = self.shared.running.get() {
+            let shared = Arc::clone(&self.shared);
+            let save = move || {
+                save_worlds(&shared);
+                Some(())
+            };
+            running.edits.work_through(save, drop);
+        }
+    }
+}
+
+/// Notes on the disk which worlds have had a name.
+fn save_worlds(shared: &Shared) {
+    if let Err(error) = shared.state.worlds.save() {
+        shared
+            .texts
+            .log(&[Problem::failed(identities::FILE, &error)]);
     }
 }
 
@@ -139,7 +178,15 @@ impl ConcurrentPlugin for SoulEdit {
         builders::register(load)?;
         cui::register(load)?;
         exchange::register(load, &shared)?;
+        crate::renewed::listen(load)?;
         foreign::register(load, &shared.foreign)?;
+        // Before any other plugin orders an edit there.
+        load.on::<event::WorldLoad>()
+            .priority(Priority::LOWEST)
+            .handle(|plugin, _, event| {
+                plugin.look_at([World(event.world())]);
+                Ok(())
+            })?;
         load.on::<event::WorldUnload>()
             .priority(Priority::MONITOR)
             .handle(|plugin, _, event| {
@@ -171,8 +218,13 @@ impl ConcurrentPlugin for SoulEdit {
         if let Some(running) = self.shared.running.get() {
             self.shared.state.sessions.know(running.names());
         }
+        self.look_at(World::all()?);
         chunks::start(&self.shared);
         self.shared.foreign.look(ctx);
+        self.shared
+            .foreign
+            .selections
+            .look(&self.shared.state.sessions);
         players::start(&self.shared)
     }
 
@@ -188,6 +240,7 @@ impl ConcurrentPlugin for SoulEdit {
         }
         Returns::stop(&self.shared);
         self.shared.foreign.tell_all(ctx);
+        save_worlds(&self.shared);
         self.shared.saving.finish();
         self.shared.logging.finish();
         while !players::save_step(&self.shared) {}

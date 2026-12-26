@@ -12,6 +12,7 @@ use std::{fs, io};
 use souledit_core::clipboard::{
     ClipFile, Content, HeldClipboard, Missing, Opening, Storing, Vault,
 };
+use souledit_core::common::shape::Selection;
 use souledit_core::engine::Memory;
 use souledit_core::history::{self, Folder, HistoryError, Tables, WeakHistory};
 use soulkit::files;
@@ -52,6 +53,8 @@ pub struct Sessions {
     tables: RwLock<Option<Tables>>,
     /// The most bytes of a clipboard on disk.
     max_clipboard: AtomicU64,
+    /// Whether changes of selections are noted.
+    watched: Arc<AtomicBool>,
 }
 
 /// The folder with the folders of all sessions.
@@ -115,6 +118,8 @@ pub struct Slot {
     asks_plugin: Arc<AtomicBool>,
     /// How large the selection is, if a placeholder has asked for it.
     measured: Mutex<Option<Measured>>,
+    /// Whether changes of the selection are noted, the same for all.
+    watched: Arc<AtomicBool>,
 }
 
 /// As long as this is there, the plugin has not answered.
@@ -152,7 +157,7 @@ enum FileState {
 }
 
 impl Slot {
-    fn new(sender: Sender, file: FileState, folder: &Path) -> Arc<Self> {
+    fn new(sender: Sender, file: FileState, folder: &Path, watched: Arc<AtomicBool>) -> Arc<Self> {
         let folder = folder.join(name_of(sender)).join(CLIPBOARD);
         Arc::new(Self {
             sender,
@@ -170,6 +175,7 @@ impl Slot {
             changed: AtomicU64::new(0),
             asks_plugin: Arc::default(),
             measured: Mutex::default(),
+            watched,
         })
     }
 
@@ -206,7 +212,19 @@ impl Slot {
             state.file = FileState::Changed;
         }
         state.version += 1;
+        if self.watched.load(Relaxed) && matches!(self.sender, Sender::Player(_)) {
+            state.session.selections.watch();
+        }
         change(&mut state.session)
+    }
+
+    /// What has changed in the selections of a player since this was asked last, by world; nothing as
+    /// long as nobody [watches](Sessions::watch_selections).
+    pub fn selection_changes(&self) -> Vec<(String, Option<Selection>)> {
+        if !self.watched.load(Relaxed) {
+            return Vec::new();
+        }
+        self.state().session.selections.changes()
     }
 
     /// Another number after each change.
@@ -308,7 +326,14 @@ impl Sessions {
             memory,
             tables: RwLock::default(),
             max_clipboard: AtomicU64::new(u64::MAX),
+            watched: Arc::default(),
         }
+    }
+
+    /// Whether somebody wants to know what changes in the selections of players. Without that nothing
+    /// is noted.
+    pub fn watch_selections(&self, is_wanted: bool) {
+        self.watched.store(is_wanted, Relaxed);
     }
 
     /// The names of blocks and biomes are known, or their tags are new. Clipboards can be read and
@@ -395,7 +420,7 @@ impl Sessions {
             } else {
                 FileState::Unread
             };
-            Slot::new(sender, file, &self.folder)
+            Slot::new(sender, file, &self.folder, Arc::clone(&self.watched))
         }))
     }
 

@@ -312,6 +312,7 @@ fn the_breaker_gets_what_really_changes() {
         limit: None,
         generate: true,
         allowed: None,
+        forbidden: None,
         breaker: Some(7),
         payment: None,
         recorder: None,

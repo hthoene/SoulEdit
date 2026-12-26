@@ -34,13 +34,20 @@ pub fn narrow(context: &mut Context, state: &State, world: &str, may: impl Fn(&s
     context.foreign = state.others(world);
     context.allows_data = may(DATA);
     context.has_fixed_noise = settings.patterns.fixed_noise;
+    let forbidden = disallowed(&settings, &context.states, may);
+    context.forbidden.unite(&forbidden);
+}
+
+/// The blocks that somebody may not place.
+pub fn disallowed(settings: &Settings, table: &StateTable, may: impl Fn(&str) -> bool) -> StateSet {
+    let mut forbidden = StateSet::new();
     let names = &settings.blocks.disallowed;
     if !names.is_empty() && !may(ANY_BLOCK) {
         for name in names {
-            let states = named_states(&context.states, name);
-            context.forbidden.unite(&states.unwrap_or_default());
+            forbidden.unite(&named_states(table, name).unwrap_or_default());
         }
     }
+    forbidden
 }
 
 /// The settings that name blocks and tags, each with one of those.

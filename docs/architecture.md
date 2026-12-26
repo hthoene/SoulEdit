@@ -536,6 +536,10 @@ The history must be on disk before the world changes, yet the old content must b
 - **Another game version:** states are looked up by name. Those of an older data version are upgraded, block entities and entities when they are read; what cannot be upgraded keeps its data as it was. An edit that is redone or undone under a new version gets another Info record, and the version of a record is that of the last Info record before it, so nothing is upgraded twice. Saved clipboards go the same way.
 - **Protection:** the player who runs `//undo` or `//redo` is checked like for any other edit. Positions they may not edit are left out before the write and counted for the message. The engine does that for all edits (6.7).
 
+**The name of a world is not the world.** Edits, the list of all edits and `deleted-chunks.json` name a world by a key (`commands/identities.rs`). The first world of an id has the id itself, so all files from before stay right; every other one has `<id>#<uuid>`. `worlds.json` holds for each id the identities it has had and their keys. Everything that is noted passes through `Identities::key`, everything that is read back through `Identities::id`, which knows a key only while its world has the id. So an edit of a former world counts as one of a world that is not loaded. `/souledit takeback` swaps two keys and touches no history.
+
+**New ground is another world, too.** SoulWorlds keeps the identity of a world whose ground it makes anew, or brings back from earlier. `souledit/renewed.rs` hears that from the event `soulworlds:world-fields`: the world gets a further key `<id>#<uuid>-<number>`, and the former one notes under which number SoulWorlds keeps that ground. When ground with that number is back, its key counts again.
+
 **Deleted chunks** are not in the history: Soulshale keeps them whole in its undo store, and `/restorechunks` asks for them there. `deleted-chunks.json` holds, for each deletion, the chunks and the time. An undo or redo leaves out the chunks deleted after its edit: writing old blocks into new terrain would leave neither.
 
 - **Order:** the record is written before the server deletes, one region at a time, and corrected afterwards. After a crash it names chunks that may still be there; undo leaves out too much then, never too little.
@@ -589,9 +593,11 @@ flowchart LR
 - **Asking:** the bills are computed in the background with the blocks. The purse is asked for the sum of up to eight columns and answers how many of each item it has taken. `souledit/purse.rs` does it in one task on the owner of the player, so nobody else reaches into the inventory in between. Meanwhile the columns wait in the window. An item that has run out is not asked for again.
 - **Prices** (`Prices`): a table by state, made in the background from the item registry the other way round and the properties that count. It is kept for the settings in force and for those of the last edits that are taken back.
 - **At the write** the bill is made again for sections where the comparison of 3.2 finds other blocks. The till then holds what is over, and where something dearer has appeared the position is left alone instead of asking a second time.
-- **Never twice:** items are taken before anything is written, and `Till::close` returns what is over exactly once, whatever ended the edit. The adapter keeps each return in a list until the task on the player's owner has handed it over. If that task never runs, the return goes into the session file (`owed`). At the next join it is taken out of the file first and handed over then.
+- **Never twice:** items are taken before anything is written, and `Till::close` returns what is over exactly once, whatever ended the edit. The adapter keeps each return in a list until the task on the player's owner has handed it over. If that task never runs, the return goes into the session file (`owed`). At the next join it is taken out of the file first and handed over then. A dead player gets nothing, since what they receive is lost with the respawn: the return goes into the session file and is handed over at `PlayerRespawn`.
 - **History:** the record `Payment` names the payer, what became of removed blocks (nothing, given, dropped) and the blocks that were free. The record `Moves` notes for each section whether the edit is taken back there. It is written before the world changes and corrected at the end, so an undo that was cancelled goes on exactly where it stopped and pays nothing back twice. Only edits that were paid have these records.
 - **Undo** charges what the edit has given and gives back what it has charged, to the one who has paid; **redo** charges at today's prices. Positions where another block of the same item has appeared are left alone, otherwise a turned stair would come back as an item and stay as a block.
+- **Contents:** an undo or redo with payment compares neither the data of blocks that the server keeps at a change of state (`StateTable::keeps_data`) nor writes them, so what is in a chest now stays (`Careful` in `history/replay.rs`). Moved entities are brought back as they are now, by their id; those that are gone stay gone.
+- **Forbidden blocks** (`engine/allowed.rs`) are taken out in the background, where the new blocks of a column are complete, whatever they come from and before the bill is made. `Edit::forbidden` is empty for whoever may place everything, for an empty list and for an undo; then nothing is looked at.
 - **Orders of other plugins** with `player` pay as that player's commands do, unless `pay` is `false` (13.3).
 - **Tests** (`history/tests/paying.rs`): items before and after are equal, counting those in blocks, contents and entities, for each end of an edit, for undo and redo in turn, for two edits with one inventory, and for random edits, changes from outside and cancellations.
 
@@ -815,6 +821,7 @@ Restoring from backups is built, as a column operation whose new content comes f
 
 - **Reading:** the placeholders `souledit_selection` and `souledit_world`. They read the session and make nothing for players who have none.
 - **Setting:** the event `souledit:select`. Its handler sets the selection, starts the outline and the saving as a command does, and marks the event as cancelled, which here means "done".
+- **All kinds, and hearing of changes:** the functions and the event of 13.2, since version 1.1 of the interface.
 - **Where:** `soulkit::selection` reads and writes the texts, for both sides. `souledit-commands::exchange` translates them from and to a `Selection`, the module `exchange` of the plugin crate connects that to the server. Without a question nothing runs.
 
 **Edits, now; clipboards, patterns, masks and brushes, later.** Section 13: functions that native, WASM and Java plugins call through the server, later whole sections for patterns and masks. What there is stands in the [reference for authors](api.md).
@@ -867,7 +874,7 @@ No workarounds on our side: a command that waits is not registered.
 | Input from outside | command lines, schematics, NBT, history files | random and damaged input; no panic, no memory beyond the limit |
 | Commands without a server | every command: handler, errors, texts | tables of line and expected outcome |
 | On a real server | adapter, clicks, permissions, texts, sessions after restart, unloaded chunks, stop during an edit, two worlds | a script starts Soulshale in a temporary folder; console commands and bots (`soulshale-bots`) act, results are read from the world |
-| Interface for other plugins | functions, orders, history, limits, protection, plugins that go, stop during an edit | `scripts/interface.py`: SoulEdit and `examples/arena`, each native and WASM, and with `OPENBUKKIT` a plugin in Java |
+| Interface for other plugins | functions, orders, history, limits, protection, plugins that go, stop during an edit | `scripts/interface.py`: SoulEdit and `examples/arena`, each native and WASM, and with `JAVA_HOME` a plugin in Java |
 | Both formats | the same server tests with `.soul` and `.wasm` | |
 
 The quick check runs the first five in the affected crates. Server tests and benchmarks run before a release and by hand.
@@ -1049,13 +1056,14 @@ From the public documentation for programmers ([WorldEdit](https://worldedit.eng
 | Use | How often | With SoulEdit |
 |---|---|---|
 | Load a schematic and paste it: islands, arenas, structures, houses | very | `clipboard.load`, `edit.start` with `paste` |
-| Read a player's selection to define an area | very | there: placeholder `souledit_selection` |
+| Read a player's selection to define an area | very | `selection.get` for all kinds; without the interface the placeholder `souledit_selection` |
 | Fill or replace an area: mines, arenas | very | `edit.start` with `set` |
 | Copy an area, save it as a schematic, put it back later | often | `clipboard.copy`, `clipboard.save` |
 | Set blocks one by one within an edit | often | `edit.start` with `blocks`; for more a clipboard filled in parts |
 | Take back an edit of the plugin's own; leave the undo to the player | sometimes | `edit.undo`; `history = "player"` |
 | Limit blocks, set a mask, switch the history off | sometimes | fields of `edit.start` |
-| Set a player's selection; read or set the clipboard | sometimes | event `souledit:select`; `clipboard.take`, `clipboard.give` |
+| Set a player's selection; hear that it has changed | sometimes | `selection.set`, event `souledit:selection` |
+| Read or set a player's clipboard | sometimes | `clipboard.take`, `clipboard.give` |
 | Watch or stop edits: logging, protection | few plugins, but important ones | protection: `may_area`. Logging: an event of the server for bulk writes **[S2]** |
 | Patterns, masks and brushes of their own | rare | extension (13.4) |
 
@@ -1063,7 +1071,7 @@ FastAsyncWorldEdit's documentation asks authors not to edit on the main thread, 
 
 ### 13.2 Functions
 
-API `souledit`, version 1.0. All but the first are restricted.
+API `souledit`, version 1.1: what is about selections came with it. All but `text.check` and `selection.get` are restricted.
 
 | Function | Request | Answer |
 |---|---|---|
@@ -1081,6 +1089,8 @@ API `souledit`, version 1.0. All but the first are restricted.
 | `clipboard.give` | `name`, `player` | |
 | `clipboard.take` | `name`, `player` | the clipboard, `count`: how many the player holds |
 | `clipboard.list`, `clipboard.drop` | nothing; `name` | all; nothing |
+| `selection.get` (open, 1.1) | `player`, `world` | `world`, and if something is selected `selection`: its `kind` and points, `area` as text if there is one, `bounds` once it is complete |
+| `selection.set` (1.1) | `player`, `world`, and `area`, `selection` or neither for nothing | |
 
 **Steps** of `edit.start`; an edit has one:
 
@@ -1102,6 +1112,15 @@ A field that means nothing for the step is a mistake of the caller, as an unknow
 - **Files:** relative to SoulEdit's folder for schematics, or with `own:` before the name to `plugins/<calling plugin>/`, which has to be there. No path leads out of these two, and links count only with `schematics.allow-symlinks`. `own:` needs both plugins native: a sandbox shows SoulEdit no other folder, and that of a WASM plugin is elsewhere. Then there is `bytes`, at most 1,000,000 of them, because the server lets 1 MiB through for the whole call. Files of one plugin come one after the other, beside its edits.
 - **Limits:** `limits.default` holds, as nobody is there with a group: `max-clipboard-blocks`, the entities, the blocks with data.
 - **Event `souledit:done`:** `id`, `plugin`, `player`, `kind`, `end`, `text`, `changed`, `left-out`, `unpaid`, `not-loaded`, `took-ms`.
+
+**Selections (1.1).**
+
+- **All kinds, as they are.** `selection` has the points of each kind, complete or not, and what `selection.get` answers is what `selection.set` takes. The placeholder and `souledit:select` stay, for boxes and polygons and for whoever has no dependency.
+- **`fuzzy` cannot be set,** and its blocks are not told: they come from a search in the world and can be millions. A plugin gets their `bounds`.
+- **Limits:** 4,096 corners as in the text of a polygon, 1,000 points of a `convex`, whose body is computed on the tick of the call. `max-points` of a player counts for clicks only.
+- **`selection.get` is open** like the placeholder, which every plugin can read anyway.
+- **Event `souledit:selection`:** `player`, `by`, `world` and the same data. It has fields only, as it is new. SoulEdit compares what was selected before a command, a click or a call with what is selected afterwards and tells what is different, one event for each world, with the next tick (`Tell`). So clicking the same block again tells nothing, nor does a player who joins.
+- **Without a listener nothing is noted:** each change of a session looks at one flag (`Sessions::watch_selections`), which follows `HandlersChanged`. With one, the selection as it was is copied before the first change; that of a search is shared, not copied, until blocks are added to it.
 
 **Later, each as an addition:** counting blocks by kind (`//count`, `//distr`), several steps, spheres and cylinders as an area, entities (`//butcher`), biomes apart from a paste, regenerating **[S6]**, files as a stream of parts. An author who needs a command today can have the server run it.
 
@@ -1186,11 +1205,11 @@ flowchart LR
 
 | Part | Holds |
 |---|---|
-| `crates/souledit-api` | `edit`: requests, answers, `Edit`, `undo`, `redo`. `clipboard`: clipboards, with `put` and `read` in as many calls as it takes. `selection`: a player's selection, over the placeholder and the event of 7.4. `extension`: `Extension`, `Pattern`, `Mask`, `Brush` for plugins that add some. The test in `lib` writes `docs/api.md` |
+| `crates/souledit-api` | `edit`: requests, answers, `Edit`, `undo`, `redo`. `clipboard`: clipboards, with `put` and `read` in as many calls as it takes. `selection`: a player's selection, with the functions and the event of 13.2 and over the placeholder and the event of 7.4. `extension`: `Extension`, `Pattern`, `Mask`, `Brush` for plugins that add some. The test in `lib` writes `docs/api.md` |
 | `souledit-commands/src/foreign/` | without a server. `request`: from a request to the edit a command would give. `orders`: whose turn it is, what is known of each order. `replaying`: undo and redo. `plugin`: the UUID. `clipboards`: those of plugins, by name. `files`: loading and saving as work in steps |
 | `souledit-core` | `clipboard/making.rs`: `Making` puts a clipboard together, `Read` takes it apart. `op/given.rs`: the step `blocks` |
 | `souledit-core/src/foreign.rs` | `ForeignPattern`, `ForeignMask`: `Pattern` and `Mask` over a trait `Ask` with one call for each section |
-| `souledit/src/foreign/` | `mod`: the functions and when they are offered. `orders`: an order on its way to the engine and back. `clipboards`: what is answered at once, and letting go of those nobody uses. `words`: between the types of the interface and those of the commands. `extensions`: the patterns, masks and brushes of other plugins, `Ask` through the server, and the questions about clicks |
+| `souledit/src/foreign/` | `mod`: the functions and when they are offered. `orders`: an order on its way to the engine and back. `clipboards`: what is answered at once, and letting go of those nobody uses. `selections`: reading and setting them, and who hears that one has changed. `words`: between the types of the interface and those of the commands. `extensions`: the patterns, masks and brushes of other plugins, `Ask` through the server, and the questions about clicks |
 | `souledit-commands/src/brush/plugin.rs` | brushes of other plugins, without a server: binding them, `Question` for a click or its preview, and the edit out of the answer |
 
 The grammar of patterns and masks gets the names of others with the `Context` it is given anyway (`foreign::Others`). `Reach` says that another plugin is asked (`foreign`), and only then does the engine keep what it needs to put a section off (`foreign::Later`). For every other edit nothing changes.
@@ -1267,6 +1286,20 @@ sequenceDiagram
 | **The answer** | Is read with the rights of the player: a block they may not place stays as it is, `#clipboard` can be one of the plugin. The seed is that of the question. |
 | **Whoever has gone elsewhere** | A player in another world by then gets nothing. |
 | **Which call** | The native build takes `call_from_thread` in a task of its own, never `call_later`: that runs on the owner the plugin has named, by default the global tick. The WASM build has no threads and takes `call_later`. `Extension` of `souledit-api` names the background. A plugin in Java runs its functions on the main thread of its layer unless it says otherwise. |
+
+#### Functions for agents
+
+`souledit:tools` offers functions that programs for AI agents understand without knowing SoulEdit, by the [agreement of SoulKit](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md): `look`, `build`, `undo`, `redo`, `builds`, `copy`, `schematics`, `load`, `save`. They live in `souledit::foreign::agents` and use the orders above.
+
+- **Few functions, one build:** all steps of a `build` become one operation (`souledit_core::op::Sequence`), so they are one entry in the history, count together for the limits, and touch each chunk once. A step sees what earlier ones have put; what looks at neighbours sees the world before the build.
+- **Drawings** (`souledit_core::pattern::Drawing`) are layers of letters with a legend of patterns. Models place walls, doors and roofs with them far more surely than with boxes alone.
+- **An agent is somebody of its own:** `Plugin::agent` has the id `<plugin>/<agent>`, which no plugin can have, and with it its own orders, clipboards and history. No event tells the ends of its orders, since the calling plugin follows them.
+- **Owned places** are asked for before the edit, from the functions of SoulGuard and SoulPlots, since only they say whose a place is; `souledit_core::owned::Owned` leaves them out and counts for each. SoulPlots is asked for a grid of places as close as its smallest plot. If one of them does not answer, or another plugin protects, too, the protection contract is asked during the edit for nobody in particular. If regions or plots are there but not read yet, nothing is changed.
+- **What binds a call**, by version 1.4 of the agreement: an area and a player go into `Around::bound`, the number of blocks into the limit of the edit. `souledit_core::op::Clipped` keeps the operation within the area, so that no chunk outside is touched, and `owners::Keeping` cuts it to the block.
+- **For a player** the edit has them as its player, and the protection contract is asked for them section by section, as for their own edits, also if they have switched that off with `//wea`. An operator passes protection everywhere, which must not go over to an agent, and the contract does not say why somebody may. So for whoever has such a right (`behalf::passes`) a block has to be free for nobody in particular, too, or lie in a place where they are owner or member by name and in no other place. This errs on the side of leaving out: a place they have only through a group does not count.
+- **What changes meanwhile:** the plugin that has ordered a build asks every second how far it is; at every second of these questions the places are asked for again. When a player leaves, `players` cancels the orders for them.
+- **A preview** is the same edit whose permission is taken away at the last moment and counted, so it needs no code of its own.
+- **Orders:** every function that takes longer than a moment answers with an order, and `order` says how far it is and stops it.
 
 ### 13.6 Work packages
 

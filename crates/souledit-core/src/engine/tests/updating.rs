@@ -27,6 +27,7 @@ fn updating(operation: Operation, updates: Updates) -> Edit {
         limit: None,
         generate: true,
         allowed: None,
+        forbidden: None,
         breaker: None,
         payment: None,
         recorder: None,

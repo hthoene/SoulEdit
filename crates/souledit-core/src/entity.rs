@@ -33,6 +33,9 @@ const PLACES: [&str; 8] = [
     "wander_target",
 ];
 
+/// How an entity stands or hangs at its place.
+const HANGING: [&str; 5] = ["Rotation", "Facing", "AttachFace", "facing", "block_pos"];
+
 /// Another place for entities, perhaps turned.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Way {
@@ -175,6 +178,38 @@ fn new_id(seed: u64, old: u128) -> u128 {
     let id = u128::from(first) << 64 | u128::from(second);
     // The bits that mark a random id.
     id & !(0xf << 76) & !(3 << 62) | 4 << 76 | 2 << 62
+}
+
+/// An entity as it is `now`, brought back to where it was `before`: it keeps what it holds.
+pub(crate) fn brought_back(before: &Entity, now: &Entity) -> Result<Entity, NbtError> {
+    let known = before.data.decode(LIMITS)?;
+    let mut data = now.data.decode(LIMITS)?;
+    for name in PLACES.iter().chain(&HANGING) {
+        match known.get(name) {
+            Some(tag) => {
+                data.insert(*name, tag.clone());
+            }
+            None => {
+                data.remove(name);
+            }
+        }
+    }
+    let by = std::array::from_fn(|axis| before.pos[axis] - now.pos[axis]);
+    move_riders(&mut data, by);
+    Ok(Entity {
+        uuid: now.uuid,
+        pos: before.pos,
+        data: EncodedCompound::new(&data)?,
+    })
+}
+
+fn move_riders(data: &mut Compound, by: [f64; 3]) {
+    for rider in riders_mut(data) {
+        if let Some(at) = place(rider) {
+            set_place(rider, std::array::from_fn(|axis| at[axis] + by[axis]));
+        }
+        move_riders(rider, by);
+    }
 }
 
 impl Way {

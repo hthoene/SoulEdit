@@ -34,7 +34,13 @@ pub trait EntityOperation: Debug + Send {
     /// left out.
     fn removed(&mut self) -> Result<Vec<Entity>, RecordError>;
 
-    /// Takes those that were removed, as they were at that moment. Not called if there are none.
+    /// Whether it wants to know which ones [went](Self::went).
+    fn asks_who_went(&self) -> bool {
+        self.waits_for_search()
+    }
+
+    /// Takes those that were removed, as they were at that moment. Not called if there are none or
+    /// it does not [ask](Self::asks_who_went).
     fn went(&mut self, entities: Vec<Entity>) {
         drop(entities);
     }
@@ -47,6 +53,35 @@ pub trait EntityOperation: Debug + Send {
 
     /// The entities to be added. One whose id is in the world already is left out.
     fn added(&mut self) -> Result<Vec<Entity>, RecordError>;
+}
+
+/// The entities that several steps of one edit add. None of the steps looks for others or removes any.
+#[derive(Debug)]
+pub struct SeveralEntities(Vec<Box<dyn EntityOperation>>);
+
+impl SeveralEntities {
+    /// Those of these steps; `None` without any.
+    pub fn new(steps: Vec<Box<dyn EntityOperation>>) -> Option<Self> {
+        (!steps.is_empty()).then_some(Self(steps))
+    }
+}
+
+impl EntityOperation for SeveralEntities {
+    fn removed(&mut self) -> Result<Vec<Entity>, RecordError> {
+        Ok(Vec::new())
+    }
+
+    fn creates(&self) -> bool {
+        self.0.iter().any(|step| step.creates())
+    }
+
+    fn added(&mut self) -> Result<Vec<Entity>, RecordError> {
+        let mut all = Vec::new();
+        for step in &mut self.0 {
+            all.extend(step.added()?);
+        }
+        Ok(all)
+    }
 }
 
 /// Where an operation looks for entities.

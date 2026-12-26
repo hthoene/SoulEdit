@@ -109,6 +109,7 @@ impl Running {
             limit: None,
             generate: true,
             allowed: None,
+            forbidden: None,
             breaker: None,
             payment: None,
             recorder: Some(recorder),
@@ -171,7 +172,7 @@ impl Running {
             assert_eq!(told, None);
             let history = Ok(self.history.clone());
             let summary =
-                match steps.prepare(history, &self.tables, &self.server.state.deleted, |_| true) {
+                match steps.prepare(history, &self.tables, &self.server.state.deleted, |_| None) {
                     Some(replay) => {
                         self.finish((replay.operation, replay.entities), replay.recorder)
                     }
@@ -341,7 +342,7 @@ fn an_edit_of_a_missing_world_stays_as_it_is_and_stops_the_steps() {
                 &running.server.state.deleted,
                 |world| {
                     assert_eq!(world, OVERWORLD);
-                    false
+                    Some(Message::new("history.world-gone").arg(world))
                 },
             );
             assert!(next.is_none());

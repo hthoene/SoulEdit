@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use souledit_core::common::pos::BlockBox;
-use souledit_core::engine::{End, Progress, SessionId, Summary};
+use souledit_core::engine::{End, Lack, Progress, SessionId, Summary};
 use souledit_core::op::Operation;
 use soulkit::message::Message;
 
@@ -62,7 +62,8 @@ pub struct Order {
     pub kind: Kind,
     /// For whom.
     pub player: Option<u128>,
-    /// Whose history it goes into. For undo and redo that is always the plugin's.
+    /// Whose history it goes into. For undo and redo that is the plugin's, or that of the player for
+    /// whom an agent asks.
     pub keeper: Keeper,
     /// The chunks it reads or changes; `None` if they are not known before its turn.
     /// Loading and saving wait for nothing but each other.
@@ -130,6 +131,8 @@ pub struct Ended {
     pub end: Ending,
     /// Blocks it has changed.
     pub changed: u64,
+    /// Entities it has added or removed.
+    pub entities: u64,
     /// Blocks it has left out because the player may not change them.
     pub left_out: u64,
     /// Items the player lacked for blocks it has left out.
@@ -358,6 +361,13 @@ impl<T, H: Clone> Orders<T, H> {
         ids.find(|id| Plugin::new(id).uuid() == uuid).cloned()
     }
 
+    /// The agents of a plugin that have given orders.
+    pub fn agents_of(&self, plugin: &str) -> Vec<Plugin> {
+        let all = self.all();
+        let known = all.plugins.keys().map(|id| Plugin::new(id));
+        known.filter(|known| known.is_agent_of(plugin)).collect()
+    }
+
     /// Takes no more orders and hands none on. Answers those that have waited, which
     /// [`finished`](Self::finished) has to follow for.
     pub fn stop(&self) -> Vec<T> {
@@ -528,14 +538,20 @@ impl Ended {
             (None, End::Stopped) => Ending::Stopped,
             (None, End::Failed(failure)) => Ending::Failed(why(failure)),
         };
+        let count = |is_forbidden: bool| -> u64 {
+            let all = summary.unpaid.iter();
+            let some = all.filter(|one| (one.why == Lack::Forbidden) == is_forbidden);
+            some.map(|one| one.count).sum()
+        };
         Self {
             id: order.id,
             kind: order.kind,
             player: order.player,
             end,
             changed: summary.changed,
-            left_out: summary.left_out,
-            unpaid: summary.unpaid.iter().map(|missing| missing.count).sum(),
+            entities: summary.entities,
+            left_out: summary.left_out + count(true),
+            unpaid: count(false),
             not_loaded: summary.not_loaded,
             took_ms: summary.took_ns / 1_000_000,
             found: Box::new(found),

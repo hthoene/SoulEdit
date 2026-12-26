@@ -1,9 +1,12 @@
 //! What other plugins can do with `SoulEdit`: the functions that `souledit-api` describes. Nothing
 //! runs until one of them is called.
 
+mod agents;
 mod clipboards;
 mod extensions;
 mod orders;
+mod pages;
+mod selections;
 mod words;
 
 use std::path::PathBuf;
@@ -12,12 +15,15 @@ use std::sync::{Arc, Weak};
 
 use souledit_api::{self as api, clipboard};
 use souledit_commands::State;
-use souledit_commands::foreign::{Around, Cancelled, Clipboards, Found, Plugin, Refused, TextKind};
+use souledit_commands::foreign::{
+    Around, Bound, Cancelled, Clipboards, Found, Plugin, Refused, TextKind,
+};
 use souledit_commands::limits::UNLIMITED;
 use souledit_core::history::Direction;
 use soulkit_api::Fault;
 use soulkit_server::Soon;
 use soulkit_server::api::{Gate, Tell, offer};
+use soulkit_server::panel::Pages;
 use soulkit_server::sdk::Concurrent;
 use soulkit_server::sdk::prelude::*;
 
@@ -26,8 +32,10 @@ use crate::plugin::SoulEdit;
 use crate::server::{Anywhere, Server, Shared, random, unix_ms};
 use orders::{Hold, Job, finished};
 
+pub use agents::left;
 pub use extensions::Added;
 pub use orders::stop;
+use selections::Selections;
 
 /// What we keep for other plugins.
 #[derive(Debug)]
@@ -41,13 +49,20 @@ pub struct Interface {
     plugins: Option<PathBuf>,
     /// The patterns, masks and brushes they add.
     added: Added,
+    /// What agents have ordered.
+    agents: agents::Works,
     /// Tells the ends of the orders.
     done: Tell<api::Done>,
+    /// Tells what players select.
+    pub selections: Selections,
+    /// The settings, for a panel.
+    pages: Pages,
 }
 
 impl Interface {
     /// `shared` is what will hold it. The folders of other plugins lie in `plugins`.
     pub fn new(state: &Arc<State>, shared: &Weak<Shared>, plugins: Option<PathBuf>) -> Self {
+        let pages = pages::pages(state, shared);
         let state = Arc::clone(state);
         let gate = Gate::new(move || state.settings(), |settings| &settings.api);
         Self {
@@ -57,8 +72,16 @@ impl Interface {
             added: Added::new(&gate, shared),
             gate,
             orders: souledit_commands::foreign::Orders::default(),
+            agents: agents::Works::default(),
             done: Tell::new(api::DONE),
+            selections: Selections::default(),
+            pages,
         }
+    }
+
+    /// Says that settings and texts were read again.
+    pub fn settings_read(&self) {
+        pages::read_again(&self.pages);
     }
 
     /// The id of the plugin whose edits are those of the player with this UUID, as nobody is.
@@ -79,6 +102,7 @@ impl Interface {
     /// Tells the ends that have not been told. In `disable`, after the edits.
     pub fn tell_all(&self, ctx: &Ctx<'_>) {
         self.done.finish(ctx);
+        self.selections.finish(ctx);
     }
 }
 
@@ -93,11 +117,11 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
         })
         .function(&api::UNDO, |plugin, _, call, again| {
             let (by, direction) = (Plugin::new(call.caller()), Direction::Undo);
-            orders::replay(&plugin.shared, &by, &again, direction)
+            orders::replay(&plugin.shared, (&by, None), &again, direction, None)
         })
         .function(&api::REDO, |plugin, _, call, again| {
             let (by, direction) = (Plugin::new(call.caller()), Direction::Redo);
-            orders::replay(&plugin.shared, &by, &again, direction)
+            orders::replay(&plugin.shared, (&by, None), &again, direction, None)
         })
         .function(&api::GET, |plugin, _, call, which| {
             progress(&plugin.shared, &Plugin::new(call.caller()), which.id)
@@ -139,14 +163,27 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
             plugin.shared.foreign.clipboards.drop_one(&by, &named.name);
             Ok(())
         })
+        .function(&api::SELECTION_GET, |plugin, ctx, _, asked| {
+            selections::get(&plugin.shared, ctx, asked)
+        })
+        .function(&api::SELECTION_SET, |plugin, ctx, call, wanted| {
+            selections::set(&plugin.shared, ctx, call.caller(), wanted)
+        })
         .register()?;
+    agents::register(load, &interface.gate)?;
+    interface.pages.offer(load, &interface.gate)?;
     interface.added.extensions().listen(load)?;
+    interface.selections.follow(load)?;
     load.on::<event::PluginDisable>()
         .handle(|plugin, _, gone| {
             // Its orders go on, and its history opens again with the next one.
             let by = Plugin::new(gone.plugin());
             plugin.shared.foreign.clipboards.forget(&by);
             plugin.shared.state.sessions.quit(by.sender());
+            for agent in plugin.shared.foreign.orders.agents_of(gone.plugin()) {
+                plugin.shared.foreign.clipboards.forget(&agent);
+                plugin.shared.state.sessions.quit(agent.sender());
+            }
             players::save(&plugin.shared);
             Ok(())
         })?;
@@ -159,8 +196,23 @@ fn around<T>(
     by: &Plugin,
     read: impl FnOnce(&Around<'_>) -> Result<T, Refused>,
 ) -> Result<T, Fault> {
+    bound_around(shared, by, Bound::default(), read)
+}
+
+/// The same for an agent that is bound to a player or an area.
+fn bound_around<T>(
+    shared: &Arc<Shared>,
+    by: &Plugin,
+    bound: Bound,
+    read: impl FnOnce(&Around<'_>) -> Result<T, Refused>,
+) -> Result<T, Fault> {
     let running = shared.running.get().ok_or_else(words::not_ready)?;
-    let most = shared.state.settings().api.max_changed_blocks;
+    let settings = shared.state.settings();
+    let most = if by.is_agent() {
+        settings.api.max_changed_blocks_of_agents
+    } else {
+        settings.api.max_changed_blocks
+    };
     let around = Around {
         host: &Server::new(Arc::clone(shared), by.sender(), Anywhere),
         state: &shared.state,
@@ -170,6 +222,7 @@ fn around<T>(
         now_ms: shared.now_ms(),
         time_ms: unix_ms(),
         seed: random(),
+        bound,
     };
     read(&around).map_err(|refused| words::fault(&shared.texts, &refused))
 }

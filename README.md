@@ -1,34 +1,75 @@
-# SoulEdit
+<p align="center">
+  <img src="docs/assets/logo.svg" width="112" alt="SoulEdit logo">
+</p>
 
-World editing for [Soulshale](https://soulshale.org) servers, as a native plugin written in Rust. It replaces WorldEdit and FastAsyncWorldEdit with the commands, patterns, masks and brushes builders know, and huge edits do not hold up the server's ticks. It is not connected to either of them.
+<h1 align="center">SoulEdit</h1>
+
+<p align="center">
+  <b>World editing for Soulshale servers.</b><br>
+  The commands, patterns, masks and brushes builders know, in a native plugin written in Rust. Huge edits run beside the game.
+</p>
+
+<p align="center">
+  <a href="https://github.com/hthoene/SoulEdit/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulEdit?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-newer%20than%200.1.0--beta.39-e2ac3f" alt="Needs a Soulshale newer than 0.1.0-beta.39"></a>
+  <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
+</p>
+
+<p align="center">
+  <a href="https://soulshale.org"><img src="https://img.shields.io/badge/website-soulshale.org-e2ac3f" alt="Website of Soulshale"></a>
+  <a href="docs/reference.md"><img src="https://img.shields.io/badge/docs-in%20this%20repository-e2ac3f" alt="Documentation"></a>
+  <a href="https://discord.soulshale.org"><img src="https://img.shields.io/badge/Discord-join-5865f2?logo=discord&logoColor=white" alt="Discord"></a>
+</p>
+
+<p align="center">
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#first-steps">First steps</a> ·
+  <a href="#speed">Speed</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#help">Help</a>
+</p>
 
 > [!WARNING]
 > **SoulEdit is still very untested.** It is actively developed to give Soulshale servers a full replacement for WorldEdit. If something does not work as you expect, please [open an issue](https://github.com/hthoene/SoulEdit/issues).
 
+> **Built with AI.** SoulEdit is developed with AI. A person decides what is built and what is released, and every change has to pass the automatic checks first.
+
+## What it does
+
+SoulEdit changes thousands or millions of blocks with one command. It replaces WorldEdit and FastAsyncWorldEdit, but is not connected to either of them.
+
+```text
+//set 70%stone,30%andesite
+SoulEdit » 1,204 blocks changed in 0.3 s.
+```
+
+- **Edits of any size run beside the game:** set, replace, walls, smooth, move, stack, shapes from formulas, trees, ores and more. A brush works at once, also in the middle of a huge edit.
+- **Undo** reaches back over a relog, a restart and a crash, with the contents of chests, entities and biomes. `/restore` brings a place back from a backup of the world.
 - **Selections** of eight shapes, with a wand, by coordinates or by view, and an outline that needs no client mod.
-- **Edits** of any size run beside the game: set, replace, walls, smooth, move, stack, shapes from formulas, trees, ores and more. A brush works at once, also in the middle of a huge edit.
-- **Undo** reaches back over a relog, a restart and a crash, with the contents of chests, entities and biomes.
 - **Clipboard and schematics** with rotating and mirroring, in the formats other editors read, and files of Litematica.
 - **Limits** for each permission group, and other players' protected areas stay as they are.
 
-**State:** young, still little tested and actively developed, so back up your worlds. [What each version has brought](CHANGELOG.md)
+### Good to know
 
-**Not there yet:** `//regen`, `//feature` and `//structure`. [The whole list](docs/from-worldedit.md#not-there-yet)
-
-**Java plugins that need WorldEdit** do not find it with SoulEdit. More in [changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md).
+| What | How it is |
+|---|---|
+| **Not there yet** | `//regen`, `//feature` and `//structure`: [the whole list](docs/from-worldedit.md#not-there-yet) |
+| **Java plugins that need WorldEdit** | do not find it with SoulEdit: [changing over](docs/from-worldedit.md) |
 
 ## Install
 
-SoulEdit needs [Soulshale 0.1.0-beta.39](https://github.com/hthoene/soulshale/releases) or newer; 0.1.0-beta.38 is too old. Back up your worlds, download **one** of the two builds from the [releases](https://github.com/hthoene/SoulEdit/releases), install it and restart the server:
+1. **Back up your worlds.** SoulEdit is young.
+2. Check that the server is a [Soulshale](https://github.com/hthoene/soulshale/releases) newer than 0.1.0-beta.39; that one is too old.
+3. Download **one** of the two files from the [releases](https://github.com/hthoene/SoulEdit/releases), copy it into its folder and restart the server.
 
-| File | Copy it into | Runs on |
+| File | Folder | Good to know |
 |---|---|---|
-| `souledit.soul` (native, the fast one) | `plugins/` | Linux and macOS on x86_64 and ARM64, Windows on x86_64 |
-| `souledit.wasm` (WebAssembly, in a sandbox) | `plugins/wasm/` | the same systems |
+| `souledit.soul` | `plugins/` | **Take this one.** Native, the fast one |
+| `souledit.wasm` | `plugins/wasm/` | WebAssembly, in a sandbox. [What it cannot do](docs/for-operators.md#the-wasm-build) |
 
-The WASM build runs on Soulshale's WebAssembly layer from version 0.1.4 on, which 0.1.0-beta.39 installs by itself.
-
-Soulshale's builds for 32-bit systems cannot run it. **Take the native build** unless you want the sandbox: [what the WASM build cannot do](docs/for-operators.md#the-wasm-build).
+Both run on Linux and macOS (x86_64 and ARM64) and on Windows (x86_64), not on Soulshale's builds for 32-bit systems. The WASM build needs a version of Soulshale's WebAssembly layer newer than 0.1.4, which such a Soulshale installs by itself.
 
 ## First steps
 
@@ -43,52 +84,50 @@ You need to be an operator or have the [permissions](docs/for-operators.md#who-m
 
 `//help` lists all commands and `//help //stack` explains one.
 
-## More
-
-| | |
-|---|---|
-| [Reference](docs/reference.md) | all commands, brushes, tools, patterns, masks, permissions and settings |
-| [Changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md) | permissions, settings, schematics, what is different and what is missing |
-| [For server operators](docs/for-operators.md) | who may do what, limits, tick time, memory, disk, protected areas, WASM |
-| [For authors of other plugins](docs/api.md) | having SoulEdit edit from Rust, WASM or Java |
-| [Specification](docs/specification.md) | what every command does in detail, the language of patterns, masks and formulas |
-
-Settings are in `plugins/souledit/config.toml`, each with its default and what it does. To change a text or add a language, put it into `plugins/souledit/lang/<language>.json`, for example `{"souledit.general.fast.off": "Fast mode is over."}` in `en_us.json`. `/souledit reload` reads both again.
+**Settings** are in `plugins/souledit/config.toml`, each with its default and what it does. To change a text or add a language, put it into `plugins/souledit/lang/<language>.json`, for example `{"souledit.general.fast.off": "Fast mode is over."}` in `en_us.json`. `/souledit reload` reads both again.
 
 ## Speed
 
-`//set stone` over 10 million blocks takes 3.8 s and makes ticks 12 to 14 ms longer meanwhile. A brush beside an edit of 100 million blocks appears within 3 ticks in 95 % of the clicks. That was measured with Soulshale 0.1.0-beta.37 on a Ryzen 9 5950X that was busy with other work, so it is provisional: [all targets and conditions](docs/architecture.md#92-performance-targets).
+| What | Measured |
+|---|---:|
+| `//set stone` over 10 million blocks | **3.8 s** |
+| Longer ticks meanwhile | 12 to 14 ms |
+| A brush beside an edit of 100 million blocks appears | within 3 ticks in 95 % of the clicks |
 
-<!-- Numbers from a quiet machine go here once they are measured. -->
+<sub>23 Dec 2026, Soulshale 0.1.0-beta.37, native build, Ryzen 9 5950X that was busy with other work, so provisional. [All targets and conditions](docs/architecture.md#92-performance-targets).</sub>
 
-## Build
+## Documentation
 
-You need [Rust](https://rustup.rs) (the toolchain of `rust-toolchain.toml` installs itself), git, bash and Python 3.11 or newer.
+| Page | What is in it |
+|---|---|
+| [Reference](docs/reference.md) | All commands, brushes, tools, patterns, masks, permissions and settings |
+| [Changing over from WorldEdit or FastAsyncWorldEdit](docs/from-worldedit.md) | Permissions, settings, schematics, what is different and what is missing |
+| [For server operators](docs/for-operators.md) | Who may do what, limits, tick time, memory, disk, protected areas, WASM |
+| [For authors of other plugins](docs/api.md) | Having SoulEdit edit from Rust, WASM or Java |
+| [Changelog](CHANGELOG.md) | What each version has brought |
 
-```sh
-scripts/package.sh            # dist/souledit.soul for this system and dist/souledit.wasm
-scripts/release.sh            # dist/release/: both for all systems, licences, checksums, notes (Linux)
-scripts/server.py run         # a test server with the plugin; add --wasm for the other build
-```
+These pages describe `main`. Reading and setting selections from other plugins, and the event `souledit:selection`, come after 0.2.0.
 
-The test server is Soulshale 0.1.0-beta.39. `SERVER=<program>` takes another one, `LAYER=<folder>` another WebAssembly layer.
+## More for your server
 
-## Develop
+| | Plugin | What it brings |
+|---|---|---|
+| <img src="https://raw.githubusercontent.com/hthoene/SoulGuard/main/docs/assets/logo.svg" width="32" alt=""> | [SoulGuard](https://github.com/hthoene/SoulGuard) | Region protection: who may build, use and fight where |
+| <img src="https://raw.githubusercontent.com/hthoene/SoulPlots/main/docs/assets/logo.svg" width="32" alt=""> | [SoulPlots](https://github.com/hthoene/SoulPlots) | Plots: worlds in which every player gets a place of their own |
+| <img src="https://raw.githubusercontent.com/hthoene/SoulMCP/main/docs/assets/logo.svg" width="32" alt=""> | [SoulMCP](https://github.com/hthoene/SoulMCP) | AI agents such as Claude Code and Codex look after your server, on your terms |
 
-```sh
-scripts/quick-check.sh        # before every push; needs cargo-deny (cargo install --locked cargo-deny)
-scripts/check.sh              # everything, with both packages
-scripts/server.py test        # both builds on a real server, with players
-scripts/bench.py              # speed, tick time and memory against the targets (Linux)
-scripts/bench.sh              # the same after the benchmarks of the core
-```
+All of them work alone and know each other. More plugins: [soulshale.org/plugins](https://soulshale.org/plugins).
 
-- [Conventions](docs/CONVENTIONS.md): the rules for code, texts and changes
-- [Architecture](docs/architecture.md): crates, edit engine, how something new is added
+## Help
 
-A new command is one file in `crates/souledit-commands/src/<area>/`, its name in the `area!` list of that folder, and its texts in `lang/<area>/en_us.json`. Its description begins with `Command::with(names, permission, run)`. Registration, permission, help and packaging follow from that. `UPDATE_REFERENCE=1 cargo test --package=souledit-commands reference` writes `docs/reference.md` again; the check fails while it is out of date.
+- [Report a problem](https://github.com/hthoene/SoulEdit/issues) or tell us what is missing
+- [Discord](https://discord.soulshale.org): questions and news about Soulshale and its plugins
 
-Another plugin can use the engine without SoulEdit on the server: the crate `souledit-world` runs edits of `souledit-core`, and `crates/souledit-world/examples/clearing.rs` is a whole plugin with it.
+## For developers
+
+[Building and changing SoulEdit](docs/building.md) has the commands and shows how a new command is added. The [specification](docs/specification.md) says what every command does in detail, the [architecture](docs/architecture.md) how the edit engine works, and the [conventions](docs/CONVENTIONS.md) hold the rules for code, texts and changes.
+
+Another plugin can use the engine without SoulEdit on the server, through the crate `souledit-world`: [a whole plugin with it](crates/souledit-world/examples/clearing.rs). Shared building blocks for plugins are in [SoulKit](https://github.com/hthoene/SoulKit).
 
 ## Licence
 

@@ -8,16 +8,16 @@ use std::time::Instant;
 use souledit_api::{self as api, clipboard};
 use souledit_commands::edit;
 use souledit_commands::foreign::{
-    Copying, FileWork, Filed, ForeignEdit, Found, Keeper, Keeping, Kind, Order, Plugin, Replaying,
-    SaveRequest, Step, Touched,
+    Copying, FileWork, Filed, ForeignEdit, Found, Keeper, Keeping, Kind, Order, Plugin, Refused,
+    Replaying, SaveRequest, Step, Touched,
 };
 use souledit_commands::session::{Sender, Slot};
-use souledit_core::engine::{Allowed, End, Progress, RecordError, SessionId, Summary};
+use souledit_core::engine::{Allowed, End, Forbidden, Progress, RecordError, SessionId, Summary};
 use souledit_core::history::Direction;
 use souledit_world::{Handle, Listener, Protection, Start, Work};
 use soulkit::message::{Message, Tone};
 use soulkit_api::{Fault, Taken};
-use soulkit_server::sdk::Uuid;
+use soulkit_server::sdk::{Player, Uuid};
 use soulkit_server::worlds;
 
 use super::{around, words};
@@ -58,14 +58,17 @@ pub struct Job {
 
 #[derive(Debug)]
 enum What {
-    Edit(Box<ForeignEdit>),
+    Edit(Box<ForeignEdit>, Guard),
     /// An undo or redo, and the session with the history.
-    Replay(Arc<Replaying>, Arc<Slot>),
+    Replay(Arc<Replaying>, Arc<Slot>, Guard),
     /// A copy and what it fills.
     Copy(Box<ForeignEdit>, Copying),
     /// Loading or saving.
     File(Box<FileWork>),
 }
+
+/// Where an order without a player keeps out; nowhere without one.
+pub type Guard = Option<Box<dyn Allowed>>;
 
 /// What ends an order that has begun.
 #[derive(Clone, Debug)]
@@ -126,12 +129,23 @@ pub fn edit(shared: &Arc<Shared>, by: &Plugin, edit: api::Edit) -> Result<Taken<
     }
     let request = words::request(edit)?;
     let kind = match request.step {
-        Step::Set { .. } => Kind::Set,
+        Step::Set { .. } | Step::Build { .. } => Kind::Set,
         Step::Paste(_) => Kind::Paste,
         Step::Blocks { .. } => Kind::Blocks,
     };
     let (id, player, keeper) = (request.id, request.player, request.keeper());
     let edit = around(shared, by, |around| around.edit(by, request))?;
+    guarded(shared, by, (id, kind, player, keeper), edit, None)
+}
+
+/// Takes the order of an edit that is ready.
+pub fn guarded(
+    shared: &Arc<Shared>,
+    by: &Plugin,
+    (id, kind, player, keeper): (u128, Kind, Option<u128>, Keeper),
+    edit: ForeignEdit,
+    guard: Guard,
+) -> Result<Taken<api::Done>, Fault> {
     let order = Order {
         id,
         kind,
@@ -139,15 +153,17 @@ pub fn edit(shared: &Arc<Shared>, by: &Plugin, edit: api::Edit) -> Result<Taken<
         keeper,
         touched: Some(Touched::by(&edit.edit.world, &edit.edit.operation)),
     };
-    enter(shared, by, order, What::Edit(Box::new(edit)))
+    enter(shared, by, order, What::Edit(Box::new(edit), guard))
 }
 
-/// Takes the order of an undo or redo.
+/// Takes the order of an undo or redo. With a player it is one of the plugin's edits in their history,
+/// and only if it is the next one there.
 pub fn replay(
     shared: &Arc<Shared>,
-    by: &Plugin,
+    (by, player): (&Plugin, Option<u128>),
     again: &api::Again,
     direction: Direction,
+    guard: Guard,
 ) -> Result<Taken<api::Done>, Fault> {
     if let Some(known) = known(shared, by, again.id) {
         return Ok(known);
@@ -158,13 +174,26 @@ pub fn replay(
             Direction::Undo => Kind::Undo,
             Direction::Redo => Kind::Redo,
         },
-        player: None,
-        keeper: Keeper::Plugin,
+        player,
+        keeper: player.map_or(Keeper::Plugin, |_| Keeper::Player),
         touched: None,
     };
     let replaying = Replaying::new(again.edit.to_u128(), direction);
-    let slot = shared.state.sessions.join(by.sender());
-    enter(shared, by, order, What::Replay(Arc::new(replaying), slot))
+    let sessions = &shared.state.sessions;
+    let (replaying, slot) = match player {
+        None => (replaying, sessions.join(by.sender())),
+        Some(player) => {
+            let slot = sessions.present(player);
+            let gone = || words::fault(&shared.texts, &Refused::Offline);
+            (replaying.in_turn(), slot.ok_or_else(gone)?)
+        }
+    };
+    enter(
+        shared,
+        by,
+        order,
+        What::Replay(Arc::new(replaying), slot, guard),
+    )
 }
 
 /// Takes the order of a copy.
@@ -311,27 +340,35 @@ fn submit(shared: &Arc<Shared>, session: SessionId, job: Job) {
         told: None,
     };
     let work = match what {
-        What::Edit(edit) => work(shared, *edit, &mut report),
+        What::Edit(edit, guard) => work(shared, *edit, guard, &mut report),
         What::Copy(edit, copying) => {
             report.copying = Some(copying);
-            work(shared, *edit, &mut report)
+            work(shared, *edit, None, &mut report)
         }
         // It has gone its own way.
         What::File(_) => return,
-        What::Replay(replaying, slot) => {
+        What::Replay(replaying, slot, guard) => {
             report.problem = Problem::Of(Arc::clone(&replaying));
             let shared = Arc::clone(shared);
+            let is_agent = report.name.by.is_agent();
             Work::Prepare(Box::new(move || {
                 let deleted = &shared.state.deleted;
                 let replayed = shared.replayed(
                     &slot,
-                    |history, names, is_loaded| {
-                        replaying.prepare(history, names, deleted, is_loaded)
-                    },
+                    |history, names, missing| replaying.prepare(history, names, deleted, missing),
                     // As if they repeated it themselves, or it would give their items for nothing.
                     |replay| replay.payer().and_then(|payer| pays(&shared, payer)),
+                    || match slot.sender() {
+                        _ if is_agent => shared.forbidden(|_| false),
+                        // Plugins have a history of their own under an id like that of a player.
+                        Sender::Player(id) if is_online(id) => forbidden(&shared, id),
+                        _ => None,
+                    },
                 )?;
-                Ok(replayed.map(|(start, _)| start))
+                Ok(replayed.map(|(start, _)| Start {
+                    allowed: guard,
+                    ..start
+                }))
             }))
         }
     };
@@ -348,14 +385,25 @@ fn pays(shared: &Arc<Shared>, player: u128) -> Option<Paying> {
     Server::new(Arc::clone(shared), Sender::Player(player), Anywhere).pays()
 }
 
+/// The blocks a player may not place.
+fn forbidden(shared: &Arc<Shared>, player: u128) -> Option<Arc<Forbidden>> {
+    Server::new(Arc::clone(shared), Sender::Player(player), Anywhere).forbidden()
+}
+
+fn is_online(id: u128) -> bool {
+    Player::new(Uuid::from_u128(id)).info().is_ok()
+}
+
 /// What the engine gets for an edit.
-fn work(shared: &Arc<Shared>, foreign: ForeignEdit, report: &mut Report) -> Work {
+fn work(shared: &Arc<Shared>, foreign: ForeignEdit, guard: Guard, report: &mut Report) -> Work {
     let ForeignEdit {
         edit,
         keeping,
+        player,
         protected_for,
         payer,
         told,
+        ..
     } = foreign;
     report.told = told.map(|player| Told {
         player,
@@ -379,7 +427,13 @@ fn work(shared: &Arc<Shared>, foreign: ForeignEdit, report: &mut Report) -> Work
         entities: edit.entities,
         limit: edit.limit,
         generate: edit.generate,
-        allowed: protection.map(|protection| Box::new(protection) as Box<dyn Allowed>),
+        allowed: protection.map_or(guard, |protection| Some(Box::new(protection))),
+        forbidden: match player {
+            // Also for a player who may place them: that is a right of operators.
+            _ if report.name.by.is_agent() => shared.forbidden(|_| false),
+            Some(player) => forbidden(shared, player),
+            None => None,
+        },
         breaker: None,
         payment: None,
         recorder: None,
@@ -434,7 +488,9 @@ pub fn finished(
     let Name { by, id } = name;
     let submit = |session, job| submit(shared, session, job);
     let (orders, now) = (&shared.foreign.orders, shared.now_ms());
-    if let Some(ended) = orders.finished(by, *id, (summary, result), now, &submit) {
+    let ended = orders.finished(by, *id, (summary, result), now, &submit);
+    // Whoever has asked for an agent follows the order.
+    if let Some(ended) = ended.filter(|_| !by.is_agent()) {
         shared
             .foreign
             .done
