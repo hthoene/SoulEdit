@@ -40,10 +40,10 @@ mod tests {
     fn it_needs_another_world_from_before() {
         let server = Server::new("takeback");
         let id = "minecraft:overworld";
-        server.state.worlds.loaded(id, 1);
+        server.state.worlds.loaded(id, 1, |_| false);
         let line = "/souledit takeback minecraft:overworld";
         assert!(server.type_line(line)[0].starts_with("No other world"));
-        server.state.worlds.loaded(id, 2);
+        server.state.worlds.loaded(id, 2, |_| false);
         assert!(server.type_line(line)[0].starts_with("minecraft:overworld has the history"));
         assert_eq!(server.state.worlds.key(id), id);
     }

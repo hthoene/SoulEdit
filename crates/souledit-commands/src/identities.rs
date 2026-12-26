@@ -4,6 +4,9 @@
 //! the key of a world that is not loaded counts as that of a deleted world, and is there again when
 //! the world is.
 //!
+//! A world that comes back under another id is the same one: it takes its keys along, and the next
+//! world of the old id gets one of its own.
+//!
 //! A world whose ground was made anew on purpose is the same one, but what is noted of it no longer
 //! fits. It gets another key, `<id>#<uuid>-1`, and the former one again with its former ground.
 
@@ -84,31 +87,36 @@ impl Identities {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The world with this id is loaded and has this identity. Answers whether another one had the
-    /// id before.
-    pub fn loaded(&self, id: &str, identity: u128) -> bool {
+    /// The world with this id is loaded and has this identity. If it is known under another id, all
+    /// that is noted of it comes along, unless the world there `is_open`. Answers what the log says.
+    pub fn loaded(
+        &self,
+        id: &str,
+        identity: u128,
+        is_open: impl Fn(&str) -> bool,
+    ) -> Option<Problem> {
         let mut state = self.state();
         let uuid = uuid::write(identity);
-        let known = state.worlds.entry(id.to_owned()).or_default();
+        let known = state.worlds.get(id).map_or(&[][..], Vec::as_slice);
         if known.last().is_some_and(|last| last.uuid == uuid) {
-            return false;
+            return None;
         }
         let is_other = !known.is_empty();
-        let own = known.iter().rposition(|one| one.uuid == uuid);
-        let own = match own {
-            Some(at) => known.remove(at),
-            None if is_other => Known {
-                key: key(id, &uuid),
-                uuid,
-                kept: None,
-            },
-            None => Known {
-                key: id.to_owned(),
-                uuid,
-                kept: None,
-            },
-        };
-        known.push(own);
+        let mut shared = None;
+        if let Some(at) = known.iter().rposition(|one| one.uuid == uuid) {
+            let known = state.worlds.entry(id.to_owned()).or_default();
+            known[at..].rotate_left(1);
+        } else {
+            match bring(&mut state.worlds, id, &uuid, is_open) {
+                Search::Brought => {}
+                Search::Unknown => begin(&mut state.worlds, id, uuid),
+                Search::Taken(by) => {
+                    begin(&mut state.worlds, id, uuid);
+                    shared = Some(by);
+                }
+            }
+        }
+        let known = state.worlds.entry(id.to_owned()).or_default();
         if known.len() > MOST {
             // Should it come back it gets the same key again.
             let usual = |one: &Known| one.key.starts_with(&key(id, &one.uuid));
@@ -117,7 +125,27 @@ impl Identities {
             }
         }
         state.is_new = true;
-        is_other
+        let what = match shared {
+            Some(by) => Message::new("history.world-shared").arg(id).arg(by),
+            None if is_other => Message::new("history.world-changed")
+                .arg(id)
+                .arg(command(id)),
+            None => return None,
+        };
+        Some(Problem::of(FILE, what.tone(Tone::Quiet)))
+    }
+
+    /// The world with this identity, which had this id, is kept by SoulWorlds under the number
+    /// `kept`.
+    pub fn put_away(&self, id: &str, identity: u128, kept: Option<u64>) {
+        let uuid = uuid::write(identity);
+        let mut state = self.state();
+        let known = state.worlds.get_mut(id).map(Vec::as_mut_slice);
+        let mut known = known.unwrap_or_default().iter_mut();
+        if let Some(one) = known.rfind(|one| one.uuid == uuid) {
+            one.kept = kept;
+            state.is_new = true;
+        }
     }
 
     /// The world with this id and identity has other ground now. SoulWorlds keeps what it had under
@@ -125,7 +153,10 @@ impl Identities {
     pub fn renewed(&self, id: &str, identity: u128, kept: Option<u64>, back: Option<u64>) {
         let uuid = uuid::write(identity);
         let mut state = self.state();
-        let known = state.worlds.entry(id.to_owned()).or_default();
+        let next = numbered(&state.worlds, id, &uuid);
+        let Some(known) = state.worlds.get_mut(id) else {
+            return;
+        };
         if known.last().is_none_or(|last| last.uuid != uuid) {
             // Nothing is noted of it.
             return;
@@ -134,24 +165,37 @@ impl Identities {
             last.kept = kept;
         }
         if !Self::fetch(known, &uuid, back) {
-            let start = format!("{}-", key(id, &uuid));
-            let numbers = known.iter().filter_map(|one| one.key.strip_prefix(&start));
-            let last = numbers.filter_map(|number| number.parse::<u32>().ok());
-            let next = last.max().unwrap_or_default() + 1;
             known.push(Known {
                 uuid,
-                key: format!("{start}{next}"),
+                key: next,
                 kept: None,
             });
         }
         state.is_new = true;
     }
 
-    /// The world with this id and identity is there again as it was kept under the number `back`.
-    pub fn restored(&self, id: &str, identity: u128, back: Option<u64>) {
+    /// The world with this id and identity is there again as it was kept under the number `back`,
+    /// perhaps under another id than before. It may be closed.
+    pub fn restored(
+        &self,
+        id: &str,
+        identity: u128,
+        back: Option<u64>,
+        is_open: impl Fn(&str) -> bool,
+    ) {
+        let uuid = uuid::write(identity);
         let mut state = self.state();
-        let known = state.worlds.entry(id.to_owned()).or_default();
-        if Self::fetch(known, &uuid::write(identity), back) {
+        let has = |known: &Vec<Known>| known.iter().any(|one| one.uuid == uuid);
+        if !state.worlds.get(id).is_some_and(has)
+            && matches!(
+                bring(&mut state.worlds, id, &uuid, is_open),
+                Search::Brought
+            )
+        {
+            state.is_new = true;
+        }
+        let known = state.worlds.get_mut(id);
+        if known.is_some_and(|known| Self::fetch(known, &uuid, back)) {
             state.is_new = true;
         }
     }
@@ -169,30 +213,24 @@ impl Identities {
 
     /// Under what the world that has this id now, or had it last, is noted.
     pub fn key(&self, id: &str) -> String {
-        let state = self.state();
-        let known = state.worlds.get(id).and_then(|known| known.last());
-        known.map_or_else(|| id.to_owned(), |known| known.key.clone())
+        current(&self.state().worlds, id)
     }
 
     /// The id of the world with this key; `None` if another world has it now.
-    pub fn id<'a>(&self, key: &'a str) -> Option<&'a str> {
-        let id = shown(key);
-        (self.key(id) == key).then_some(id)
+    pub fn id(&self, key: &str) -> Option<String> {
+        let state = self.state();
+        let id = place(&state.worlds, key);
+        (current(&state.worlds, id) == key).then(|| id.to_owned())
     }
 
     /// Why the world with this key, which is not loaded, cannot be changed.
     pub fn missing(&self, key: &str) -> Message {
-        let id = shown(key);
-        if self.id(key).is_some() {
+        let state = self.state();
+        let id = place(&state.worlds, key);
+        if current(&state.worlds, id) == key {
             return Message::new("history.world-gone").arg(id);
         }
         Message::new("history.world-other").arg(id).arg(command(id))
-    }
-
-    /// What the log says once another world has the id.
-    pub fn notice(id: &str) -> Problem {
-        let what = Message::new("history.world-changed").arg(id);
-        Problem::of(FILE, what.arg(command(id)).tone(Tone::Quiet))
     }
 
     /// Gives the world with this id everything that is noted of the one that had the id before, and
@@ -219,6 +257,92 @@ impl Identities {
     }
 }
 
+/// What has become of the search for a world under other ids.
+enum Search {
+    Unknown,
+    Brought,
+    /// The world with this id has the same identity and keeps what is noted.
+    Taken(String),
+}
+
+/// Moves all that is noted of a world under another id to this one, as its present world. The keys
+/// stay as they are, so no history is touched. If several ids have the identity, nobody can tell
+/// whose history it is.
+fn bring(worlds: &mut Worlds, id: &str, uuid: &str, is_open: impl Fn(&str) -> bool) -> Search {
+    let has = |known: &[Known]| known.iter().any(|one| one.uuid == uuid);
+    let others = worlds
+        .iter()
+        .filter(|(other, known)| *other != id && has(known));
+    let others: Vec<_> = others.map(|(other, _)| other.clone()).collect();
+    let is_there = |other: &&String| {
+        let last = worlds[*other].last();
+        last.is_some_and(|last| last.uuid == uuid) && is_open(other)
+    };
+    let from = match (others.iter().find(is_there), &*others) {
+        (None, []) => return Search::Unknown,
+        (None, [from]) => from,
+        (Some(by), _) | (None, [by, ..]) => return Search::Taken(by.clone()),
+    };
+    let Some(known) = worlds.get_mut(from) else {
+        return Search::Unknown;
+    };
+    let own: Vec<_> = known.extract_if(.., |one| one.uuid == uuid).collect();
+    if known.is_empty() {
+        worlds.remove(from);
+    }
+    worlds.entry(id.to_owned()).or_default().extend(own);
+    Search::Brought
+}
+
+/// Notes a world of which nothing is known as the present one of its id.
+fn begin(worlds: &mut Worlds, id: &str, uuid: String) {
+    let is_first = worlds.get(id).is_none_or(Vec::is_empty);
+    let usual = key(id, &uuid);
+    let key = if is_first && holder(worlds, id).is_none() {
+        id.to_owned()
+    } else if holder(worlds, &usual).is_none() {
+        usual
+    } else {
+        numbered(worlds, id, &uuid)
+    };
+    let known = worlds.entry(id.to_owned()).or_default();
+    known.push(Known {
+        uuid,
+        key,
+        kept: None,
+    });
+}
+
+/// The next key with a number. Worlds that have another id now count, too.
+fn numbered(worlds: &Worlds, id: &str, uuid: &str) -> String {
+    let start = format!("{}-", key(id, uuid));
+    let keys = worlds.values().flatten().map(|one| &one.key);
+    let numbers = keys.filter_map(|key| key.strip_prefix(&start)?.parse::<u32>().ok());
+    format!("{start}{}", numbers.max().unwrap_or_default() + 1)
+}
+
+/// The id under which the world with this key is known.
+fn holder<'a>(worlds: &'a Worlds, key: &str) -> Option<&'a str> {
+    let mut all = worlds.iter();
+    let (id, _) = all.find(|(_, known)| known.iter().any(|one| one.key == key))?;
+    Some(id)
+}
+
+/// The same, or the id in the key if no world has it.
+fn place<'a>(worlds: &'a Worlds, key: &'a str) -> &'a str {
+    holder(worlds, key).unwrap_or_else(|| shown(key))
+}
+
+/// The key of the world that has this id now, or had it last.
+fn current(worlds: &Worlds, id: &str) -> String {
+    match worlds.get(id).and_then(|known| known.last()) {
+        Some(known) => known.key.clone(),
+        None if holder(worlds, id).is_none() => id.to_owned(),
+        // The key went with its world to another id.
+        None => format!("{id}#"),
+    }
+}
+
 /// The key of any but the first world of an id.
 fn key(id: &str, uuid: &str) -> String {
     format!("{id}#{uuid}")
@@ -241,6 +365,70 @@ mod tests {
     use super::*;
 
     const ID: &str = "minecraft:mine";
+    const HALL: &str = "minecraft:hall";
+
+    /// Whether the log says something, while no other world is open.
+    fn loaded(worlds: &Identities, id: &str, identity: u128) -> bool {
+        worlds.loaded(id, identity, |_| false).is_some()
+    }
+
+    #[test]
+    fn a_world_takes_its_history_to_another_name_and_back() {
+        let file = folder("identities-moved").join(FILE);
+        let worlds = Identities::open(file.clone()).0;
+        loaded(&worlds, ID, 1);
+        assert!(!loaded(&worlds, HALL, 1));
+        assert_eq!(
+            (&*worlds.key(HALL), worlds.id(ID).as_deref()),
+            (ID, Some(HALL))
+        );
+        assert_ne!(worlds.key(ID), ID);
+        worlds.save().unwrap();
+        // The next world of the old name has a key of its own, whoever opens first.
+        let worlds = Identities::open(file).0;
+        loaded(&worlds, ID, 2);
+        let second = worlds.key(ID);
+        assert_ne!(second, ID);
+        assert_eq!(worlds.id(&second).as_deref(), Some(ID));
+        assert!(!loaded(&worlds, HALL, 1));
+        assert_eq!(worlds.id(ID).as_deref(), Some(HALL));
+        // Back in the place of the second one, and once more the other way by hand.
+        assert!(loaded(&worlds, ID, 1));
+        assert_eq!((&*worlds.key(ID), worlds.id(&second)), (ID, None));
+        assert!(worlds.take_back(ID));
+        assert_eq!(worlds.key(ID), second);
+    }
+
+    #[test]
+    fn two_open_worlds_never_share_a_history() {
+        let worlds = Identities::open(folder("identities-shared").join(FILE)).0;
+        loaded(&worlds, ID, 1);
+        assert!(worlds.loaded(HALL, 1, |id| id == ID).is_some());
+        assert_eq!((&*worlds.key(ID), &*worlds.key(HALL)), (ID, HALL));
+        // It is said once, and later nobody can tell whose history a third one has.
+        assert!(!loaded(&worlds, HALL, 1) && !loaded(&worlds, ID, 1));
+        assert!(loaded(&worlds, "minecraft:third", 1));
+        assert_eq!(worlds.key("minecraft:third"), "minecraft:third");
+    }
+
+    #[test]
+    fn a_kept_ground_is_known_under_another_name() {
+        let worlds = Identities::open(folder("identities-kept").join(FILE)).0;
+        loaded(&worlds, ID, 1);
+        worlds.renewed(ID, 1, Some(4), None);
+        let second = worlds.key(ID);
+        worlds.put_away(ID, 1, Some(5));
+        // The former ground, before anybody opens it.
+        worlds.restored(HALL, 1, Some(4), |_| false);
+        assert!(!loaded(&worlds, HALL, 1));
+        assert_eq!(worlds.key(HALL), ID);
+        worlds.put_away(HALL, 1, Some(6));
+        worlds.restored(ID, 1, Some(5), |_| false);
+        assert_eq!(worlds.key(ID), second);
+        // Ground that is new after that has no key from before.
+        worlds.renewed(ID, 1, Some(7), None);
+        assert!(![ID, &second].contains(&&*worlds.key(ID)));
+    }
 
     #[test]
     fn worlds_of_the_same_name_have_keys_of_their_own() {
@@ -249,37 +437,46 @@ mod tests {
         let worlds = open();
         // As all edits from before are noted.
         assert_eq!(worlds.key(ID), ID);
-        assert!(!worlds.loaded(ID, 1));
-        assert_eq!((worlds.key(ID).as_str(), worlds.id(ID)), (ID, Some(ID)));
+        assert!(!loaded(&worlds, ID, 1));
+        assert_eq!(
+            (worlds.key(ID).as_str(), worlds.id(ID).as_deref()),
+            (ID, Some(ID))
+        );
 
-        assert!(worlds.loaded(ID, 2));
+        assert!(loaded(&worlds, ID, 2));
         let second = worlds.key(ID);
         assert_ne!(second, ID);
-        assert_eq!((worlds.id(ID), worlds.id(&second)), (None, Some(ID)));
+        assert_eq!(
+            (worlds.id(ID).as_deref(), worlds.id(&second).as_deref()),
+            (None, Some(ID))
+        );
         assert_eq!(shown(&second), ID);
         worlds.save().unwrap();
 
         let worlds = open();
-        assert!(!worlds.loaded(ID, 2));
-        assert!(worlds.loaded(ID, 1));
-        assert_eq!((worlds.id(ID), worlds.id(&second)), (Some(ID), None));
-        assert!(worlds.loaded(ID, 2));
+        assert!(!loaded(&worlds, ID, 2));
+        assert!(loaded(&worlds, ID, 1));
+        assert_eq!(
+            (worlds.id(ID).as_deref(), worlds.id(&second).as_deref()),
+            (Some(ID), None)
+        );
+        assert!(loaded(&worlds, ID, 2));
         assert_eq!(worlds.key(ID), second);
     }
 
     #[test]
     fn a_world_can_take_over_what_another_one_had() {
         let worlds = Identities::open(folder("identities-taken").join(FILE)).0;
-        worlds.loaded(ID, 1);
+        loaded(&worlds, ID, 1);
         assert!(!worlds.take_back(ID) && !worlds.take_back("minecraft:other"));
-        worlds.loaded(ID, 2);
+        loaded(&worlds, ID, 2);
         let second = worlds.key(ID);
         assert!(worlds.take_back(ID));
         assert_eq!(worlds.key(ID), ID);
         // The other one never gets the same key.
-        worlds.loaded(ID, 1);
+        loaded(&worlds, ID, 1);
         assert_eq!(worlds.key(ID), second);
-        worlds.loaded(ID, 2);
+        loaded(&worlds, ID, 2);
         assert!(worlds.take_back(ID));
         assert_eq!(worlds.key(ID), second);
     }
@@ -288,20 +485,20 @@ mod tests {
     fn new_ground_has_a_history_of_its_own() {
         let file = folder("identities-ground").join(FILE);
         let worlds = Identities::open(file.clone()).0;
-        worlds.loaded(ID, 1);
+        loaded(&worlds, ID, 1);
         worlds.renewed(ID, 1, Some(4), None);
         let second = worlds.key(ID);
         assert_ne!(second, ID);
         worlds.save().unwrap();
         // Still so after a restart, and after another world.
         let worlds = Identities::open(file).0;
-        worlds.loaded(ID, 2);
-        worlds.loaded(ID, 1);
+        loaded(&worlds, ID, 2);
+        loaded(&worlds, ID, 1);
         assert_eq!(worlds.key(ID), second);
         // The ground from before is back, then the later one, then one nobody knows.
         worlds.renewed(ID, 1, Some(5), Some(4));
         assert_eq!(worlds.key(ID), ID);
-        worlds.restored(ID, 1, Some(5));
+        worlds.restored(ID, 1, Some(5), |_| false);
         assert_eq!(worlds.key(ID), second);
         worlds.renewed(ID, 1, None, Some(9));
         assert!(![ID, &second].contains(&&*worlds.key(ID)));
@@ -312,11 +509,11 @@ mod tests {
     fn a_world_that_is_made_anew_all_the_time_leaves_a_short_list() {
         let worlds = Identities::open(folder("identities-many").join(FILE)).0;
         for identity in 1..=300 {
-            worlds.loaded(ID, identity);
+            loaded(&worlds, ID, identity);
         }
         let last = worlds.key(ID);
         assert_eq!(worlds.state().worlds[ID].len(), MOST);
-        worlds.loaded(ID, 1);
+        loaded(&worlds, ID, 1);
         assert_eq!(worlds.key(ID), ID);
         assert!(worlds.take_back(ID));
         assert_eq!(worlds.key(ID), last);
@@ -328,7 +525,7 @@ mod tests {
         std::fs::write(folder.join(FILE), "{").unwrap();
         let (worlds, problem) = Identities::open(folder.join(FILE));
         assert!(problem.is_some() && folder.join("worlds.json.damaged").exists());
-        assert!(!worlds.loaded(ID, 1));
+        assert!(!loaded(&worlds, ID, 1));
         assert_eq!(worlds.key(ID), ID);
     }
 }

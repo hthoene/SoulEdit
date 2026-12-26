@@ -158,7 +158,7 @@ impl Shared {
         let found = Cell::new(None);
         let missing = |key: &str| {
             let known = &self.state.worlds;
-            found.set(known.id(key).and_then(worlds::find));
+            found.set(known.id(key).as_deref().and_then(worlds::find));
             found.get().is_none().then(|| known.missing(key))
         };
         let replay = find(history, &running.names(), &missing);
