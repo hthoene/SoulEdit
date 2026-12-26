@@ -56,6 +56,7 @@ SHARED = [
     "scripts/project.py",
     "scripts/release.py",
     "scripts/release.sh",
+    "scripts/windows.sh",
 ]
 CONVENTIONS = "docs/CONVENTIONS.md"
 NATIVE_TARGETS = [

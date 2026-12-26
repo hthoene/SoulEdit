@@ -195,10 +195,12 @@ fn look(shared: &Shared, uuid: Uuid) -> Result<()> {
     let player = Player::new(uuid);
     let nodes = missing(&shared.state.settings().permissions, |node| {
         let states = player.permission_states(&[node], WITHOUT_OWN_GRANTS)?;
-        Ok::<_, Error>(match states.first() {
+        Ok(match states.first() {
             Some(Permission::Allow) => Some(true),
             Some(Permission::Deny) => Some(false),
             Some(Permission::Undefined) | None => None,
+            // Whether somebody has denied it is not known.
+            Some(_) => return Err(Error::new(ErrorCode::Unclear, "nobody can tell")),
         })
     });
     match nodes {
