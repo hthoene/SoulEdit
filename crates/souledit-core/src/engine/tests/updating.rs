@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::common::state::Direction;
 use crate::engine::Updates;
+use crate::op::Unsettled;
 use crate::sim::SimDisk;
 use crate::world::{MAX_UPDATED, UpdateKind};
 
@@ -103,6 +104,30 @@ fn every_changed_block_gets_its_shape_before_any_tells_its_neighbours() {
     assert_eq!(set(neighbors.clone()), expected);
     // With so little memory the marks go to disk, and more workers finish in another order.
     assert_eq!(run(8, 1_000), [shapes, neighbors]);
+}
+
+#[test]
+fn only_blocks_that_are_not_settled_react_after_the_generator() {
+    let mut sim = Sim::with(4, 7, Memory::with_files(256 << 20, SimDisk::default()));
+    let bounds = area([0, 10, 0], [15, 20, 15]);
+    let (kept, alone) = (BlockPos::new(3, 12, 3), BlockPos::new(9, 12, 9));
+    // One is as it was, but something beside it changes; around the other nothing does.
+    sim.world.set_state(kept, id("dirt"));
+    for at in blocks(BlockBox::new(alone, alone).grown(1)) {
+        sim.world.set_state(at, id("dirt"));
+    }
+    let (inside, beside) = (BlockPos::new(5, 15, 5), BlockPos::new(16, 15, 5));
+    let far = BlockPos::new(30, 15, 5);
+    let unsettled = Arc::new(Unsettled::default());
+    unsettled.add([kept, alone, inside, beside, far]);
+    sim.engine.submit(updating(
+        fill(bounds, None, "dirt"),
+        Updates::Unsettled(unsettled),
+    ));
+    assert_eq!(sim.finish().remove(0).summary.end, End::Done);
+    let shapes = set(updated(&sim.world, UpdateKind::Shapes));
+    assert_eq!(shapes, set([kept, inside, beside]));
+    assert_eq!(updated(&sim.world, UpdateKind::Neighbors), []);
 }
 
 #[test]

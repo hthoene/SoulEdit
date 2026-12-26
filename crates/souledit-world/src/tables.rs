@@ -4,13 +4,15 @@ use std::sync::Arc;
 
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::state::{DataVersion, Fact, StateId, StateInfo, StateTableBuilder};
-use souledit_core::common::tables::Tables;
+use souledit_core::common::tables::{Placeable, Tables};
 use soulkit_server::sdk::abi::data::block_type_flag as flag;
 use soulkit_server::sdk::{BlockPos, Color, Error, Key, Result, block_type, raw, registry_entries};
 use soulkit_server::sdk::{light_opacities, map_colors, registry_tags, tag_entries};
 
 const BLOCKS: &str = "minecraft:block";
 const BIOMES: &str = "minecraft:worldgen/biome";
+const FEATURES: &str = "minecraft:worldgen/feature";
+const STRUCTURES: &str = "minecraft:worldgen/structure";
 const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
 
 /// Asks the server for all names, from `enable` on. Takes some ten milliseconds. The answer holds
@@ -20,10 +22,18 @@ pub fn read_tables() -> Result<Tables> {
     let mut tagging = Tagging::new(
         states()?,
         BiomeTable::new(registry_entries(BIOMES)?),
-        entity_types.into_iter().map(Into::into).collect(),
+        boxed(entity_types).into(),
+        Arc::new(Placeable {
+            features: boxed(registry_entries(FEATURES).unwrap_or_default()),
+            structures: boxed(registry_entries(STRUCTURES).unwrap_or_default()),
+        }),
     )?;
     while tagging.go_on()? {}
     tagging.finish()
+}
+
+fn boxed(ids: Vec<String>) -> Vec<Box<str>> {
+    ids.into_iter().map(Into::into).collect()
 }
 
 /// Tables whose tags are being read, one by one.
@@ -32,6 +42,7 @@ pub struct Tagging {
     states: StateTableBuilder,
     biomes: BiomeTable,
     entity_types: Arc<[Box<str>]>,
+    placeable: Arc<Placeable>,
     /// Those still to be read, each with its registry.
     tags: Vec<(&'static str, String)>,
 }
@@ -42,13 +53,15 @@ impl Tagging {
     pub fn again(old: &Tables) -> Result<Self> {
         let biomes = BiomeTable::new(old.biomes.names().iter().cloned());
         let entity_types = Arc::clone(&old.entity_types);
-        Self::new(old.states.without_tags(), biomes, entity_types)
+        let placeable = Arc::clone(&old.placeable);
+        Self::new(old.states.without_tags(), biomes, entity_types, placeable)
     }
 
     fn new(
         states: StateTableBuilder,
         biomes: BiomeTable,
         entity_types: Arc<[Box<str>]>,
+        placeable: Arc<Placeable>,
     ) -> Result<Self> {
         let mut tags = Vec::new();
         for registry in [BLOCKS, BIOMES] {
@@ -59,6 +72,7 @@ impl Tagging {
             states,
             biomes,
             entity_types,
+            placeable,
             tags,
         })
     }
@@ -84,6 +98,7 @@ impl Tagging {
             states: Arc::new(self.states.finish().map_err(failed)?),
             biomes: Arc::new(self.biomes),
             entity_types: self.entity_types,
+            placeable: self.placeable,
         })
     }
 }

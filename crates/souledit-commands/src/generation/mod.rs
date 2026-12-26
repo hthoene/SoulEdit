@@ -8,8 +8,8 @@ mod building;
 mod formula;
 
 area! { Command:
-    caves, cone, cyl, forestgen, generate, generatebiome, hcyl, hpyramid, hsphere, image, ore, ores, pumpkins,
-    pyramid, sphere,
+    caves, cone, cyl, feature, forestgen, generate, generatebiome, hcyl, hpyramid, hsphere, image, ore, ores,
+    pumpkins, pyramid, sphere, structure,
 }
 
 #[cfg(test)]

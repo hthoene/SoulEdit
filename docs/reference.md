@@ -488,6 +488,15 @@ Covers the highest block of each column of the selection.
 - `pattern` – a pattern: stone or 70%stone,30%dirt
 - Permission: `souledit.region.overlay`
 
+### `//regen [seed] [-b] [-c]`
+
+Generates the selection anew, with the seed of the world or another one. Single blocks can differ from before.
+
+- `seed` – a seed: a number or any text
+- `-b` – Also brings back the biomes.
+- `-c` – Copies the result into the clipboard and leaves the world as it is.
+- Permission: `souledit.region.regen`
+
 ### `//replace [mask=#existing] <pattern>`
 
 Replaces the blocks of the selection that match a mask, without one all but air.
@@ -868,6 +877,13 @@ Builds a cylinder from where you are upwards, with a negative height downwards. 
 - `-h` – Only the wall, open above and below.
 - Permission: `souledit.generation.cylinder`
 
+### `//feature <feature>`
+
+Places a feature of the game where you are, such as a geode or a tree.
+
+- `feature` – a feature of the game or a data pack, such as amethyst_geode
+- Permission: `souledit.generation.feature`
+
 ### `/forestgen [size=10] [tree=oak] [density=5]`
 
 Lets trees grow in a square around you.
@@ -983,6 +999,13 @@ Builds a sphere around you. Three radii make an ellipsoid: north-south, up-down,
 - `-h` – Only the outer layer.
 - `-r` – Lifts it until its lowest block is where you are.
 - Permission: `souledit.generation.sphere`
+
+### `//structure <structure>`
+
+Generates a structure of the game in the chunk where you are, such as a village. Its height follows the generator, not the blocks that are there.
+
+- `structure` – a structure of the game or a data pack, such as igloo
+- Permission: `souledit.generation.structure`
 
 ## Brushes
 
@@ -1155,6 +1178,17 @@ Binds a brush that puts out fires.
 - Also: `/brush ex`
 - `radius` – a number from 0 to 4294967295, default in the setting `brush-extinguish-radius`
 - Permission: `souledit.brush.extinguish`
+- Only for players in the game
+
+### `/brush feature <shape> [radius=5] [density=5] <feature>`
+
+Binds a brush that places a feature of the game on the ground around the block you look at.
+
+- `shape` – one of: sphere, cylinder, cuboid
+- `radius` – a number from 0 to 4294967295, default in the setting `brush-feature-radius`
+- `density` – a number from 0 to 100, default in the setting `brush-feature-density`
+- `feature` – a feature of the game or a data pack, such as amethyst_geode
+- Permission: `souledit.brush.feature`
 - Only for players in the game
 
 ### `/brush flatten [radius=5] [image] [rotation=0] [yscale=1] [-r] [-l] [-s]`
@@ -2320,6 +2354,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.brush.dilate` | operators | `/brush dilate` |
 | `souledit.brush.erode` | operators | `/brush erode` |
 | `souledit.brush.extinguish` | operators | `/brush extinguish` |
+| `souledit.brush.feature` | operators | `/brush feature` |
 | `souledit.brush.flatten` | operators | `/brush flatten` |
 | `souledit.brush.forest` | operators | `/brush forest` |
 | `souledit.brush.gravity` | operators | `/brush gravity` |
@@ -2388,6 +2423,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.generation.caves` | operators | `//caves` |
 | `souledit.generation.cone` | operators | `//cone` |
 | `souledit.generation.cylinder` | operators | `//cyl`, `//hcyl` |
+| `souledit.generation.feature` | operators | `//feature` |
 | `souledit.generation.forest` | operators | `/forestgen` |
 | `souledit.generation.image` | operators | `//image` |
 | `souledit.generation.ore` | operators | `//ore`, `//ores` |
@@ -2395,6 +2431,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.generation.pyramid` | operators | `//hpyramid`, `//pyramid` |
 | `souledit.generation.shape` | operators | `//generate` |
 | `souledit.generation.sphere` | operators | `//hsphere`, `//sphere` |
+| `souledit.generation.structure` | operators | `//structure` |
 | `souledit.global-mask` | operators | `/gmask`, `/gsmask` |
 | `souledit.global-transform` | operators | `//gtransform` |
 | `souledit.help` | operators | `//help`, `/masks`, `/patterns`, `/souledit help`, `/transforms` |
@@ -2438,6 +2475,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.region.move` | operators | `//move` |
 | `souledit.region.naturalize` | operators | `//naturalize` |
 | `souledit.region.overlay` | operators | `//overlay` |
+| `souledit.region.regen` | operators | `//regen` |
 | `souledit.region.replace` | operators | `//replace` |
 | `souledit.region.revolve` | operators | `//revolve` |
 | `souledit.region.set` | operators | `//set` |
@@ -2523,7 +2561,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 
 `souledit.preset.builder` brings these. One that is denied to a player stays denied.
 
-`souledit.biome.info`, `souledit.biome.list`, `souledit.biome.replace`, `souledit.biome.set`, `souledit.brush.apply`, `souledit.brush.biome`, `souledit.brush.blendball`, `souledit.brush.butcher`, `souledit.brush.catenary`, `souledit.brush.circle`, `souledit.brush.cliff`, `souledit.brush.clipboard`, `souledit.brush.command`, `souledit.brush.copypaste`, `souledit.brush.cylinder`, `souledit.brush.deform`, `souledit.brush.dilate`, `souledit.brush.erode`, `souledit.brush.extinguish`, `souledit.brush.flatten`, `souledit.brush.forest`, `souledit.brush.gravity`, `souledit.brush.height`, `souledit.brush.heightmap`, `souledit.brush.layer`, `souledit.brush.line`, `souledit.brush.lower`, `souledit.brush.morph`, `souledit.brush.none`, `souledit.brush.options.mask`, `souledit.brush.options.material`, `souledit.brush.options.primary`, `souledit.brush.options.range`, `souledit.brush.options.scroll`, `souledit.brush.options.secondary`, `souledit.brush.options.size`, `souledit.brush.options.target`, `souledit.brush.options.targetoffset`, `souledit.brush.options.tracemask`, `souledit.brush.options.transform`, `souledit.brush.paint`, `souledit.brush.plugin`, `souledit.brush.populateschematic`, `souledit.brush.preset`, `souledit.brush.pull`, `souledit.brush.raise`, `souledit.brush.recursive`, `souledit.brush.rock`, `souledit.brush.scatter`, `souledit.brush.scattercommand`, `souledit.brush.set`, `souledit.brush.shatter`, `souledit.brush.smooth`, `souledit.brush.snow`, `souledit.brush.snowsmooth`, `souledit.brush.sphere`, `souledit.brush.splatter`, `souledit.brush.spline`, `souledit.brush.stencil`, `souledit.brush.surface`, `souledit.brush.surfacespline`, `souledit.brush.sweep`, `souledit.brush.visualize`, `souledit.cancel`, `souledit.clipboard.clear`, `souledit.clipboard.copy`, `souledit.clipboard.cut`, `souledit.clipboard.download`, `souledit.clipboard.flip`, `souledit.clipboard.paste`, `souledit.clipboard.place`, `souledit.clipboard.rotate`, `souledit.confirm`, `souledit.cui`, `souledit.generation.biome`, `souledit.generation.caves`, `souledit.generation.cone`, `souledit.generation.cylinder`, `souledit.generation.forest`, `souledit.generation.image`, `souledit.generation.ore`, `souledit.generation.pumpkins`, `souledit.generation.pyramid`, `souledit.generation.shape`, `souledit.generation.sphere`, `souledit.global-mask`, `souledit.global-transform`, `souledit.help`, `souledit.history.clear`, `souledit.history.redo`, `souledit.history.undo`, `souledit.limit`, `souledit.limits`, `souledit.navigation.ascend`, `souledit.navigation.ceil`, `souledit.navigation.descend`, `souledit.navigation.jumpto`, `souledit.navigation.jumpto.wand`, `souledit.navigation.thru`, `souledit.navigation.thru.wand`, `souledit.navigation.unstuck`, `souledit.navigation.up`, `souledit.placement`, `souledit.region.center`, `souledit.region.curve`, `souledit.region.deform`, `souledit.region.faces`, `souledit.region.fall`, `souledit.region.flora`, `souledit.region.forest`, `souledit.region.hollow`, `souledit.region.lay`, `souledit.region.line`, `souledit.region.move`, `souledit.region.naturalize`, `souledit.region.overlay`, `souledit.region.replace`, `souledit.region.revolve`, `souledit.region.set`, `souledit.region.smooth`, `souledit.region.snowsmooth`, `souledit.region.stack`, `souledit.region.update`, `souledit.region.walls`, `souledit.schematic.delete`, `souledit.schematic.formats`, `souledit.schematic.list`, `souledit.schematic.load`, `souledit.schematic.save`, `souledit.search`, `souledit.selection.allowed`, `souledit.selection.chunk`, `souledit.selection.contract`, `souledit.selection.count`, `souledit.selection.distr`, `souledit.selection.draw`, `souledit.selection.expand`, `souledit.selection.hpos`, `souledit.selection.inset`, `souledit.selection.outset`, `souledit.selection.pos`, `souledit.selection.sel`, `souledit.selection.shift`, `souledit.selection.size`, `souledit.selection.trim`, `souledit.selection.wand`, `souledit.selection.wand.toggle`, `souledit.superpickaxe`, `souledit.superpickaxe.area`, `souledit.superpickaxe.recursive`, `souledit.tool.cycler`, `souledit.tool.deltree`, `souledit.tool.farwand`, `souledit.tool.floodfill`, `souledit.tool.info`, `souledit.tool.lrbuild`, `souledit.tool.navwand`, `souledit.tool.none`, `souledit.tool.repl`, `souledit.tool.selwand`, `souledit.tool.stacker`, `souledit.tool.tree`, `souledit.utility.butcher`, `souledit.utility.calc`, `souledit.utility.drain`, `souledit.utility.extinguish`, `souledit.utility.fill`, `souledit.utility.fillr`, `souledit.utility.fixlava`, `souledit.utility.fixwater`, `souledit.utility.green`, `souledit.utility.remove`, `souledit.utility.removeabove`, `souledit.utility.removebelow`, `souledit.utility.removenear`, `souledit.utility.replacenear`, `souledit.utility.snow`, `souledit.utility.thaw`, `souledit.version`
+`souledit.biome.info`, `souledit.biome.list`, `souledit.biome.replace`, `souledit.biome.set`, `souledit.brush.apply`, `souledit.brush.biome`, `souledit.brush.blendball`, `souledit.brush.butcher`, `souledit.brush.catenary`, `souledit.brush.circle`, `souledit.brush.cliff`, `souledit.brush.clipboard`, `souledit.brush.command`, `souledit.brush.copypaste`, `souledit.brush.cylinder`, `souledit.brush.deform`, `souledit.brush.dilate`, `souledit.brush.erode`, `souledit.brush.extinguish`, `souledit.brush.feature`, `souledit.brush.flatten`, `souledit.brush.forest`, `souledit.brush.gravity`, `souledit.brush.height`, `souledit.brush.heightmap`, `souledit.brush.layer`, `souledit.brush.line`, `souledit.brush.lower`, `souledit.brush.morph`, `souledit.brush.none`, `souledit.brush.options.mask`, `souledit.brush.options.material`, `souledit.brush.options.primary`, `souledit.brush.options.range`, `souledit.brush.options.scroll`, `souledit.brush.options.secondary`, `souledit.brush.options.size`, `souledit.brush.options.target`, `souledit.brush.options.targetoffset`, `souledit.brush.options.tracemask`, `souledit.brush.options.transform`, `souledit.brush.paint`, `souledit.brush.plugin`, `souledit.brush.populateschematic`, `souledit.brush.preset`, `souledit.brush.pull`, `souledit.brush.raise`, `souledit.brush.recursive`, `souledit.brush.rock`, `souledit.brush.scatter`, `souledit.brush.scattercommand`, `souledit.brush.set`, `souledit.brush.shatter`, `souledit.brush.smooth`, `souledit.brush.snow`, `souledit.brush.snowsmooth`, `souledit.brush.sphere`, `souledit.brush.splatter`, `souledit.brush.spline`, `souledit.brush.stencil`, `souledit.brush.surface`, `souledit.brush.surfacespline`, `souledit.brush.sweep`, `souledit.brush.visualize`, `souledit.cancel`, `souledit.clipboard.clear`, `souledit.clipboard.copy`, `souledit.clipboard.cut`, `souledit.clipboard.download`, `souledit.clipboard.flip`, `souledit.clipboard.paste`, `souledit.clipboard.place`, `souledit.clipboard.rotate`, `souledit.confirm`, `souledit.cui`, `souledit.generation.biome`, `souledit.generation.caves`, `souledit.generation.cone`, `souledit.generation.cylinder`, `souledit.generation.feature`, `souledit.generation.forest`, `souledit.generation.image`, `souledit.generation.ore`, `souledit.generation.pumpkins`, `souledit.generation.pyramid`, `souledit.generation.shape`, `souledit.generation.sphere`, `souledit.generation.structure`, `souledit.global-mask`, `souledit.global-transform`, `souledit.help`, `souledit.history.clear`, `souledit.history.redo`, `souledit.history.undo`, `souledit.limit`, `souledit.limits`, `souledit.navigation.ascend`, `souledit.navigation.ceil`, `souledit.navigation.descend`, `souledit.navigation.jumpto`, `souledit.navigation.jumpto.wand`, `souledit.navigation.thru`, `souledit.navigation.thru.wand`, `souledit.navigation.unstuck`, `souledit.navigation.up`, `souledit.placement`, `souledit.region.center`, `souledit.region.curve`, `souledit.region.deform`, `souledit.region.faces`, `souledit.region.fall`, `souledit.region.flora`, `souledit.region.forest`, `souledit.region.hollow`, `souledit.region.lay`, `souledit.region.line`, `souledit.region.move`, `souledit.region.naturalize`, `souledit.region.overlay`, `souledit.region.replace`, `souledit.region.revolve`, `souledit.region.set`, `souledit.region.smooth`, `souledit.region.snowsmooth`, `souledit.region.stack`, `souledit.region.update`, `souledit.region.walls`, `souledit.schematic.delete`, `souledit.schematic.formats`, `souledit.schematic.list`, `souledit.schematic.load`, `souledit.schematic.save`, `souledit.search`, `souledit.selection.allowed`, `souledit.selection.chunk`, `souledit.selection.contract`, `souledit.selection.count`, `souledit.selection.distr`, `souledit.selection.draw`, `souledit.selection.expand`, `souledit.selection.hpos`, `souledit.selection.inset`, `souledit.selection.outset`, `souledit.selection.pos`, `souledit.selection.sel`, `souledit.selection.shift`, `souledit.selection.size`, `souledit.selection.trim`, `souledit.selection.wand`, `souledit.selection.wand.toggle`, `souledit.superpickaxe`, `souledit.superpickaxe.area`, `souledit.superpickaxe.recursive`, `souledit.tool.cycler`, `souledit.tool.deltree`, `souledit.tool.farwand`, `souledit.tool.floodfill`, `souledit.tool.info`, `souledit.tool.lrbuild`, `souledit.tool.navwand`, `souledit.tool.none`, `souledit.tool.repl`, `souledit.tool.selwand`, `souledit.tool.stacker`, `souledit.tool.tree`, `souledit.utility.butcher`, `souledit.utility.calc`, `souledit.utility.drain`, `souledit.utility.extinguish`, `souledit.utility.fill`, `souledit.utility.fillr`, `souledit.utility.fixlava`, `souledit.utility.fixwater`, `souledit.utility.green`, `souledit.utility.remove`, `souledit.utility.removeabove`, `souledit.utility.removebelow`, `souledit.utility.removenear`, `souledit.utility.replacenear`, `souledit.utility.snow`, `souledit.utility.thaw`, `souledit.version`
 
 ## Placeholders
 
@@ -2552,7 +2590,7 @@ What other plugins show of a player, in a scoreboard for example, through Soulsh
 | `%souledit_server_running%` | `3` | How many edits run on the server, of all players. |
 | `%souledit_server_waiting%` | `1` | How many edits wait on the server. |
 | `%souledit_server_speed%` | `2400000` | The blocks all edits change per second. |
-| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `clipboards`, `entities`, `block_entities`, `points`, `delete_chunks`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
+| `%souledit_limit_<limit>%` | `10000000` | What holds for the player, -1 for no limit. `<limit>` is one of `changes`, `volume`, `waiting`, `radius`, `brush_radius`, `iterations`, `clipboard`, `clipboards`, `entities`, `block_entities`, `points`, `delete_chunks`, `regen_chunks`, `history_days`, `history_mb`, `schematics`, `schematic_mb`. |
 
 ## Settings
 
@@ -2651,6 +2689,7 @@ The colours of messages. Each is black, dark_blue, dark_green, dark_aqua, dark_r
 | Setting | Default | What it does |
 |---|---|---|
 | `generate-missing` | `true` | Whether edits generate chunks that nobody has ever been to. With false they leave them out and tell their number. Commands that only read never generate any. |
+| `regen-side` | `16` | How many chunks along each side //regen generates together. More are faster per chunk and take more memory: about 24 MB for 16. The squares lie on a fixed grid, so another number can change single blocks of the result. Unit: chunks. |
 | `restore-days` | `14` | Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back. Unit: days. |
 | `restore-mb` | `4096` | Megabytes of disk for that. The oldest deletions go first; the last one stays whatever its size. Unit: MB. |
 | `min-free-mb` | `1024` | /delchunks stops when fewer megabytes than this are free on the disk. Unit: MB. |
@@ -2868,6 +2907,8 @@ What commands take for an argument that is left out. The help shows the values f
 | `brush-dilate-radius` | `5` | The radius of /brush dilate. |
 | `brush-erode-radius` | `5` | The radius of /brush erode. |
 | `brush-extinguish-radius` | `5` | The radius of /brush extinguish. |
+| `brush-feature-radius` | `5` | The radius of /brush feature. |
+| `brush-feature-density` | `5` | In how many percent of the columns /brush feature places one. |
 | `brush-forest-radius` | `5` | The radius of /brush forest. |
 | `brush-forest-density` | `20` | In how many percent of the columns /brush forest plants a tree. |
 | `brush-gravity-radius` | `5` | The radius of /brush gravity. |
@@ -2964,6 +3005,7 @@ Limits for everybody but operators, who have souledit.limit.unrestricted. Only t
 | `max-block-entities` | `50000` | Block entities an edit creates. `-1`: none. |
 | `max-points` | `20` | Points of polygon, convex and curve selections. `-1`: none. |
 | `max-delete-chunks` | `1000` | Chunks that /delchunks deletes at once. Unit: chunks. `-1`: none. |
+| `max-regen-chunks` | `4096` | Chunks that //regen generates at once. Unit: chunks. `-1`: none. |
 | `max-history-days` | `7` | Days of history kept per player. Unit: days. `-1`: none. |
 | `max-history-mb` | `1024` | Megabytes of history kept per player. Unit: MB. `-1`: none. |
 | `max-schematics` | `200` | Number of schematics stored per player. `-1`: none. |

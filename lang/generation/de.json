@@ -4,6 +4,7 @@
   "souledit.generation.cone.help": "Baut einen Kegel von deinem Standort aus nach oben, mit negativer Höhe nach unten.",
   "souledit.generation.cyl.flag-h": "Nur die Wand, oben und unten offen.",
   "souledit.generation.cyl.help": "Baut einen Zylinder von deinem Standort aus nach oben, mit negativer Höhe nach unten. Zwei Radien machen ihn oval: Nord-Süd, Ost-West.",
+  "souledit.generation.feature.help": "Setzt ein Feature des Spiels an deinen Standort, zum Beispiel eine Geode oder einen Baum.",
   "souledit.generation.forestgen.help": "Lässt in einem Quadrat um dich herum Bäume wachsen.",
   "souledit.generation.generate.flag-c": "Zählt Blöcke von der Mitte der Auswahl aus.",
   "souledit.generation.generate.flag-h": "Nur die äußere Schicht.",
@@ -33,5 +34,6 @@
   "souledit.generation.pyramid.help": "Baut an deinem Standort eine Pyramide mit so vielen Schichten.",
   "souledit.generation.sphere.flag-h": "Nur die äußere Schicht.",
   "souledit.generation.sphere.flag-r": "Hebt sie an, bis ihr niedrigster Block an deinem Standort ist.",
-  "souledit.generation.sphere.help": "Baut eine Kugel um dich herum. Drei Radien ergeben ein Ellipsoid: Nord-Süd, oben-unten, Ost-West."
+  "souledit.generation.sphere.help": "Baut eine Kugel um dich herum. Drei Radien ergeben ein Ellipsoid: Nord-Süd, oben-unten, Ost-West.",
+  "souledit.generation.structure.help": "Erzeugt ein Bauwerk des Spiels in dem Chunk, in dem du stehst, zum Beispiel ein Dorf. Seine Höhe richtet sich nach dem Generator, nicht nach den Blöcken, die dort sind."
 }

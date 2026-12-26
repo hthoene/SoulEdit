@@ -55,7 +55,7 @@ SoulEdit » 1,204 blocks changed in 0.3 s.
 
 | What | How it is |
 |---|---|
-| **Not there yet** | `//regen`, `//feature` and `//structure`: [the whole list](docs/from-worldedit.md#not-there-yet) |
+| **Not there yet** | few things: [the whole list](docs/from-worldedit.md#not-there-yet) |
 | **Java plugins that need WorldEdit** | do not find it with SoulEdit: [changing over](docs/from-worldedit.md) |
 
 ## Install

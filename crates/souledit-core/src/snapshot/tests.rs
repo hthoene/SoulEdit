@@ -98,6 +98,7 @@ fn tables() -> Tables {
         states: Arc::new(states()),
         biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
         entity_types: Arc::new([]),
+        placeable: Arc::default(),
     }
 }
 

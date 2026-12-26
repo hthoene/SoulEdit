@@ -40,7 +40,7 @@ use souledit_core::common::context::{Captured, Context};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::common::shape::Outline;
 use souledit_core::common::state::{Axis, Direction, Fact, StateSet, Turn};
-use souledit_core::engine::Urgency;
+use souledit_core::engine::{Updates, Urgency};
 use souledit_core::mask::{Mask, MaskPlan};
 use souledit_core::op::{EntityOperation, Operation, Within};
 use souledit_core::relief::Relief;
@@ -115,6 +115,8 @@ struct Stroked {
     reads: Option<Tell>,
     /// What the player is told when the edit is over and nothing went wrong.
     tell: Option<Tell>,
+    /// Which blocks react once its edit is written, if not those around all edits do.
+    updates: Option<Updates>,
     /// Commands to run in place of an edit.
     commands: Vec<CommandsAt>,
     /// What another plugin has to say first.
@@ -269,7 +271,7 @@ macro_rules! brushes {
 
 brushes! {
     apply, biome, blendball, butcher, catenary, circle, cliff, clipboard, command, copypaste, cylinder, deform, dilate, erode, extinguish,
-    flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
+    feature, flatten, forest, gravity, height, heightmap, layer, line, lower, morph, paint, populateschematic, pull, raise, recursive, rock, scatter, scattercommand, set, shatter,
     smooth, snow, snowsmooth, sphere, spline, splatter, stencil, surface, surfacespline, sweep;
     mask, material, primary, range, scroll, secondary, size, smask, target, targetoffset, tracemask, transform, visualize;
     deletebrush, listbrush, loadbrush, none, plugin, savebrush
@@ -561,6 +563,7 @@ fn finish(call: &Call<'_>, stroked: Stroked) -> Result<Outcome, Failure> {
             Ok(Outcome::Edit(NewEdit {
                 entities: stroked.entities,
                 tell: stroked.tell,
+                updates: edit.updates.or(stroked.updates),
                 urgency,
                 ..edit
             }))

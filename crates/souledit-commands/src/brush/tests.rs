@@ -3,12 +3,13 @@
 use souledit_core::common::pos::{BlockIndex, BlockPos};
 use souledit_core::common::section::SectionContent;
 use souledit_core::engine::Urgency;
-use souledit_core::op::Operation;
+use souledit_core::op::{Operation, Trouble};
 use souledit_core::sim::{SimClock, SimWorld, states};
 use souledit_core::trace::Sight;
 
 use crate::limits::UNRESTRICTED;
 use crate::testing::Server;
+use crate::testing::world::{at, carry_out, empty, put};
 
 const STICK: &str = "minecraft:stick";
 
@@ -264,4 +265,30 @@ fn the_size_of_a_brush_comes_from_the_settings_also_when_it_is_bound() {
     let server = server.again();
     assert!(usage(&server, "set").contains("[radius=5]"));
     assert!(usage(&server, "smooth").contains("[radius=2] [iterations=4]"));
+}
+
+#[test]
+fn the_feature_brush_places_features_on_the_ground() {
+    let mut server = server("brush-feature");
+    let mut world = empty();
+    for x in 0..16 {
+        for z in 0..16 {
+            put(&mut world, [x, 40, z], "stone");
+        }
+    }
+    let told = server.type_line("/brush feature cuboid 1 100 igloo");
+    assert!(told[0].contains("no feature"), "{told:?}");
+    server.type_line("/brush feature cuboid 1 100 geode");
+    server.click(STICK);
+    let edit = server.edits.borrow_mut().pop().unwrap();
+    assert!(edit.is_quiet && edit.recording.is_some());
+    assert_eq!(carry_out(edit, &mut world), [""; 0]);
+    assert_eq!(
+        [[7, 41, 7], [9, 41, 9], [10, 41, 9]].map(|place| at(&world, place)),
+        ["red_wool", "red_wool", "air"]
+    );
+    server.trouble = Some(Trouble::Missing);
+    server.click(STICK);
+    let edit = server.edits.borrow_mut().pop().unwrap();
+    assert!(carry_out(edit, &mut world)[0].contains("newer Soulshale"));
 }

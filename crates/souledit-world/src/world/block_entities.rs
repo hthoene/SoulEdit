@@ -12,7 +12,7 @@ use soulkit_server::trouble;
 /// The name of the list.
 const LIST: &str = "block_entities";
 /// More than a chunk full of full containers takes. The data comes from the server itself.
-const LIMITS: Limits = Limits::of_bytes(1 << 30);
+pub(super) const LIMITS: Limits = Limits::of_bytes(1 << 30);
 
 /// Puts the block entities of a chunk into the sections they belong to; others are left out.
 pub fn split(data: &[u8], sections: &mut [SectionContent]) -> Result<(), NbtError> {
@@ -60,7 +60,7 @@ pub fn count(data: &[u8]) -> Result<usize, NbtError> {
     })
 }
 
-fn take_position(data: &mut Compound) -> Option<BlockPos> {
+pub(super) fn take_position(data: &mut Compound) -> Option<BlockPos> {
     let mut number = |name| match data.remove(name) {
         Some(Tag::Int(number)) => Some(number),
         _ => None,

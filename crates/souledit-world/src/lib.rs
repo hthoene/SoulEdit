@@ -13,6 +13,7 @@
 //! | [`Edits::reserve`], [`Reservation`] | keeps edits out of chunks while somebody else works on them |
 //! | [`Upgrader`] | what content of older versions of the game is now |
 //! | [`Protection`], [`Trees`] | where a player may build, and how trees grow, as an edit asks for them |
+//! | [`Generator`] | what the generator of a world makes: chunks apart from it, features, structures |
 //! | [`LiveWorld`] | a world as the engine sees it, to read a few blocks on its thread |
 //! | [`count_entities`], [`count_block_entities`], [`block_data`] | what else there is to know about chunks and blocks |
 //!
@@ -47,6 +48,6 @@ pub use runtime::{
 pub use souledit_core::common::tables::Tables;
 pub use tables::{Tagging, read_tables};
 pub use world::{
-    Arrivals, Buffers, LiveWorld, Protection, Trees, Upgrader, block_data, count_block_entities,
-    count_entities,
+    Arrivals, Buffers, Generator, LiveWorld, Protection, Trees, Upgrader, block_data,
+    count_block_entities, count_entities,
 };

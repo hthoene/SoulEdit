@@ -15,6 +15,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::Shared;
 use crate::common::state::{BlockColors, Matching, OldNumbers, StateId, StateSet, StateTable};
+use crate::common::tables::Placeable;
 use crate::foreign::Others;
 use crate::op::{Builds, Stamp};
 
@@ -30,6 +31,8 @@ pub struct Context {
     pub biomes: Arc<BiomeTable>,
     /// The ids of all kinds of entities, for spawners.
     pub entity_types: Arc<[Box<str>]>,
+    /// What the generator can place, by its ids.
+    pub placeable: Arc<Placeable>,
     /// A box around the blocks the edit may change: where `#linear` and `#clipboard` begin.
     pub area: BlockBox,
     /// The selection at the time of the edit.
@@ -217,6 +220,7 @@ impl Context {
             colors: Arc::default(),
             biomes,
             entity_types: Arc::new([]),
+            placeable: Arc::default(),
             area,
             selection: None,
             clicked: None,

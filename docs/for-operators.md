@@ -137,6 +137,16 @@ The history belongs to a world, not to its name. Each world has an identity, a U
 - **After a crash or a stop in the middle** Soulshale puts the files in order when the world opens, so no chunk is lost and none is both in the world and in the store. Which of the last region are gone shows only there; `/restorechunks` brings them back like the others.
 - **How many at once:** `max-delete-chunks` (1,000) in `[limits.default]`, no limit for operators. `confirm.delete-chunks = false` stops asking for `//confirm`.
 
+## Generating chunks anew, features and structures
+
+`//regen` makes the blocks of the selection as the world's generator makes them, `//feature` and `//structure` place a geode or a village. Unlike `/delchunks` these are edits: history, limits, masks and protected areas count, and `//undo` takes them back. They need the native build.
+
+- **Load:** the server generates beside its ticks, a square of `chunks.regen-side` (16) chunks after the other, some seconds each. Even a small selection takes one whole square. @LOAD@ `//cancel` ends it within a moment, and the world stays as it was.
+- **How many at once:** `max-regen-chunks` (4,096) in `[limits.default]`, no limit for operators. `max-block-entities` counts for all three commands, `max-entities` for the entities of features, structures and `//regen -c`. The clipboard limits do not count for `//regen` without `-c`.
+- **What differs from before:** single blocks where features of neighbouring chunks meet, in dense forests whole trees, and the loot of chests. Springs flow again and fences join, as in a new chunk; `//undo` does not take back what has flowed since.
+- **Worlds of other generators:** a plugin's generator has to allow it. Where it does not, the commands say so and change nothing. In the plot worlds of SoulPlots `/plot clear` brings the ground back.
+- **`//regen` is not in the [set for builders](#a-set-for-builders):** it overwrites everything in the selection. `//feature` and `//structure` are.
+
 ## Finer colours for colour patterns
 
 `#color`, `#lighten`, `#darken`, `#saturate`, `#desaturate`, `#averagecolor` and `#anglecolor` choose blocks by the colours of maps. Those are 61 tones, so many blocks count as equal. `//image` chooses its blocks the same way, so an image looks much better with a table of measured colours. With one the patterns tell nearly all full blocks apart, and `max-complexity` in `#lighten[true][40]` leaves out blocks that look uneven. SoulEdit does not come with that table, since it is made from the textures of the game. You make it from your own copy, once for each version of the game:
@@ -335,6 +345,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
+- **cannot use the generator:** `//regen`, `//feature`, `//structure` and `/brush feature` say so,
 - **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
 - **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
 - **cannot load `.schematic` files from before Minecraft 1.13 without a grant,** and says so. `/wasm grant souledit data.upgrade` allows it. While the server upgrades such a file, its ticks may wait,

@@ -159,7 +159,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | What | State |
 |---|---|
 | Contents of chests and signs and entities in `.schematic` files from before Minecraft 1.9 | not planned: Soulshale upgrades them from 1.9 on. The blocks are loaded, and so is what looks the same as in 1.9 |
-| `//regen`, `//feature`, `//structure`, `/brush feature` | wait for Soulshale |
+| `//regen`, `//feature`, `//structure`, `/brush feature` in the WASM build | wait for a newer WebAssembly layer; the native build has them |
 | `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
 | `//fixlighting` | waits for Soulshale |
 | The action `item` of `/brush paint` and `/brush apply` | not planned: what an item changes cannot be known beforehand, so neither limits, protection nor `//undo` could cover it |

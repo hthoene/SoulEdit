@@ -51,6 +51,7 @@
   "souledit.general.limits.own": "Gesetzt mit `//limit`: %s Blöcke",
   "souledit.general.limits.points": "Punkte einer Auswahl: %s",
   "souledit.general.limits.radius": "Radius: %s",
+  "souledit.general.limits.regen-chunks": "Chunks auf einmal neu erzeugen: %s",
   "souledit.general.limits.schematic-mb": "Megabyte an Schematics: %s",
   "souledit.general.limits.schematics": "Schematics: %s",
   "souledit.general.limits.title": "Limits: %s",

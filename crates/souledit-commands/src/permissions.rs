@@ -137,6 +137,7 @@ const FOR_BUILDERS: &[&str] = &[
 
 /// What concerns others, or lifts a limit of the operator.
 const NOT_FOR_BUILDERS: &[&str] = &[
+    "souledit.region.regen",
     crate::brush::GLOBAL_PRESETS,
     "souledit.tool.cycler.any",
     "souledit.tool.inspect",

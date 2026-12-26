@@ -162,6 +162,7 @@ Limits come from named groups in the configuration (`limits.default`, `limits.<n
 | `max-block-entities` | 50,000 | block entities an edit creates |
 | `max-points` | 20 | points of polygon, convex and curve selections |
 | `max-delete-chunks` | 1,000 | chunks that `/delchunks` deletes at once |
+| `max-regen-chunks` | 4,096 | chunks that `//regen` generates at once |
 | `max-history-days`, `max-history-mb` | 7, 1024 | history kept per player; the oldest entries go first |
 | `max-schematics`, `max-schematic-mb` | 200, 200 | stored files per player and their total size |
 
@@ -642,11 +643,13 @@ Repeats the region `count` times. One step is the size of the bounding box in th
 
 > **`//regen [seed] [-b] [-c]`** · `souledit.region.regen` · common · world · undo
 
-Restores the region as the world's generator makes it, with trees, ores and structures, using the world's seed or the given one (number or text). `-b` also restores biomes, `-c` puts the result into the clipboard and leaves the world alone. The original chunks are generated apart from the world; entities, players' beds and points of interest outside the region are untouched.
+Restores the region as the world's generator makes it, with trees, ores and structures, using the world's seed or the given one (number or text). `-b` also restores biomes, `-c` puts the result into the clipboard and leaves the world alone. A text as seed stands for the same number as in the game. The chunks are generated apart from the world; the entities of the world stay as they are. With `-c` the entities that belong to structures come into the clipboard.
 
-The generator works in areas of about 16×16 chunks: roughly 3 seconds and 40 MiB each in a first measurement, while single chunks cost ten times as much time per chunk. The areas lie on a fixed grid, so a chunk gives the same result whatever the selection. Another seed takes about a second longer to start.
+The generator works in squares of 16×16 chunks, one after another: @SPEED@, for a small selection too, since single chunks cost ten times as much time per chunk. The squares lie on a fixed grid, so a chunk gives the same result whatever the selection. Another seed takes about a second longer to start. `chunks.regen-side` changes the size (1 to 32), `max-regen-chunks` limits the chunks of the selection. The server lets all plugins together generate only so much at once; while others are in the way the command waits, for about half a minute, and then says so.
 
-The result is not always block for block the original chunk. Trees, ores and other features of neighbouring chunks reach into each other, and what the world has depends on the order in which its chunks were generated. In the measurement fewer than one block in a thousand differed with Soulshale's default settings, hardly any with its Vanilla feature order. If the generator has changed since, the terrain differs too. The help of the command says so. *Waits for a Soulshale function (section 19.5).*
+The result is not always block for block the original chunk. Trees, ores and other features of neighbouring chunks reach into each other, and what the world has depends on the order in which its chunks were generated. @DIFF@ If the generator has changed since, the terrain differs too. The help of the command says so.
+
+Once the blocks are in the world, those react that the server lets react in a new chunk: springs flow, water and lava at openings too, and fences, walls and vines join. Only blocks inside the region, and only where the edit changes them or a block beside them. What stands around the region keeps its shape, unless `//perf neighbors` is on. `//undo` takes back the edit, but not what flowed out of the region, and `//redo` lets nothing flow. Chests get new loot. In a world whose generator cannot work apart from it, or not with another seed, the command says so and changes nothing. Needs a Soulshale after 0.1.0-beta.39 (19.5).
 
 > **`//deform [-r|-o|-c] [-l] <expression>`** · `souledit.region.deform` · common · world · undo
 
@@ -896,11 +899,11 @@ The numbers are those of the documentation, the shapes our own. All ten are sett
 
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
-Places a feature of the game or a data pack (e.g. a geode) at the placement position. Trees and huge fungi work at once; *all others wait for a Soulshale function (section 19.5).* No room: error, nothing changed.
+Places a feature of the game or a data pack (e.g. `amethyst_geode`) at the placement position, with its block entities and entities. The server plans it on a copy of the chunks around, and what it leaves to flow or join does so as after `//regen`. The name is that of the configured feature, as in the original, so the placement rules of the game (how many, how high, in which biome) do not count: it stands where you are. No room: error, nothing changed.
 
 > **`//structure <structure>`** · `souledit.generation.structure` · rare · world · undo
 
-Generates a structure (e.g. a village) at the placement position. It snaps to the chunk grid: a structure starts in the chunk of the placement position, so x and z are exact to 16 blocks only. Its height follows the terrain of the generator, not the blocks that are there; on terrain changed by hand it can float or lie buried. Vanilla's `/place structure` does the same. A structure that cannot start in this chunk: error, nothing changed. *Waits for a Soulshale function.*
+Generates a structure (e.g. a village) at the placement position. It snaps to the chunk grid: a structure starts in the chunk of the placement position, so x and z are exact to 16 blocks only. Its height follows the terrain of the generator, not the blocks that are there; on terrain changed by hand it can float or lie buried. Vanilla's `/place structure` does the same. A structure that cannot start in this chunk, or that reaches further than 9 chunks around it or over more than 400 chunks: error, nothing changed. Its entities count for `max-entities`, its chests for `max-block-entities`; the server refuses hostile ones on peaceful. `/locate` does not find it. In a world with a plugin's generator only if that one allows it; otherwise the command says so.
 
 ### 10.3 Tree types
 
@@ -995,7 +998,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `pull` | `[radius=5]` | Moves the surface towards the player, strongest in the middle. | rare |
 | `command` (`cmd`) | `<radius> <command;command…>` | Runs the commands as the player at the target. `{x}`, `{y}` and `{z}` are its place, `{world}` its world, `{size}` the radius. Before that the selection becomes the cube of that radius around the target, and stays so. | rare |
 | `scattercommand` (`scattercmd`, `scmd`) | `<radius> <points> [command radius=1] <command;command…>` | The same at random points of the surface within the radius, at least the command radius apart. | rare |
-| `feature` | `<shape> [radius=5] [density=5] <feature>` | `//feature` at random places of the shape. Same dependency. | rare |
+| `feature` | `<shape> [radius=5] [density=5] <feature>` | `//feature` on the ground in the shape: `density` percent of the columns get one, each on what the ones before left. | rare |
 
 **Images** are PNG files in `plugins/souledit/heightmaps/`; the settings `brush.image-folder` and `brush.max-image-size` (4096 pixels a side) change that. `#clipboard` takes the heights of what the player has copied. Images and schematics are read when the brush is bound, away from the tick; a click before that is refused with a message. An image or a schematic may also be a web address (9.1); a brush asks for it when it is bound, also through `/loadbrush`, and once more with the first click after a restart, each time with the permission and the servers that hold then.
 
@@ -1403,9 +1406,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 
 | Needed for | What is missing | What waits |
 |---|---|---|
-| `//regen` | Generating a chunk apart from the world (blocks, biomes, block entities) for a given seed | `//regen` |
-| `//feature`, `/brush feature` | Placing or planning any configured or placed feature; today only tree-like ones | features other than trees |
-| `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
+| `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, after 0.1.0-beta.39 | these commands in the WASM build, until its layer has the areas |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 
@@ -1445,6 +1446,9 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
+| **`//regen` works in squares of 16×16 chunks** (7), so a small selection takes about as long as a large square. | Speed, and the same result whatever is selected: single chunks cost ten times as much each. |
+| **After `//regen`, `//feature` and `//structure` springs flow and fences join** (7), without `//perf neighbors`. | The ground comes back as the game makes it; without this a spring would stand still. |
+| **A structure that needs more than 400 chunks or more than 9 around its own is refused** (10.2). | Memory: that part of the world is copied to plan on. |
 | **Mistakes show the typed line with the faulty place marked** (2.10). WorldEdit names the argument instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
 | **Messages have the look of our plugins,** not the colours of WorldEdit (2.10): a name in front, grey text, white values, gold for what can be clicked or typed. | One look for all plugins. |
 | **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. `messages.clicks = "chat"` puts those of clicks there too. | Many clicks would push everything else out of the chat. |
@@ -1527,7 +1531,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 
 | Entry | What is missing |
 |---|---|
-| `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
+| `//regen`, `//feature`, `//structure`, `/brush feature` in the WASM build | a WebAssembly layer with worldgen areas (19.5) |
 | backups from before 1.13 (24) | the upgrade of whole chunks, which is there after 0.1.0-beta.39; the backups do not use it yet |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
 

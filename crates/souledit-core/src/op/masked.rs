@@ -214,6 +214,10 @@ impl SearchOperation for Masked<dyn SearchOperation> {
         self.operation.waits_for_all()
     }
 
+    fn seen(&self) -> Option<u64> {
+        self.operation.seen()
+    }
+
     fn failure(&self) -> Option<&Failure> {
         self.operation.failure().or_else(|| self.mask.failure())
     }

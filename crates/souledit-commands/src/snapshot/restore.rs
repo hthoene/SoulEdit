@@ -32,6 +32,7 @@ pub const COMMAND: Command = Command::with(&["restore"], RESTORE, |given, call| 
                 states: Arc::clone(&context.states),
                 biomes: Arc::clone(&context.biomes),
                 entity_types: Arc::clone(&context.entity_types),
+                placeable: Arc::clone(&context.placeable),
             }
         };
         let chosen = input.snapshot.or_else(|| call.session.with(|session| session.snapshot.clone()));

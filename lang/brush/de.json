@@ -61,6 +61,7 @@
   "souledit.brush.empty-off-hand": "Nimm erst einen Gegenstand in deine Zweithand.",
   "souledit.brush.erode.help": "Pinsel, der Gelände abträgt.",
   "souledit.brush.extinguish.help": "Pinsel, der Feuer löscht.",
+  "souledit.brush.feature.help": "Bindet einen Pinsel, der ein Feature des Spiels auf den Boden um den Block setzt, den du ansiehst.",
   "souledit.brush.flatten.flag-l": "Zeigt die Bruchteile der Höhen mit Schneeschichten.",
   "souledit.brush.flatten.flag-r": "Dreht das Bild bei jedem Klick zufällig.",
   "souledit.brush.flatten.flag-s": "Glättet das Gelände nicht zusätzlich.",

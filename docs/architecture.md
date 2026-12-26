@@ -844,8 +844,8 @@ No workarounds on our side: a command that waits is not registered.
 | **S21** | How much light a block state takes (0 to 15), and the colour of its map colour | mask `#opacity`, colours of patterns | there: `soulshale.data` 1.11, `block_state_facts`, after 0.1.0-beta.39 | - |
 | **S22** | Compute the light of chunks anew | `//fixlighting` | **new** | command missing |
 | **S23** | `PLUGIN_DISABLE` also for plugins that a layer runs (WASM, Java) | clipboards and history of plugins that were switched off (13.2) | **new** | they stay until `api.clipboard-minutes` is over, the history stays open |
-| **S6** | Generate a chunk apart from the world | `//regen` | found in the specification | command missing |
-| **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | found in the specification | only trees, `plan_feature` |
+| **S6** | Generate a chunk apart from the world | `//regen` | there after 0.1.0-beta.39 | `//regen` missing in the WASM build |
+| **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | there after 0.1.0-beta.39 | the three missing in the WASM build |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with 0.1.0-beta.39, whole chunks, and data of blocks and entities from 1.9 on (`soulshale.data` 1.12), with the version after it | none; older data is left out and counted |
 | **S9** | Many permissions given at once, and what they are set to without the asking plugin's own grants | `souledit.preset.builder` | there: `soulshale.commands` 1.15, `grant_many` and `permission_states`, after 0.1.0-beta.39 | - |
 | **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, with 0.1.0-beta.39 | the command says that the server cannot |
@@ -929,10 +929,10 @@ Core, per thread **[A]**: full section with one block below 1 µs; `//replace` w
 | 7 History | Does not need the engine, only the data types; can be built at the same time. | - |
 | 8 Selections | Two topics; needs the command frame. | **8a** shapes in the core. **8b** commands, wand, outline. |
 | 9 Patterns and masks | Expressions are missing in the title and are a piece of their own. | **9a** grammar, core and common ones. **9b** expressions, `//calc`. **9c** noise, colours, rare ones. |
-| 10 Region commands | Very wide, `//regen` blocks it. | **10a** walls, faces, overlay, move, stack. **10b** the rest. **10c** `//regen`, waits for S6. |
+| 10 Region commands | Very wide, `//regen` blocks it. | **10a** walls, faces, overlay, move, stack. **10b** the rest. **10c** `//regen`, with S6. |
 | 11 Clipboard | | **11a** copy, cut, paste, rotate, flip with block entities. **11b** entities, biomes, large clipboards on disk. |
 | 12 Schematics | | **12a** Sponge 2 and 3, structure, list, delete. **12b** older versions. **12c** `.schematic`. |
-| 13 Generation | Needs expressions for `//generate`. `//feature` and `//structure` wait for S7. | blocked ones as **13b** |
+| 13 Generation | Needs expressions for `//generate`. `//feature` and `//structure` need S7. | those as **13b** |
 | **14 Brushes** | Splitting makes the first useful set possible early. | **14a** frame, `sphere`, `cylinder`, `smooth` (with `//smooth`), `clipboard`, settings of the held brush, `/brush none`. **14b** tools. **14c** other common brushes. **14d** rare brushes. |
 | 15 Utility and others | Four independent topics. | **15a** navigation. **15b** utility. **15c** biomes, chunks, `/butcher`, `/remove`. `/delchunks` with S10. |
 | 16 Permissions and more | Comes too late: every command needs the frame. | **16a** command frame, parser, sessions, permissions, configuration, texts: **directly after 4**. **16b** limit groups, preset, generated reference. |
