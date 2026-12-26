@@ -17,6 +17,9 @@ const WHOLE: DataVersion = DataVersion(2529);
 
 /// How far a chunk is made if it is finished; the last ones are of 1.13.
 const FINISHED: [&str; 3] = ["full", "fullchunk", "postprocessed"];
+/// How far an upgraded chunk was made before, if it had all its blocks: an upgrade calls some
+/// finished ones by the step before the last.
+const UPGRADED: [&str; 2] = ["full", "spawn"];
 
 /// The number under one of some names.
 pub fn int(compound: &Compound, name: &str) -> Option<i32> {
@@ -55,6 +58,19 @@ fn is_at(content: &Compound, at: ChunkPos) -> bool {
     [int(content, "xPos"), int(content, "zPos")] == [Some(at.x), Some(at.z)]
 }
 
+/// Whether all blocks of a chunk were there. The game sets one that it upgrades back to an earlier
+/// step, to make what is new in its version, and notes how far it was.
+fn is_finished(content: &Compound) -> bool {
+    let is_one_of = |status: Option<&Tag>, all: &[&str]| {
+        matches!(status, Some(Tag::String(status))
+            if all.contains(&status.strip_prefix("minecraft:").unwrap_or(status)))
+    };
+    let either = |new, old| content.get(new).or_else(|| content.get(old));
+    is_one_of(either("status", "Status"), &FINISHED)
+        || matches!(either("retrogen", "below_zero_retrogen"), Some(Tag::Compound(before))
+            if is_one_of(before.get("target_status"), &UPGRADED))
+}
+
 /// The content of a chunk from before 1.18, which has to be the one at this place.
 pub fn level(root: &mut Compound, at: ChunkPos) -> Result<Compound, ChunkError> {
     match root.remove("Level") {
@@ -77,10 +93,7 @@ pub fn read(
     } else if !is_at(&root, at) {
         return Err(ChunkError::Damaged);
     }
-    let status = root.get("Status").or_else(|| root.get("status"));
-    let is_finished = matches!(status, Some(Tag::String(status))
-        if FINISHED.contains(&status.strip_prefix("minecraft:").unwrap_or(status)));
-    if !is_finished {
+    if !is_finished(&root) {
         return Err(ChunkError::Missing);
     }
 

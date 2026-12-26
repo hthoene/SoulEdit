@@ -10,7 +10,7 @@ use super::{Backup, BackupError, Backups, OpenBackup, ServerBackups};
 use super::{Choice, ChunkError, Findings, Places, RestoreOrder, Search, SnapshotError};
 use super::{Unpacked, Zone, restore};
 use crate::common::biome::{BiomeId, BiomeTable};
-use crate::common::nbt::{Limits, Tag};
+use crate::common::nbt::{Compound, Limits, Tag, read_named, write_named};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::DataVersion;
@@ -743,7 +743,14 @@ impl Backups for Archive {
 impl OpenBackup for BackupChunk {
     fn chunk(&self, at: ChunkPos) -> Result<Option<Vec<u8>>, BackupError> {
         match at.x {
-            0 => Ok(Some(self.anvil())),
+            0 => Ok(Some(set_back(&self.anvil(), "minecraft:spawn"))),
+            4 => {
+                let other = Self {
+                    at: [4, 0],
+                    ..self.clone()
+                };
+                Ok(Some(set_back(&other.anvil(), "minecraft:features")))
+            }
             1 => Ok(None),
             2 => Err(BackupError::TooOld),
             _ => Err(BackupError::Failed("damaged".to_owned())),
@@ -754,6 +761,20 @@ impl OpenBackup for BackupChunk {
         // The server has them for a chunk that is too old, too.
         Ok((at.x != 1).then(|| self.entities()))
     }
+}
+
+/// A chunk as the server has it after an upgrade: it goes through the last steps again, up to the one
+/// it had reached before.
+fn set_back(chunk: &[u8], reached: &str) -> Vec<u8> {
+    let (name, mut root) = read_named(chunk, Limits::of_bytes(1 << 20)).unwrap();
+    let mut before = Compound::new();
+    before.insert("target_status", Tag::String(reached.to_owned()));
+    root.remove("Status");
+    root.insert("status", Tag::String("minecraft:noise_biomes".to_owned()));
+    root.insert("retrogen", Tag::Compound(before));
+    let mut out = Vec::new();
+    write_named(&name, &root, &mut out).unwrap();
+    out
 }
 
 #[test]
@@ -780,14 +801,19 @@ fn the_server_hands_its_own_backups_out() {
     assert_eq!(name, Some(format!("{good}.zip")));
 
     let wide = Asked {
-        bounds: BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(63, 3, 3)),
+        bounds: BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(79, 3, 3)),
         ..asked(Choice::Named(good.into()))
     };
     let restored = run(&folder.0, wide);
     let mut left = restored.left();
     left.sort_by_key(|(error, _)| format!("{error:?}"));
-    let expected = [ChunkError::Missing, ChunkError::Refused, ChunkError::TooOld];
-    assert_eq!(left, expected.map(|error| (error, 1)));
+    // One of the two that are missing was not finished when the server upgraded it.
+    let expected = [
+        (ChunkError::Missing, 2),
+        (ChunkError::Refused, 1),
+        (ChunkError::TooOld, 1),
+    ];
+    assert_eq!(left, expected);
     assert_eq!(restored.findings.said.as_deref(), Some("damaged"));
 
     let error = |name: &str| {
