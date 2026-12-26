@@ -136,9 +136,11 @@ class Server:
             place.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(source, place) if source.is_dir() else shutil.copy(source, place)
         if wasm:
-            # Tells of a call that takes longer than the target, and lets old files be upgraded.
+            # Tells of a call that takes longer than the target, and lets old files be upgraded. Beside
+            # another plugin nothing is granted: a WASM plugin may not call one that has more rights.
             limits = f"[limits.{ID}]\nsoft-deadline = {SLOW_CALL_MS}\n"
-            (plugins / "permissions.toml").write_text(f'{limits}[grants]\n{ID} = ["data.upgrade"]\n')
+            grants = "" if also else f'[grants]\n{ID} = ["data.upgrade"]\n'
+            (plugins / "permissions.toml").write_text(limits + grants)
         if probe:
             folder = self.folder / "plugins/probe"
             folder.mkdir()
