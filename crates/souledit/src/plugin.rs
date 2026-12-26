@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use souledit_commands::identities::{self, Identities};
+use souledit_commands::identities;
 use souledit_commands::log::CommandLog;
 use souledit_commands::permissions::EXTRA;
 use souledit_commands::settings::Engine;
@@ -86,11 +86,11 @@ impl SoulEdit {
         let known = &self.shared.state.worlds;
         for world in worlds {
             let name = worlds::name(world).zip(worlds::identity(world));
-            if let Some((name, identity)) = name
-                && known.loaded(&name.id, identity)
-            {
-                self.shared.texts.log(&[Identities::notice(&name.id)]);
-            }
+            let Some((name, identity)) = name else {
+                continue;
+            };
+            let news = known.loaded(&name.id, identity, |id| worlds::find(id).is_some());
+            self.shared.texts.log(news.as_slice());
         }
         self.save_worlds_soon();
     }
