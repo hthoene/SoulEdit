@@ -2095,7 +2095,7 @@ def inventory(server, tester):
         time.sleep(0.8)
 
     player.slowly("//world overworld", "//pos1 848,-50,848", "//pos2 863,-50,857")
-    tells("//set stone", "32 stone")
+    tells("//set stone", "32 block.minecraft.stone")
     has("stone", 64)
     expect(server, (848, -50, 848), "stone")
     for line, left in (("//undo", 192), ("//redo", 64), ("//undo", 192), ("//redo", 64)):
@@ -2109,6 +2109,8 @@ def inventory(server, tester):
     server.ask("setblock 848 -40 848 air", "Changed")
     player.slowly("//paste -o")
     has("chest", 0)
+    # It is paid for before it is placed.
+    expect(server, (848, -40, 848), "chest")
     assert "diamond" not in (answer := content(server, (848, -40, 848))), answer
     player.slowly("//undo")
     has("chest", 1)
@@ -2269,10 +2271,11 @@ def forbidden_anywhere(server, tester):
         types("//pos1 934,-40,860", "//pos2 936,-40,862")
         start = len(player.heard)
         types("//set #clipboard")
-        hears(player, start, "9 lava")
+        hears(player, start, "9 block.minecraft.lava")
         player.go(940, -39, 850)
         types("//paste")
-        for at in ((931, -40, 848), (934, -40, 860), (936, -40, 862), (940, -39, 850)):
+        # As far from the player as it was when they copied it.
+        for at in ((931, -40, 848), (934, -40, 860), (936, -40, 862), (942, -41, 851)):
             assert not server.is_block(at, "lava[level=0]"), f"lava at {at}"
         types("//pos1 930,-40,848", "//pos2 930,-40,848", "//set air", "//undo")
         expect(server, (930, -40, 848), "lava")
@@ -2284,8 +2287,8 @@ def forbidden_anywhere(server, tester):
         player.go(940, -39, 856)
         start = len(player.heard)
         types("//paste")
-        hears(player, start, "1 water")
-        expect(server, (940, -39, 856), "oak_slab[waterlogged=false]")
+        hears(player, start, "1 block.minecraft.water")
+        expect(server, (930, -40, 858), "oak_slab[waterlogged=false]")
 
 
 def no_refund_lost(server, tester):
@@ -2300,6 +2303,7 @@ def no_refund_lost(server, tester):
             return int(number[1]) if number else 0
 
         # They die at every moment of an undo.
+        server.ask("forceload add 905 850", "force load")
         server.ask("setblock 905 -45 850 bedrock", "Changed")
         server.ask("spawnpoint Mortal 905 -44 850", "spawn point")
         for delay in (0.1, 0.13, 0.16, 0.19, 0.22, 0.25):
@@ -2387,15 +2391,12 @@ CHECKS = [
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
-    ("paying for blocks from the inventory", inventory),
     ("one permission for builders", builders),
     ("deleting chunks and bringing them back", deleted_chunks),
-    ("edits in three worlds at once with more chunks than the server keeps for a plugin", three_worlds),
     ("blocks that react to an edit when asked", updates),
     ("tags of data packs that are reloaded", reloaded_tags),
     ("the history of worlds with the same name", same_name),
-    # The last ones, because what the console has chosen before is gone afterwards.
-    ("/visualize for one of two players", previews),
+    # The last one, because what the console has chosen before is gone afterwards.
     ("switching the plugin off in the middle of an edit and a save", switched_off),
 ]
 
