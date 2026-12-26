@@ -101,7 +101,6 @@ fn about(
         (ChunkError::Missing, "snapshot.restore.missing"),
         (ChunkError::Damaged, "snapshot.restore.damaged"),
         (ChunkError::Doubled, "snapshot.restore.doubled"),
-        (ChunkError::TooOld, "snapshot.restore.too-old"),
         (ChunkError::Unnamed, "snapshot.restore.unnamed"),
         (ChunkError::NotUpgraded, "snapshot.restore.not-upgraded"),
         (ChunkError::Denied, "snapshot.restore.upgrade-denied"),
@@ -122,12 +121,20 @@ fn about(
         let count = grouped(findings.lost.len() as u64);
         tell(Message::new("snapshot.restore.lost-data").arg(count));
     }
+    if !findings.ancient.is_empty() {
+        let count = grouped(findings.ancient.len() as u64);
+        tell(Message::new("snapshot.restore.ancient-data").arg(count));
+    }
     if let Some(most) = findings.too_many_entities {
         tell(Message::new("snapshot.restore.many-entities").arg(grouped(most)));
     }
     if findings.lost_entities > 0 {
         let count = grouped(findings.lost_entities);
         tell(Message::new("snapshot.restore.lost-entities").arg(count));
+    }
+    if findings.ancient_entities > 0 {
+        let count = grouped(findings.ancient_entities);
+        tell(Message::new("snapshot.restore.ancient-entities").arg(count));
     }
     if !findings.without_biomes.is_empty() {
         let count = grouped(findings.without_biomes.len() as u64);

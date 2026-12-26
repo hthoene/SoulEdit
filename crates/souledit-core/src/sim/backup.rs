@@ -277,7 +277,7 @@ fn varint(out: &mut Vec<u8>, mut number: u16) {
 
 /// A chunk from before Minecraft 1.13 in the form of the game. Of its section 0 the `blocks` have a
 /// kind and a data value, at the places they are named with; the rest is air. All is a
-/// desert.
+/// desert. Versions before 1.9 had no number, that is 0.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "a mistake here fails every test"
@@ -312,10 +312,11 @@ pub fn numbered_chunk(
         ("TileEntities", list(block_entities)),
         ("Entities", list(entities)),
     ]);
-    nbt(vec![
-        ("DataVersion", Tag::Int(version)),
-        ("Level", Tag::Compound(level)),
-    ])
+    let mut chunk = vec![("Level", Tag::Compound(level))];
+    if version != 0 {
+        chunk.push(("DataVersion", Tag::Int(version)));
+    }
+    nbt(chunk)
 }
 
 /// The list that names the states of a table for chunks of Soulshale, packed.

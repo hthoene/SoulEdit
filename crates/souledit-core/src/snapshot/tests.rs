@@ -70,6 +70,7 @@ struct Asked {
     bounds: BlockBox,
     entities: Option<u64>,
     is_upgraded: bool,
+    is_denied: bool,
     most_unpacked: u64,
     server: ServerBackups,
 }
@@ -83,6 +84,7 @@ impl Asked {
             bounds: BlockBox::new(BlockPos::new(0, -64, 0), BlockPos::new(15, 63, 15)),
             entities: Some(10),
             is_upgraded: true,
+            is_denied: false,
             most_unpacked: 1 << 30,
             server: ServerBackups::InFolder,
         }
@@ -108,8 +110,10 @@ fn tables() -> Tables {
 fn run(folder: &Path, asked: Asked) -> Restored {
     let room = Arc::new(UpgradeRoom::default());
     room.limit(1 << 30);
+    let mut renaming = Renaming::new(0);
+    renaming.is_denied = asked.is_denied;
     let upgraders = Upgraders {
-        by: Arc::new(Renaming::new(0)),
+        by: Arc::new(renaming),
         workers: 1,
         room,
     };
@@ -443,18 +447,68 @@ fn chunks_with_numbers_come_back_as_they_would_be_now() {
         let unknown: Vec<_> = restored.findings.unknown.into_iter().collect();
         assert_eq!(unknown, ["253", "513"]);
     }
-    let old = run(&folder(1138).0, Asked::chunk());
-    assert_eq!(old.left(), [(ChunkError::TooOld, 1)]);
-    assert_eq!(
-        (old.block([0, 0, 0]), old.entities.len()),
-        ("keep".into(), 0)
-    );
     let refused = Asked {
         is_upgraded: false,
         ..Asked::chunk()
     };
     let refused = run(&folder(1343).0, refused);
     assert_eq!(refused.left(), [(ChunkError::NotUpgraded, 1)]);
+    let denied = Asked {
+        is_denied: true,
+        ..Asked::chunk()
+    };
+    let denied = run(&folder(1343).0, denied);
+    assert_eq!(denied.left(), [(ChunkError::Denied, 1)]);
+    assert_eq!((denied.data().len(), denied.entities.len()), (0, 0));
+}
+
+#[test]
+fn chunks_from_before_1_12_come_back_with_what_the_server_knows() {
+    let restored = |version, chest: &str, entities: &[&str]| {
+        let folder = Folder::new();
+        let blocks = [(0, 35, 14), (1, 54, 3), (2, 54, 3)];
+        let data = [
+            format!("{{id:'Chest',x:1,y:0,z:0,{chest}}}"),
+            "{id:'Sign',x:2,y:0,z:0,Text1:'1999',Text2:'\"a\\\\'}".to_owned(),
+        ];
+        let entities: Vec<_> = entities.iter().map(|&entity| entity.to_owned()).collect();
+        let chunk = numbered_chunk([0, 0], version, &blocks, &data, &entities);
+        let file = anvil_region(&[(ChunkPos::new(0, 0), chunk)], 2);
+        folder.write("2012-03-01/world/region/r.0.0.mca", &file);
+        run(&folder.0, Asked::chunk())
+    };
+    let field = |data: &Tag, name: &str| match data {
+        Tag::Compound(data) => data.get(name).cloned(),
+        _ => None,
+    };
+    let line = |restored: &Restored, name: &str| {
+        let data = restored.data();
+        data.iter().find_map(|data| field(data, name))
+    };
+    let named = "{id:'EnderCrystal',Pos:[3.5d,1d,3.5d],UUID:[I;1,2,3,4]}";
+    let pig = "{id:'Pig',HealF:10f,Pos:[3.5d,1d,3.5d],UUID:[I;1,2,3,5]}";
+    for version in [184, 922] {
+        let restored = restored(version, "Lock:'a'", &[named]);
+        assert_eq!(restored.left(), []);
+        assert_eq!(restored.block([0, 0, 0]), "minecraft:red_wool");
+        assert_eq!(restored.entities.len(), 1);
+        let from = |data: &Tag| field(data, "From") == Some(Tag::Int(version));
+        assert!(restored.data().iter().all(from), "{version}");
+    }
+    let old = restored(0, "Items:[{id:54s,Count:1b}]", &[named, pig]);
+    assert_eq!(old.left(), []);
+    assert_eq!(old.block([0, 0, 0]), "minecraft:red_wool");
+    assert_eq!(old.biome(0), Some(BiomeId::new(1).unwrap()));
+    assert_eq!(old.entities.len(), 1);
+    let [first, second] = ["{\"text\":\"1999\"}", "{\"text\":\"\\\"a\\\\\"}"];
+    assert_eq!(line(&old, "Text1"), Some(Tag::String(first.to_owned())));
+    assert_eq!(line(&old, "Text2"), Some(Tag::String(second.to_owned())));
+    assert_eq!(old.findings.ancient.len(), 1);
+    assert_eq!(old.findings.ancient_entities, 1);
+    assert_eq!(
+        (old.findings.lost.len(), old.findings.lost_entities),
+        (0, 0)
+    );
 }
 
 #[test]

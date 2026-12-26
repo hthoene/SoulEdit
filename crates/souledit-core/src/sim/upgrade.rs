@@ -19,6 +19,8 @@ pub struct Renaming {
     pub helpers: usize,
     /// The most block entities of a chunk.
     pub most_entities: usize,
+    /// Whether it may not upgrade chunks.
+    pub is_denied: bool,
     /// The oldest version of data that is upgraded.
     pub oldest: DataVersion,
 }
@@ -30,6 +32,7 @@ impl Renaming {
             states: super::states(),
             helpers,
             most_entities: usize::MAX,
+            is_denied: false,
             oldest: DataVersion(165),
         }
     }
@@ -113,6 +116,9 @@ impl Upgrade for Renaming {
     }
 
     fn chunk(&self, from: DataVersion, _: &str, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
+        if self.is_denied {
+            return Err(Refused::Denied);
+        }
         let damaged = || Refused::Other("damaged".to_owned());
         let (_, chunk) = read_named(nbt, LIMITS).map_err(|_| damaged())?;
         let (Some(Tag::Int(version)), Some(Tag::Compound(level))) =

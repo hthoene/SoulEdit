@@ -12,12 +12,15 @@ use crate::common::section::{BlockSet, Section};
 use crate::common::state::{DataVersion, StateId};
 use crate::common::tables::Tables;
 use crate::upgrade::{Around, Numbers, Origin, Refused, Stack, Telling, Upgraders};
-use crate::upgrade::{is_joining, is_missing, kind, looks_around};
+use crate::upgrade::{LAST_NUMBERED, fill_pots, is_joining, is_missing, kind, looks_around};
 
-/// The first version whose chunks the server upgrades, that of Minecraft 1.12.
-pub const OLDEST: DataVersion = DataVersion(1139);
+/// The first version whose chunks the server upgrades, that of Minecraft 1.12. The blocks and biomes
+/// of older ones are read as those of [`LAST_NUMBERED`].
+const OLDEST: DataVersion = DataVersion(1139);
 /// These chunks had one biome for each column.
 const COLUMNS: usize = 256;
+/// The biome of columns whose biome was not known yet.
+const NO_BIOME: i8 = -1;
 
 /// The blocks of a chunk, as far as they matter for it and for those beside it.
 #[derive(Debug)]
@@ -104,9 +107,6 @@ pub fn read(
     needs: &Needs<'_>,
 ) -> Result<OldChunk, (ChunkError, Option<String>)> {
     let plain = |error| (error, None);
-    if version < OLDEST {
-        return Err(plain(ChunkError::TooOld));
-    }
     let upgraders = needs.upgraders.ok_or(plain(ChunkError::NotUpgraded))?;
     if int(level, "TerrainPopulated").unwrap_or(0) == 0 {
         return Err(plain(ChunkError::Missing));
@@ -128,8 +128,11 @@ pub fn read(
             telling.push(of_block.part(*place, &data));
         }
     }
+    fill_pots(&blocks.sections, &mut telling);
     let biomes = match level.remove("Biomes").filter(|_| needs.biomes) {
-        Some(Tag::ByteArray(biomes)) if biomes.len() == COLUMNS => Some(Tag::ByteArray(biomes)),
+        Some(Tag::ByteArray(biomes)) if biomes.len() == COLUMNS && !biomes.contains(&NO_BIOME) => {
+            Some(Tag::ByteArray(biomes))
+        }
         _ => None,
     };
     let now = needs.tables.states.data_version();
@@ -141,10 +144,15 @@ pub fn read(
         entities: telling,
         biomes: biomes.map(|biomes| (biomes, Arc::clone(&needs.tables.biomes))),
         dimension: needs.dimension,
+        is_converted: int(level, "convertedFromAlphaFormat").is_some_and(|flag| flag != 0),
         states: Arc::clone(&needs.tables.states),
         sections: blocks.sections,
     };
-    let named = upgraders.stack(&origin, &stack);
+    let named = if version < OLDEST {
+        upgraders.stack(&origin.with_version(LAST_NUMBERED), &stack)
+    } else {
+        upgraders.stack(&origin, &stack)
+    };
     let named = named.map_err(|why| match why {
         Refused::Denied => plain(ChunkError::Denied),
         Refused::TooLarge => (
@@ -191,6 +199,23 @@ pub fn read(
         has_biomes,
         unknown,
     })
+}
+
+/// Whether an operator has yet to allow that such chunks are upgraded. Asks with an empty one.
+pub fn is_denied(tables: &Tables, upgraders: &Upgraders) -> bool {
+    let stack = Stack {
+        foot: ChunkPos::new(0, 0).section(0),
+        sections: Vec::new(),
+        entities: Vec::new(),
+        biomes: None,
+        dimension: "minecraft:overworld",
+        is_converted: false,
+        around: None,
+        states: Arc::clone(&tables.states),
+    };
+    let now = tables.states.data_version();
+    let origin = Origin::new(LAST_NUMBERED, now, Some(&upgraders.by));
+    matches!(upgraders.stack(&origin, &stack), Err(Refused::Denied))
 }
 
 /// The logs, leaves and chests in and around a chunk; `None` if nothing in it depends on them.

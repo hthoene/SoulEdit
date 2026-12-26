@@ -15,7 +15,9 @@ use crate::common::section::Section;
 use crate::common::state::StateId;
 use crate::entity::LIMITS;
 use crate::upgrade::{Around, Named, Numbers, Queue, Stack, Telling};
-use crate::upgrade::{counts_around, has_no_data_now, is_joining, is_missing, kind, looks_around};
+use crate::upgrade::{
+    counts_around, fill_pots, has_no_data_now, is_joining, is_missing, kind, looks_around,
+};
 
 /// As many stacks as are looked at to find one with blocks.
 const LOOKED_AT: usize = 64;
@@ -302,6 +304,7 @@ impl Stacks {
             biomes: None,
             // Of another one the chunk would only have other heights.
             dimension: "minecraft:overworld",
+            is_converted: false,
             around,
             states: Arc::clone(self.parts.states()),
         })
@@ -359,6 +362,7 @@ impl Stacks {
                 self.parts.renew(number, Some(EncodedCompound::empty()))?;
             }
         }
+        fill_pots(sections, &mut entities);
         Ok(entities)
     }
 
