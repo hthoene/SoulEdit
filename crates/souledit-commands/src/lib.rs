@@ -75,7 +75,7 @@ use std::sync::Arc;
 use session::Clipboards;
 use settings::Settings;
 use souledit_core::common::context::Context;
-use souledit_core::snapshot::Search;
+use souledit_core::snapshot::{Search, Zone};
 use soulkit::command::line::Brackets;
 use soulkit::command::preset::{HasPresets, Params, Presets, params_of};
 use soulkit::command::{self, App, args};
@@ -106,6 +106,8 @@ pub struct Own {
     pub clipboards: Option<Clipboards>,
     /// Where the snapshots of the world are. `None` without a world.
     pub snapshots: Option<Search>,
+    /// The time zone of the server.
+    pub zone: Zone,
     /// The names of the brushes that the sender has saved.
     pub presets: Vec<String>,
     /// The settings, for the defaults and limits of arguments.
@@ -121,6 +123,7 @@ impl Own {
             images: None,
             clipboards: None,
             snapshots: None,
+            zone: self.zone.clone(),
             presets: Vec::new(),
             settings: Arc::clone(&self.settings),
         }

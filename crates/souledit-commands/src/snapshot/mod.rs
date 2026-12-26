@@ -69,13 +69,17 @@ impl Call<'_> {
     /// The time zone of the times in names.
     fn zone_of_names(&self) -> Zone {
         let set = &self.settings.snapshots.time_zone;
-        Zone::named(Some(set.clone()).filter(|name| !name.is_empty()))
+        if set.is_empty() {
+            self.host.own().zone.clone()
+        } else {
+            Zone::Named(set.clone())
+        }
     }
 
     /// The time zone of what the sender types and reads.
     fn zone(&self) -> Zone {
         let own = self.session.with(|session| session.time_zone.clone());
-        own.map_or_else(|| self.zone_of_names(), |own| Zone::named(Some(own)))
+        own.map_or_else(|| self.zone_of_names(), Zone::Named)
     }
 }
 

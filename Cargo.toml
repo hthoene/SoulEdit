@@ -17,9 +17,9 @@ souledit-commands = { path = "crates/souledit-commands" }
 souledit-api = { path = "crates/souledit-api" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "c2830be60f395bcf4c2b9e54fcd817ad352ab4c1", default-features = false }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "c2830be60f395bcf4c2b9e54fcd817ad352ab4c1" }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "c2830be60f395bcf4c2b9e54fcd817ad352ab4c1" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "8f3ac77757a68deedafac3dc4c586e230c300839", default-features = false }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "8f3ac77757a68deedafac3dc4c586e230c300839" }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "8f3ac77757a68deedafac3dc4c586e230c300839" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 # Schematic files are compressed with gzip. Pure Rust too.
@@ -42,7 +42,7 @@ rustls-native-certs = "0.8.5"
 # Certificates for the tests of that.
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 # The time in the names of backups: calendar and time zones with their daylight saving.
-jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

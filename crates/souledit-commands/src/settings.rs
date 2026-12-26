@@ -381,7 +381,7 @@ settings! {
         folder: String = "backups".to_owned() => Text; title "Folder of the backups" mark(power),
         /// The time zone of the times in the names of the backups, and of dates typed by players who have not
         /// chosen one with /souledit tz: a name such as "Europe/Berlin" or a distance such as "+02:00". ""
-        /// is that of the system. The times in the names of Soulshale's own backups are always in UTC.
+        /// is that of the server. The times in the names of Soulshale's own backups are always in UTC.
         time_zone: String = String::new() => ZoneName; title "Time zone of the backups" mark(normal),
         /// Whether backups of older versions of the game can be used, from Minecraft 1.13 on. Their blocks,
         /// chests, signs, entities and biomes are upgraded, with the threads and the memory of [schematics].

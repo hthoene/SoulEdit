@@ -356,7 +356,8 @@ fn features_and_structures_stand_where_the_player_is() {
         assert!(server.type_line(line)[0].contains(part), "{line}");
     }
     for (trouble, part) in [
-        (Trouble::Missing, "newer Soulshale"),
+        (Trouble::Missing, "native build"),
+        (Trouble::Denied, "worldgen.areas"),
         (Trouble::NoGenerator, "this world"),
         (Trouble::Unknown, "no structure minecraft:igloo"),
         (Trouble::NoStart, "in this chunk"),

@@ -117,7 +117,7 @@ fn run(folder: &Path, asked: Asked) -> Restored {
             places: Places::new(asked.world),
         },
         choice: asked.choice,
-        zone: Zone::named(Some("UTC".to_owned())),
+        zone: Zone::Named("UTC".to_owned()),
         shape: Arc::new(asked.bounds),
         biomes: true,
         entities: asked.entities,

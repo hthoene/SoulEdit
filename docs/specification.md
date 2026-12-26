@@ -1406,7 +1406,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 
 | Needed for | What is missing | What waits |
 |---|---|---|
-| `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, after 0.1.0-beta.40 | these commands in the WASM build, until its layer has the areas |
+| `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, after 0.1.0-beta.40 | nothing: the WebAssembly layer after 0.1.5 has them too |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 
@@ -1455,6 +1455,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
 | **`.schematic` files from before 1.13** (9) need the capability `data.upgrade` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since upgrading takes the server's time and memory. |
+| **`//regen`, `//feature`, `//structure` and `/brush feature`** need the capability `worldgen.areas` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since generating takes the server's time and memory. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Who pays for blocks gets no contents and no entities** (18), and pays for candles, layers and double slabs by their number. The originals do not say what they do there. | Otherwise a copied chest would double what is in it. |
@@ -1531,7 +1532,6 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 
 | Entry | What is missing |
 |---|---|
-| `//regen`, `//feature`, `//structure`, `/brush feature` in the WASM build | a WebAssembly layer with worldgen areas (19.5) |
 | backups from before 1.13 (24) | the upgrade of whole chunks, which is there since 0.1.0-beta.40; the backups do not use it yet |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
 
@@ -1762,7 +1762,7 @@ Inside lie the worlds, each with one file for 32 × 32 chunks:
 
 `snapshots.folder` is the folder, `backups` beside the worlds by default, where Soulshale puts its own. Everything in it that holds the world the player is in is a snapshot of that world. `""` switches the commands off.
 
-- **The time** comes from the name: `2026-01-31`, `2026-01-31-18-30-00`, `world-2026-01-31_18-30` and the like, in the zone `snapshots.time-zone` (that of the system by default). Names Soulshale gives are in UTC. Without a time in the name, that of the file counts.
+- **The time** comes from the name: `2026-01-31`, `2026-01-31-18-30-00`, `world-2026-01-31_18-30` and the like, in the zone `snapshots.time-zone` (that of the server by default). Names Soulshale gives are in UTC. Without a time in the name, that of the file counts.
 - **Damaged files** are passed over when no certain one was asked for, and the answer names them. Whoever names one gets an error. A `.tar.gz` shows only while it is read that it is damaged or does not hold the world, since looking into all of them for a list would take minutes.
 
 ### 24.3 Commands

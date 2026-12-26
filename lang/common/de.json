@@ -81,11 +81,12 @@
   "souledit.common.session-loading": "Deine Sitzung wird noch geladen. Versuch es gleich noch einmal.",
   "souledit.common.starting": "Der Server startet noch. Versuch es gleich noch einmal.",
   "souledit.common.terrain.busy": "Der Generator des Servers ist gerade mit anderem beschäftigt. Versuch es gleich noch einmal.",
+  "souledit.common.terrain.denied": "SoulEdit darf den Generator des Servers noch nicht benutzen. Ein Operator erlaubt es mit `/wasm grant souledit worldgen.areas`.",
   "souledit.common.terrain.entities": "Erzeugte Entities: %s.",
   "souledit.common.terrain.failed": "Der Generator des Servers meldet: %s",
   "souledit.common.terrain.many-block-entities": "Es hat mehr als %s Truhen, Schilder und andere Blöcke mit Daten. Mehr sind dir nicht erlaubt.",
   "souledit.common.terrain.many-entities": "Es hat mehr als %s Entities. Mehr sind dir nicht erlaubt.",
-  "souledit.common.terrain.missing": "Dieser Server kann das noch nicht. Es braucht ein neueres Soulshale und die native Version von SoulEdit.",
+  "souledit.common.terrain.missing": "An dieser Welt erzeugt ein Plugin mit, und dort kann die WASM-Fassung von SoulEdit das nicht. Die native Fassung kann es.",
   "souledit.common.terrain.no-generator": "Der Generator dieser Welt kann das nicht.",
   "souledit.common.terrain.no-room": "Für %s ist hier kein Platz. Nichts hat sich geändert.",
   "souledit.common.terrain.no-start": "Dieses Bauwerk kann in diesem Chunk nicht beginnen. Nichts hat sich geändert.",
@@ -97,5 +98,8 @@
   "souledit.common.trees-grown": "Bäume: %s",
   "souledit.common.unknown-biome": "Das Biom %s gibt es nicht.",
   "souledit.common.unknown-tree": "Den Baum %s gibt es nicht. Drück Tab für eine Liste.",
-  "souledit.common.config.not-time-zone": "Hier muss der Name einer Zeitzone wie \"Europe/Berlin\", ein Abstand wie \"+02:00\" oder \"\" für die des Systems stehen."
+  "souledit.common.config.not-time-zone": "Hier muss der Name einer Zeitzone wie \"Europe/Berlin\", ein Abstand wie \"+02:00\" oder \"\" für die des Servers stehen.",
+  "souledit.common.without.generator": "`//regen`, `//feature`, `//structure` und `/brush feature` gehen nicht",
+  "souledit.common.without.soulguard": "KI-Agenten bauen nichts, weil SoulEdit nicht erfährt, wem welche Region von SoulGuard gehört",
+  "souledit.common.without.soulplots": "KI-Agenten bauen nichts, weil SoulEdit nicht erfährt, wem welcher Plot von SoulPlots gehört"
 }

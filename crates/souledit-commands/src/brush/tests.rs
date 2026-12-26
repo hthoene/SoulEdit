@@ -290,5 +290,5 @@ fn the_feature_brush_places_features_on_the_ground() {
     server.trouble = Some(Trouble::Missing);
     server.click(STICK);
     let edit = server.edits.borrow_mut().pop().unwrap();
-    assert!(carry_out(edit, &mut world)[0].contains("newer Soulshale"));
+    assert!(carry_out(edit, &mut world)[0].contains("native build"));
 }

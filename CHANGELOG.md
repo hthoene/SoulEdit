@@ -5,9 +5,11 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 ## Unreleased
 
 - **Needs a Soulshale newer than 0.1.0-beta.40.** On beta.40 this version does not start. The WASM build needs a WebAssembly layer newer than 0.1.5.
+- **The WASM build says at the start which grants are missing** and what does not work without them, and `/wasm info souledit` lists them.
+- Times in the edit log and in the names of backups are those of the server's clock, in the WASM build too. It took UTC before.
 - An RCON client reads all answers to its commands, also how an edit ended if that takes no longer than 5 seconds.
-- **`//regen` brings back the ground as the world was generated,** with trees, ores and structures, with `-b` the biomes too, with another seed if you name one, and with `-c` only into the clipboard. Springs flow again and fences join. The server generates it beside its ticks; protection, masks, limits and `//undo` work as with every edit. The limit `max-regen-chunks` is 4096, and `chunks.regen-side` sets how many chunks are made together. Native build only. [How it works](docs/for-operators.md#generating-chunks-anew-features-and-structures)
-- **`//feature` and `//structure` place what the game generates,** such as `//feature amethyst_geode` or `//structure village_plains`, also from data packs, with chests, spawners and villagers, and one `//undo` takes all of it back. `/brush feature` scatters features on the ground. Native build only.
+- **`//regen` brings back the ground as the world was generated,** with trees, ores and structures, with `-b` the biomes too, with another seed if you name one, and with `-c` only into the clipboard. Springs flow again and fences join. The server generates it beside its ticks; protection, masks, limits and `//undo` work as with every edit. The limit `max-regen-chunks` is 4096, and `chunks.regen-side` sets how many chunks are made together. The WASM build needs the grant `worldgen.areas`. [How it works](docs/for-operators.md#generating-chunks-anew-features-and-structures)
+- **`//feature` and `//structure` place what the game generates,** such as `//feature amethyst_geode` or `//structure village_plains`, also from data packs, with chests, spawners and villagers, and one `//undo` takes all of it back. `/brush feature` scatters features on the ground. The WASM build needs the grant `worldgen.areas`.
 - The pages in the browser answer in the language of the website, English or German: titles, explanations, refusals and questions. The configuration file stays English.
 
 ## 0.3.0

@@ -81,11 +81,12 @@
   "souledit.common.session-loading": "Your session is still being loaded. Try again in a moment.",
   "souledit.common.starting": "The server is still starting. Try again in a moment.",
   "souledit.common.terrain.busy": "The generator of the server is busy with other work. Try again in a moment.",
+  "souledit.common.terrain.denied": "SoulEdit may not use the generator of the server yet. An operator allows it with `/wasm grant souledit worldgen.areas`.",
   "souledit.common.terrain.entities": "Entities created: %s.",
   "souledit.common.terrain.failed": "The generator of the server reports: %s",
   "souledit.common.terrain.many-block-entities": "It has more than %s chests, signs and other blocks with data. More are not allowed for you.",
   "souledit.common.terrain.many-entities": "It has more than %s entities. More are not allowed for you.",
-  "souledit.common.terrain.missing": "This server cannot do that yet. It needs a newer Soulshale and the native build of SoulEdit.",
+  "souledit.common.terrain.missing": "A plugin has a hand in generating this world, and the WASM build of SoulEdit cannot do that there. The native build can.",
   "souledit.common.terrain.no-generator": "The generator of this world cannot do that.",
   "souledit.common.terrain.no-room": "There is no room for %s here. Nothing has changed.",
   "souledit.common.terrain.no-start": "This structure cannot start in this chunk. Nothing has changed.",
@@ -97,5 +98,8 @@
   "souledit.common.trees-grown": "Trees: %s",
   "souledit.common.unknown-biome": "There is no biome %s.",
   "souledit.common.unknown-tree": "There is no tree %s. Press Tab for a list.",
-  "souledit.common.config.not-time-zone": "Must be the name of a time zone such as \"Europe/Berlin\", a distance such as \"+02:00\", or \"\" for that of the system."
+  "souledit.common.config.not-time-zone": "Must be the name of a time zone such as \"Europe/Berlin\", a distance such as \"+02:00\", or \"\" for that of the server.",
+  "souledit.common.without.generator": "`//regen`, `//feature`, `//structure` and `/brush feature` do not work",
+  "souledit.common.without.soulguard": "AI agents build nothing, because SoulEdit does not hear whose regions SoulGuard has",
+  "souledit.common.without.soulplots": "AI agents build nothing, because SoulEdit does not hear whose plots SoulPlots has"
 }

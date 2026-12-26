@@ -8,7 +8,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::thread;
-use std::time::{Instant, SystemTime};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use souledit_commands::blocks::{disallowed, narrow};
 use souledit_commands::global_mask::KeptOut;
@@ -31,6 +31,7 @@ use souledit_core::engine::{
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Terrain, TreePlanner};
+use souledit_core::snapshot::Zone;
 use souledit_core::trace::{Ray, Sight, trace};
 use souledit_core::upgrade::Upgrade;
 use souledit_world::{
@@ -51,7 +52,7 @@ use soulkit_server::sdk::{
     Concurrent, Owner, WorldHandle, error, info, registry_entries, registry_tags, scheduler,
     server, warn,
 };
-use soulkit_server::{Reply, Soon, Texts, Who, trouble, who, worlds};
+use soulkit_server::{Reply, Soon, Texts, Who, clock, trouble, who, worlds};
 
 use crate::builders::Builders;
 use crate::chunks;
@@ -114,6 +115,8 @@ pub struct Running {
     pub prices: PriceLists,
     /// All edits.
     pub edits: Edits,
+    /// The time zone of the server.
+    zone: Zone,
 }
 
 impl Shared {
@@ -420,11 +423,16 @@ impl Replaying {
 impl Running {
     /// With what the server knows at its start.
     pub fn new(tables: Tables, edits: Edits) -> Self {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let now = i64::try_from(now.as_secs()).unwrap_or(i64::MAX);
         Self {
             tables: RwLock::new(tables),
             reloads: AtomicU64::new(0),
             prices: PriceLists::default(),
             edits,
+            zone: Zone::of_clock(now, |at| clock::offset(at.saturating_mul(1000))),
         }
     }
 
@@ -890,7 +898,9 @@ impl<P: Place> Server<P> {
         let line = format!("{}: {} {line}", self.sender_name(), command.typed());
         info!("{line}");
         if shared.state.command_log().is_some() {
-            shared.log.add(SystemTime::now(), line.trim_end());
+            shared
+                .log
+                .add(clock::moment(SystemTime::now()), line.trim_end());
             shared.logging.ask();
         }
     }
@@ -960,6 +970,11 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 });
                 context
             };
+            let zone = self
+                .shared
+                .running
+                .get()
+                .map(|running| running.zone.clone());
             Own {
                 settings: self.shared.state.settings(),
                 context: self.shared.running.get().map(context),
@@ -969,6 +984,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                     .with(|session| session.preset_names(&self.shared.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
                 snapshots: world_folder.map(|folder| self.shared.state.snapshots(&folder)),
+                zone: zone.unwrap_or_default(),
             }
         })
     }

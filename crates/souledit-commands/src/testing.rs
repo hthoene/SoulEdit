@@ -20,6 +20,7 @@ use souledit_core::op::{
     Generated, Planned, Planner, Reach, Terrain, TreePlanner, TreeSite, Trouble,
 };
 use souledit_core::sim::{Renaming, SimWorld, states};
+use souledit_core::snapshot::Zone;
 use souledit_core::trace::Sight;
 use souledit_core::upgrade::Upgrade;
 use souledit_core::world::{Entity, OldWorld as _};
@@ -547,6 +548,7 @@ impl Caller<SoulEdit> for Server {
                 presets: session.with(|session| session.preset_names(&self.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
                 snapshots: Some(self.state.snapshots("world/dimensions/minecraft/overworld")),
+                zone: Zone::default(),
             }
         })
     }

@@ -177,6 +177,7 @@ pub fn why(trouble: &Trouble, limits: &Limits) -> Message {
     let most = |text, limit| Message::new(text).arg(grouped(limits.get(limit)));
     match trouble {
         Trouble::Missing => Message::new("common.terrain.missing"),
+        Trouble::Denied => Message::new("common.terrain.denied"),
         Trouble::NoGenerator => Message::new("common.terrain.no-generator"),
         // Only a feature or structure can be unknown, and those are told by their id.
         Trouble::Unknown | Trouble::NoStart => Message::new("common.terrain.no-start"),

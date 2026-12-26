@@ -139,7 +139,7 @@ The history belongs to a world, not to its name. Each world has an identity, a U
 
 ## Generating chunks anew, features and structures
 
-`//regen` makes the blocks of the selection as the world's generator makes them, `//feature` and `//structure` place a geode or a village. Unlike `/delchunks` these are edits: history, limits, masks and protected areas count, and `//undo` takes them back. They need the native build.
+`//regen` makes the blocks of the selection as the world's generator makes them, `//feature` and `//structure` place a geode or a village. Unlike `/delchunks` these are edits: history, limits, masks and protected areas count, and `//undo` takes them back. The WASM build needs [a grant](#the-wasm-build) for them.
 
 - **Load:** the server generates beside its ticks, a square of `chunks.regen-side` (16) chunks after the other, some seconds each. Even a small selection takes one whole square. 512×512 blocks in full height took 22 to 24 seconds on a busy machine, 42 with another seed and biomes; the memory of the server grew by at most 125 MB, and its ticks took the thread of the world 5 ms at the 95th percentile (11 ms with the other seed, which changes nearly every block). `//cancel` ends it within a moment, and the world stays as it was.
 - **How many at once:** `max-regen-chunks` (4,096) in `[limits.default]`, no limit for operators. `max-block-entities` counts for all three commands, `max-entities` for the entities of features, structures and `//regen -c`. The clipboard limits do not count for `//regen` without `-c`.
@@ -172,7 +172,7 @@ The history belongs to a world, not to its name. Each world has an identity, a U
 `/restore` takes the selection back to how it was in a backup of the world, for example after griefing. `/snapshot list` shows which backups there are. SoulEdit makes none itself and never writes to them.
 
 - **Which ones:** everything in `snapshots.folder`, by default `backups` in the folder of the server, where Soulshale puts its own. Copies of folders, `.zip`, `.tar`, `.tar.gz` and `.tar.zst` work too, also those of other servers, from Minecraft 1.13 on.
-- **Put the time into the name**, such as `world-2026-01-31_18-30.zip`. Otherwise the time of the file counts, and that changes when somebody copies it. `snapshots.time-zone` is the zone of these names.
+- **Put the time into the name**, such as `world-2026-01-31_18-30.zip`. Otherwise the time of the file counts, and that changes when somebody copies it. `snapshots.time-zone` is the zone of these names, that of the server by default.
 - **Which world it is** says the folder of the world inside the backup, such as `world/`. A copy of only what is in that folder needs the world's name at the start of its own, as above.
 - **Take `.zip` or plain copies** if you can choose. A `.tar.gz` has to be read from its start each time, which takes about as long as unpacking it.
 - **Room on the disk:** only the needed parts of packed backups are unpacked, up to `snapshots.max-unpacked-mb` (4,096 MB), and deleted again after the edit.
@@ -345,12 +345,15 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
-- **cannot use the generator:** `//regen`, `//feature`, `//structure` and `/brush feature` say so,
+- **cannot use the generator without a grant:** `//regen`, `//feature`, `//structure` and `/brush feature` say so. `/wasm grant souledit worldgen.areas` allows it. In a world with whose generation a plugin has to do it takes the native build,
 - **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
 - **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
 - **cannot load `.schematic` files from before Minecraft 1.13 without a grant,** and says so. `/wasm grant souledit data.upgrade` allows it. While the server upgrades such a file, its ticks may wait,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
+- **finds other plugins only with a grant:** `plugins.call.soulguard` and `plugins.call.soulplots` for [AI agents that build](#ai-agents-that-build), `plugins.call.<plugin>` for [what other plugins add](#other-plugins-that-edit),
 - needs a WebAssembly layer newer than 0.1.5, which a Soulshale newer than 0.1.0-beta.40 installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
+
+The console says once at the start which grants are missing and what does not work without them. `/wasm info souledit` lists all.
 
 Install only one of the two builds. They keep their files in different folders: when you change from one to the other, move `config.toml`, `lang`, `schematics` and `sessions` along.
 

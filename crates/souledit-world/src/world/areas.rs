@@ -265,6 +265,7 @@ fn chunks_of(area: &BlockBox) -> AreaChunks {
 fn trouble(error: &Error) -> Trouble {
     match error.code() {
         ErrorCode::Unsupported => Trouble::Missing,
+        ErrorCode::Denied => Trouble::Denied,
         ErrorCode::WorldUnsupported => Trouble::NoGenerator,
         ErrorCode::NotFound => Trouble::WorldGone,
         ErrorCode::UnknownKey => Trouble::Unknown,

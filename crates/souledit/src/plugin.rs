@@ -14,9 +14,10 @@ use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
 use souledit_world::{Config, Edits, read_tables};
 use soulkit::files::Problem;
+use soulkit_server::grants::{self, Grant};
 use soulkit_server::register::Names;
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{Concurrent, data_dir, warn};
+use soulkit_server::sdk::{Concurrent, Owner, data_dir, plugins, scheduler, warn};
 use soulkit_server::target::{by_target, default_workers, workers};
 use soulkit_server::{Soon, Texts, Wait, worlds};
 
@@ -38,6 +39,30 @@ const DEFAULT_CLIPBOARDS: ClipboardRoom = ClipboardRoom {
     memory: by_target(64 << 20, 16 << 20),
     file: by_target(1 << 30, 256 << 20),
 };
+
+/// What the WASM build needs for what the server generates.
+const GENERATOR: Grant = Grant {
+    name: "worldgen.areas",
+    without: "common.without.generator",
+};
+
+/// What it needs to hear from other plugins whose places they protect, by the plugin.
+const OWNERS: [(&str, Grant); 2] = [
+    (
+        "soulguard",
+        Grant {
+            name: "plugins.call.soulguard",
+            without: "common.without.soulguard",
+        },
+    ),
+    (
+        "soulplots",
+        Grant {
+            name: "plugins.call.soulplots",
+            without: "common.without.soulplots",
+        },
+    ),
+];
 
 /// How many folders above that of the plugin the folder with the backups is looked for: that of the
 /// server is two above `plugins/souledit`. The sandbox shows nothing outside of the plugin's own.
@@ -225,6 +250,7 @@ impl ConcurrentPlugin for SoulEdit {
             .foreign
             .selections
             .look(&self.shared.state.sessions);
+        tell_missing(&self.shared)?;
         players::start(&self.shared)
     }
 
@@ -246,4 +272,21 @@ impl ConcurrentPlugin for SoulEdit {
         while !players::save_step(&self.shared) {}
         Ok(())
     }
+}
+
+/// Tells the console what the WASM build cannot do without a grant, once all plugins are there.
+fn tell_missing(shared: &Arc<Shared>) -> Result<()> {
+    if by_target(true, false) {
+        return Ok(());
+    }
+    let shared = Arc::clone(shared);
+    scheduler::run_on(Owner::Global, 1, move |_| {
+        let plugins = plugins().unwrap_or_default();
+        let is_there = |id: &str| plugins.iter().any(|(plugin, _)| plugin == id);
+        let owners = OWNERS.iter().filter(|(plugin, _)| is_there(plugin));
+        let needed = owners.map(|(_, grant)| grant).chain([&GENERATOR]);
+        grants::tell_missing(&shared.texts, needed);
+        Ok(())
+    })?;
+    Ok(())
 }

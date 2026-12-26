@@ -104,6 +104,8 @@ pub struct Planned {
 pub enum Trouble {
     /// The server or this build of the plugin does not have the functions.
     Missing,
+    /// The plugin may not use it. Only the sandbox denies it.
+    Denied,
     /// The world has no generator that works apart from it, or not with another seed.
     NoGenerator,
     /// The world is not loaded any more.

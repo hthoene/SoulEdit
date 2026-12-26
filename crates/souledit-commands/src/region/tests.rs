@@ -768,7 +768,7 @@ fn regen_can_go_into_the_clipboard() {
     // One that fails leaves the one before.
     server.trouble = Some(Trouble::Missing);
     let told = run(&server, &mut world, "//regen -c");
-    assert!(told[0].contains("newer Soulshale"), "{told:?}");
+    assert!(told[0].contains("native build"), "{told:?}");
     assert_eq!(told.len(), 1);
     assert_eq!(
         clipboard(&server).clipboard.bounds(),
