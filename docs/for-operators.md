@@ -339,7 +339,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
 - **cannot load `.schematic` files from before Minecraft 1.13 without a grant,** and says so. `/wasm grant souledit data.upgrade` allows it. While the server upgrades such a file, its ticks may wait,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
-- needs version 0.1.4 of the WebAssembly layer, which Soulshale 0.1.0-beta.39 installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
+- needs a version of the WebAssembly layer newer than 0.1.4, which a Soulshale newer than 0.1.0-beta.39 installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 
 Install only one of the two builds. They keep their files in different folders: when you change from one to the other, move `config.toml`, `lang`, `schematics` and `sessions` along.
 
