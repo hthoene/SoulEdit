@@ -43,6 +43,7 @@ use soulkit::message::{Message, Tone};
 use soulkit::report::{AboutServer, Troubles};
 use soulkit::selection::Selection;
 use soulkit_server::register::Names;
+use soulkit_server::register::Source;
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::services::{self, Contract};
@@ -50,7 +51,7 @@ use soulkit_server::sdk::{
     Concurrent, Owner, WorldHandle, error, info, registry_entries, registry_tags, scheduler,
     server, warn,
 };
-use soulkit_server::{Soon, Texts, Who, trouble, who, worlds};
+use soulkit_server::{Reply, Soon, Texts, Who, trouble, who, worlds};
 
 use crate::builders::Builders;
 use crate::chunks;
@@ -280,6 +281,8 @@ pub struct Server<P = Anywhere> {
     pub shared: Arc<Shared>,
     /// Who asks.
     pub sender: Sender,
+    /// Where answers to the command go that this is about.
+    reply: Option<Reply>,
     place: P,
     /// Of the random choices of its edit.
     seed: Cell<u64>,
@@ -305,6 +308,7 @@ struct Replaying {
     shared: Arc<Shared>,
     /// Who has typed it.
     sender: Sender,
+    reply: Option<Reply>,
     /// Whose edits.
     whose: Sender,
     slot: Arc<Slot>,
@@ -386,7 +390,10 @@ impl Listener for Silent {
 
 impl Replaying {
     fn server(&self) -> Server {
-        Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+        Server {
+            reply: self.reply.clone(),
+            ..Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+        }
     }
 
     /// The edit of the next step. Touches files.
@@ -482,15 +489,29 @@ impl<P: Place> Server<P> {
         Self {
             shared,
             sender,
+            reply: None,
             place,
             seed: Cell::new(random()),
             own: OnceCell::new(),
         }
     }
 
+    /// The same for a command somebody typed: an RCON client reads all answers to it, as long as
+    /// this or a copy for elsewhere is there.
+    pub fn answering(shared: Arc<Shared>, source: &Source, place: P) -> Self {
+        let reply = Some(source.reply(&shared.texts));
+        Self {
+            reply,
+            ..Self::new(shared, source.sender, place)
+        }
+    }
+
     /// The same for work that goes on elsewhere.
     pub fn anywhere(&self) -> Server {
-        Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+        Server {
+            reply: self.reply.clone(),
+            ..Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+        }
     }
 
     /// Puts an item into a free slot of the player, first of the hotbar, where it is also taken
@@ -735,6 +756,7 @@ impl<P: Place> Server<P> {
         let all = Arc::new(Replaying {
             shared: Arc::clone(&self.shared),
             sender: self.sender,
+            reply: self.reply.clone(),
             whose: replay.whose,
             slot: self.shared.state.sessions.get(replay.whose),
             steps: Steps::new(replay.direction, replay.times),
@@ -849,7 +871,10 @@ impl<P: Place> Server<P> {
 
     /// Answers the sender. What command blocks and entities get goes to the log.
     pub fn send(&self, lines: Vec<Message>) {
-        self.shared.texts.send(self.sender, lines);
+        match &self.reply {
+            Some(reply) => reply.send(lines),
+            None => self.shared.texts.send(self.sender, lines),
+        }
     }
 
     fn who(&self) -> Who<'_> {
