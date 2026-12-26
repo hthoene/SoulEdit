@@ -343,6 +343,10 @@ impl<'a> Reader<'a> {
                 _ => foreign::read(self, &word, unknown),
             });
         }
+        // Most of what is read are blocks, and there are dozens of signs.
+        if self.peek().is_some_and(|c| c.is_ascii_alphanumeric()) {
+            return None;
+        }
         let signs = |named: &&&Named<P>| {
             let mut signs = named.names.iter().filter(|name| !name.starts_with('#'));
             signs.any(|sign| self.eat(sign))

@@ -6,7 +6,7 @@ use super::{ParseError, Reader};
 #[derive(Debug)]
 pub struct Named<P: 'static> {
     /// What it begins with, the usual name first. One with `#` is a whole word; any other is a
-    /// sign, and what follows belongs to the arguments.
+    /// sign, never a letter or digit, and what follows belongs to the arguments.
     pub names: &'static [&'static str],
     /// The arguments as shown to players, `[distance][mask]`. Empty if there are none.
     pub usage: &'static str,

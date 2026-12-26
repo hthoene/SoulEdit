@@ -14,6 +14,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - An RCON client reads all answers to its commands, also how an edit ended if that takes no longer than 5 seconds.
 - **`//regen` brings back the ground as the world was generated,** with trees, ores and structures, with `-b` the biomes too, with another seed if you name one, and with `-c` only into the clipboard. Springs flow again and fences join. The server generates it beside its ticks; protection, masks, limits and `//undo` work as with every edit. The limit `max-regen-chunks` is 4096, and `chunks.regen-side` sets how many chunks are made together. The WASM build needs the grant `worldgen.areas`. [How it works](docs/for-operators.md#generating-chunks-anew-features-and-structures)
 - **`//feature` and `//structure` place what the game generates,** such as `//feature amethyst_geode` or `//structure village_plains`, also from data packs, with chests, spawners and villagers, and one `//undo` takes all of it back. `/brush feature` scatters features on the ground. The WASM build needs the grant `worldgen.areas`.
+- Long patterns are read faster, a third less work for one with 200 blocks: for commands, brushes and other plugins that call SoulEdit.
 - The pages in the browser answer in the language of the website, English or German: titles, explanations, refusals and questions. The configuration file stays English.
 
 ## 0.3.0

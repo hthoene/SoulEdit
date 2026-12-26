@@ -34,8 +34,7 @@ pub(super) fn block(reader: &mut Reader<'_>) -> Result<PatternPlan, ParseError> 
     };
     check_allowed(reader, word.at.start, state)?;
     let kind = table.block_of(state);
-    let id = kind.and_then(|block| table.find(block.name()));
-    let filter = reader.states(id)?;
+    let filter = reader.states(table.id_of(state))?;
     if let Some(block) = kind {
         state = filter.put_into(block, state);
     }
