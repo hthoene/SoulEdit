@@ -13,6 +13,7 @@ mod own;
 mod places;
 mod region;
 mod restore;
+mod server;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -27,6 +28,7 @@ pub use find::{Choice, Finder, Found, Search, Snapshot, stamp};
 pub use opening::Unpacked;
 pub use places::Places;
 pub use restore::{Findings, Report, RestoreOrder, Restoring, restore};
+pub use server::{Backup, BackupError, Backups, OpenBackup, ServerBackups};
 pub use zone::Zone;
 
 /// The most bytes of a chunk or a list of names, unpacked. The game's own chunks stay far below.
@@ -49,6 +51,8 @@ pub enum SnapshotError {
     Damaged(String),
     /// The archive is packed in a way that nobody here knows.
     Unread(String),
+    /// The server lets nobody open another of its own for now.
+    Busy,
     /// Unpacked it takes more room on the disk than allowed, in bytes.
     TooLarge {
         /// The limit.
@@ -81,6 +85,7 @@ impl fmt::Display for SnapshotError {
             Self::WithoutWorld(name) => write!(f, "{name} does not hold the world"),
             Self::Damaged(name) => write!(f, "{name} is damaged"),
             Self::Unread(name) => write!(f, "{name} is packed in an unknown way"),
+            Self::Busy => f.write_str("too many backups of the server are open"),
             Self::TooLarge { most } => write!(f, "more than {most} bytes to unpack"),
         }
     }

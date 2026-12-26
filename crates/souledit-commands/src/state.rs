@@ -10,7 +10,7 @@ use souledit_core::common::state::{BlockColors, StateTable};
 use souledit_core::engine::Memory;
 use souledit_core::foreign::{Names, Others};
 use souledit_core::history::Folder;
-use souledit_core::snapshot::{Places, Search};
+use souledit_core::snapshot::{Places, Search, ServerBackups};
 use soulkit::command::Sender;
 use soulkit::command::spec::{Familiar, Roots, Slashes, all, roots};
 use soulkit::config::Current;
@@ -257,10 +257,12 @@ impl State {
     }
 
     /// The snapshots of a world whose chunks lie in a folder, seen from that of the server.
-    pub fn snapshots(&self, world: &str) -> Search {
+    /// `server` says how those of the server are reached.
+    pub fn snapshots(&self, world: &str, server: ServerBackups) -> Search {
         Search {
             folder: self.server.join(&self.settings().snapshots.folder),
             places: Places::new(world),
+            server,
         }
     }
 

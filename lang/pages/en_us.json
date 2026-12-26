@@ -367,7 +367,7 @@
   "souledit.pages.the-fewest-tunnels-of-a-pocket-of-caves-9f9c": "The fewest tunnels of a pocket of //caves.",
   "souledit.pages.the-folder-of-the-images-for-image-and-84c1": "The folder of the images for //image and for brushes such as heightmap, from the folder of this file. The images are PNG files.",
   "souledit.pages.the-folder-of-the-schematics-from-the-dd73": "The folder of the schematics, from the folder of this file.",
-  "souledit.pages.the-folder-with-the-backups-of-the-7823": "The folder with the backups of the worlds, out of which /restore brings back a selection. It is only read. From the folder of the server, for the WASM build from the folder of this file; the default is where Soulshale puts its own backups. Copies of folders, .zip, .tar, .tar.gz and .tar.zst files work too, if the time is in their name. \"\" switches /restore and /snapshot off.",
+  "souledit.pages.the-folder-with-the-backups-of-the-ed91": "The folder with the backups of the worlds, out of which /restore brings back a selection. It is only read. From the folder of the server, where the default is the one Soulshale puts its own backups in; for the WASM build from the folder of this file, and it gets those of the server with /wasm grant souledit backups.read. Copies of folders, .zip, .tar, .tar.gz and .tar.zst files work too, if the time is in their name. \"\" switches /restore and /snapshot off.",
   "souledit.pages.the-format-of-the-files-that-download-ac2f": "The format of the files that /download sends.",
   "souledit.pages.the-format-of-the-files-that-schem-save-d194": "The format of the files that //schem save writes.",
   "souledit.pages.the-format-of-the-files-that-schem-share-4cd3": "The format of the files that /schem share sends.",

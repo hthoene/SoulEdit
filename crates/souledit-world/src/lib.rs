@@ -48,6 +48,6 @@ pub use runtime::{
 pub use souledit_core::common::tables::Tables;
 pub use tables::{Tagging, read_tables};
 pub use world::{
-    Arrivals, Buffers, Generator, LiveWorld, Protection, Trees, Upgrader, block_data,
+    Archive, Arrivals, Buffers, Generator, LiveWorld, Protection, Trees, Upgrader, block_data,
     count_block_entities, count_entities,
 };

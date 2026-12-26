@@ -1471,6 +1471,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **More kinds of backups are read** (24): `.tar.gz`, `.tar.zst`, Soulshale's own and its `.swr` and `.vwr` files. | Soulshale makes them; packed archives need no program installed beside the server. |
 | **A backup without a time in its name counts** (24), with the time of its file. | Otherwise it would be missing in the list without a word. |
 | **`/snapshot sel` keeps to the list the player has seen** (24). | A backup made in between would otherwise move the numbers, and the wrong one would come back. |
+| **The server's own backups** (24) need the capability `backups.read` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since backups hold everything players have built and stored. |
 | **Damaged chunks are left out and counted** (24); a damaged backup is passed over with its name if none was asked for. | Whatever can still be saved comes back. |
 | **`/visualize 2` shows only the frame of a change above 4,096 blocks** (11.1), a setting. FAWE documents the command, but as not working at present. | Speed: each look would send all of them to the client. |
 
@@ -1756,7 +1757,7 @@ Inside lie the worlds, each with one file for 32 × 32 chunks:
 - **Memory:** no file is held as a whole. A step reads at most 128 KiB, a chunk is at most 128 MiB unpacked, 64 region files are open at most, 10,000 backups are listed at most. What has to be unpacked goes to the disk, up to `snapshots.max-unpacked-mb` (4,096).
 - **Off the tick:** all reading is done in the background. Only writing the blocks takes time in ticks, as with every edit.
 - **Older versions of the game** from 1.13 on go through the same upgrade as schematics (9), for blocks, block entities, entities and biomes. Chunks from before 1.13 have to be upgraded as a whole, which waits for Soulshale (21.2).
-- **WASM:** the sandbox shows the plugin only its own folder. Backups have to lie in it, or be linked there by the system the server runs on.
+- **WASM:** the sandbox shows the plugin only its own folder. Beside what lies there, the server hands out the chunks of the backups it has made itself (`soulshale.backups`), incremental ones and `.zip`, once an operator has granted `backups.read`. They come in the game's format and already upgraded, so `snapshots.load-older` does not hold for them, and the message for a chunk that cannot be read has the server's words. Without the grant, `/snapshot list` and every command that finds nothing name it. A backup stays open during an edit, and all who read out of the same one share it, since the server allows four. Suggestions come from a list that is at most some seconds old when somebody types on.
 
 ### 24.2 Finding them
 

@@ -11,6 +11,7 @@ memory = 128
 # somebody needs one.
 [optional-permissions]
 "worldgen.areas" = "//regen, //feature, //structure and /brush feature"
+"backups.read" = "/restore and /snapshot with the backups that the server makes"
 "commands.run" = "Copies and restores blocks with commands in them, and runs commands of other plugins in /brush command"
 "data.upgrade" = "Loads .schematic files from before Minecraft 1.13"
 "plugins.call.soulguard" = "Lets AI agents build where SoulGuard has regions, but not in those of others"

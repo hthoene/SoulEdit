@@ -171,12 +171,12 @@ The history belongs to a world, not to its name. Each world has an identity, a U
 
 `/restore` takes the selection back to how it was in a backup of the world, for example after griefing. `/snapshot list` shows which backups there are. SoulEdit makes none itself and never writes to them.
 
-- **Which ones:** everything in `snapshots.folder`, by default `backups` in the folder of the server, where Soulshale puts its own. Copies of folders, `.zip`, `.tar`, `.tar.gz` and `.tar.zst` work too, also those of other servers, from Minecraft 1.13 on.
+- **Which ones:** everything in `snapshots.folder`, by default `backups` in the folder of the server, where Soulshale puts its own. The WASM build sees only its own folder and [asks the server for the others](#the-wasm-build). Copies of folders, `.zip`, `.tar`, `.tar.gz` and `.tar.zst` work too, also those of other servers, from Minecraft 1.13 on.
 - **Put the time into the name**, such as `world-2026-01-31_18-30.zip`. Otherwise the time of the file counts, and that changes when somebody copies it. `snapshots.time-zone` is the zone of these names, that of the server by default.
 - **Which world it is** says the folder of the world inside the backup, such as `world/`. A copy of only what is in that folder needs the world's name at the start of its own, as above.
 - **Take `.zip` or plain copies** if you can choose. A `.tar.gz` has to be read from its start each time, which takes about as long as unpacking it.
 - **Room on the disk:** only the needed parts of packed backups are unpacked, up to `snapshots.max-unpacked-mb` (4,096 MB), and deleted again after the edit.
-- **Whom to give it to:** `souledit.snapshot.restore` brings back the content of chests too, so items can be doubled with it. Limits, protected areas and `/undo` hold as for every edit.
+- **Whom to give it to:** `souledit.snapshot.restore` brings back the content of chests too, as full as they were in the backup even if somebody has emptied them since, so items can be doubled with it. Limits, protected areas and `/undo` hold as for every edit.
 - **With the WASM build** the folder has to lie in `plugins/wasm/souledit/`, since the sandbox shows the plugin nothing else.
 
 ## Files from the web
@@ -347,7 +347,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
 - **cannot use the generator without a grant:** `//regen`, `//feature`, `//structure` and `/brush feature` say so. `/wasm grant souledit worldgen.areas` allows it. In a world with whose generation a plugin has to do it takes the native build,
 - **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
-- **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
+- **finds the backups that the server makes only with a grant,** and says so. `/wasm grant souledit backups.read` allows it; `/restore` and `/snapshot` then offer them beside those in its own folder, `plugins/wasm/souledit/backups` by default, where all other copies have to lie. The server reads them for it: chunks from before Minecraft 1.20 only with `storage.upgrade-old-worlds`, at most four backups at once, and none if `commands.blocked` has `soulshale backup list`,
 - **cannot load `.schematic` files from before Minecraft 1.13 without a grant,** and says so. `/wasm grant souledit data.upgrade` allows it. While the server upgrades such a file, its ticks may wait,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
 - **finds other plugins only with a grant:** `plugins.call.soulguard` and `plugins.call.soulplots` for [AI agents that build](#ai-agents-that-build), `plugins.call.<plugin>` for [what other plugins add](#other-plugins-that-edit),

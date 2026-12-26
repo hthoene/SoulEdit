@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
+use super::{Backup, BackupError, Backups, OpenBackup, ServerBackups};
 use super::{Choice, ChunkError, Findings, Places, RestoreOrder, Search, SnapshotError};
 use super::{Unpacked, Zone, restore};
 use crate::common::biome::{BiomeId, BiomeTable};
@@ -70,6 +71,7 @@ struct Asked {
     entities: Option<u64>,
     is_upgraded: bool,
     most_unpacked: u64,
+    server: ServerBackups,
 }
 
 impl Asked {
@@ -82,6 +84,7 @@ impl Asked {
             entities: Some(10),
             is_upgraded: true,
             most_unpacked: 1 << 30,
+            server: ServerBackups::InFolder,
         }
     }
 }
@@ -115,6 +118,7 @@ fn run(folder: &Path, asked: Asked) -> Restored {
         search: Search {
             folder: folder.join("backups"),
             places: Places::new(asked.world),
+            server: asked.server,
         },
         choice: asked.choice,
         zone: Zone::Named("UTC".to_owned()),
@@ -595,4 +599,102 @@ fn damaged_files_do_no_harm() {
         let findings = &restored.findings;
         assert!(findings.error.is_none() || restored.sections.is_empty());
     });
+}
+
+/// A server with these backups: their names, when they were made, and what is in them if they hold
+/// the world.
+#[derive(Clone, Debug)]
+struct Archive(Vec<(&'static str, u64, Option<BackupChunk>)>);
+
+impl Backups for Archive {
+    fn list(&self) -> Result<Vec<Backup>, BackupError> {
+        Ok(self.known())
+    }
+
+    fn known(&self) -> Vec<Backup> {
+        let all = self.0.iter().map(|(name, seconds, _)| Backup {
+            name: (*name).to_owned(),
+            seconds: *seconds,
+        });
+        all.collect()
+    }
+
+    fn open(&self, name: &str) -> Result<Option<Box<dyn OpenBackup>>, BackupError> {
+        if name.contains("busy") {
+            return Err(BackupError::Busy);
+        }
+        let found = self.0.iter().find(|(known, ..)| *known == name);
+        let (.., chunk) = found.ok_or(BackupError::Gone)?;
+        Ok(chunk.clone().map(|chunk| Box::new(chunk) as _))
+    }
+}
+
+impl OpenBackup for BackupChunk {
+    fn chunk(&self, at: ChunkPos) -> Result<Option<Vec<u8>>, BackupError> {
+        match at.x {
+            0 => Ok(Some(self.anvil())),
+            1 => Ok(None),
+            _ => Err(BackupError::Failed("no room".to_owned())),
+        }
+    }
+
+    fn entities(&self, at: ChunkPos) -> Result<Option<Vec<u8>>, BackupError> {
+        Ok((at.x == 0).then(|| self.entities()))
+    }
+}
+
+#[test]
+fn the_server_hands_its_own_backups_out() {
+    let good = "world-2026-02-02_00-00-00";
+    let archive = Archive(vec![
+        ("world-2026-02-03_00-00-00.manifest", 1_770_076_800, None),
+        (
+            "world-2026-02-02_00-00-00.zip",
+            1_769_990_400,
+            Some(chunk(NOW)),
+        ),
+        ("world-2026-01-01_busy.zip", 1_767_225_600, None),
+    ]);
+    let asked = |choice| Asked {
+        choice,
+        server: ServerBackups::Readable(Arc::new(archive.clone())),
+        ..Asked::chunk()
+    };
+    let folder = Folder::new();
+    let restored = run(&folder.0, asked(Choice::Latest));
+    assert_all_there(&restored, NOW);
+    let name = restored.findings.snapshot.map(|snapshot| snapshot.name);
+    assert_eq!(name, Some(format!("{good}.zip")));
+
+    let wide = Asked {
+        bounds: BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(47, 3, 3)),
+        ..asked(Choice::Named(good.into()))
+    };
+    let restored = run(&folder.0, wide);
+    let mut left = restored.left();
+    left.sort_by_key(|(error, _)| *error == ChunkError::Refused);
+    assert_eq!(left, [(ChunkError::Missing, 1), (ChunkError::Refused, 1)]);
+    assert_eq!(restored.findings.said.as_deref(), Some("no room"));
+
+    let error = |name: &str| {
+        let restored = run(&folder.0, asked(Choice::Named(name.into())));
+        restored.findings.error
+    };
+    let other = error("world-2026-02-03_00-00-00");
+    assert!(matches!(other, Some(SnapshotError::WithoutWorld(_))));
+    let busy = error("world-2026-01-01_busy");
+    assert!(matches!(busy, Some(SnapshotError::Busy)));
+
+    // Those in the folder count beside them, and the same one only once.
+    for name in ["2026-02-04", "world-2026-02-03_00-00-00.manifest"] {
+        folder.write(&format!("{name}/world/region/r.0.0.mca"), b"");
+    }
+    let search = Search {
+        folder: folder.0.join("backups"),
+        places: Places::new(OVERWORLD),
+        server: asked(Choice::All).server,
+    };
+    let names = search.names();
+    assert_eq!(names.len(), 4, "{names:?}");
+    assert_eq!(names[0], "2026-02-04");
 }

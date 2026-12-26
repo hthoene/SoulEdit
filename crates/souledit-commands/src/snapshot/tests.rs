@@ -1,6 +1,7 @@
 //! Snapshots are found, chosen and brought back as a player types it.
 
 use souledit_core::sim::{BackupChunk, BackupSection, anvil_region, zip};
+use souledit_core::snapshot::ServerBackups;
 
 use crate::testing::Server;
 use crate::testing::world::{at, empty, ids, put, run, select};
@@ -170,4 +171,21 @@ fn what_cannot_be_brought_back_is_told() {
     for line in ["/restore", "/snapshot list", "/snapshot use latest"] {
         assert_eq!(server.type_line(line)[0], off);
     }
+}
+
+#[test]
+fn a_missing_grant_is_named_where_it_matters() {
+    let mut server = server("not-granted");
+    server.backups = ServerBackups::NotGranted;
+    let hint = "SoulEdit may not read the backups of the server yet. An operator allows it with \
+                /wasm grant souledit backups.read.";
+    let mut world = empty();
+    // There are some in the folder.
+    let told = run(&server, &mut world, "/restore");
+    assert!(!told.iter().any(|line| line == hint), "{told:?}");
+    for line in ["/snapshot list", "/snapshot before 2025-01-01"] {
+        assert_eq!(server.type_line(line).last().unwrap(), hint, "{line}");
+    }
+    let told = run(&server, &mut world, "/restore x");
+    assert_eq!(told.last().unwrap(), hint);
 }

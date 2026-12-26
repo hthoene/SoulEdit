@@ -12,7 +12,7 @@ use souledit_commands::settings::Engine;
 use souledit_commands::{ClipboardRoom, RENAMED_TEXTS, State};
 use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
-use souledit_world::{Config, Edits, read_tables};
+use souledit_world::{Archive, Config, Edits, read_tables};
 use soulkit::files::Problem;
 use soulkit_server::grants::{self, Grant};
 use soulkit_server::register::Names;
@@ -44,6 +44,12 @@ const DEFAULT_CLIPBOARDS: ClipboardRoom = ClipboardRoom {
 const GENERATOR: Grant = Grant {
     name: "worldgen.areas",
     without: "common.without.generator",
+};
+
+/// What it needs for the backups that the server makes.
+pub const BACKUPS: Grant = Grant {
+    name: "backups.read",
+    without: "common.without.backups",
 };
 
 /// What it needs to hear from other plugins whose places they protect, by the plugin.
@@ -185,6 +191,7 @@ impl ConcurrentPlugin for SoulEdit {
             previews: Previews::default(),
             returns: Returns::default(),
             chunks: chunks::Work::default(),
+            archive: Archive::default(),
             web: souledit_web::web(|line| warn!("{line}")),
             started: Instant::now(),
         });
@@ -284,7 +291,10 @@ fn tell_missing(shared: &Arc<Shared>) -> Result<()> {
         let plugins = plugins().unwrap_or_default();
         let is_there = |id: &str| plugins.iter().any(|(plugin, _)| plugin == id);
         let owners = OWNERS.iter().filter(|(plugin, _)| is_there(plugin));
+        let has_snapshots = !shared.state.settings().snapshots.folder.is_empty();
+        let backups = has_snapshots.then_some(&BACKUPS);
         let needed = owners.map(|(_, grant)| grant).chain([&GENERATOR]);
+        let needed = needed.chain(backups);
         grants::tell_missing(&shared.texts, needed);
         Ok(())
     })?;

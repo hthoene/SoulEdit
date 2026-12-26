@@ -6,6 +6,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 - **Needs a Soulshale newer than 0.1.0-beta.40.** On beta.40 this version does not start. The WASM build needs a WebAssembly layer newer than 0.1.5.
 - **The WASM build says at the start which grants are missing** and what does not work without them, and `/wasm info souledit` lists them.
+- **`/restore` and `/snapshot` in the WASM build read the backups that the server makes,** incremental ones and `.zip`, once an operator has typed `/wasm grant souledit backups.read`. Until then it finds only those in its own folder, as before, and says so.
 - Times in the edit log and in the names of backups are those of the server's clock, in the WASM build too. It took UTC before.
 - An RCON client reads all answers to its commands, also how an edit ended if that takes no longer than 5 seconds.
 - **`//regen` brings back the ground as the world was generated,** with trees, ores and structures, with `-b` the biomes too, with another seed if you name one, and with `-c` only into the clipboard. Springs flow again and fences join. The server generates it beside its ticks; protection, masks, limits and `//undo` work as with every edit. The limit `max-regen-chunks` is 4096, and `chunks.regen-side` sets how many chunks are made together. The WASM build needs the grant `worldgen.areas`. [How it works](docs/for-operators.md#generating-chunks-anew-features-and-structures)

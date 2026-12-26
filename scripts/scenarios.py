@@ -1802,10 +1802,12 @@ def contents_before_1_12(server, _, taken=True):
 
 def snapshots(server, _):
     """What is destroyed after a backup comes back out of it: out of one of the server's own, the
-    same as a .zip, and a copy of the folder."""
+    same as a .zip, and a copy of the folder. The WASM build sees only the copy: the server hands out
+    the others."""
     plugin = next(server.folder.glob("plugins/**/souledit/config.toml")).parent
     backups = server.folder / "backups"
     ours = plugin / "backups" if server.wasm else backups
+    ours.mkdir(exist_ok=True)
     chest, sign, wall = (513, -58, 513), (514, -58, 513), (520, -55, 520)
     pig = "type=pig,name=Berta"
     server.ask("forceload add 512 512 543 543", "force|marked")
@@ -1828,10 +1830,8 @@ def snapshots(server, _):
         assert time.monotonic() < until, "the server exported no backup"
         time.sleep(0.2)
     server.ask("save-all flush", "Saved the")
-    shutil.copy(packed[0], backups / "packed-2026-01-02_10-00-00.zip")
-    shutil.copytree(server.folder / "world", backups / "world-2026-01-01")
-    if server.wasm:
-        shutil.copytree(backups, ours)
+    shutil.copy(packed[0], backups / "world-2026-01-02_10-00-00.zip")
+    shutil.copytree(server.folder / "world", ours / "world-2026-01-01")
 
     def comes_back(line, name):
         """Destroys everything, brings it back and looks for it."""
@@ -1849,18 +1849,18 @@ def snapshots(server, _):
 
     start = len(server.lines)
     server.say("snapshot list")
-    for name in (own, "packed-2026-01-02", "world-2026-01-01"):
+    for name in (own, "world-2026-01-02", "world-2026-01-01"):
         server.wait_for(name, 10, start)
     comes_back("restore", own)
     assert count(server, pig) == 0, "the pig is back without -e"
     run(server, "//undo")
     expect(server, wall, "air")
-    server.ask("snapshot use packed-2026-01-02_10-00-00", "is now packed", 10)
-    comes_back("restore -e", "packed-2026")
+    server.ask("snapshot use world-2026-01-02_10-00-00", "is now world-2026-01-02", 10)
+    comes_back("restore -e", "world-2026-01-02")
     assert count(server, pig) == 1, "the pig is missing"
     server.ask("snapshot before 2026-01-02", "is now world-2026-01-01", 10)
     comes_back("restore -b", "world-2026-01-01")
-    server.ask("snapshot after 2026-01-02", "is now packed", 10)
+    server.ask("snapshot after 2026-01-02", "is now world-2026-01-02", 10)
     server.ask("snapshot sel 3", "is now world-2026-01-01", 10)
     server.ask("snapshot use latest", own, 10)
     run(server, "//set air")

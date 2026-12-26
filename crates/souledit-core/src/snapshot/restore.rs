@@ -75,6 +75,8 @@ pub struct Findings {
     pub passed_over: Vec<String>,
     /// Chunks that stay as they are, and why.
     pub left: HashMap<ChunkError, HashSet<ChunkPos>>,
+    /// What the server has said about a chunk it cannot read.
+    pub said: Option<String>,
     /// Some names that this server does not know. Their blocks and biomes stay as they are.
     pub unknown: BTreeSet<String>,
     /// Blocks whose data could not be upgraded.
@@ -181,7 +183,8 @@ struct Reading {
     found: Vec<Entity>,
 }
 
-/// The chunks of a shape one after another.
+/// The chunks of a shape one after another, those of a box in rows along its shorter side, so that
+/// few region files are in use at a time.
 #[derive(Debug)]
 enum Chunks {
     These(std::vec::IntoIter<ChunkPos>),
@@ -215,12 +218,13 @@ impl Iterator for Chunks {
             Self::These(chunks) => chunks.next(),
             Self::Box { low, high, next } => {
                 let at = (*next)?;
-                *next = if at.x < high.x {
-                    Some(ChunkPos::new(at.x + 1, at.z))
-                } else if at.z < high.z {
-                    Some(ChunkPos::new(low.x, at.z + 1))
-                } else {
-                    None
+                let is_narrow = high.x.abs_diff(low.x) <= high.z.abs_diff(low.z);
+                *next = match (at.x < high.x, at.z < high.z) {
+                    (true, _) if is_narrow => Some(ChunkPos::new(at.x + 1, at.z)),
+                    (_, true) if is_narrow => Some(ChunkPos::new(low.x, at.z + 1)),
+                    (_, true) => Some(ChunkPos::new(at.x, at.z + 1)),
+                    (true, _) => Some(ChunkPos::new(at.x + 1, low.z)),
+                    (false, false) => None,
                 };
                 Some(at)
             }
@@ -279,8 +283,8 @@ impl Finding {
                     });
                     self.stage = Stage::Opening(opening);
                 }
-                Opened::Ready(files) => {
-                    let source = Arc::new(opening.finish(files, self.tables.clone()));
+                Opened::Ready(content) => {
+                    let source = Arc::new(opening.finish(content, self.tables.clone()));
                     let Some(most) = self.most_entities else {
                         return Ok(self.blocks(source));
                     };
@@ -449,6 +453,9 @@ impl Returned {
                 }
             }
             Err(error) => {
+                if *error == ChunkError::Refused {
+                    all.said = self.source.said();
+                }
                 all.left.entry(*error).or_default().insert(at);
             }
         });

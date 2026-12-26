@@ -31,12 +31,12 @@ use souledit_core::engine::{
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
 use souledit_core::op::{Terrain, TreePlanner};
-use souledit_core::snapshot::Zone;
+use souledit_core::snapshot::{ServerBackups, Zone};
 use souledit_core::trace::{Ray, Sight, trace};
 use souledit_core::upgrade::Upgrade;
 use souledit_world::{
-    Buffers, Edits, Generator, Listener, LiveWorld, Order, Protection, Start, Tables, Trees,
-    Upgrader, Work, block_data,
+    Archive, Buffers, Edits, Generator, Listener, LiveWorld, Order, Protection, Start, Tables,
+    Trees, Upgrader, Work, block_data,
 };
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
@@ -52,6 +52,7 @@ use soulkit_server::sdk::{
     Concurrent, Owner, WorldHandle, error, info, registry_entries, registry_tags, scheduler,
     server, warn,
 };
+use soulkit_server::target::by_target;
 use soulkit_server::{Reply, Soon, Texts, Who, clock, trouble, who, worlds};
 
 use crate::builders::Builders;
@@ -64,6 +65,7 @@ use crate::input::{Commands, carry_out};
 use crate::items;
 use crate::mobs::Mobs;
 use crate::outline::Drawn;
+use crate::plugin::BACKUPS;
 use crate::preview::Previews;
 use crate::purse::{self, Paying, PriceLists, Returns};
 
@@ -96,6 +98,8 @@ pub struct Shared {
     pub returns: Returns,
     /// Deletes chunks.
     pub chunks: chunks::Work,
+    /// The backups of the server, for the WASM build.
+    pub archive: Archive,
     /// Talks to servers in the web, if this build can.
     pub web: Option<Arc<dyn Web>>,
     /// What other plugins order.
@@ -197,6 +201,17 @@ impl Shared {
         }
         let states = self.running.get()?.tables().states;
         Forbidden::new(disallowed(&settings, &states, may), states)
+    }
+
+    /// How the backups of the server are reached in a world.
+    fn server_backups(&self, world: World) -> ServerBackups {
+        if by_target(true, false) {
+            ServerBackups::InFolder
+        } else if BACKUPS.is_missing() {
+            ServerBackups::NotGranted
+        } else {
+            ServerBackups::Readable(self.archive.of(world_id(world.0)))
+        }
     }
 
     /// Brings the commands that wait into the file of `log.file`. Touches files.
@@ -959,7 +974,12 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
             let session = self.shared.state.sessions.get(self.sender);
             let world = session.with(|session| session.world.clone());
             let world = world.or_else(|| self.world()).unwrap_or_default();
-            let world_folder = worlds::find(&world).and_then(chunk_folder);
+            let found = worlds::find(&world);
+            let folder = found.and_then(chunk_folder);
+            let snapshots = found.zip(folder).map(|(world, folder)| {
+                let server = self.shared.server_backups(world);
+                self.shared.state.snapshots(&folder, server)
+            });
             let context = |running: &Running| {
                 let (position, tables) = (self.position(), running.tables());
                 let context =
@@ -983,7 +1003,7 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 presets: session
                     .with(|session| session.preset_names(&self.shared.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
-                snapshots: world_folder.map(|folder| self.shared.state.snapshots(&folder)),
+                snapshots,
                 zone: zone.unwrap_or_default(),
             }
         })

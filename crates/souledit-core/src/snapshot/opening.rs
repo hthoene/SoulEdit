@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::SnapshotError;
 use super::archive::{Listing, PackedTar, Passed, Piece, Unpacking, settled};
 use super::find::{FILES_AT_ONCE, Finder, Found, Kind, Search, Snapshot};
-use super::source::{About, Collecting, Files, RegionPos, Source, Wanted, is_plain};
+use super::source::{About, Collecting, Content, Files, RegionPos, Source, Wanted, is_plain};
 use crate::common::tables::Tables;
 
 /// A folder for what is unpacked. It goes with everything in it when nobody needs it any more.
@@ -72,6 +72,8 @@ enum Stage {
         current: Option<((About, RegionPos), Unpacking)>,
         count: usize,
     },
+    /// The server reads it for us.
+    OfServer(String),
     Over,
 }
 
@@ -81,7 +83,7 @@ pub enum Opened {
     Going,
     /// Archives that were passed over because they cannot be read.
     PassedOver(Vec<String>),
-    Ready(Files),
+    Ready(Content),
 }
 
 impl Opening {
@@ -101,8 +103,8 @@ impl Opening {
     }
 
     /// What reads the files.
-    pub fn finish(self, files: Files, tables: Tables) -> Source {
-        Source::new(files, tables, Some(self.unpacked))
+    pub fn finish(self, content: Content, tables: Tables) -> Source {
+        Source::new(content, tables, Some(self.unpacked))
     }
 
     fn error(&self, error: io::Error) -> SnapshotError {
@@ -142,6 +144,11 @@ impl Opening {
                 let step = self.unpack(files, waiting, current, count);
                 step.map_err(|error| self.error(error))
             }
+            Stage::OfServer(name) => {
+                let opened = self.search.server.open(&name)?;
+                let opened = opened.ok_or(SnapshotError::WithoutWorld(name))?;
+                Ok(Opened::Ready(Content::OfServer(opened)))
+            }
             Stage::Over => Ok(Opened::Going),
         }
     }
@@ -154,11 +161,14 @@ impl Opening {
         let path = snapshot.path.clone();
         let kind = snapshot.kind;
         let listing = snapshot.listing(&self.search.places);
+        let name = snapshot.name.clone();
         self.snapshot = Some(snapshot);
         self.stage = if let Kind::PackedTar(packing) = kind {
             let folder = self.unpacked.folder().map(Path::to_owned);
             let tar = folder.and_then(|folder| PackedTar::open(&path, packing, folder));
             Stage::PackedTar(tar.map_err(|error| self.error(error))?, collecting)
+        } else if kind == Kind::OfServer {
+            Stage::OfServer(name)
         } else {
             let listing = listing.map_err(|error| self.error(error))?;
             let listing = listing.ok_or(SnapshotError::NoneOfWorld)?;
@@ -227,7 +237,7 @@ impl Opening {
             }
         } else {
             let Some(key) = waiting.pop() else {
-                return Ok(Opened::Ready(files));
+                return Ok(Opened::Ready(Content::Files(files)));
             };
             let piece = files.regions.get(&key).and_then(|(_, piece)| piece.clone());
             let piece = piece.map(settled).transpose();

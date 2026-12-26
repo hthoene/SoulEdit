@@ -99,6 +99,7 @@
   "souledit.common.unknown-biome": "There is no biome %s.",
   "souledit.common.unknown-tree": "There is no tree %s. Press Tab for a list.",
   "souledit.common.config.not-time-zone": "Must be the name of a time zone such as \"Europe/Berlin\", a distance such as \"+02:00\", or \"\" for that of the server.",
+  "souledit.common.without.backups": "`/restore` and `/snapshot` do not find the backups of the server, only those in SoulEdit's own folder",
   "souledit.common.without.generator": "`//regen`, `//feature`, `//structure` and `/brush feature` do not work",
   "souledit.common.without.soulguard": "AI agents build nothing, because SoulEdit does not hear whose regions SoulGuard has",
   "souledit.common.without.soulplots": "AI agents build nothing, because SoulEdit does not hear whose plots SoulPlots has"

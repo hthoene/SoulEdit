@@ -20,7 +20,7 @@ use souledit_core::op::{
     Generated, Planned, Planner, Reach, Terrain, TreePlanner, TreeSite, Trouble,
 };
 use souledit_core::sim::{Renaming, SimWorld, states};
-use souledit_core::snapshot::Zone;
+use souledit_core::snapshot::{ServerBackups, Zone};
 use souledit_core::trace::Sight;
 use souledit_core::upgrade::Upgrade;
 use souledit_core::world::{Entity, OldWorld as _};
@@ -276,6 +276,8 @@ pub struct Server {
     pub trouble: Option<Trouble>,
     /// The seeds that were generated with.
     pub seeds: Arc<Mutex<Vec<Option<i64>>>>,
+    /// How the backups of the server are reached.
+    pub backups: ServerBackups,
     /// Whether the last task had to wait for edits.
     pub waited: Cell<bool>,
     own: OnceCell<Own>,
@@ -302,6 +304,7 @@ impl Server {
         let server = Self {
             state: Arc::new(state),
             sender: Sender::Player(1),
+            backups: ServerBackups::default(),
             now_ms: 0,
             seed: Cell::new(1),
             denied: Vec::new(),
@@ -547,7 +550,10 @@ impl Caller<SoulEdit> for Server {
                 images: Some(self.state.images()),
                 presets: session.with(|session| session.preset_names(&self.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
-                snapshots: Some(self.state.snapshots("world/dimensions/minecraft/overworld")),
+                snapshots: Some(
+                    self.state
+                        .snapshots("world/dimensions/minecraft/overworld", self.backups.clone()),
+                ),
                 zone: Zone::default(),
             }
         })

@@ -375,8 +375,9 @@ settings! {
 settings! {
     pub struct Snapshots {
         /// The folder with the backups of the worlds, out of which /restore brings back a selection. It is
-        /// only read. From the folder of the server, for the WASM build from the folder of this file; the
-        /// default is where Soulshale puts its own backups. Copies of folders, .zip, .tar, .tar.gz and
+        /// only read. From the folder of the server, where the default is the one Soulshale puts its own
+        /// backups in; for the WASM build from the folder of this file, and it gets those of the server
+        /// with /wasm grant souledit backups.read. Copies of folders, .zip, .tar, .tar.gz and
         /// .tar.zst files work too, if the time is in their name. "" switches /restore and /snapshot off.
         folder: String = "backups".to_owned() => Text; title "Folder of the backups" mark(power),
         /// The time zone of the times in the names of the backups, and of dates typed by players who have not

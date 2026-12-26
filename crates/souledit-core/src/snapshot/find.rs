@@ -1,6 +1,6 @@
 //! Finding the snapshots of a world in a folder, and telling by their names when they were made.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs::DirEntry;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use jiff::tz::TimeZone;
 use super::SnapshotError;
 use super::archive::{Folder, Listing, Manifest, Packing, Tar, Zip};
 use super::places::{Place, Places};
+use super::server::{Backup, ServerBackups};
 use super::source::Item;
 
 /// As many files in the folder are looked at.
@@ -27,6 +28,8 @@ pub struct Search {
     pub folder: PathBuf,
     /// The world.
     pub places: Places,
+    /// The backups of the server, if they do not lie in the folder.
+    pub server: ServerBackups,
 }
 
 /// Which snapshots of the world are meant.
@@ -66,6 +69,8 @@ pub(super) enum Kind {
     /// A tar file that is packed as a whole.
     PackedTar(Packing),
     Manifest,
+    /// Whatever it is, the server reads it.
+    OfServer,
 }
 
 /// The endings of archives. The longer ones come first.
@@ -92,6 +97,7 @@ pub struct Found {
 #[derive(Debug)]
 pub struct Finder {
     places: Places,
+    server: ServerBackups,
     /// Those to look into, in this order.
     waiting: VecDeque<Snapshot>,
     /// The one it is looking into.
@@ -161,12 +167,28 @@ fn is_of_soulshale(name: &str, kind: Kind) -> bool {
 impl Search {
     /// The names of all that can be snapshots, the newest first. Reads the folder.
     pub fn names(&self) -> Vec<String> {
-        let all = self.candidates(&TimeZone::UTC).unwrap_or_default();
+        let mut all = self.in_folder(&TimeZone::UTC).unwrap_or_default();
+        if let ServerBackups::Readable(server) = &self.server {
+            add(&mut all, server.known());
+        }
         all.into_iter().map(|snapshot| snapshot.name).collect()
     }
 
     /// All that can be snapshots by their names, the newest first.
     fn candidates(&self, zone: &TimeZone) -> Result<Vec<Snapshot>, SnapshotError> {
+        let ServerBackups::Readable(server) = &self.server else {
+            return self.in_folder(zone);
+        };
+        let mut all = match self.in_folder(zone) {
+            Err(SnapshotError::NoFolder) => Vec::new(),
+            all => all?,
+        };
+        add(&mut all, server.list().map_err(|error| error.of(""))?);
+        Ok(all)
+    }
+
+    /// Those in the folder, the newest first.
+    fn in_folder(&self, zone: &TimeZone) -> Result<Vec<Snapshot>, SnapshotError> {
         let entries = match self.folder.read_dir() {
             Ok(entries) => entries,
             Err(error) => {
@@ -193,7 +215,7 @@ impl Search {
             let own = own.or_else(|| self.places.named_after(&name));
             all.extend(Self::candidate(&entry, (&name, name.clone()), own, zone));
         }
-        all.sort_by(|a, b| (b.time, &b.name).cmp(&(a.time, &a.name)));
+        sort(&mut all);
         Ok(all)
     }
 
@@ -227,6 +249,30 @@ impl Search {
             own,
         })
     }
+}
+
+/// The newest first.
+fn sort(all: &mut [Snapshot]) {
+    all.sort_by(|a, b| (b.time, &b.name).cmp(&(a.time, &a.name)));
+}
+
+/// Adds those of the server, except for the ones that lie in the folder too.
+fn add(all: &mut Vec<Snapshot>, server: Vec<Backup>) {
+    let names: HashSet<_> = all.iter().map(|snapshot| snapshot.name.clone()).collect();
+    let server = server.into_iter().take(MOST_ENTRIES);
+    let others = server.filter(|backup| !names.contains(&backup.name));
+    all.extend(others.map(|backup| {
+        let time = i64::try_from(backup.seconds).ok();
+        let time = time.and_then(|seconds| Timestamp::from_second(seconds).ok());
+        Snapshot {
+            name: backup.name,
+            time: time.unwrap_or(Timestamp::UNIX_EPOCH),
+            path: PathBuf::new(),
+            kind: Kind::OfServer,
+            own: None,
+        }
+    }));
+    sort(all);
 }
 
 impl Snapshot {
@@ -273,7 +319,7 @@ impl Snapshot {
             Kind::Zip => Listing::Zip(Zip::open(path)?),
             Kind::Tar => Listing::Tar(Tar::open(path)?),
             Kind::Manifest => Listing::Manifest(Manifest::open(path)?),
-            Kind::PackedTar(_) => return Ok(None),
+            Kind::PackedTar(_) | Kind::OfServer => return Ok(None),
         }))
     }
 }
@@ -302,6 +348,7 @@ impl Finder {
         }
         Ok(Self {
             places: search.places.clone(),
+            server: search.server.clone(),
             waiting: waiting.into(),
             current: None,
             found: Found::default(),
@@ -320,7 +367,10 @@ impl Finder {
                 Ok(None) => self.current = Some((snapshot, listing)),
                 Ok(Some(true)) => return Ok(self.take(snapshot)),
                 Ok(Some(false)) => {}
-                Err(error) => self.leave_out(snapshot, error)?,
+                Err(error) => {
+                    let error = SnapshotError::reading(&snapshot.name, error);
+                    self.leave_out(snapshot, error)?;
+                }
             }
             return Ok(None);
         }
@@ -340,9 +390,19 @@ impl Finder {
                     return Ok(self.take(snapshot));
                 }
             }
+            Kind::OfServer => match self.server.open(&snapshot.name) {
+                // While others read, nobody can look into it. Whoever wants to use it hears that.
+                Ok(Some(_)) | Err(SnapshotError::Busy) => return Ok(self.take(snapshot)),
+                // The server has deleted it meanwhile.
+                Ok(None) | Err(SnapshotError::Unknown(_)) => {}
+                Err(error) => self.leave_out(snapshot, error)?,
+            },
             _ => match snapshot.listing(&self.places) {
                 Ok(listing) => self.current = listing.map(|listing| (snapshot, listing)),
-                Err(error) => self.leave_out(snapshot, error)?,
+                Err(error) => {
+                    let error = SnapshotError::reading(&snapshot.name, error);
+                    self.leave_out(snapshot, error)?;
+                }
             },
         }
         Ok(None)
@@ -367,8 +427,7 @@ impl Finder {
         (self.choice != Choice::All).then(|| std::mem::take(&mut self.found))
     }
 
-    fn leave_out(&mut self, snapshot: Snapshot, error: io::Error) -> Result<(), SnapshotError> {
-        let error = SnapshotError::reading(&snapshot.name, error);
+    fn leave_out(&mut self, snapshot: Snapshot, error: SnapshotError) -> Result<(), SnapshotError> {
         if matches!(self.choice, Choice::Named(_)) {
             return Err(error);
         }

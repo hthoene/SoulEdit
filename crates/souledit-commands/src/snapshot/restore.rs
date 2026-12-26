@@ -9,7 +9,7 @@ use soulkit::arguments;
 use soulkit::command::{Optional, Switch};
 use soulkit::message::{Message, Tone};
 
-use super::{LATEST, RESTORE, SnapshotName, passed_over, shown, told};
+use super::{LATEST, RESTORE, SnapshotName, is_absence, not_granted, passed_over, shown, told};
 use crate::edit::{finished, grouped};
 use crate::limits::Limit;
 use crate::{Command, Outcome, SoulEdit, Tell};
@@ -42,6 +42,7 @@ pub const COMMAND: Command = Command::with(&["restore"], RESTORE, |given, call| 
         };
         let settings = &call.settings.snapshots;
         let zone = call.zone();
+        let hint = not_granted(&search);
         let restoring = restore(RestoreOrder {
             search,
             choice,
@@ -65,7 +66,12 @@ pub const COMMAND: Command = Command::with(&["restore"], RESTORE, |given, call| 
             edit.entities = restoring.entities;
             let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
             edit.tell = Some(Tell::new(move |summary| {
-                about(&restoring.report.take(), summary, (outside, is_recorded), &zone)
+                let findings = restoring.report.take();
+                let mut lines = about(&findings, summary, (outside, is_recorded), &zone);
+                if findings.error.as_ref().is_some_and(is_absence) {
+                    lines.extend(hint);
+                }
+                lines
             }));
         }
         Ok(outcome)
@@ -102,6 +108,10 @@ fn about(
         if let Some(chunks) = findings.left.get(&error) {
             tell(Message::new(text).arg(grouped(chunks.len() as u64)));
         }
+    }
+    if let Some(chunks) = findings.left.get(&ChunkError::Refused) {
+        let refused = Message::new("snapshot.restore.refused").arg(grouped(chunks.len() as u64));
+        tell(refused.arg(findings.said.clone().unwrap_or_default()));
     }
     if !findings.unknown.is_empty() {
         let names: Vec<_> = findings.unknown.iter().map(String::as_str).collect();

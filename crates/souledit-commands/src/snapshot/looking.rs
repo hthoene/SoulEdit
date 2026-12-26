@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use souledit_core::snapshot::{Choice, Finder, Found, Search, Snapshot, SnapshotError, Zone};
 use soulkit::message::{Message, Tone};
 
-use super::{date, passed_over, shown, told};
+use super::{date, is_absence, not_granted, passed_over, shown, told};
 use crate::session::Slot;
 use crate::{Answer, Call, Outcome, Task};
 
@@ -19,6 +19,9 @@ struct Looking {
     zones: [Zone; 2],
     stage: Stage,
     done: Option<Told>,
+    /// What is told if there is nothing, or if all were asked for.
+    hint: Option<Message>,
+    wants_all: bool,
 }
 
 enum Stage {
@@ -33,8 +36,11 @@ pub fn look(
     choice: impl FnOnce(&Zone) -> Result<Choice, Message> + Send + 'static,
     done: impl FnOnce(Found, &Zone) -> Vec<Message> + Send + 'static,
 ) -> Answer {
+    let search = call.snapshots()?;
     Ok(Outcome::now(Looking {
-        stage: Stage::Start(call.snapshots()?, Box::new(choice)),
+        hint: not_granted(&search),
+        wants_all: false,
+        stage: Stage::Start(search, Box::new(choice)),
         zones: [call.zone_of_names(), call.zone()],
         done: Some(Box::new(done)),
     }))
@@ -73,12 +79,17 @@ pub fn moment(text: &str, zone: &Zone) -> Result<Timestamp, Message> {
 }
 
 impl Looking {
-    fn go_on(&mut self) -> Result<Option<Found>, Message> {
-        let told = |error: SnapshotError| told(&error);
+    fn go_on(&mut self) -> Result<Option<Found>, Vec<Message>> {
+        let hint = &self.hint;
+        let told = |error: SnapshotError| {
+            let hint = hint.iter().filter(|_| is_absence(&error)).cloned();
+            [told(&error)].into_iter().chain(hint).collect::<Vec<_>>()
+        };
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Start(search, choice) => {
                 let [of_names, own] = &self.zones;
-                let choice = choice(own)?;
+                let choice = choice(own).map_err(|what| vec![what])?;
+                self.wants_all = choice == Choice::All;
                 let finder = Finder::new(&search, choice, &of_names.find()).map_err(told)?;
                 self.stage = Stage::Going(Box::new(finder));
                 Ok(None)
@@ -99,10 +110,13 @@ impl Task for Looking {
             Ok(None) => None,
             Ok(Some(found)) => {
                 self.stage = Stage::Over;
+                let is_told = self.wants_all || found.snapshots.is_empty();
                 let done = self.done.take();
-                Some(done.map_or_else(Vec::new, |done| done(found, &self.zones[1])))
+                let mut lines = done.map_or_else(Vec::new, |done| done(found, &self.zones[1]));
+                lines.extend(self.hint.take().filter(|_| is_told));
+                Some(lines)
             }
-            Err(what) => Some(vec![what]),
+            Err(lines) => Some(lines),
         }
     }
 }

@@ -56,6 +56,8 @@ pub enum ChunkError {
     Unnamed,
     /// An older version has written it, and nobody may upgrade it.
     NotUpgraded,
+    /// The server cannot read it, and has said why.
+    Refused,
 }
 
 impl From<NbtError> for ChunkError {

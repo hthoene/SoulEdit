@@ -10,6 +10,7 @@ use super::opening::Unpacked;
 use super::own::StateNames;
 use super::places::{Place, Places};
 use super::region::{Form, OLD_EXTENSION, Region, Stored};
+use super::server::Opened;
 use super::{MOST_RECORD, anvil, own};
 use crate::common::nbt::{Compound, Tag};
 use crate::common::pos::{BlockBox, ChunkPos};
@@ -225,10 +226,19 @@ impl Collecting {
 
 type OpenRegions = VecDeque<((About, RegionPos), Option<Arc<Region>>)>;
 
+/// Where the chunks come from.
+#[derive(Debug)]
+pub enum Content {
+    /// Our own look into region files.
+    Files(Files),
+    /// The server.
+    OfServer(Opened),
+}
+
 /// Reads chunks. Many can do that at once.
 #[derive(Debug)]
 pub struct Source {
-    files: Files,
+    content: Content,
     tables: Tables,
     /// The open region files, the one last used at the end; none for one that is damaged.
     open: Mutex<OpenRegions>,
@@ -238,9 +248,9 @@ pub struct Source {
 }
 
 impl Source {
-    pub fn new(files: Files, tables: Tables, unpacked: Option<Unpacked>) -> Self {
+    pub fn new(content: Content, tables: Tables, unpacked: Option<Unpacked>) -> Self {
         Self {
-            files,
+            content,
             tables,
             open: Mutex::default(),
             names: Mutex::default(),
@@ -279,6 +289,10 @@ impl Source {
             let (mut root, version) = anvil::root(&bytes)?;
             return Ok((version, anvil::compounds(&mut root, "Entities")?));
         }
+        let version = self.tables.states.data_version();
+        if matches!(self.content, Content::OfServer(_)) {
+            return Ok((version, Vec::new()));
+        }
         // Before 1.17 they were kept with the blocks.
         let stored = self.stored(About::Blocks, at)?;
         let Some((Form::Anvil, bytes)) = stored else {
@@ -292,8 +306,27 @@ impl Source {
         Ok((version, entities))
     }
 
+    /// What the server has said when it could not read a chunk.
+    pub fn said(&self) -> Option<String> {
+        match &self.content {
+            Content::Files(_) => None,
+            Content::OfServer(opened) => opened.said(),
+        }
+    }
+
     fn stored(&self, about: About, at: ChunkPos) -> Result<Option<(Form, Vec<u8>)>, ChunkError> {
-        let Some(region) = self.region(about, region_of(at))? else {
+        let files = match &self.content {
+            Content::Files(files) => files,
+            Content::OfServer(opened) => {
+                let read = opened.read(|backup| match about {
+                    About::Blocks => backup.chunk(at),
+                    About::Entities => backup.entities(at),
+                });
+                let bytes = read.ok_or(ChunkError::Refused)?;
+                return Ok(bytes.map(|bytes| (Form::Anvil, bytes)));
+            }
+        };
+        let Some(region) = self.region(files, about, region_of(at))? else {
             return Ok(None);
         };
         let stored = region.read(at).map_err(|_| ChunkError::Damaged)?;
@@ -301,7 +334,7 @@ impl Source {
             None => return Ok(None),
             Some(Stored::Here(bytes)) => bytes,
             Some(Stored::Outside(packed)) => {
-                let piece = self.files.chunks.get(&(about, at));
+                let piece = files.chunks.get(&(about, at));
                 let piece = piece.ok_or(ChunkError::Damaged)?;
                 let bytes = whole(piece).map_err(|_| ChunkError::Damaged)?;
                 packed.unpack(&bytes).map_err(|_| ChunkError::Damaged)?
@@ -310,12 +343,17 @@ impl Source {
         Ok(Some((region.form, bytes)))
     }
 
-    fn region(&self, about: About, at: RegionPos) -> Result<Option<Arc<Region>>, ChunkError> {
+    fn region(
+        &self,
+        files: &Files,
+        about: About,
+        at: RegionPos,
+    ) -> Result<Option<Arc<Region>>, ChunkError> {
         let key = (about, at);
-        if self.files.endings.get(&key) == Some(&[true; 2]) {
+        if files.endings.get(&key) == Some(&[true; 2]) {
             return Err(ChunkError::Doubled);
         }
-        let Some((form, piece)) = self.files.regions.get(&key) else {
+        let Some((form, piece)) = files.regions.get(&key) else {
             return Ok(None);
         };
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
@@ -340,7 +378,10 @@ impl Source {
         if let Some(names) = known.get(&version) {
             return Ok(Arc::clone(names));
         }
-        let piece = self.files.names.get(&version).ok_or(ChunkError::Unnamed)?;
+        let Content::Files(files) = &self.content else {
+            return Err(ChunkError::Unnamed);
+        };
+        let piece = files.names.get(&version).ok_or(ChunkError::Unnamed)?;
         let names = whole(piece).and_then(|bytes| super::region::unzstd(&bytes));
         let names = names.map_err(|_| ChunkError::Unnamed)?;
         let names = StateNames::parse(&String::from_utf8_lossy(&names));
