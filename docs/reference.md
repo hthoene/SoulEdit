@@ -2574,6 +2574,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 | Setting | Default | What it does |
 |---|---|---|
 | `prefix` | `"SoulEdit"` | The name in front of messages to players; its colours are in the section "colors". Or a whole beginning with colours of its own, such as "\<gold>Name\</gold> \<gray>:". "": none. |
+| `default-language` | `"en_us"` | What players read whose own language has no texts, as its file is called: "de". |
 | `clicks` | `"hotbar"` | Where players read what a click with a tool or brush has done: "hotbar" is the line above the hotbar, "chat" the chat. |
 
 ### `[confirm]`

@@ -114,7 +114,7 @@ impl ConcurrentPlugin for SoulEdit {
             foreign: Interface::new(&state, shared, plugins),
             names: Arc::new(Names::new(state.roots())),
             state,
-            texts: Texts::new("souledit"),
+            texts: Arc::new(Texts::new("souledit")),
             running: OnceLock::new(),
             drawn: Drawn::default(),
             mods: Mods::default(),
@@ -125,6 +125,7 @@ impl ConcurrentPlugin for SoulEdit {
             started: Instant::now(),
         });
         shared.texts.register_own()?;
+        shared.texts.load(load)?;
         shared.texts.rename(RENAMED_TEXTS);
         shared.texts.log(&problems);
         shared.texts.log(&shared.read_texts());

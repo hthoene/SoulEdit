@@ -76,7 +76,7 @@ pub struct Shared {
     /// Brings them there.
     pub logging: Soon,
     /// All texts.
-    pub texts: Texts,
+    pub texts: Arc<Texts>,
     /// Known from `enable` on; no command runs earlier.
     pub running: OnceLock<Running>,
     /// Who is shown an outline.
@@ -192,6 +192,8 @@ impl Shared {
         let settings = self.state.settings();
         self.texts.use_palette(settings.colors.palette());
         self.texts.use_name(&settings.messages.prefix);
+        self.texts
+            .use_default_language(&settings.messages.default_language);
         self.texts.read(&self.state.texts())
     }
 }

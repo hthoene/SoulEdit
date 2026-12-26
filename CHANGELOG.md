@@ -5,6 +5,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 ## Unreleased
 
 - **Needs a Soulshale newer than 0.1.0-beta.39.** On beta.39 this version does not start. The WASM build needs a WebAssembly layer newer than 0.1.4. SoulEdit finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.
+- The new setting `messages.default-language` says what players read whose own language has no texts, such as `de` for `lang/de.json`.
 - `souledit.preset.builder` gives builders everything harmless on a creative server with one permission. What you deny to a player stays denied, and it can hold in one world only. [What it brings](docs/reference.md#for-builders).
 - `//perf neighbors on` lets the blocks around your edits react once an edit is through: fences connect, water flows, sand falls, redstone switches. `side-effects.neighbors = true` makes that the default for everybody, and `//update` does it for a selection. `//undo` takes back the edit, not what the blocks around did then.
 - `/schem load` reads `.schematic` files from before Minecraft 1.13 with their blocks, chests, signs and entities. Fences, panes, walls and stairs join when you paste with `//perf neighbors on`, or by `//update`. Contents and entities come along from Minecraft 1.9 on; what is older or broken is left out by itself, and the message counts it. The WASM build needs the grant `data.upgrade`.
