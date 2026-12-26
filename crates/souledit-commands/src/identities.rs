@@ -101,14 +101,15 @@ impl Identities {
         if known.last().is_some_and(|last| last.uuid == uuid) {
             return None;
         }
-        let is_other = !known.is_empty();
+        let mut is_other = !known.is_empty();
         let mut shared = None;
         if let Some(at) = known.iter().rposition(|one| one.uuid == uuid) {
             let known = state.worlds.entry(id.to_owned()).or_default();
             known[at..].rotate_left(1);
         } else {
             match bring(&mut state.worlds, id, &uuid, is_open) {
-                Search::Brought => {}
+                // It has its history, so nobody needs that of the one before.
+                Search::Brought => is_other = false,
                 Search::Unknown => begin(&mut state.worlds, id, uuid),
                 Search::Taken(by) => {
                     begin(&mut state.worlds, id, uuid);
@@ -393,7 +394,7 @@ mod tests {
         assert!(!loaded(&worlds, HALL, 1));
         assert_eq!(worlds.id(ID).as_deref(), Some(HALL));
         // Back in the place of the second one, and once more the other way by hand.
-        assert!(loaded(&worlds, ID, 1));
+        assert!(!loaded(&worlds, ID, 1));
         assert_eq!((&*worlds.key(ID), worlds.id(&second)), (ID, None));
         assert!(worlds.take_back(ID));
         assert_eq!(worlds.key(ID), second);
