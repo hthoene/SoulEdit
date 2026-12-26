@@ -17,9 +17,9 @@ souledit-commands = { path = "crates/souledit-commands" }
 souledit-api = { path = "crates/souledit-api" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "c9e2ec710a0b369c5d244694f39679ea25f51b99", default-features = false }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "c9e2ec710a0b369c5d244694f39679ea25f51b99" }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "c9e2ec710a0b369c5d244694f39679ea25f51b99" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955", default-features = false }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955" }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 # Schematic files are compressed with gzip. Pure Rust too.
@@ -80,6 +80,11 @@ debug = "line-tables-only"
 [profile.dev.package.souledit-core]
 opt-level = 1
 
+# The tests spend much of their time in dependencies too. Those are compiled once and come from the
+# compiler cache then. Overflow checks and debug assertions stay on.
+[profile.dev.package."*"]
+opt-level = 1
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
@@ -87,10 +92,11 @@ codegen-units = 1
 panic = "unwind"
 strip = "debuginfo"
 
-# The packages of scripts/check.sh, never for a release: a fat LTO takes several times as long, and
-# some functions run slower without it.
+# The packages of scripts/check.sh, never for a release: nobody runs them, they show that the code of a
+# release compiles, links and packs. Optimizing it takes three times as long and shows nothing more.
 [profile.checks]
 inherits = "release"
+opt-level = 0
 lto = "thin"
 
 # The packages wait for these two at the end.
