@@ -368,6 +368,9 @@ fn remarks(ended: &Ended, built: &Built, reasons: Reasons) -> Option<String> {
         let what =
             "What lies outside of the area this agent may build in was left out. Tell the user.";
         texts.push(what.to_owned());
+        if reasons.is_cut {
+            texts.push("The number of blocks left out does not hold all of that.".to_owned());
+        }
     }
     let owned: u64 = built.owned.iter().map(|left| left.blocks).sum();
     let more = built.left_out.saturating_sub(owned + reasons.outside);
@@ -498,6 +501,7 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
     let keeping = keeping(&known, (at, &name), &within, caller, what)?;
     let guard = Some(Box::new(keeping.clone()) as Box<_>);
     let limit = edit.edit.limit;
+    let creates = edit.edit.generate;
     if caller.preview {
         // Not even new chunks.
         edit.edit.generate = false;
@@ -542,6 +546,9 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
                 _ => "Nothing was changed, this is a preview.".to_owned(),
             };
             text = format!("{first} {text}");
+            if ended.not_loaded > 0 && creates {
+                text.push_str(" The build itself creates these chunks.");
+            }
             if would_come > 0 {
                 let _ = write!(text, " Up to {would_come} entities would come with it.");
             }
@@ -725,13 +732,19 @@ fn look(shared: &Arc<Shared>, caller: &Caller<'_>, input: &Look) -> Result<Seen,
             let more = known.places.len() - MOST_SHOWN;
             texts.push(format!("There are {more} more places."));
         }
+        if known.owned().next().is_some() {
+            let what = "`left-out` is for builds without `for`: those for a player change what this \
+                        player may change.";
+            texts.push(what.to_owned());
+        }
         if known.has_more {
             texts.push("Other plugins protect a part of the world, too.".to_owned());
         }
         if ended.not_loaded > 0 {
             let chunks = ended.not_loaded;
             texts.push(format!(
-                "{chunks} chunks do not exist yet and are not counted."
+                "{chunks} chunks do not exist yet and are not counted. A build creates \
+                 them, unless the settings of SoulEdit forbid it."
             ));
         }
         Progress::done(Seen {
