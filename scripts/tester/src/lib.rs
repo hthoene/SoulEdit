@@ -90,7 +90,10 @@ impl ProtectionProvider for East {
 impl ConcurrentPlugin for Probe {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let select = load.event_kind("souledit:select")?;
-        permission_provider(may)?;
+        // With plugins in Java their layer is the permission plugin.
+        if !data_dir()?.with_file_name("openbukkit").exists() {
+            permission_provider(may)?;
+        }
         load.on::<event::PlayerJoin>().handle(|_, ctx, join| {
             let player = join.player();
             arrives(player, &ctx.player(player).entity().location()?)
