@@ -26,7 +26,7 @@ use soulkit::command::spec::{Root, all};
 use soulkit::files::Problem;
 use soulkit::message::Message;
 use soulkit::report::{AboutServer, Troubles};
-use soulkit::testing::{English, Rng, Somebody, check_commands, folder};
+use soulkit::testing::{English, Rng, Somebody, check_commands, check_languages, folder};
 
 use crate::blocks::narrow;
 use crate::brush::Question;
@@ -646,6 +646,7 @@ fn commands_and_texts_are_complete() {
     // The core has texts as well.
     let source = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
     check_commands(COMMANDS, &Somebody::player(context), &ENGLISH, source);
+    check_languages(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"));
 }
 
 #[test]

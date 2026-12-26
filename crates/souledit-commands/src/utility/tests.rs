@@ -64,7 +64,8 @@ fn a_hole_is_filled_as_deep_as_typed() {
     ] {
         let (server, mut world) = (Server::new("fill"), old.clone());
         let told = run(&server, &mut world, line);
-        let expected = format!("{changed} blocks changed");
+        let noun = if changed == 1 { "block" } else { "blocks" };
+        let expected = format!("{changed} {noun} changed");
         assert!(told[0].starts_with(&expected), "{line}: {told:?}");
         assert_eq!(count(&world, LOW, HIGH, "dirt"), changed, "{line}");
     }
@@ -186,7 +187,8 @@ fn columns_and_cubes_are_removed_around_the_player() {
         let (server, mut world) = (Server::new("nearby"), empty());
         fill(&mut world, LOW, HIGH, "stone");
         let told = run(&server, &mut world, line);
-        let expected = format!("{changed} blocks changed");
+        let noun = if changed == 1 { "block" } else { "blocks" };
+        let expected = format!("{changed} {noun} changed");
         assert!(told[0].starts_with(&expected), "{line}: {told:?}");
         assert_eq!(told.len(), 1, "{line}: {told:?}");
         let left = count(&world, LOW, HIGH, "stone");

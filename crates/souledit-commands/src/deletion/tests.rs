@@ -181,7 +181,7 @@ fn each_chunk_that_stays_is_told_with_its_reason() {
     ));
     let told = run(&order, &world, &records, &settings);
     // The spawn keeps 1 to 6, so nothing is left for the others.
-    assert!(told[0].starts_with("1 chunks deleted"), "{told:?}");
+    assert!(told[0].starts_with("1 chunk deleted"), "{told:?}");
     assert!(told.contains(&"6 stay because they are near the spawn.".to_owned()));
     assert!(told.contains(&"1 stay because a player is there or near.".to_owned()));
     assert_eq!(told.len(), 4, "{told:?}");
@@ -191,7 +191,7 @@ fn each_chunk_that_stays_is_told_with_its_reason() {
     settings.chunks.keep_spawn = -1;
     settings.chunks.min_free_mb = 2_000;
     let told = run(&row(1, 5), &world, &records, &settings);
-    assert!(told[0].starts_with("1 chunks deleted"), "{told:?}");
+    assert!(told[0].starts_with("1 chunk deleted"), "{told:?}");
     for why in ["an edit", "near beds", "may not edit", "never generated"] {
         assert!(told.iter().any(|line| line.contains(why)), "{told:?}");
     }
@@ -242,7 +242,7 @@ fn chunks_come_back_unless_there_are_new_ones() {
     assert!(bring(2, &world, &records)[0].contains("Only 1"));
 
     run(&row(3, 3), &world, &records, &settings);
-    assert_eq!(bring(2, &world, &records), ["1 chunks brought back."]);
+    assert_eq!(bring(2, &world, &records), ["1 chunk brought back."]);
     assert!(records.gone(WORLD, 999).unwrap().is_empty());
     assert_eq!(records.gone(WORLD, 1_500).unwrap().len(), 4);
     assert_eq!(world.kept.borrow().len(), 1);

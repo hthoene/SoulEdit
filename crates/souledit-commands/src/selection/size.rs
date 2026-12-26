@@ -44,7 +44,7 @@ pub const COMMAND: Command = Command::with(&["/size"], "souledit.selection.size"
                     .map(|(a, b)| (f64::from(a) - f64::from(b)).powi(2));
                 let distance = square.iter().sum::<f64>().sqrt();
                 let line = Message::new("selection.size.distance");
-                lines.push(line.arg(format!("{distance:.1}")));
+                lines.push(line.arg(Message::decimal(distance, 1)));
             }
             lines.push(Message::new("selection.size.blocks").arg(grouped(region.volume())));
             lines

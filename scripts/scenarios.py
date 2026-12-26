@@ -24,7 +24,7 @@ NAME = tomllib.loads((ROOT / "package/plugin.toml").read_text())["name"]
 # Where a player at HOME looks who looks down by 30 degrees to the south.
 HOME = (0.5, -60, 0.5)
 AIM = (0, -61, 3)
-CHANGED = r"([\d,]+) blocks changed in ([\d.]+) s"
+CHANGED = r"([\d,]+) blocks? changed in ([\d.]+) s"
 
 
 def run(server, line, seconds=900):

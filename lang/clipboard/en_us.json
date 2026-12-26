@@ -1,7 +1,8 @@
 {
   "souledit.clipboard.clearclipboard.done": "The clipboard is empty.",
   "souledit.clipboard.clearclipboard.help": "Empties your clipboard and frees its memory.",
-  "souledit.clipboard.copied": "%s blocks are in your clipboard.",
+  "souledit.clipboard.copied_one": "%s block is in your clipboard.",
+  "souledit.clipboard.copied_other": "%s blocks are in your clipboard.",
   "souledit.clipboard.copied-with-entities": "%s blocks and %s entities are in your clipboard.",
   "souledit.clipboard.copy.flag-b": "Also copies the biomes.",
   "souledit.clipboard.copy.flag-e": "Also copies entities.",

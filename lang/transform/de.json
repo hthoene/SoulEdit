@@ -1,0 +1,16 @@
+{
+  "souledit.transform.error.none": "Hier fehlt eine Transformation.",
+  "souledit.transform.error.single-share": "Ein Anteil braucht eine zweite Transformation, mit der er teilt. `#offset[0][0][0]` lässt die anderen Blöcke, wo sie sind.",
+  "souledit.transform.error.unknown": "Die Transformation %s gibt es nicht. `/transforms` zeigt alle.",
+  "souledit.transform.in-order": "Die Formel dieser Bearbeitung baut auf dem auf, was sie an anderen Blöcken getan hat, deshalb kann keine Transformation das Ergebnis verschieben. `//gtransform` und `/transform` entfernen eine.",
+  "souledit.transform.kind": "eine Transformation, zum Beispiel `#offset[0][5][0]` oder `#rotate[0][45][0]`",
+  "souledit.transform.linear": "Die Transformationen der Reihe nach, Block für Block",
+  "souledit.transform.linear3d": "Die Transformationen in schrägen Streifen",
+  "souledit.transform.offset": "Setzt die Blöcke einige Blöcke weiter",
+  "souledit.transform.pattern": "Setzt ein Muster anstelle der Blöcke",
+  "souledit.transform.rotate": "Dreht die Bearbeitung um die Stelle, an der du klickst oder baust, in Grad um x, y und z",
+  "souledit.transform.scale": "Macht die Bearbeitung größer oder kleiner, von der Stelle aus, an der du klickst oder baust",
+  "souledit.transform.spread": "Setzt jeden Block an eine zufällige Stelle in der Nähe",
+  "souledit.transform.too-scattered": "Mit dieser Transformation müsste die Bearbeitung zu viel von der Welt auf einmal ansehen. Wähle einen kleineren Bereich.",
+  "souledit.transform.unusable": "Die Transformation von `//gtransform`, %s, funktioniert hier nicht: %s"
+}

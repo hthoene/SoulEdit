@@ -1,0 +1,19 @@
+{
+  "souledit.expression.error.no-value": "Hier fehlt ein Wert. Tippe einen, zum Beispiel `5`, `x` oder `(x+1)`.",
+  "souledit.expression.error.expected": "Hier muss das kommen: %s",
+  "souledit.expression.error.unexpected": "%s passt hier nicht.",
+  "souledit.expression.error.unknown-variable": "%s ist unbekannt. Gib ihm erst einen Wert, zum Beispiel `a=5`.",
+  "souledit.expression.error.unknown-function": "Die Funktion %s gibt es nicht.",
+  "souledit.expression.error.wrong-count": "Die Anzahl der Werte stimmt nicht. Richtig ist: %s",
+  "souledit.expression.error.no-variable": "Nur eine Variable wie a oder x lässt sich ändern.",
+  "souledit.expression.error.constant": "%s ist eine feste Zahl und lässt sich nicht ändern.",
+  "souledit.expression.error.outside-loop": "Das geht nur innerhalb von while, do und for.",
+  "souledit.expression.error.too-deep": "Zu viele Klammern ineinander.",
+  "souledit.expression.error.too-long": "Die Formel ist zu lang.",
+  "souledit.expression.error.no-world": "Hier gibt es keine Blöcke, nach denen man fragen könnte.",
+  "souledit.expression.error.too-many-repeats": "Eine Schleife kann sich höchstens %s-mal wiederholen.",
+  "souledit.expression.error.too-many-steps": "Die Formel braucht mehr als %s Schritte. Nimm weniger oder kürzere Schleifen.",
+  "souledit.expression.error.too-far": "Andere Blöcke dürfen höchstens %s Blöcke entfernt sein.",
+  "souledit.expression.error.too-scattered": "Die Blöcke, die sie abfragt, liegen zu weit auseinander.",
+  "souledit.expression.error.outside-memory": "Der Speicher hat Plätze von 0 bis %s."
+}

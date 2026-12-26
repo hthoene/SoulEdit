@@ -44,7 +44,8 @@ fn built(line: &str) -> (u32, [[i32; 3]; 2]) {
     let mut world = empty();
     let told = run(&Server::new("generation"), &mut world, line);
     let found = found(&world, "stone", [-15, 40, -30], [35, 90, 20]);
-    let start = format!("{} blocks changed", found.0);
+    let noun = if found.0 == 1 { "block" } else { "blocks" };
+    let start = format!("{} {noun} changed", found.0);
     assert!(
         told[0].replace(',', "").starts_with(&start),
         "{line}: {told:?}"
@@ -248,7 +249,8 @@ fn an_image_lies_around_the_player_with_north_at_its_top() {
         let told = run(&server, &mut world, line);
         let found = found(&world, "red_wool", [-15, 40, -30], [35, 90, 20]);
         assert_eq!(found, (count, [min, max]), "{line}: {told:?}");
-        assert!(told[0].starts_with(&format!("{count} blocks changed")));
+        let noun = if count == 1 { "block" } else { "blocks" };
+        assert!(told[0].starts_with(&format!("{count} {noun} changed")));
         assert!(told[1].contains("table of block colours"), "{told:?}");
     }
     let edit = |line: &str| {
