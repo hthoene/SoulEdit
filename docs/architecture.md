@@ -613,7 +613,7 @@ flowchart LR
 
 ### 4.2 Rotation and mirroring
 
-A rule per property, written by ourselves: `facing`, `axis`, `rotation`, the four sides of fences, `shape` of rails and stairs, `half`, `type` of chests, `hinge`, `orientation`. A state is turned when it is asked for, once per palette entry (60 ns), so no tables from state to state are kept. Compared with the server's own code for all 37,840 states, every turn around y and both mirrors, they agree except where the game leaves a build broken: it does not turn fire and chorus plants, and when mirroring it keeps the side of chests and shelves, the corner of most stairs and the direction of anvils. There ours do what the build needs. The comparison is with `transform_states`, which answers after 0.1.0-beta.39 **[S12]**.
+A rule per property, written by ourselves: `facing`, `axis`, `rotation`, the four sides of fences, `shape` of rails and stairs, `half`, `type` of chests, `hinge`, `orientation`. A state is turned when it is asked for, once per palette entry (60 ns), so no tables from state to state are kept. Compared with the server's own code for all 37,840 states, every turn around y and both mirrors, they agree except where the game leaves a build broken: it does not turn fire and chorus plants, and when mirroring it keeps the side of chests and shelves, the corner of most stairs and the direction of anvils. There ours do what the build needs. The comparison is with `transform_states`, which answers since 0.1.0-beta.40 **[S12]**.
 
 ### 4.3 Biomes
 
@@ -837,20 +837,20 @@ No workarounds on our side: a command that waits is not registered.
 | **S2** | event for bulk edits, `write_as`, `capture_read` | logging, SoulGuard | reported to Soulshale | no reports |
 | **S3** | **Fast bulk write:** swap whole sections, send a section or chunk as a whole | our performance goal for huge edits | found in the measurements | 2.8 million blocks per second, high network load |
 | **S4** | WASM layer 0.1.4 released | the WASM build | there: released, and 0.1.0-beta.39 installs it | - |
-| **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | there: `soulshale.chunks` 1.9, `update_blocks`, after 0.1.0-beta.39 | none |
-| **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | there: in the layer after 0.1.4 (5) | - |
-| **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | there: after 0.1.0-beta.39 | - |
+| **S15** | Run the updates of blocks that are there already | neighbour updates (`//perf neighbors on`, `//update`) | there: `soulshale.chunks` 1.9, `update_blocks`, since 0.1.0-beta.40 | none |
+| **S18** | WASM layer: free ended tasks without waiting for the plugin, and let ticks go before background work | ticks of the WASM build while an edit computes a lot | there: in layer 0.1.5 (5) | - |
+| **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | there: since 0.1.0-beta.40 | - |
 | **S20** | Which blocks an item would change at a place, as a list, without changing them | action `item` of `/brush paint` and `/brush apply` | refused: the game logic of many items a second time, without a world | left out for good |
-| **S21** | How much light a block state takes (0 to 15), and the colour of its map colour | mask `#opacity`, colours of patterns | there: `soulshale.data` 1.11, `block_state_facts`, after 0.1.0-beta.39 | - |
+| **S21** | How much light a block state takes (0 to 15), and the colour of its map colour | mask `#opacity`, colours of patterns | there: `soulshale.data` 1.11, `block_state_facts`, since 0.1.0-beta.40 | - |
 | **S22** | Compute the light of chunks anew | `//fixlighting` | **new** | command missing |
 | **S23** | `PLUGIN_DISABLE` also for plugins that a layer runs (WASM, Java) | clipboards and history of plugins that were switched off (13.2) | **new** | they stay until `api.clipboard-minutes` is over, the history stays open |
-| **S6** | Generate a chunk apart from the world | `//regen` | there after 0.1.0-beta.39 | `//regen` missing in the WASM build |
-| **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | there after 0.1.0-beta.39 | the three missing in the WASM build |
-| **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with 0.1.0-beta.39, whole chunks, and data of blocks and entities from 1.9 on (`soulshale.data` 1.12), with the version after it | none; older data is left out and counted |
-| **S9** | Many permissions given at once, and what they are set to without the asking plugin's own grants | `souledit.preset.builder` | there: `soulshale.commands` 1.15, `grant_many` and `permission_states`, after 0.1.0-beta.39 | - |
+| **S6** | Generate a chunk apart from the world | `//regen` | there after 0.1.0-beta.40 | `//regen` missing in the WASM build |
+| **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | there after 0.1.0-beta.40 | the three missing in the WASM build |
+| **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with 0.1.0-beta.39, whole chunks, and data of blocks and entities from 1.9 on (`soulshale.data` 1.12), since 0.1.0-beta.40 | none; older data is left out and counted |
+| **S9** | Many permissions given at once, and what they are set to without the asking plugin's own grants | `souledit.preset.builder` | there: `soulshale.commands` 1.15, `grant_many` and `permission_states`, since 0.1.0-beta.40 | - |
 | **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, with 0.1.0-beta.39 | the command says that the server cannot |
 | **S11** | Command names with `/` and symbols; click in the air for all items; biomes shown without rejoining | all commands; brushes | tried, all work **[M]**, the off hand too | - |
-| **S12** | `transform_states` answers | nothing, checks our rules | there: after 0.1.0-beta.39 | own rules for good, compared with it for all states (4.2) |
+| **S12** | `transform_states` answers | nothing, checks our rules | there: since 0.1.0-beta.40 | own rules for good, compared with it for all states (4.2) |
 | **S13** | `plan_feature` for many trees on one area | speed of forests | **new** | a call per tree with a limited height |
 
 **Gaps with use case:**

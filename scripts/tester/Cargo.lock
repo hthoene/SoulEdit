@@ -691,13 +691,13 @@ dependencies = [
 
 [[package]]
 name = "soulshale-abi"
-version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 
 [[package]]
 name = "soulshale-base"
-version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 dependencies = [
  "bumpalo",
  "libm",
@@ -710,8 +710,8 @@ dependencies = [
 
 [[package]]
 name = "soulshale-data"
-version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 dependencies = [
  "soulshale-base",
  "soulshale-datagen",
@@ -719,8 +719,8 @@ dependencies = [
 
 [[package]]
 name = "soulshale-datagen"
-version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 dependencies = [
  "flate2",
  "serde_json",
@@ -733,12 +733,12 @@ dependencies = [
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 
 [[package]]
 name = "soulshale-macros"
-version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -747,16 +747,16 @@ dependencies = [
 
 [[package]]
 name = "soulshale-nbt"
-version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "soulshale-platform"
-version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 dependencies = [
  "getrandom 0.4.4",
  "jiff",
@@ -774,7 +774,7 @@ dependencies = [
 [[package]]
 name = "soulshale-plugin"
 version = "2.2.0"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",
@@ -782,8 +782,8 @@ dependencies = [
 
 [[package]]
 name = "soulshale-protocol"
-version = "0.1.0-beta.39"
-source = "git+https://github.com/hthoene/soulshale?rev=f9ba0d6505a5642702a83eacdea3e57c84a4a02d#f9ba0d6505a5642702a83eacdea3e57c84a4a02d"
+version = "0.1.0-beta.40"
+source = "git+https://github.com/hthoene/soulshale?rev=9cda56bad16fedadb4d2e09cd859e817c6ad9283#9cda56bad16fedadb4d2e09cd859e817c6ad9283"
 dependencies = [
  "aes",
  "libdeflater",

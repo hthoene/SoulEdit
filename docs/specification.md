@@ -1406,7 +1406,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 
 | Needed for | What is missing | What waits |
 |---|---|---|
-| `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, after 0.1.0-beta.39 | these commands in the WASM build, until its layer has the areas |
+| `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, after 0.1.0-beta.40 | these commands in the WASM build, until its layer has the areas |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 
@@ -1532,7 +1532,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 | Entry | What is missing |
 |---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` in the WASM build | a WebAssembly layer with worldgen areas (19.5) |
-| backups from before 1.13 (24) | the upgrade of whole chunks, which is there after 0.1.0-beta.39; the backups do not use it yet |
+| backups from before 1.13 (24) | the upgrade of whole chunks, which is there since 0.1.0-beta.40; the backups do not use it yet |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
 
 ### 21.3 Open: needs a decision

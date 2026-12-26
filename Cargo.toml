@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "examples/*"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
@@ -17,9 +17,9 @@ souledit-commands = { path = "crates/souledit-commands" }
 souledit-api = { path = "crates/souledit-api" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "a0468550cb7aab65699daafbac23a6e7412eab1a", default-features = false }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "a0468550cb7aab65699daafbac23a6e7412eab1a" }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "a0468550cb7aab65699daafbac23a6e7412eab1a" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "c2830be60f395bcf4c2b9e54fcd817ad352ab4c1", default-features = false }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "c2830be60f395bcf4c2b9e54fcd817ad352ab4c1" }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "c2830be60f395bcf4c2b9e54fcd817ad352ab4c1" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 # Schematic files are compressed with gzip. Pure Rust too.
@@ -46,11 +46,6 @@ jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-sys
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-
-# Only on a branch ahead of Soulshale: the SDK is newer than any WASM layer, so nothing is built or
-# checked for WASM. `scripts/lint.py` asks for this line to go once the guest fits again.
-[workspace.metadata.soulshale]
-wasm-waits = true
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

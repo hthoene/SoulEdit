@@ -24,7 +24,7 @@ pub fn pages(state: &Arc<State>, shared: &Weak<Shared>) -> Pages {
                 shared.settings_changed();
             }
         })
-        .words(move |message| plain(message).unwrap_or_default())
+        .words(move |message| plain(message).unwrap_or_else(|| message.render(&|_| None)))
         .settings(grouped(
             Settings::new(SETTINGS, "Settings", state.current()).info(|info| {
                 let help = "How SoulEdit works on this server, from its config.toml.";
