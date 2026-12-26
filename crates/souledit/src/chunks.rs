@@ -170,7 +170,8 @@ fn world_gone(world: String) -> Message {
 /// Deletes for good what the settings no longer keep.
 fn tidy(shared: &Shared) {
     let ground = |key: &str| {
-        let world = shared.state.worlds.id(key).and_then(worlds::find)?;
+        let world = shared.state.worlds.id(key);
+        let world = world.as_deref().and_then(worlds::find)?;
         Field::new(shared, world, None)
     };
     let settings = shared.state.settings();

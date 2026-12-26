@@ -1205,7 +1205,7 @@ With the navigation wand, left click is `/jumpto` within `wand.navigation-range`
 
 History holds for each edit: time, command, world, box, the old and new content of every changed position (state, block entity, biome), and entities added and removed. It lies on disk, compressed, with block states as text, and outlives restarts.
 
-History belongs to the identity of a world (its UUID), not to its name. A new world under an old name counts for the edits of the old one as a world that is not loaded: `//undo` and `//redo` say so and change nothing, `//frb`, `/tool inspect`, `/restorechunks` and the rule for deleted chunks do not know them. Once the old world is there again they do. Edits from before this rule belong to the worlds that are there at the first start.
+History belongs to the identity of a world (its UUID), not to its name. A new world under an old name counts for the edits of the old one as a world that is not loaded: `//undo` and `//redo` say so and change nothing, `//frb`, `/tool inspect`, `/restorechunks` and the rule for deleted chunks do not know them. Once the old world is there again they do, also under another name. Two loaded worlds never share a history: if the identity is open under its old name, the second one begins empty. Edits from before this rule belong to the worlds that are there at the first start.
 
 > **`/undo [times=1] [player]`** · `souledit.history.undo`, for others `souledit.history.undo.others` · core · any · no undo
 
