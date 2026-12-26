@@ -151,7 +151,7 @@ similar_names = "allow"
 | Script | When | What |
 |---|---|---|
 | `scripts/quick-check.sh` | before every push | the conventions of `scripts/lint.py` (provenance, size of files, no question for the target, SDK and WASM guest on the same commit, no WASM crate in the native build, shared files as in SoulKit), formatting, licences, clippy for native and `wasm32-wasip2`, tests of the crates the change can affect, documentation |
-| `scripts/check.sh` | before landing and releases | all of that with all tests, security advisories, both packages with thin LTO (`PROFILE=checks`, into `target/checks/dist/`, never for a release) |
+| `scripts/check.sh` | before landing and releases | all of that with all tests, security advisories, both packages with thin LTO (`PROFILE=checks`, into `target/checks/dist/`, never for a release), the types of what is shipped for Windows (`scripts/windows.sh`) |
 | `scripts/package.sh` | release, trying out | builds the `.soul` package and the WASM component into `dist/`; `PROFILE=trial` before it, or before `scripts/server.py run` and `test`, builds much faster code for trying out, never for releases and measurements |
 | `scripts/server.py` | changes to the plugin crate, release | `run`: a server with the plugin; `test`: both builds load and answer; `measure`: tick time and peak memory of commands |
 | `scripts/bench.sh` | changes to hot paths, release | speed of the core, then `server.py measure` |
