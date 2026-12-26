@@ -5,6 +5,7 @@ mod agents;
 mod clipboards;
 mod extensions;
 mod orders;
+mod pages;
 mod selections;
 mod words;
 
@@ -22,6 +23,7 @@ use souledit_core::history::Direction;
 use soulkit_api::Fault;
 use soulkit_server::Soon;
 use soulkit_server::api::{Gate, Tell, offer};
+use soulkit_server::panel::Pages;
 use soulkit_server::sdk::Concurrent;
 use soulkit_server::sdk::prelude::*;
 
@@ -53,11 +55,14 @@ pub struct Interface {
     done: Tell<api::Done>,
     /// Tells what players select.
     pub selections: Selections,
+    /// The settings, for a panel.
+    pages: Pages,
 }
 
 impl Interface {
     /// `shared` is what will hold it. The folders of other plugins lie in `plugins`.
     pub fn new(state: &Arc<State>, shared: &Weak<Shared>, plugins: Option<PathBuf>) -> Self {
+        let pages = pages::pages(state, shared);
         let state = Arc::clone(state);
         let gate = Gate::new(move || state.settings(), |settings| &settings.api);
         Self {
@@ -70,7 +75,13 @@ impl Interface {
             agents: agents::Works::default(),
             done: Tell::new(api::DONE),
             selections: Selections::default(),
+            pages,
         }
+    }
+
+    /// Says that settings and texts were read again.
+    pub fn settings_read(&self) {
+        pages::read_again(&self.pages);
     }
 
     /// The id of the plugin whose edits are those of the player with this UUID, as nobody is.
@@ -160,6 +171,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
         })
         .register()?;
     agents::register(load, &interface.gate)?;
+    interface.pages.offer(load, &interface.gate)?;
     interface.added.extensions().listen(load)?;
     interface.selections.follow(load)?;
     load.on::<event::PluginDisable>()
