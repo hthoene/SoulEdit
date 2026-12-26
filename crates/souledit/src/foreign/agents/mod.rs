@@ -324,8 +324,9 @@ fn check_owned(caller: &Caller<'_>, includes_owned: bool) -> Result<(), Instead>
     if caller.player.is_none() || !includes_owned {
         return Ok(());
     }
-    let what = "for a player only what they may change themself can be changed";
-    Err(words::wrong("include_owned", what).into())
+    let text =
+        "for a player only what they may change themself can be changed: leave out include-owned";
+    Err(soulkit_api::Refused::new(Reason::Closed, text).into())
 }
 
 /// Why an order has not come to its end; `None` if it has.
