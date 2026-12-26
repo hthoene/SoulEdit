@@ -104,6 +104,7 @@ fn about(
         (ChunkError::TooOld, "snapshot.restore.too-old"),
         (ChunkError::Unnamed, "snapshot.restore.unnamed"),
         (ChunkError::NotUpgraded, "snapshot.restore.not-upgraded"),
+        (ChunkError::Denied, "snapshot.restore.upgrade-denied"),
     ] {
         if let Some(chunks) = findings.left.get(&error) {
             tell(Message::new(text).arg(grouped(chunks.len() as u64)));
@@ -134,6 +135,9 @@ fn about(
     }
     if findings.is_newer {
         tell(Message::new("snapshot.restore.newer"));
+    }
+    if findings.is_unjoined {
+        lines.push(Message::new("snapshot.restore.unjoined"));
     }
     lines
 }

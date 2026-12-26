@@ -1867,6 +1867,60 @@ def snapshots(server, _):
     server.say(f"kill @e[{pig}]")
 
 
+def snapshots_with_numbers(server, _):
+    """A backup of Minecraft 1.12 gives its blocks, data, biomes and entities back, and `//undo` takes
+    them away again."""
+    plugin = next(server.folder.glob("plugins/**/souledit/config.toml")).parent
+    backups = plugin / "backups" if server.wasm else server.folder / "backups"
+    x, y, z = corner = (544, 64, 512)
+    region = f"r.{x >> 9}.{z >> 9}.mca"
+    old_files.region_of_1_12(backups / "world-2017-12-24" / "region" / region, corner)
+    server.ask(f"forceload add {x} {z} {x + 31} {z + 15}", "force|marked")
+    for line in ("//world overworld", f"//pos1 {x},{y - 1},{z}", f"//pos2 {x + 31},{y + 15},{z + 15}"):
+        server.say(line)
+    run(server, "//set stone")
+    start = len(server.lines)
+    server.say("snapshot list")
+    server.wait_for("world-2017-12-24", 10, start)
+
+    start = len(server.lines)
+    run(server, "restore -be world-2017-12-24")
+    server.wait_for("does not know: 253", 5, start)
+    server.wait_for("do not join the blocks beside them yet", 5, start)
+    for east, south, block in (
+        (0, 0, "red_wool"),
+        (1, 0, "blue_bed"),
+        (2, 0, "oak_sign[rotation=4]"),
+        (3, 0, "stone"),
+        (4, 0, "oak_fence[east=false]"),
+        (6, 0, "oak_door[half=lower]"),
+        (7, 0, "air"),
+        (15, 0, "chest[facing=south,type=right]"),
+        (16, 0, "chest[facing=south,type=left]"),
+        (15, 2, "oak_leaves[distance=1,persistent=false]"),
+        (16, 2, "oak_log[axis=y]"),
+    ):
+        expect(server, (x + east, y, z + south), block)
+    expect(server, (x, y - 1, z), "air")
+    wool = server.ask(f"data get block {x + 15} {y} {z} Items", "block data|No elements")
+    assert "red_wool" in wool and "count: 5" in wool, wool
+    sign = server.ask(f"data get block {x + 2} {y} {z} front_text", "block data|No elements")
+    assert "Line 1" in sign, sign
+    assert has_biome(server, (x + 8, y + 4, z + 8), "desert"), "the biome is another one"
+    assert count(server, "type=pig,name=Paula") == 1, "the pig is missing"
+    run(server, "//undo")
+    expect(server, (x, y, z), "stone")
+    expect(server, (x + 15, y, z), "stone")
+    assert not has_biome(server, (x + 8, y + 4, z + 8), "desert"), "the biome is still there"
+    assert count(server, "type=pig,name=Paula") == 0, "the pig is still there"
+
+    server.say("//perf neighbors on")
+    run(server, "restore world-2017-12-24")
+    expect(server, (x + 4, y, z), "oak_fence[east=true]")
+    server.say("//perf neighbors off")
+    run(server, "//undo")
+
+
 def litematica(server, _):
     """A file of Litematica: listed, loaded, with its regions, data and entities in their places."""
     folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
@@ -2389,6 +2443,7 @@ CHECKS = [
     ("schematics from before 1.13", files_with_numbers),
     ("the contents of schematics from 1.9 to 1.11", contents_before_1_12),
     ("a selection back out of backups", snapshots),
+    ("a selection back out of a backup of 1.12", snapshots_with_numbers),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
     ("one permission for builders", builders),

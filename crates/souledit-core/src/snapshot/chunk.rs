@@ -7,13 +7,13 @@ use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::harmless;
 use crate::common::nbt::{Compound, EncodedCompound, NbtError, Tag};
 use crate::common::pos::{BlockPos, ChunkPos, SECTION_BLOCKS};
-use crate::common::section::Section;
+use crate::common::section::{BlockSet, Section};
 use crate::common::state::{DataVersion, StateId, StateTable};
 use crate::common::tables::Tables;
 use crate::upgrade::{Origin, Upgraders};
 
 /// The first version whose blocks have names.
-const OLDEST: DataVersion = DataVersion(1451);
+pub const NAMED: DataVersion = DataVersion(1451);
 
 /// A chunk as it was.
 #[derive(Debug)]
@@ -38,6 +38,8 @@ pub struct OldSection {
     pub y: i32,
     pub blocks: Section,
     pub biomes: Option<Section<BiomeId>>,
+    /// Those that join the blocks beside them once they are updated, but do not say how.
+    pub unjoined: Option<Box<BlockSet>>,
 }
 
 /// Why a chunk is not brought back.
@@ -50,13 +52,15 @@ pub enum ChunkError {
     Doubled,
     /// The snapshot does not have it, or it was not finished then.
     Missing,
-    /// A version has written it whose blocks had numbers.
+    /// The server upgrades nothing of the version that has written it.
     TooOld,
     /// Its blocks are numbers, and the list that explains them is missing.
     Unnamed,
     /// An older version has written it, and nobody may upgrade it.
     NotUpgraded,
-    /// The server cannot read it, and has said why.
+    /// The plugin may not have it upgraded until an operator allows it.
+    Denied,
+    /// The server cannot read or upgrade it, and has said why.
     Refused,
 }
 
@@ -82,7 +86,7 @@ impl<'a> Names<'a> {
         tables: &'a Tables,
         upgraders: Option<&Upgraders>,
     ) -> Result<Self, ChunkError> {
-        if version < OLDEST {
+        if version < NAMED {
             return Err(ChunkError::TooOld);
         }
         let now = tables.states.data_version();

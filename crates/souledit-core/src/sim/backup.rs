@@ -275,6 +275,49 @@ fn varint(out: &mut Vec<u8>, mut number: u16) {
     out.push(number as u8);
 }
 
+/// A chunk from before Minecraft 1.13 in the form of the game. Of its section 0 the `blocks` have a
+/// kind and a data value, at the places they are named with; the rest is air. All is a
+/// desert.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a mistake here fails every test"
+)]
+pub fn numbered_chunk(
+    at: [i32; 2],
+    version: i32,
+    blocks: &[(usize, u16, u8)],
+    block_entities: &[String],
+    entities: &[String],
+) -> Vec<u8> {
+    let mut kinds = vec![0; SECTION_BLOCKS];
+    let [mut data, mut high] = [(); 2].map(|()| vec![0_u8; SECTION_BLOCKS / 2]);
+    for &(place, kind, value) in blocks {
+        kinds[place] = (kind as u8).cast_signed();
+        data[place / 2] |= value << (place % 2 * 4);
+        high[place / 2] |= ((kind >> 8) as u8) << (place % 2 * 4);
+    }
+    let halves = |bytes: Vec<u8>| Tag::ByteArray(bytes.into_iter().map(u8::cast_signed).collect());
+    let section = compound(vec![
+        ("Y", Tag::Byte(0)),
+        ("Blocks", Tag::ByteArray(kinds)),
+        ("Data", halves(data)),
+        ("Add", halves(high)),
+    ]);
+    let level = compound(vec![
+        ("xPos", Tag::Int(at[0])),
+        ("zPos", Tag::Int(at[1])),
+        ("TerrainPopulated", Tag::Byte(1)),
+        ("Biomes", Tag::ByteArray(vec![2; 256])),
+        ("Sections", Tag::List(vec![Tag::Compound(section)])),
+        ("TileEntities", list(block_entities)),
+        ("Entities", list(entities)),
+    ]);
+    nbt(vec![
+        ("DataVersion", Tag::Int(version)),
+        ("Level", Tag::Compound(level)),
+    ])
+}
+
 /// The list that names the states of a table for chunks of Soulshale, packed.
 #[allow(clippy::unwrap_used, reason = "a mistake here fails every test")]
 pub fn state_list(states: &StateTable) -> Vec<u8> {

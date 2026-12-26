@@ -161,7 +161,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 | Contents of chests and signs and entities in `.schematic` files from before Minecraft 1.9 | not planned: Soulshale upgrades them from 1.9 on. The blocks are loaded, and so is what looks the same as in 1.9 |
 | `//regen`, `//feature`, `//structure`, `/brush feature` in the WASM build | need [a grant](for-operators.md#the-wasm-build): the generator takes the server's time and memory |
 | `/restore` from the server's own backups in the WASM build | needs [a grant](for-operators.md#the-wasm-build): backups hold everything players have built and stored |
-| `/restore` from backups of versions before Minecraft 1.13 | waits for Soulshale; newer ones work |
+| `/restore` from backups of versions before Minecraft 1.12 | Soulshale upgrades chunks from 1.12 on; newer ones work |
 | `//fixlighting` | waits for Soulshale |
 | The action `item` of `/brush paint` and `/brush apply` | not planned: what an item changes cannot be known beforehand, so neither limits, protection nor `//undo` could cover it |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |

@@ -10,6 +10,7 @@ mod states;
 mod upgrade;
 mod world;
 
+pub use backup::numbered_chunk;
 pub use backup::{BackupChunk, BackupSection, anvil_region, own_region, state_list, tar, zip};
 pub use disk::{SimDisk, SimFile};
 pub use executor::{SimClock, SimExecutor};

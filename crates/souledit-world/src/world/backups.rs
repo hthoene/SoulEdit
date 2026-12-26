@@ -61,7 +61,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn failed(error: &Error) -> BackupError {
+/// What an answer of the server means for us. No other place looks at the codes of an open backup.
+fn reason(error: &Error) -> BackupError {
     match error.code() {
         ErrorCode::NotFound => BackupError::Gone,
         ErrorCode::Limit => BackupError::Busy,
@@ -83,7 +84,7 @@ impl Archive {
             Ok(all) => all,
             // `commands.blocked` of the server keeps them from everybody.
             Err(error) if error.code() == ErrorCode::Denied => Vec::new(),
-            Err(error) => return Err(failed(&error)),
+            Err(error) => return Err(reason(&error)),
         };
         let all: Vec<_> = all
             .into_iter()
@@ -104,7 +105,7 @@ impl Archive {
         if let Some(open) = all.get(name).and_then(Weak::upgrade) {
             return Ok(open);
         }
-        let backup = sdk::backups::open(name).map_err(|error| failed(&error))?;
+        let backup = sdk::backups::open(name).map_err(|error| reason(&error))?;
         let open = Arc::new(Open {
             name: name.to_owned(),
             backup: Mutex::new(Arc::new(backup)),
@@ -140,10 +141,11 @@ impl Backups for OfWorld {
             world: self.world.clone(),
         };
         let backup = Arc::clone(&lock(&reading.open.backup));
-        match backup.chunk_nbt(&reading.world, NOWHERE.x, NOWHERE.z) {
+        let asked = backup.chunk_nbt(&reading.world, NOWHERE.x, NOWHERE.z);
+        match asked.map_err(|error| reason(&error)) {
             Ok(_) => Ok(Some(Box::new(reading))),
-            Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
-            Err(error) => Err(failed(&error)),
+            Err(BackupError::Gone) => Ok(None),
+            Err(error) => Err(error),
         }
     }
 }
@@ -154,14 +156,14 @@ impl Reading {
         read: impl Fn(&sdk::backups::OpenBackup) -> sdk::Result<T>,
     ) -> Result<T, BackupError> {
         let backup = Arc::clone(&lock(&self.open.backup));
-        match read(&backup) {
-            Err(error) if error.code() == ErrorCode::NotFound => {}
-            done => return done.map_err(|error| failed(&error)),
+        match read(&backup).map_err(|error| reason(&error)) {
+            Err(BackupError::Gone) => {}
+            done => return done,
         }
         // The server has closed it meanwhile.
-        let again = Arc::new(sdk::backups::open(&self.open.name).map_err(|error| failed(&error))?);
+        let again = Arc::new(sdk::backups::open(&self.open.name).map_err(|error| reason(&error))?);
         *lock(&self.open.backup) = Arc::clone(&again);
-        read(&again).map_err(|error| failed(&error))
+        read(&again).map_err(|error| reason(&error))
     }
 }
 

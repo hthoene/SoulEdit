@@ -18,7 +18,7 @@ use crate::common::tables::Tables;
 use crate::common::testing::{Rng, side_by_side};
 use crate::op::{ColumnOperation, Operation, SearchStep};
 use crate::sim::{BackupChunk, BackupSection, Renaming, anvil_region, own_region};
-use crate::sim::{state_list, states, states_of, tar, zip};
+use crate::sim::{numbered_chunk, state_list, states, states_of, tar, zip};
 use crate::upgrade::{UpgradeRoom, Upgraders};
 use crate::world::{Entity, OldWorld};
 
@@ -396,11 +396,65 @@ fn older_versions_come_back_as_they_would_be_now() {
             assert_eq!(restored.block([0, 0, 0]), "keep");
         }
     }
-    let folder = Folder::new();
-    let file = anvil_region(&[(ChunkPos::new(0, 0), chunk(1343).anvil())], 2);
-    folder.write("2026-01-31/world/region/r.0.0.mca", &file);
-    let restored = run(&folder.0, Asked::chunk());
-    assert_eq!(restored.left(), [(ChunkError::TooOld, 1)]);
+}
+
+#[test]
+fn chunks_with_numbers_come_back_as_they_would_be_now() {
+    let folder = |version| {
+        let folder = Folder::new();
+        // The other half of the chest is in the next chunk.
+        let blocks = [
+            (0, 35, 14),
+            (1, 253, 0),
+            (2, 513, 0),
+            (3, 85, 0),
+            (15, 54, 3),
+        ];
+        let chest = "{id:'minecraft:chest',x:15,y:0,z:0,Lock:'a'}".to_owned();
+        let first = numbered_chunk([0, 0], version, &blocks, &[chest], &[COW.to_owned()]);
+        let second = numbered_chunk([1, 0], version, &[(0, 54, 3)], &[], &[]);
+        let chunks = [(ChunkPos::new(0, 0), first), (ChunkPos::new(1, 0), second)];
+        let file = anvil_region(&chunks, 2);
+        folder.write("2026-01-31/world/region/r.0.0.mca", &file);
+        folder
+    };
+    for version in [1139, 1343] {
+        let restored = run(&folder(version).0, Asked::chunk());
+        assert_eq!(restored.left(), []);
+        for (at, block) in [
+            ([0, 0, 0], "minecraft:red_wool"),
+            ([1, 0, 0], "keep"),
+            ([2, 0, 0], "keep"),
+            ([4, 0, 0], "minecraft:air"),
+            ([0, 63, 0], "minecraft:air"),
+            ([0, -1, 0], "keep"),
+        ] {
+            assert_eq!(restored.block(at), block, "{at:?}");
+        }
+        let chest = restored.block([15, 0, 0]);
+        assert!(chest.contains("type=right"), "{chest}");
+        let data = format!("{{Lock:'a',id:'minecraft:chest',From:{version}}}");
+        let data = crate::common::nbt::parse(&data, Limits::of_bytes(1 << 20)).unwrap();
+        assert_eq!(restored.data(), [data]);
+        assert_eq!(restored.entities.len(), 1);
+        assert!(restored.findings.is_unjoined);
+        assert_eq!(restored.biome(0), Some(BiomeId::new(1).unwrap()));
+        assert_eq!(restored.findings.without_biomes.len(), 0);
+        let unknown: Vec<_> = restored.findings.unknown.into_iter().collect();
+        assert_eq!(unknown, ["253", "513"]);
+    }
+    let old = run(&folder(1138).0, Asked::chunk());
+    assert_eq!(old.left(), [(ChunkError::TooOld, 1)]);
+    assert_eq!(
+        (old.block([0, 0, 0]), old.entities.len()),
+        ("keep".into(), 0)
+    );
+    let refused = Asked {
+        is_upgraded: false,
+        ..Asked::chunk()
+    };
+    let refused = run(&folder(1343).0, refused);
+    assert_eq!(refused.left(), [(ChunkError::NotUpgraded, 1)]);
 }
 
 #[test]
@@ -569,8 +623,10 @@ fn damaged_files_do_no_harm() {
         kinds.push(("2026-01-31.tar".to_owned(), tar(&list, false)));
         kinds.push(("2026-01-31.tar.gz".to_owned(), tar(&list, true)));
     }
-    for version in [NOW, 2600, 1700] {
-        let file = anvil_region(&[(ChunkPos::new(0, 0), chunk(version).anvil())], 3);
+    let numbered = numbered_chunk([0, 0], 1343, &[(0, 54, 3), (1, 18, 0)], &[], &[]);
+    let named = [NOW, 2600, 1700].map(|version| chunk(version).anvil());
+    for chunk in named.into_iter().chain([numbered]) {
+        let file = anvil_region(&[(ChunkPos::new(0, 0), chunk)], 3);
         kinds.push(("2026-01-31/world/region/r.0.0.mca".to_owned(), file));
     }
     let cases: Vec<_> = kinds

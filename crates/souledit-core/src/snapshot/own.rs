@@ -124,7 +124,12 @@ impl Reader<'_> {
                 self.biomes::<64>(3)?
             };
             let biomes = Some(biomes);
-            sections.push(OldSection { y, blocks, biomes });
+            sections.push(OldSection {
+                y,
+                blocks,
+                biomes,
+                unjoined: None,
+            });
         }
         if self.form >= 3 && self.source.u8()? != 0 {
             for _ in 0..count {

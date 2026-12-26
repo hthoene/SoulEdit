@@ -2,15 +2,16 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::archive::{Packing, Piece};
-use super::chunk::{ChunkError, OldChunk};
+use super::chunk::{ChunkError, NAMED, OldChunk};
+use super::numbered::{self, Blocks, Needs};
 use super::opening::Unpacked;
 use super::own::StateNames;
 use super::places::{Place, Places};
 use super::region::{Form, OLD_EXTENSION, Region, Stored};
-use super::server::Opened;
+use super::server::OpenBackup;
 use super::{MOST_RECORD, anvil, own};
 use crate::common::nbt::{Compound, Tag};
 use crate::common::pos::{BlockBox, ChunkPos};
@@ -20,6 +21,8 @@ use crate::upgrade::Upgraders;
 
 /// As many region files are open at a time.
 const MOST_OPEN: usize = 64;
+/// As many chunks from before Minecraft 1.13 are kept for those beside them, 128 KiB each at most.
+const MOST_BESIDE: usize = 48;
 
 /// What a region file is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -114,6 +117,8 @@ impl Wanted {
 /// The files of one folder with chunks.
 #[derive(Debug, Default)]
 pub struct Files {
+    /// The dimension they are of.
+    dimension: &'static str,
     /// Without the piece if it is damaged.
     pub regions: HashMap<(About, RegionPos), (Form, Option<Piece>)>,
     /// Whether there is a file of Soulshale with the new and with the old ending.
@@ -208,6 +213,7 @@ impl Collecting {
     pub fn finish(self) -> Option<Files> {
         let all = self.folders.into_values();
         let (place, mut files) = all.min_by(|(a, _), (b, _)| a.cmp(b))?;
+        files.dimension = place.dimension();
         let names = self
             .names
             .into_iter()
@@ -224,6 +230,9 @@ impl Collecting {
     }
 }
 
+/// Chunks whose blocks are numbers, the one read last at the end; without them if there is none.
+type Beside = VecDeque<(ChunkPos, Option<Arc<Blocks>>)>;
+
 type OpenRegions = VecDeque<((About, RegionPos), Option<Arc<Region>>)>;
 
 /// Where the chunks come from.
@@ -232,7 +241,7 @@ pub enum Content {
     /// Our own look into region files.
     Files(Files),
     /// The server.
-    OfServer(Opened),
+    OfServer(Box<dyn OpenBackup>),
 }
 
 /// Reads chunks. Many can do that at once.
@@ -243,6 +252,9 @@ pub struct Source {
     /// The open region files, the one last used at the end; none for one that is damaged.
     open: Mutex<OpenRegions>,
     names: Mutex<HashMap<DataVersion, Arc<StateNames>>>,
+    beside: Mutex<Beside>,
+    /// What the server has said last when it did not read or upgrade a chunk.
+    said: Mutex<Option<String>>,
     /// Goes when nobody reads any more.
     _unpacked: Option<Unpacked>,
 }
@@ -254,6 +266,8 @@ impl Source {
             tables,
             open: Mutex::default(),
             names: Mutex::default(),
+            beside: Mutex::default(),
+            said: Mutex::default(),
             _unpacked: unpacked,
         }
     }
@@ -262,15 +276,41 @@ impl Source {
         &self.tables
     }
 
-    /// The chunk, unless there is a reason why it cannot be had.
+    /// The chunk, unless there is a reason why it cannot be had. Biomes that nobody wants may be
+    /// missing.
     pub fn chunk(
         &self,
         at: ChunkPos,
         upgraders: Option<&Upgraders>,
+        biomes: bool,
     ) -> Result<OldChunk, ChunkError> {
         let (form, bytes) = self.stored(About::Blocks, at)?.ok_or(ChunkError::Missing)?;
         match form {
-            Form::Anvil => anvil::read(at, &bytes, &self.tables, upgraders),
+            Form::Anvil => {
+                let (mut root, version) = anvil::root(&bytes)?;
+                drop(bytes);
+                if version >= NAMED {
+                    return anvil::read(at, (root, version), &self.tables, upgraders);
+                }
+                let mut level = anvil::level(&mut root, at)?;
+                let needs = Needs {
+                    tables: &self.tables,
+                    upgraders,
+                    dimension: match &self.content {
+                        Content::Files(files) => files.dimension,
+                        Content::OfServer(_) => "minecraft:overworld",
+                    },
+                    biomes,
+                    beside: &|at| self.beside(at),
+                };
+                let read = numbered::read(at, version, &mut level, &needs);
+                read.map_err(|(error, why)| {
+                    if why.is_some() {
+                        *self.lock_said() = why;
+                    }
+                    error
+                })
+            }
             Form::Own => {
                 let version = own::version_of(&bytes)?;
                 let names = if version == self.tables.states.data_version() {
@@ -306,23 +346,49 @@ impl Source {
         Ok((version, entities))
     }
 
-    /// What the server has said when it could not read a chunk.
-    pub fn said(&self) -> Option<String> {
-        match &self.content {
-            Content::Files(_) => None,
-            Content::OfServer(opened) => opened.said(),
+    /// The blocks of a chunk beside another one from before Minecraft 1.13. Why it cannot be read
+    /// is told when it is its turn.
+    fn beside(&self, at: ChunkPos) -> Option<Arc<Blocks>> {
+        let lock = || self.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, known)) = lock().iter().find(|(known, _)| *known == at) {
+            return known.clone();
         }
+        let read = || {
+            let (_, bytes) = self.stored(About::Blocks, at).ok()??;
+            let (mut root, version) = anvil::root(&bytes).ok()?;
+            let level = anvil::level(&mut root, at).ok();
+            Blocks::of(&mut level.filter(|_| version < NAMED)?).ok()
+        };
+        let blocks = read().map(Arc::new);
+        let mut known = lock();
+        if known.len() >= MOST_BESIDE {
+            known.pop_front();
+        }
+        known.push_back((at, blocks.clone()));
+        blocks
+    }
+
+    fn lock_said(&self) -> MutexGuard<'_, Option<String>> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the server has said when it did not read or upgrade a chunk.
+    pub fn said(&self) -> Option<String> {
+        self.lock_said().clone()
     }
 
     fn stored(&self, about: About, at: ChunkPos) -> Result<Option<(Form, Vec<u8>)>, ChunkError> {
         let files = match &self.content {
             Content::Files(files) => files,
             Content::OfServer(opened) => {
-                let read = opened.read(|backup| match about {
-                    About::Blocks => backup.chunk(at),
-                    About::Entities => backup.entities(at),
-                });
-                let bytes = read.ok_or(ChunkError::Refused)?;
+                let read = match about {
+                    About::Blocks => opened.chunk(at),
+                    About::Entities => opened.entities(at),
+                };
+                let bytes = read.map_err(|error| {
+                    *self.lock_said() = Some(error.to_string());
+                    ChunkError::Refused
+                })?;
                 return Ok(bytes.map(|bytes| (Form::Anvil, bytes)));
             }
         };

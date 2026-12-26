@@ -2,6 +2,7 @@
 
 import gzip
 import struct
+import zlib
 
 
 class Byte(int):
@@ -203,6 +204,59 @@ def of_1_12(path, corner):
         **{f"WEOffset{axis}": 0 for axis in "XYZ"},
     }
     write(path, "Schematic", file)
+
+
+def region_of_1_12(path, corner):
+    """A region file of 1.12.2 with the two chunks from `corner` on, along x. What stands at x 15 of the
+    first one has its other half or its trunk in the next one."""
+    x0, y0, z0 = corner
+    wool = {"Slot": Byte(3), "id": "minecraft:wool", "Damage": Short(14), "Count": Byte(5)}
+    pig = {
+        "id": "minecraft:pig",
+        "Pos": [x0 + 5.5, y0 + 10.0, z0 + 5.5],
+        "Motion": [0.0, 0.0, 0.0],
+        "UUIDMost": Long(5),
+        "UUIDLeast": Long(6),
+        "CustomName": "Paula",
+        "NoAI": Byte(1),
+        "NoGravity": Byte(1),
+        "Invulnerable": Byte(1),
+    }
+    first = [(0, 0, 35, 14), (1, 0, 26, 0), (2, 0, 63, 4), (3, 0, 253, 0), (4, 0, 85, 0), (5, 0, 85, 0)]
+    first += [(6, 0, 64, 0), (15, 0, 54, 3), (15, 2, 18, 0)]
+    data = [
+        {"id": "minecraft:bed", "x": 1, "color": 11},
+        {"id": "minecraft:sign", "x": 2, **SIGN},
+        {"id": "minecraft:chest", "x": 15, "Items": [wool]},
+    ]
+    data = [{**entry, "x": x0 + entry["x"], "y": y0, "z": z0} for entry in data]
+    chunks = [(0, first, data, [pig]), (1, [(0, 0, 54, 3), (0, 2, 17, 0)], [], [])]
+    table, body = bytearray(8192), b""
+    for east, blocks, block_data, entities in chunks:
+        kinds, values = bytearray(4096), bytearray(2048)
+        for x, z, kind, value in blocks:
+            at = (y0 & 15) * 256 + z * 16 + x
+            kinds[at] = kind
+            values[at // 2] |= value << at % 2 * 4
+        level = {
+            "xPos": (x0 >> 4) + east,
+            "zPos": z0 >> 4,
+            "TerrainPopulated": Byte(1),
+            "LightPopulated": Byte(1),
+            # Of the desert.
+            "Biomes": bytes([2] * 256),
+            "Sections": [{"Y": Byte(y0 >> 4), "Blocks": bytes(kinds), "Data": bytes(values)}],
+            "TileEntities": block_data,
+            "Entities": entities,
+        }
+        packed = zlib.compress(b"\x0a" + text("") + tag({"DataVersion": 1343, "Level": level})[1])
+        packed = struct.pack(">IB", len(packed) + 1, 2) + packed
+        packed += bytes(-len(packed) % 4096)
+        slot = 4 * ((z0 >> 4) % 32 * 32 + ((x0 >> 4) + east) % 32)
+        table[slot : slot + 4] = struct.pack(">I", (2 + len(body) // 4096) << 8 | len(packed) // 4096)
+        body += packed
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(table) + body)
 
 
 def before_1_12(path, corner, version):

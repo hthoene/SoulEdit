@@ -10,7 +10,7 @@ const LIMITS: Limits = Limits::of_bytes(1 << 24);
 /// gets a `From` with its old version, and `Chest` becomes `minecraft:chest`, but for names with a
 /// dot, which nobody knows; data with `Broken` or from before [`oldest`](Self::oldest) is refused.
 /// Blocks with numbers become
-/// what [`OldNumbers`] says; a chunk with more than [`most_entities`](Self::most_entities) block
+/// what [`OldNumbers`] says, and the biome of the first column that of all; a chunk with more than [`most_entities`](Self::most_entities) block
 /// entities takes too much memory.
 #[derive(Debug)]
 pub struct Renaming {
@@ -112,7 +112,7 @@ impl Upgrade for Renaming {
         Some(out)
     }
 
-    fn chunk(&self, from: DataVersion, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
+    fn chunk(&self, from: DataVersion, _: &str, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
         let damaged = || Refused::Other("damaged".to_owned());
         let (_, chunk) = read_named(nbt, LIMITS).map_err(|_| damaged())?;
         let (Some(Tag::Int(version)), Some(Tag::Compound(level))) =
@@ -132,6 +132,11 @@ impl Upgrade for Renaming {
             return Err(Refused::TooLarge);
         }
         let numbers = OldNumbers::new(&self.states);
+        let biome = match level.get("Biomes") {
+            Some(Tag::ByteArray(all)) if all.first() == Some(&2) => Some("minecraft:desert"),
+            Some(_) => Some("minecraft:plains"),
+            None => None,
+        };
         let upgraded = sections.iter().map(|section| {
             let Tag::Compound(section) = section else {
                 return None;
@@ -141,7 +146,15 @@ impl Upgrade for Renaming {
             else {
                 return None;
             };
-            self.section(&numbers, y, kinds, data)
+            let mut section = self.section(&numbers, y, kinds, data)?;
+            if let (Some(name), Tag::Compound(section)) = (biome, &mut section) {
+                let palette = Tag::List(vec![Tag::String(name.to_owned())]);
+                section.insert(
+                    "noise_biomes",
+                    Tag::Compound(compound([("palette", palette)])),
+                );
+            }
+            Some(section)
         });
         let upgraded = upgraded.collect::<Option<Vec<_>>>().ok_or_else(damaged)?;
         let now = Tag::Int(self.states.data_version().0);

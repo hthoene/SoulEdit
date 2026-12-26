@@ -2,7 +2,7 @@
 //! their folder.
 
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use super::SnapshotError;
 use crate::common::pos::ChunkPos;
@@ -21,12 +21,11 @@ pub enum ServerBackups {
 
 impl ServerBackups {
     /// Opens one that the server hands out; `None` if it does not hold the world.
-    pub(super) fn open(&self, name: &str) -> Result<Option<Opened>, SnapshotError> {
+    pub(super) fn open(&self, name: &str) -> Result<Option<Box<dyn OpenBackup>>, SnapshotError> {
         let Self::Readable(server) = self else {
             return Err(SnapshotError::Unknown(name.to_owned()));
         };
-        let opened = server.open(name).map_err(|error| error.of(name))?;
-        Ok(opened.map(Opened::new))
+        server.open(name).map_err(|error| error.of(name))
     }
 }
 
@@ -90,39 +89,5 @@ impl fmt::Display for BackupError {
             Self::Busy => f.write_str("too many backups are open"),
             Self::Failed(why) => f.write_str(why),
         }
-    }
-}
-
-/// An open one, and what the server has said last when it could not read a chunk.
-#[derive(Debug)]
-pub struct Opened {
-    backup: Box<dyn OpenBackup>,
-    said: Mutex<Option<String>>,
-}
-
-impl Opened {
-    pub fn new(backup: Box<dyn OpenBackup>) -> Self {
-        Self {
-            backup,
-            said: Mutex::default(),
-        }
-    }
-
-    /// Reads with `read` and keeps what is said if it fails.
-    pub fn read<T>(
-        &self,
-        read: impl FnOnce(&dyn OpenBackup) -> Result<T, BackupError>,
-    ) -> Option<T> {
-        read(&*self.backup)
-            .map_err(|error| {
-                let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
-                *said = Some(error.to_string());
-            })
-            .ok()
-    }
-
-    pub fn said(&self) -> Option<String> {
-        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
-        said.clone()
     }
 }

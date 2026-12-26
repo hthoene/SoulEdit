@@ -8,6 +8,7 @@ mod anvil;
 mod archive;
 mod chunk;
 mod find;
+mod numbered;
 mod opening;
 mod own;
 mod places;

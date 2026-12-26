@@ -1454,7 +1454,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. `messages.clicks = "chat"` puts those of clicks there too. | Many clicks would push everything else out of the chat. |
 | **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
-| **`.schematic` files from before 1.13** (9) need the capability `data.upgrade` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since upgrading takes the server's time and memory. |
+| **`.schematic` files and backups from before 1.13** (9, 24) need the capability `data.upgrade` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since upgrading takes the server's time and memory. |
 | **`//regen`, `//feature`, `//structure` and `/brush feature`** need the capability `worldgen.areas` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since generating takes the server's time and memory. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
@@ -1529,11 +1529,10 @@ How new parts fit in is in section 7.3 of the [architecture plan](architecture.m
 
 ### 21.2 Waits for Soulshale
 
-Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics of older versions of the game, also `.schematic` files. The rest:
+Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics and backups of older versions of the game, also those from before 1.13. The rest:
 
 | Entry | What is missing |
 |---|---|
-| backups from before 1.13 (24) | the upgrade of whole chunks, which is there since 0.1.0-beta.40; the backups do not use it yet |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
 
 ### 21.3 Open: needs a decision
@@ -1756,7 +1755,8 @@ Inside lie the worlds, each with one file for 32 × 32 chunks:
 - **Folders of worlds** differ between Soulshale, the game before and after 26.1 (`DIM-1`, `dimensions/…`) and Spigot (`world_nether`). All are found, also some folders deep in an archive. A backup of only what is in the folder of a world counts if its name begins with that of the world, or if it lies in a folder with that name; otherwise another world could come back.
 - **Memory:** no file is held as a whole. A step reads at most 128 KiB, a chunk is at most 128 MiB unpacked, 64 region files are open at most, 10,000 backups are listed at most. What has to be unpacked goes to the disk, up to `snapshots.max-unpacked-mb` (4,096).
 - **Off the tick:** all reading is done in the background. Only writing the blocks takes time in ticks, as with every edit.
-- **Older versions of the game** from 1.13 on go through the same upgrade as schematics (9), for blocks, block entities, entities and biomes. Chunks from before 1.13 have to be upgraded as a whole, which waits for Soulshale (21.2).
+- **Older versions of the game** from 1.13 on go through the same upgrade as schematics (9), for blocks, block entities, entities and biomes.
+- **Chunks from before 1.13** have numbers for blocks, and go the way of `.schematic` files (9): the server upgrades the blocks of a chunk as a whole, SoulEdit works out leaves and double chests, also across the borders of chunks as far as the region files of the selection reach, and the rest joins with `//perf neighbors on` or `//update`, which the answer says. The chunk goes there with its dimension, but without what does not matter for its blocks and biomes, so none is expensive: up to about 100 KB, and it needs as much of `schematics.upgrade-memory-mb` as it has blocks, 10 MB at most. Chests, signs and entities follow one by one; a broken one costs only itself. The biomes, one for each column then, come back in cells of 4 × 4 × 4 blocks. Numbers no version had leave what is there. The oldest version is 1.12 (data version 1139), as far back as the server upgrades chunks; older chunks stay as they are, and the answer says why. The WASM build needs `data.upgrade`.
 - **WASM:** the sandbox shows the plugin only its own folder. Beside what lies there, the server hands out the chunks of the backups it has made itself (`soulshale.backups`), incremental ones and `.zip`, once an operator has granted `backups.read`. They come in the game's format and already upgraded, so `snapshots.load-older` does not hold for them, and the message for a chunk that cannot be read has the server's words. Without the grant, `/snapshot list` and every command that finds nothing name it. A backup stays open during an edit, and all who read out of the same one share it, since the server allows four. Suggestions come from a list that is at most some seconds old when somebody types on.
 
 ### 24.2 Finding them

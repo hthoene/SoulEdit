@@ -31,9 +31,10 @@ impl Upgrade for Upgrader {
         upgraded.ok()
     }
 
-    fn chunk(&self, _: DataVersion, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
-        // Of another world the server would prepare the chunk for new terrain.
-        let upgraded = upgrade_chunk("minecraft:overworld", GeneratorType::Flat, nbt);
+    fn chunk(&self, _: DataVersion, dimension: &str, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
+        // The generator changes neither blocks nor biomes: of one that makes terrain the server would
+        // only prepare the chunk for more of it below.
+        let upgraded = upgrade_chunk(dimension, GeneratorType::Flat, nbt);
         upgraded.map_err(|error| match error.code() {
             ErrorCode::Limit => Refused::TooLarge,
             // Only the sandbox denies it.

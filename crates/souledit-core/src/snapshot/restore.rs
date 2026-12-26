@@ -7,7 +7,7 @@ use super::chunk::{ChunkError, OldChunk};
 use super::find::{Choice, Finder, Search, Snapshot};
 use super::opening::{Opened, Opening, Unpacked};
 use super::source::{Source, Wanted};
-use super::{MOST_RECORD, SnapshotError, Zone};
+use super::{MOST_RECORD, SnapshotError, Zone, numbered};
 use crate::common::nbt::{Compound, EncodedCompound};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos};
 use crate::common::section::{BlockEntity, SectionContent};
@@ -87,6 +87,8 @@ pub struct Findings {
     pub too_many_entities: Option<u64>,
     /// Chunks of versions that kept no biomes for blocks above each other.
     pub without_biomes: HashSet<ChunkPos>,
+    /// Whether there are fences and the like that do not join the blocks beside them yet.
+    pub is_unjoined: bool,
     /// Whether a newer version has written it.
     pub is_newer: bool,
 }
@@ -363,7 +365,7 @@ impl Reading {
         let now = source.tables().states.data_version();
         let by = shared.upgraders.as_ref().map(|upgraders| &upgraders.by);
         self.origin = Origin::new(version, now, by);
-        if version < now && by.is_none() {
+        if version < now && by.is_none() || version < numbered::OLDEST {
             return;
         }
         for data in entities {
@@ -438,7 +440,9 @@ impl Returned {
     /// Reads a chunk; `None` if it cannot be had, which is noted.
     fn read(&self, at: ChunkPos) -> Option<OldChunk> {
         let shared = &self.shared;
-        let chunk = self.source.chunk(at, shared.upgraders.as_ref());
+        let chunk = self
+            .source
+            .chunk(at, shared.upgraders.as_ref(), shared.biomes);
         shared.report.note(|all| match &chunk {
             Ok(chunk) => {
                 let now = self.source.tables().states.data_version();
@@ -504,6 +508,13 @@ impl Returned {
         };
         new.blocks
             .fill_from(&set, &section.blocks, |block| block, Some);
+        if let Some(unjoined) = &section.unjoined {
+            let mut here = set.clone();
+            here.intersect(unjoined);
+            if !here.is_empty() {
+                self.shared.report.note(|all| all.is_unjoined = true);
+            }
+        }
         if let Some(biomes) = section.biomes.as_ref().filter(|_| self.shared.biomes) {
             new.biomes_mut()
                 .fill_from(&set, biomes, |block| block, Some);
