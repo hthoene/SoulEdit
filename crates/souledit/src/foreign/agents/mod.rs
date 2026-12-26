@@ -35,7 +35,7 @@ use soulkit_server::worlds;
 use super::{around, bound_around, cancel, orders, words};
 use crate::plugin::SoulEdit;
 use crate::server::{Shared, random, unix_ms};
-use owners::{Keeping, Known};
+use owners::{Keeping, Known, Need};
 use records::{
     Along, Build, Builds, Built, Copy, Count, Form, Held, Load as LoadOne, Look, Named, Part,
     Place, Save, Schematics, Seen, There, Which,
@@ -368,6 +368,9 @@ fn remarks(ended: &Ended, built: &Built, reasons: Reasons) -> Option<String> {
         let what =
             "What lies outside of the area this agent may build in was left out. Tell the user.";
         texts.push(what.to_owned());
+        if reasons.is_cut {
+            texts.push("The number of blocks left out does not hold all of that.".to_owned());
+        }
     }
     let owned: u64 = built.owned.iter().map(|left| left.blocks).sum();
     let more = built.left_out.saturating_sub(owned + reasons.outside);
@@ -493,11 +496,12 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
     let mut edit = bound_around(shared, &by, bound, |around| around.edit(&by, request))?;
     let is_cut = edit.is_cut;
     let within = edit.edit.operation.bounds();
-    let known = Known::around(&name, &within)?;
+    let known = Known::around(&name, &within, Need::change(caller.player))?;
     let what = (input.include_owned, &*format!("The build “{}”", input.name));
     let keeping = keeping(&known, (at, &name), &within, caller, what)?;
     let guard = Some(Box::new(keeping.clone()) as Box<_>);
     let limit = edit.edit.limit;
+    let creates = edit.edit.generate;
     if caller.preview {
         // Not even new chunks.
         edit.edit.generate = false;
@@ -542,6 +546,9 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
                 _ => "Nothing was changed, this is a preview.".to_owned(),
             };
             text = format!("{first} {text}");
+            if ended.not_loaded > 0 && creates {
+                text.push_str(" The build itself creates these chunks.");
+            }
             if would_come > 0 {
                 let _ = write!(text, " Up to {would_come} entities would come with it.");
             }
@@ -697,7 +704,7 @@ fn look(shared: &Arc<Shared>, caller: &Caller<'_>, input: &Look) -> Result<Seen,
         around.count(name.clone(), within, mask)
     })?;
     let within = edit.edit.operation.bounds();
-    let known = Known::around(&name, &within)?;
+    let known = Known::around(&name, &within, Need::Look)?;
     let id = new_id();
     let tells = move |shared: &Shared, ended: &Ended| {
         if let Some(progress) = unfinished(shared, ended, None) {
@@ -725,13 +732,19 @@ fn look(shared: &Arc<Shared>, caller: &Caller<'_>, input: &Look) -> Result<Seen,
             let more = known.places.len() - MOST_SHOWN;
             texts.push(format!("There are {more} more places."));
         }
+        if known.owned().next().is_some() {
+            let what = "`left-out` is for builds without `for`: those for a player change what this \
+                        player may change.";
+            texts.push(what.to_owned());
+        }
         if known.has_more {
             texts.push("Other plugins protect a part of the world, too.".to_owned());
         }
         if ended.not_loaded > 0 {
             let chunks = ended.not_loaded;
             texts.push(format!(
-                "{chunks} chunks do not exist yet and are not counted."
+                "{chunks} chunks do not exist yet and are not counted. A build creates \
+                 them, unless the settings of SoulEdit forbid it."
             ));
         }
         Progress::done(Seen {
@@ -844,7 +857,7 @@ fn replay(
         let text = format!("this changes up to {blocks} blocks, and {most} are allowed now");
         return Err(soulkit_api::Refused::new(Reason::Limit, text).into());
     }
-    let known = Known::around(&world, &info.bounds)?;
+    let known = Known::around(&world, &info.bounds, Need::change(caller.player))?;
     let called = called(&info.command).to_owned();
     let what = match direction {
         Direction::Undo => "To take back",

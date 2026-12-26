@@ -73,6 +73,8 @@ record! {
         owners: Vec<String> = Vec::new(),
         /// Its other members.
         members: Vec<String> = Vec::new(),
+        /// The flags it sets itself.
+        flags: BTreeMap<String, String> = BTreeMap::new(),
     }
 }
 
@@ -189,6 +191,8 @@ pub struct Place {
     pub owners: Vec<String>,
     /// Whether somebody has it, so that edits keep out.
     pub is_owned: bool,
+    /// Whether everybody may build there.
+    is_open: bool,
     /// Who can always build there, as the plugin writes them.
     people: Vec<String>,
     /// Its blocks; those of a merged plot in several parts.
@@ -246,33 +250,86 @@ fn whose(kind: &str, name: &str, owners: &[String]) -> String {
     format!("the {kind} {name} of {owners}")
 }
 
+/// What the places are asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need {
+    /// To show them.
+    Look,
+    /// To keep an agent out of what belongs to somebody.
+    Agent,
+    /// To let an agent do what a player may.
+    Player,
+}
+
+/// Whether everybody may build in all of these places, such as those that only greet players. Around
+/// plots there are roads as well, so none is not enough.
+fn is_open(places: &[Place]) -> bool {
+    !places.is_empty() && places.iter().all(|place| place.is_open)
+}
+
+impl Need {
+    /// To change something for this player, or for nobody.
+    pub const fn change(player: Option<Uuid>) -> Self {
+        match player {
+            Some(_) => Self::Player,
+            None => Self::Agent,
+        }
+    }
+
+    /// Whether nothing may be changed, since a plugin does not say enough: its answer is this one,
+    /// and it `protects` if it tells the server what players may do.
+    fn refuse(self, plugin: &str, answer: &Asked, protects: bool) -> Result<(), Refused> {
+        if self == Self::Look || protects {
+            return Ok(());
+        }
+        let text = match answer {
+            Ok(Some(places)) if self == Self::Player && !is_open(places) => format!(
+                "{plugin} protects places here, but does not tell the server what a player may \
+                 change. As a WASM plugin it needs /wasm grant {plugin} services.provide"
+            ),
+            Err(fault @ Fault::Failed(_)) => format!(
+                "{plugin} does not say whose places are here ({fault}). If SoulEdit is a WASM plugin, \
+                 it needs /wasm grant souledit plugins.call.{plugin}"
+            ),
+            _ => return Ok(()),
+        };
+        Err(Refused::new(Reason::Closed, text))
+    }
+}
+
 impl Known {
     /// The places within a box, given in the world with this id. Waits for other plugins: not on a
     /// tick.
-    pub fn around(world: &str, within: &BlockBox) -> Result<Self, Fault> {
+    pub fn around(world: &str, within: &BlockBox, need: Need) -> Result<Self, Fault> {
         let mut places = Vec::new();
         let mut asked = BTreeSet::new();
-        for (plugin, all) in [
+        let all = [
             (SOULGUARD.name(), regions(world, within)),
             (SOULPLOTS.name(), plots(world, within)),
-        ] {
+        ];
+        let others = providers(Contract::Protection);
+        let mut has_more = others.is_err();
+        let others = others.unwrap_or_default();
+        for (plugin, all) in all {
+            let protects = others.iter().any(|one| one.plugin == plugin);
+            need.refuse(plugin, &all, protects)?;
             match all {
                 Ok(all) => {
                     asked.insert(plugin);
-                    places.extend(all);
+                    places.extend(all.into_iter().flatten());
                 }
                 // Nobody knows whose places there are, so nothing is changed.
                 Err(Fault::Refused(refused)) if refused.reason == Reason::Closed => {
                     return Err(refused.into());
                 }
-                // Below it counts as a plugin that cannot say.
-                Err(_) => {}
+                Err(Fault::Missing(_)) => {}
+                // It is there and cannot say.
+                Err(_) => has_more = true,
             }
         }
-        let others = providers(Contract::Protection);
-        let has_more = others.map_or(true, |all| {
-            all.iter().any(|one| !asked.contains(one.plugin.as_str()))
-        });
+        has_more |= others
+            .iter()
+            .any(|one| !asked.contains(one.plugin.as_str()));
         Ok(Self { places, has_more })
     }
 
@@ -282,7 +339,8 @@ impl Known {
     }
 }
 
-type Asked = Result<Vec<Place>, Fault>;
+/// What a plugin says; `None` if it has nothing there.
+type Asked = Result<Option<Vec<Place>>, Fault>;
 
 fn regions(world: &str, within: &BlockBox) -> Asked {
     let [min, max] = [within.min(), within.max()].map(sent);
@@ -294,7 +352,7 @@ fn regions(world: &str, within: &BlockBox) -> Asked {
         },
         after: None,
         count: AT_ONCE,
-        only: ["area", "parent", "owners", "members"]
+        only: ["area", "parent", "owners", "members", "flags"]
             .map(str::to_owned)
             .to_vec(),
     };
@@ -318,7 +376,9 @@ fn regions(world: &str, within: &BlockBox) -> Asked {
         };
         let mut people = Vec::new();
         let mut one = region.clone();
+        let mut passthrough = None;
         for _ in 0..MOST_PARENTS {
+            passthrough = passthrough.or_else(|| one.flags.remove("passthrough"));
             people.append(&mut one.owners);
             people.append(&mut one.members);
             let Some(parent) = one.parent else { break };
@@ -339,12 +399,13 @@ fn regions(world: &str, within: &BlockBox) -> Asked {
             kind: "region",
             name: region.name,
             is_owned: !people.is_empty(),
+            is_open: passthrough.is_some_and(|value| value == "allow"),
             people: people.clone(),
             owners: names(people),
             shapes: vec![shape.unwrap_or_else(|| Arc::new(*within))],
         });
     }
-    Ok(places)
+    Ok((!places.is_empty()).then_some(places))
 }
 
 /// Names of people as `SoulGuard` writes them, each once.
@@ -373,7 +434,7 @@ fn plots(world: &str, within: &BlockBox) -> Asked {
         .map(|area| (area.area.clone(), area))
         .collect();
     if areas.is_empty() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     if areas.values().any(|area| !area.open) {
         let text = "SoulPlots does not know the plots of this world yet";
@@ -437,6 +498,7 @@ fn plots(world: &str, within: &BlockBox) -> Asked {
             name: id,
             owners: owners.collect(),
             is_owned: true,
+            is_open: false,
             people,
             shapes: parts
                 .into_iter()
@@ -444,7 +506,7 @@ fn plots(world: &str, within: &BlockBox) -> Asked {
                 .collect(),
         });
     }
-    Ok(places)
+    Ok(Some(places))
 }
 
 /// The parts of a merged plot with the former road between those that lie side by side.
@@ -679,7 +741,8 @@ impl Keeping {
         if state.is_allowed {
             return;
         }
-        let known = Known::around(&state.name, &state.within);
+        let need = Need::change(state.player);
+        let known = Known::around(&state.name, &state.within, need);
         let now = known.map_or_else(|_| Kept::closed(), |known| Kept::new(state, &known));
         let mut all = state.all();
         if all.last().is_none_or(|last| !last.is_like(&now)) {
@@ -784,6 +847,48 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_that_does_not_say_enough_stops_every_change() {
+        let refused = |need: Need, answer: &Asked, protects| {
+            let refused = need.refuse("soulguard", answer, protects);
+            refused.err().map(|refused| refused.to_string())
+        };
+        let has = |refused: Option<String>, grant| refused.is_some_and(|text| text.contains(grant));
+        let place = |is_open| Place {
+            kind: "region",
+            name: "farm".to_owned(),
+            owners: Vec::new(),
+            is_owned: false,
+            is_open,
+            people: Vec::new(),
+            shapes: Vec::new(),
+        };
+        let there = Ok(Some(vec![place(true), place(false)]));
+        // Nobody has a plot there, and yet nobody may build.
+        let plots = Ok(Some(Vec::new()));
+        assert!(refused(Need::Player, &plots, false).is_some());
+        let grant = "/wasm grant soulguard services.provide";
+        assert!(has(refused(Need::Player, &there, false), grant));
+        assert_eq!(refused(Need::Player, &there, true), None);
+        assert_eq!(refused(Need::Player, &Ok(None), false), None);
+        assert_eq!(
+            refused(Need::Player, &Ok(Some(vec![place(true)])), false),
+            None
+        );
+        assert_eq!(refused(Need::Agent, &there, false), None);
+        let denied = Err(Fault::Failed(sdk::Error::msg("it was not granted")));
+        let grant = "/wasm grant souledit plugins.call.soulguard";
+        for need in [Need::Agent, Need::Player] {
+            assert!(has(refused(need, &denied, false), grant));
+            assert_eq!(refused(need, &denied, true), None);
+            assert_eq!(
+                refused(need, &Err(Fault::Missing(String::new())), false),
+                None
+            );
+        }
+        assert_eq!(refused(Need::Look, &denied, false), None);
+    }
+
+    #[test]
     fn owners_are_named_in_a_sentence() {
         let names = |names: &[&str]| -> Vec<String> { names.iter().map(|&n| n.into()).collect() };
         assert_eq!(whose("plot", "1;2", &[]), "the plot 1;2 of the server");
@@ -833,6 +938,7 @@ mod member_tests {
             name: "farm".to_owned(),
             owners: Vec::new(),
             is_owned: true,
+            is_open: false,
             people: people.iter().map(|&one| one.to_owned()).collect(),
             shapes: Vec::new(),
         };
