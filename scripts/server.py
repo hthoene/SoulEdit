@@ -293,13 +293,13 @@ class Server:
         return int(lines[-1].split()[1]) if lines else 0
 
     def ticks(self, start, end):
-        """The ticks that began between two times: start (s), length (ms), and what the world's
-        thread used of a processor and waited for one meanwhile (ms)."""
+        """The ticks that began between two times: start (s), length (ms), how long the world's
+        thread worked in it, and how long it or the server's thread waited for a processor (ms)."""
         lines = (self.folder / "plugins/probe/ticks").read_text().splitlines()
-        rows = [[int(n) for n in line.split()] for line in lines if line.count(" ") == 5]
+        rows = [[int(n) for n in line.split()] for line in lines if line.count(" ") == 6]
         return [
-            (us / 1e6, following[2] / 1e6, (following[3] - used) / 1e6, (following[4] - waited) / 1e6)
-            for (us, _, _, used, waited, _), following in zip(rows, rows[1:])
+            (us / 1e6, length / 1e6, used / 1e6, max(waited, server_waited) / 1e6)
+            for us, _, length, used, waited, _, server_waited in rows
             if start <= us / 1e6 <= end
         ]
 

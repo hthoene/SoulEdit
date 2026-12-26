@@ -1,6 +1,6 @@
-//! Writes a line per tick to `ticks` in its folder: the time (µs since 1970), the number of the
-//! tick, the length of the tick before (ns), and what the world's thread has used so far of a
-//! processor and has waited for one (ns).
+//! Writes a line per tick to `ticks` in its folder: when it began (µs since 1970), its number and
+//! length (ns), how long the world's thread worked in it and waited for a processor (ns), and the
+//! same of the server's thread, which works before and after the worlds and waits for them.
 //!
 //! It is also the other plugin that asks SoulEdit for selections and sets them, with a command for
 //! operators:
@@ -20,9 +20,10 @@
 
 use std::fs::File;
 use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use soulshale_plugin::abi::worlds::environment;
 use soulshale_plugin::prelude::*;
@@ -31,9 +32,7 @@ use soulshale_plugin::services::{
     register_protection, resolve_placeholders,
 };
 use soulshale_plugin::slots::{Permission, permission_provider};
-use soulshale_plugin::{
-    Concurrent, Owner, data_dir, error, permissions_changed, raw, scheduler, server,
-};
+use soulshale_plugin::{Concurrent, Owner, data_dir, error, permissions_changed, raw, scheduler};
 
 struct Probe;
 
@@ -43,6 +42,30 @@ static ANSWERS: Mutex<Vec<(String, Option<String>, bool)>> = Mutex::new(Vec::new
 
 /// Which world each player is in. [`Player::position`] does not know it yet when they join.
 static WORLDS: Mutex<Vec<(Uuid, String)>> = Mutex::new(Vec::new());
+
+/// The file of the ticks, open while the plugin is on.
+static TICKS: Mutex<Option<File>> = Mutex::new(None);
+
+/// The folder in `/proc` of the thread that ticks the world.
+static WORLD_THREAD: Mutex<PathBuf> = Mutex::new(PathBuf::new());
+
+/// What the threads had used when the tick began.
+static BEGAN: Mutex<[u64; 4]> = Mutex::new([0; 4]);
+
+/// How long the world's thread and this one have worked so far and waited for a processor (ns).
+fn used() -> [u64; 4] {
+    let world = WORLD_THREAD.lock().unwrap_or_else(PoisonError::into_inner);
+    let threads = [Path::new("/proc").join(&*world), "/proc/thread-self".into()];
+    drop(world);
+    let mut used = [0; 4];
+    for (thread, used) in threads.iter().zip(used.chunks_mut(2)) {
+        let told = std::fs::read_to_string(thread.join("schedstat")).unwrap_or_default();
+        for (used, told) in used.iter_mut().zip(told.split(' ')) {
+            *used = told.parse().unwrap_or_default();
+        }
+    }
+    used
+}
 
 fn arrives(player: Uuid, there: &Location) -> Result<()> {
     let world = World(there.world).dimension()?;
@@ -100,6 +123,27 @@ impl ConcurrentPlugin for Probe {
         })?;
         load.on::<event::PlayerChangeWorld>()
             .handle(|_, _, change| arrives(change.player(), &change.to()))?;
+        load.on::<event::TickStart>().handle(|_, _, _| {
+            *BEGAN.lock().unwrap_or_else(PoisonError::into_inner) = used();
+            Ok(())
+        })?;
+        load.on::<event::TickEnd>().handle(|_, _, ended| {
+            let length = ended.duration();
+            let start = SystemTime::now() - Duration::from_nanos(length);
+            let start = start.duration_since(UNIX_EPOCH).unwrap_or_default();
+            let mut line = format!("{} {} {length}", start.as_micros(), ended.tick());
+            let before = *BEGAN.lock().unwrap_or_else(PoisonError::into_inner);
+            for (now, before) in used().iter().zip(before) {
+                line += &format!(" {}", now.saturating_sub(before));
+            }
+            line.push('\n');
+            let mut file = TICKS.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(file) = &mut *file {
+                // Without the line the measurement notices the missing tick.
+                let _ = file.write_all(line.as_bytes());
+            }
+            Ok(())
+        })?;
         // A value that looks like a placeholder and like an argument.
         register_placeholders("probe", ServicePriority::Normal, |player, name| {
             let player = player.and_then(|player| Player::new(player).name().ok());
@@ -230,31 +274,14 @@ impl ConcurrentPlugin for Probe {
         let folder = data_dir()?;
         let file =
             std::fs::create_dir_all(&folder).and_then(|()| File::create(folder.join("ticks")));
-        let file = match file {
-            Ok(file) => Mutex::new(file),
-            Err(e) => {
-                error!("no file for the ticks: {e}");
-                return Ok(());
-            }
-        };
+        match file {
+            Ok(file) => *TICKS.lock().unwrap_or_else(PoisonError::into_inner) = Some(file),
+            Err(e) => error!("no file for the ticks: {e}"),
+        }
         let world = raw::worlds::find("minecraft:overworld")?;
-        scheduler::every(Owner::World(world), 0, 1, move |_| {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default();
-            let tick = server::stats()?.tick;
-            let (mut place, mut before) = (0, 0);
-            raw::server::tick_times(&mut |&ns| {
-                if place == (tick + 99) % 100 {
-                    before = ns;
-                }
-                place += 1;
-            })?;
-            let used = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
-            if let Ok(mut file) = file.lock() {
-                // Without the line the measurement notices the missing tick.
-                let _ = write!(file, "{} {tick} {before} {used}", now.as_micros());
-            }
+        scheduler::every(Owner::World(world), 0, 1, |_| {
+            let thread = std::fs::read_link("/proc/thread-self").unwrap_or_default();
+            *WORLD_THREAD.lock().unwrap_or_else(PoisonError::into_inner) = thread;
             Ok(())
         })?;
         Ok(())
