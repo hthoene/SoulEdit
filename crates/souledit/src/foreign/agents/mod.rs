@@ -35,7 +35,7 @@ use soulkit_server::worlds;
 use super::{around, bound_around, cancel, orders, words};
 use crate::plugin::SoulEdit;
 use crate::server::{Shared, random, unix_ms};
-use owners::{Keeping, Known};
+use owners::{Keeping, Known, Need};
 use records::{
     Along, Build, Builds, Built, Copy, Count, Form, Held, Load as LoadOne, Look, Named, Part,
     Place, Save, Schematics, Seen, There, Which,
@@ -493,7 +493,7 @@ fn build(shared: &Arc<Shared>, caller: &Caller<'_>, input: Build) -> Result<Buil
     let mut edit = bound_around(shared, &by, bound, |around| around.edit(&by, request))?;
     let is_cut = edit.is_cut;
     let within = edit.edit.operation.bounds();
-    let known = Known::around(&name, &within)?;
+    let known = Known::around(&name, &within, Need::change(caller.player))?;
     let what = (input.include_owned, &*format!("The build “{}”", input.name));
     let keeping = keeping(&known, (at, &name), &within, caller, what)?;
     let guard = Some(Box::new(keeping.clone()) as Box<_>);
@@ -697,7 +697,7 @@ fn look(shared: &Arc<Shared>, caller: &Caller<'_>, input: &Look) -> Result<Seen,
         around.count(name.clone(), within, mask)
     })?;
     let within = edit.edit.operation.bounds();
-    let known = Known::around(&name, &within)?;
+    let known = Known::around(&name, &within, Need::Look)?;
     let id = new_id();
     let tells = move |shared: &Shared, ended: &Ended| {
         if let Some(progress) = unfinished(shared, ended, None) {
@@ -844,7 +844,7 @@ fn replay(
         let text = format!("this changes up to {blocks} blocks, and {most} are allowed now");
         return Err(soulkit_api::Refused::new(Reason::Limit, text).into());
     }
-    let known = Known::around(&world, &info.bounds)?;
+    let known = Known::around(&world, &info.bounds, Need::change(caller.player))?;
     let called = called(&info.command).to_owned();
     let what = match direction {
         Direction::Undo => "To take back",
