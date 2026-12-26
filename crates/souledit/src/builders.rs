@@ -2,7 +2,7 @@
 //! command itself, so they have to be granted, as one list for each player.
 //!
 //! The server answers from grants before it asks the permission plugin. So only what nobody has set
-//! is granted, and before asking again our own grant has to go: it would hide a later denial.
+//! is granted, and asking again leaves out our own grant: it would hide a later denial.
 
 use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use souledit_commands::permissions::{BUILDER, builder, missing};
+use soulkit_server::sdk::abi::commands::permission_flag::WITHOUT_OWN_GRANTS;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::raw::commands::revoke;
 use soulkit_server::sdk::slots::Permission;
@@ -39,7 +40,7 @@ struct Players {
 /// What a player has been given last.
 #[derive(Debug)]
 struct Given {
-    /// `None` once it is taken back.
+    /// `None` while it is being made, and once it is taken back.
     grant: Option<u64>,
     /// In alphabetical order, as the server names them too.
     nodes: Vec<&'static str>,
@@ -103,9 +104,39 @@ impl Builders {
         let given = players.given.get_mut(&player.to_u128());
         let grant = given.and_then(|given| given.grant.take());
         drop(players);
-        match grant.map(revoke) {
-            // It has ended already, as when the player has left.
-            Some(Err(error)) if error.code() != ErrorCode::NotFound => Err(error),
+        end(grant)
+    }
+
+    /// Gives a player exactly these permissions. They keep what they have at every moment.
+    fn give(&self, player: Uuid, nodes: &[&'static str]) -> Result<()> {
+        if nodes.is_empty() {
+            return self.take_back(player);
+        }
+        let id = player.to_u128();
+        let mut players = self.players();
+        if let Some(given) = players.given.get(&id)
+            && given.grant.is_some()
+            && given.nodes == nodes
+        {
+            return Ok(());
+        }
+        // Remembered first: the event of the new grant comes before its number.
+        let given = Given {
+            grant: None,
+            nodes: nodes.to_vec(),
+        };
+        let old = players.given.insert(id, given).and_then(|old| old.grant);
+        drop(players);
+        let granted = grant_many(player, nodes, true, 0);
+        if let Ok(grant) = granted
+            && let Some(given) = self.players().given.get_mut(&id)
+        {
+            given.grant = Some(grant);
+        }
+        end(old)?;
+        match granted {
+            // They have left.
+            Err(error) if error.code() != ErrorCode::NotFound => Err(error),
             _ => Ok(()),
         }
     }
@@ -115,6 +146,14 @@ impl Builders {
         self.players().waiting.clear();
         self.looking.finish();
         *self.players() = Players::default();
+    }
+}
+
+fn end(grant: Option<u64>) -> Result<()> {
+    match grant.map(revoke) {
+        // It has ended already, as when the player has left.
+        Some(Err(error)) if error.code() != ErrorCode::NotFound => Err(error),
+        _ => Ok(()),
     }
 }
 
@@ -153,30 +192,18 @@ fn next(shared: &Arc<Shared>) -> bool {
 }
 
 fn look(shared: &Shared, uuid: Uuid) -> Result<()> {
-    shared.builders.take_back(uuid)?;
     let player = Player::new(uuid);
     let nodes = missing(&shared.state.settings().permissions, |node| {
-        Ok::<_, Error>(match player.permission_state(node)? {
-            Permission::Allow => Some(true),
-            Permission::Deny => Some(false),
-            Permission::Undefined => None,
+        let states = player.permission_states(&[node], WITHOUT_OWN_GRANTS)?;
+        Ok::<_, Error>(match states.first() {
+            Some(Permission::Allow) => Some(true),
+            Some(Permission::Deny) => Some(false),
+            Some(Permission::Undefined) | None => None,
         })
-    })?;
-    if nodes.is_empty() {
-        return Ok(());
-    }
-    match grant_many(uuid, &nodes, true, 0) {
-        Ok(grant) => {
-            let given = Given {
-                grant: Some(grant),
-                nodes,
-            };
-            let mut players = shared.builders.players();
-            players.given.insert(uuid.to_u128(), given);
-            Ok(())
-        }
-        // They have left.
-        Err(error) if error.code() == ErrorCode::NotFound => Ok(()),
-        Err(error) => Err(error),
+    });
+    match nodes {
+        Ok(nodes) => shared.builders.give(uuid, &nodes),
+        // Without an answer nothing of ours may hide a denial.
+        Err(error) => shared.builders.take_back(uuid).and(Err(error)),
     }
 }
