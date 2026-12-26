@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/hthoene/SoulEdit/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulEdit?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
-  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-newer%20than%200.1.0--beta.39-e2ac3f" alt="Needs a Soulshale newer than 0.1.0-beta.39"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.40%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.40 or newer"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
@@ -61,7 +61,7 @@ SoulEdit » 1,204 blocks changed in 0.3 s.
 ## Install
 
 1. **Back up your worlds.** SoulEdit is young.
-2. Check that the server is a [Soulshale](https://github.com/hthoene/soulshale/releases) newer than 0.1.0-beta.39; that one is too old.
+2. Check that the server is [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.40 or newer.
 3. Download **one** of the two files from the [releases](https://github.com/hthoene/SoulEdit/releases), copy it into its folder and restart the server.
 
 | File | Folder | Good to know |
@@ -69,7 +69,7 @@ SoulEdit » 1,204 blocks changed in 0.3 s.
 | `souledit.soul` | `plugins/` | **Take this one.** Native, the fast one |
 | `souledit.wasm` | `plugins/wasm/` | WebAssembly, in a sandbox. [What it cannot do](docs/for-operators.md#the-wasm-build) |
 
-Both run on Linux and macOS (x86_64 and ARM64) and on Windows (x86_64), not on Soulshale's builds for 32-bit systems. The WASM build needs a version of Soulshale's WebAssembly layer newer than 0.1.4, which such a Soulshale installs by itself.
+Both run on Linux and macOS (x86_64 and ARM64) and on Windows (x86_64), not on Soulshale's builds for 32-bit systems. The WASM build needs WebAssembly layer 0.1.5 or newer, which that server installs by itself.
 
 ## First steps
 
@@ -106,7 +106,7 @@ You need to be an operator or have the [permissions](docs/for-operators.md#who-m
 | [For authors of other plugins](docs/api.md) | Having SoulEdit edit from Rust, WASM or Java |
 | [Changelog](CHANGELOG.md) | What each version has brought |
 
-These pages describe `main`. Reading and setting selections from other plugins, and the event `souledit:selection`, come after 0.2.0.
+These pages describe `main`.
 
 ## More for your server
 

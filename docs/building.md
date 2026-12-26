@@ -10,7 +10,7 @@ scripts/release.sh            # dist/release/: both for all systems, licences, c
 scripts/server.py run         # a test server with the plugin; add --wasm for the other build
 ```
 
-The test server is Soulshale 0.1.0-beta.39. `SERVER=<program>` takes another one, `LAYER=<folder>` another WebAssembly layer.
+The test server is Soulshale 0.1.0-beta.40. `SERVER=<program>` takes another one, `LAYER=<folder>` another WebAssembly layer.
 
 ## Check
 

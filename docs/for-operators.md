@@ -31,7 +31,7 @@ Operators may do everything, everybody else nothing until a permission plugin sa
 - **It follows your permission plugin:** at once when that says that something has changed, and with every change of world. So a group can have the preset in one world only.
 - **Per world, not per place.** SoulEdit gives the permissions for the whole world a player is in. A permission plugin that allows or denies them only in a part of a world does not get asked for them there.
 - Whoever has `souledit.*` needs no preset. Operators have everything anyway.
-- It needs a newer Soulshale than 0.1.0-beta.39.
+- It needs Soulshale 0.1.0-beta.40 or newer.
 
 It brings none of these, so give them one by one. **Think twice about them:**
 
@@ -339,7 +339,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
 - **cannot load `.schematic` files from before Minecraft 1.13 without a grant,** and says so. `/wasm grant souledit data.upgrade` allows it. While the server upgrades such a file, its ticks may wait,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
-- needs a version of the WebAssembly layer newer than 0.1.4, which a Soulshale newer than 0.1.0-beta.39 installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
+- needs WebAssembly layer 0.1.5 or newer, which Soulshale 0.1.0-beta.40 installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 
 Install only one of the two builds. They keep their files in different folders: when you change from one to the other, move `config.toml`, `lang`, `schematics` and `sessions` along.
 

@@ -2,9 +2,9 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## Unreleased
+## 0.3.0
 
-- **Needs a Soulshale newer than 0.1.0-beta.39.** On beta.39 this version does not start. The WASM build needs a WebAssembly layer newer than 0.1.4. SoulEdit finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.
+- **Needs Soulshale 0.1.0-beta.40 or newer.** On beta.39 this version does not start. The WASM build needs WebAssembly layer 0.1.5 or newer. SoulEdit finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.
 - **German:** players whose game is set to German read SoulEdit in German, with numbers written as usual there. [How to add a language](https://github.com/hthoene/SoulKit/blob/main/docs/translating.md)
 - The new setting `messages.default-language` says what players read whose own language has no texts, such as `de` for `lang/de.json`.
 - `//history`, `/tool inspect` and `/snapshot list` say more exactly how long ago something was, such as `2 d 7 h ago`. The times of `//frb` and `/delchunks -o` are typed as before, `1w3d`; behind a number the units are suggested, and a missing one is named. Your own texts under `history.edits.seconds`, `minutes`, `hours` and `days` no longer count: these are `common.ago` and `common.span.…` now.

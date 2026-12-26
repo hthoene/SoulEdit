@@ -1528,7 +1528,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 | Entry | What is missing |
 |---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
-| backups from before 1.13 (24) | the upgrade of whole chunks, which is there after 0.1.0-beta.39; the backups do not use it yet |
+| backups from before 1.13 (24) | the upgrade of whole chunks, which is there since 0.1.0-beta.40; the backups do not use it yet |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
 
 ### 21.3 Open: needs a decision
