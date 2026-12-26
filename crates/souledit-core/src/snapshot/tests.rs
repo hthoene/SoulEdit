@@ -743,7 +743,17 @@ impl Backups for Archive {
 impl OpenBackup for BackupChunk {
     fn chunk(&self, at: ChunkPos) -> Result<Option<Vec<u8>>, BackupError> {
         match at.x {
-            0 => Ok(Some(set_back(&self.anvil(), "minecraft:spawn"))),
+            0 => {
+                // Of a version that kept the entities with the blocks.
+                let limits = Limits::of_bytes(1 << 20);
+                let (_, mut stored) = read_named(&*self.entities(), limits).unwrap();
+                let upgraded = set_back(&self.anvil(), "minecraft:spawn");
+                let (name, mut root) = read_named(&*upgraded, limits).unwrap();
+                root.insert("entities", stored.remove("Entities").unwrap());
+                let mut out = Vec::new();
+                write_named(&name, &root, &mut out).unwrap();
+                Ok(Some(out))
+            }
             4 => {
                 let other = Self {
                     at: [4, 0],
@@ -759,7 +769,7 @@ impl OpenBackup for BackupChunk {
 
     fn entities(&self, at: ChunkPos) -> Result<Option<Vec<u8>>, BackupError> {
         // The server has them for a chunk that is too old, too.
-        Ok((at.x != 1).then(|| self.entities()))
+        Ok((at.x > 1).then(|| self.entities()))
     }
 }
 

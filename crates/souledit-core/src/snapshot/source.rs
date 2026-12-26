@@ -334,10 +334,6 @@ impl Source {
             }
             return Ok((version, entities));
         }
-        let version = self.tables.states.data_version();
-        if matches!(self.content, Content::OfServer(_)) {
-            return Ok((version, Vec::new()));
-        }
         // Before 1.17 they were kept with the blocks.
         let stored = self.stored(About::Blocks, at)?;
         let Some((Form::Anvil, bytes)) = stored else {
@@ -346,7 +342,8 @@ impl Source {
         let (mut root, version) = anvil::root(&bytes)?;
         let entities = match root.remove("Level") {
             Some(Tag::Compound(mut level)) => anvil::compounds(&mut level, "Entities")?,
-            _ => Vec::new(),
+            // An upgrade leaves them where they were.
+            _ => anvil::compounds(&mut root, "entities")?,
         };
         Ok((version, entities))
     }
