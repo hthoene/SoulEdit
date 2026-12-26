@@ -157,6 +157,7 @@ similar_names = "allow"
 | `scripts/bench.sh` | changes to hot paths, release | speed of the core, then `server.py measure` |
 
 - The scripts read the plugin's name and id from the manifest, so the next repository takes them over unchanged. `scripts/lint.py` compares the shared files, among them part 1 of this text, with the SoulKit commit the repository builds with.
+- A branch ahead of Soulshale may name an SDK no WASM layer fits yet. It then has `wasm-waits = true` under `[workspace.metadata.soulshale]` in `Cargo.toml`: no WASM build, everything else as always. `scripts/lint.py` wants the line gone as soon as the guest fits, and it never reaches `main`.
 - Checks stay fast by caching, by running in parallel and by skipping what a change cannot affect, never by checking less.
 
 ## Configuration, texts, permissions

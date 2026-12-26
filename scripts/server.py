@@ -27,7 +27,7 @@ import traceback
 import urllib.request
 
 import scenarios
-from project import ID, ROOT, TARGET, VERSION
+from project import ID, ROOT, TARGET, VERSION, WASM_WAITS
 from side_by_side import claimed, compiled_once, free_port, launched, share_out, unpacked_once
 
 RELEASE = "0.1.0-beta.39"
@@ -445,7 +445,7 @@ def main():
     if mode == "run":
         Server(wasm, console=True).process.wait()
     elif mode == "test":
-        test([w for w in (False, True) if not rest or w == wasm])
+        test([w for w in (False, True) if (w == wasm if rest else not (w and WASM_WAITS))])
     else:
         measure(wasm, commands)
 

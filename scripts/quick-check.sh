@@ -30,7 +30,11 @@ documentation() {
 pids=()
 # With the example of souledit-world, a plugin that uses the engine without SoulEdit, and with
 # examples/arena, one that gives SoulEdit orders.
-step "clippy for WASM" wasm clippy -p souledit -p souledit-world -p arena --lib --examples -- -D warnings & pids+=($!)
+if python3 scripts/project.py wasm-waits; then
+    echo "--  clippy for WASM: Cargo.toml says that there is no guest for this SDK yet"
+else
+    step "clippy for WASM" wasm clippy -p souledit -p souledit-world -p arena --lib --examples -- -D warnings & pids+=($!)
+fi
 {
     step "clippy" lint --workspace --all-targets &&
         step "documentation" documentation
