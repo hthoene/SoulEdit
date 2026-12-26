@@ -22,6 +22,8 @@ soulkit-server.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+soulkit = { workspace = true, features = ["testing"] }
+soulkit-api = { workspace = true, features = ["testing"] }
 
 # Both are the library `souledit_web`, so the code is the same for both builds. Only the native one
 # has anything in it that opens a connection.

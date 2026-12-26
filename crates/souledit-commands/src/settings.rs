@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use souledit_core::snapshot::Zone;
 use soulkit::command::preset::Presets;
-use soulkit::config::{Choice, Decimal, Id, List, Rule, Switch, Table, Text, Value, Whole};
+use soulkit::config::{Choice, Decimal, Id, List, Rule, Shape, Switch, Table, Text, Value, Whole};
 use soulkit::message::Message;
 use soulkit::{api_settings, message_settings, settings};
 
@@ -98,12 +98,12 @@ api_settings! {
     pub struct Api {
         /// The most blocks that an edit of another plugin may change; then it stops. -1 means no limit.
         /// If the edit is for a player, the limits of that player hold instead.
-        max_changed_blocks: i64 = -1 => Whole(-1, i64::MAX); none(-1) unit "blocks" mark(careful),
+        max_changed_blocks: i64 = -1 => Whole(-1, i64::MAX); title "Largest edit of a plugin" none(-1) unit "blocks" mark(careful),
         /// The same for a build of an AI agent, which other plugins such as SoulMCP let in.
-        max_changed_blocks_of_agents: i64 = 5_000_000 => Whole(-1, i64::MAX); none(-1) unit "blocks" mark(careful),
+        max_changed_blocks_of_agents: i64 = 5_000_000 => Whole(-1, i64::MAX); title "Largest build of an agent" none(-1) unit "blocks" mark(careful),
         /// After how many minutes without use a clipboard of another plugin goes. 0 keeps it until that
         /// plugin is switched off.
-        clipboard_minutes: u32 = 10 => Whole(0, 10_080); unit "minutes" mark(normal),
+        clipboard_minutes: u32 = 10 => Whole(0, 10_080); title "Keep unused clipboards" unit "minutes" mark(normal),
     }
 }
 
@@ -111,7 +111,7 @@ settings! {
     pub struct Commands {
         /// Whether the tools also answer without /tool, such as /tree. A name another plugin has already
         /// taken stays with it.
-        familiar_names: bool = true => Switch; mark(normal),
+        familiar_names: bool = true => Switch; title "Tools answer without /tool" mark(normal),
     }
 }
 
@@ -191,7 +191,7 @@ settings! {
         /// "#minecraft:beds"]: a pattern with them is refused, and pasting, stacking and all other
         /// edits leave them out. Only //undo brings back what was there. With # in front they are
         /// tags of the game.
-        disallowed: Vec<String> = Vec::new() => List(BlockOrTag, 10_000); mark(careful),
+        disallowed: Vec<String> = Vec::new() => List(BlockOrTag, 10_000); title "Blocks nobody may place" mark(careful),
     }
 }
 
@@ -199,7 +199,7 @@ settings! {
     pub struct Patterns {
         /// Whether the patches of #simplex, #perlin, #voronoi and #rmf lie at the same places in every
         /// edit, so that neighbouring edits fit together. With false each edit has patches of its own.
-        fixed_noise: bool = true => Switch; mark(normal),
+        fixed_noise: bool = true => Switch; title "The same patches in every edit" mark(normal),
     }
 }
 
@@ -274,7 +274,7 @@ settings! {
         /// who pay.
         enable: bool = false => Switch; title "Players pay for blocks" mark(careful),
         /// Whether players in creative mode do not pay.
-        free_in_creative: bool = false => Switch; mark(careful),
+        free_in_creative: bool = false => Switch; title "Creative mode pays nothing" mark(careful),
         /// Whether players who pay get the items of the blocks their edits remove, as far as they fit into the
         /// inventory. //undo then takes them again, and leaves out what is missing.
         give_back: bool = false => Switch; title "Give back removed blocks" mark(careful),
@@ -320,7 +320,7 @@ settings! {
 settings! {
     pub struct Schematics {
         /// The folder of the schematics, from the folder of this file.
-        folder: String = "schematics".to_owned() => Text; mark(power),
+        folder: String = "schematics".to_owned() => Text; title "Folder of the schematics" mark(power),
         /// Whether every player has a folder of their own in it, named by their UUID. Those with
         /// souledit.schematic.others also reach the folders of others, with the UUID before the name.
         per_player: bool = false => Switch; title "A folder for each player" mark(careful),
@@ -346,12 +346,12 @@ settings! {
         /// all names below it, and "example.com:8443" a port other than 443. With an empty list nobody
         /// loads anything. Name only servers you trust with what lies on them. Servers in your own network
         /// are never asked. The WASM build has no access to the web at all.
-        allowed_hosts: Vec<AllowedHost> = Vec::new() => List(HostRule, 1_000); mark(power),
+        allowed_hosts: Vec<AllowedHost> = Vec::new() => List(HostRule, 1_000); title "Servers to load from" mark(power),
         /// Where /schem share and /download send a clipboard, by the name players choose it with:
         /// { site = "https://example.com/upload/secret" }. The first one in the order of the names counts
         /// when none is named. A program of yours has to answer there; docs/for-operators.md says how. Only
         /// the operator sees the address, so it can hold a secret. With none nobody can share.
-        destinations: BTreeMap<String, Address> = BTreeMap::new() => Table(AddressRule, 100); secret mark(power),
+        destinations: BTreeMap<String, Address> = BTreeMap::new() => Table(AddressRule, 100); title "Where builds are shared" secret mark(power),
         /// The most megabytes of a file that is loaded or shared.
         max_file_mb: u32 = 50 => Whole(1, 1_000); unit "MB" title "Largest file" mark(careful),
         /// The most megabytes of a loaded schematic once it is unpacked.
@@ -363,7 +363,7 @@ settings! {
         max_transfers: u32 = 4 => Whole(1, 64); title "Transfers at once" mark(careful),
         /// A PEM file with certificates of authorities to trust besides those of the system, from the
         /// folder of this file. "" means only those of the system.
-        certificates: String = String::new() => Text; mark(power),
+        certificates: String = String::new() => Text; title "More certificates" mark(power),
     }
 }
 
@@ -377,7 +377,7 @@ settings! {
         /// The time zone of the times in the names of the backups, and of dates typed by players who have not
         /// chosen one with /souledit tz: a name such as "Europe/Berlin" or a distance such as "+02:00". ""
         /// is that of the system. The times in the names of Soulshale's own backups are always in UTC.
-        time_zone: String = String::new() => ZoneName; mark(normal),
+        time_zone: String = String::new() => ZoneName; title "Time zone of the backups" mark(normal),
         /// Whether backups of older versions of the game can be used, from Minecraft 1.13 on. Their blocks,
         /// chests, signs, entities and biomes are upgraded, with the threads and the memory of [schematics].
         load_older: bool = true => Switch; title "Use backups of older versions" mark(normal),
@@ -390,7 +390,7 @@ settings! {
 settings! {
     pub struct Wand {
         /// The item that selects: left click sets the first point, right click the second.
-        item: String = "minecraft:wooden_axe".to_owned() => Id; mark(normal),
+        item: String = "minecraft:wooden_axe".to_owned() => Id; title "Item that selects" mark(normal),
         /// The item //wand -n gives, to move with.
         navigation_item: String = "minecraft:compass".to_owned() => Id; title "Item to move with" mark(normal),
         /// How many blocks away a block may be to which a left click with that wand goes.
@@ -411,13 +411,13 @@ settings! {
     pub struct Outline {
         /// The block the lines of //drawsel are made of. Changes of this section show with the next change
         /// of the selection.
-        line_block: String = "minecraft:red_concrete".to_owned() => Id; mark(normal),
+        line_block: String = "minecraft:red_concrete".to_owned() => Id; title "Block of the lines" mark(normal),
         /// The block around the first point.
-        first_block: String = "minecraft:lime_stained_glass".to_owned() => Id; mark(normal),
+        first_block: String = "minecraft:lime_stained_glass".to_owned() => Id; title "Block at the first point" mark(normal),
         /// The block around all other points.
-        point_block: String = "minecraft:light_blue_stained_glass".to_owned() => Id; mark(normal),
+        point_block: String = "minecraft:light_blue_stained_glass".to_owned() => Id; title "Block at the other points" mark(normal),
         /// How thick the lines are, in blocks.
-        line_width: f64 = 0.06 => Decimal(0.01, 1.0); unit "blocks" mark(normal),
+        line_width: f64 = 0.06 => Decimal(0.01, 1.0); title "Thickness of the lines" unit "blocks" mark(normal),
         /// Whether players with the client mod WorldEdit CUI see their selection through it, without typing
         /// //drawsel. Nothing is sent to players without it.
         client_mod: bool = true => Switch; title "Show it in WorldEdit CUI" mark(normal),
@@ -482,16 +482,16 @@ settings! {
         max_waiting: u32 = 10 => Whole(1, 1_000); title "Waiting clicks" mark(normal),
         /// The folder of the images for //image and for brushes such as heightmap, from the folder of this
         /// file. The images are PNG files.
-        image_folder: String = "heightmaps".to_owned() => Text; mark(power),
+        image_folder: String = "heightmaps".to_owned() => Text; title "Folder of the images" mark(power),
         /// The most pixels such an image may have along each side.
-        max_image_size: u32 = 4_096 => Whole(16, 16_384); unit "pixels" mark(normal),
+        max_image_size: u32 = 4_096 => Whole(16, 16_384); title "Largest image" unit "pixels" mark(normal),
         /// The most schematics that a brush reads from a folder.
         max_schematics: u32 = 100 => Whole(1, 1_000); title "Schematics of a folder" mark(normal),
         /// How many blocks from the clicked one the copypaste brush looks for parts of an object. The memory
         /// it needs meanwhile grows with the cube of this.
-        copy_reach: u32 = 32 => Whole(1, 48); unit "blocks" mark(normal),
+        copy_reach: u32 = 32 => Whole(1, 48); title "Reach of the copypaste brush" unit "blocks" mark(normal),
         /// How many blocks from the clicked one an outline may reach that /brush spline -o joins.
-        outline_reach: u32 = 128 => Whole(1, 1_000); unit "blocks" mark(normal),
+        outline_reach: u32 = 128 => Whole(1, 1_000); title "Reach of a joined outline" unit "blocks" mark(normal),
         /// The most commands that one click with the command brushes runs.
         max_commands: u32 = 100 => Whole(1, 1_000); title "Commands of a click" mark(careful),
         /// The most brushes that a player can save with /savebrush.
@@ -507,17 +507,17 @@ settings! {
         preview_blocks: u32 = 4_096 => Whole(1, 32_768); unit "blocks" title "Blocks of the preview" mark(normal),
         /// What /brush smooth -n takes for natural ground: blocks, and with # in front the tags of the
         /// game. It leaves out everything else, such as buildings.
-        natural_blocks: Vec<String> = NATURAL.map(str::to_owned).into() => List(BlockOrTag, 1_000); mark(normal),
+        natural_blocks: Vec<String> = NATURAL.map(str::to_owned).into() => List(BlockOrTag, 1_000); title "Natural ground" mark(normal),
     }
 }
 
 settings! {
     pub struct Butcher {
         /// The radius of /butcher when none is typed. -1 means all loaded chunks of the world.
-        default_radius: i32 = -1 => Whole(-1, 30_000_000); unit "blocks" mark(normal),
+        default_radius: i32 = -1 => Whole(-1, 30_000_000); title "Usual radius" unit "blocks" mark(normal),
         /// How far /butcher and /brush butcher reach at most, for everybody. -1 means no limit but
         /// max-radius and max-brush-radius of the player.
-        max_radius: i32 = -1 => Whole(-1, 30_000_000); none(-1) unit "blocks" mark(careful),
+        max_radius: i32 = -1 => Whole(-1, 30_000_000); title "Largest radius" none(-1) unit "blocks" mark(careful),
     }
 }
 
@@ -542,7 +542,7 @@ settings! {
 settings! {
     pub struct SuperPickaxe {
         /// How far /superpickaxe area and recursive may reach.
-        max_range: u32 = 5 => Whole(0, 16); unit "blocks" mark(normal),
+        max_range: u32 = 5 => Whole(0, 16); title "Largest range" unit "blocks" mark(normal),
         /// Whether a block that the super pickaxe breaks drops as an item.
         drops: bool = true => Switch; title "Drop broken blocks" mark(normal),
         /// The same for /superpickaxe area and recursive, which break many blocks at once.
@@ -567,13 +567,13 @@ settings! {
         /// What //naturalize takes for ground and turns into grass, dirt and stone: blocks, and with # in
         /// front the tags of the game.
         ground: Vec<String> = ["#minecraft:dirt", "#minecraft:grass_blocks", "#minecraft:base_stone_overworld"]
-            .map(str::to_owned).into() => List(BlockOrTag, 100); mark(normal),
+            .map(str::to_owned).into() => List(BlockOrTag, 100); title "What counts as ground" mark(normal),
         /// The block on top.
         top: String = "minecraft:grass_block".to_owned() => Id; title "Top block" mark(normal),
         /// The block below it.
         soil: String = "minecraft:dirt".to_owned() => Id; title "Block below it" mark(normal),
         /// How many layers of that there are.
-        soil_depth: u32 = 3 => Whole(0, 64); unit "blocks" mark(normal),
+        soil_depth: u32 = 3 => Whole(0, 64); title "Layers below the top" unit "blocks" mark(normal),
         /// The block of all deeper layers.
         stone: String = "minecraft:stone".to_owned() => Id; title "Block of the deeper layers" mark(normal),
     }
@@ -614,6 +614,10 @@ impl Rule for ZoneName {
 
     fn write(&self, value: &String) -> String {
         Text.write(value)
+    }
+
+    fn shape(&self) -> Shape {
+        Shape::TEXT
     }
 }
 
@@ -668,6 +672,10 @@ impl Rule for BlockOrTag {
 
     fn write(&self, value: &String) -> String {
         format!("\"{value}\"")
+    }
+
+    fn shape(&self) -> Shape {
+        Shape::text(1, None)
     }
 }
 

@@ -2935,22 +2935,22 @@ Limits for everybody but operators, who have souledit.limit.unrestricted. Only t
 
 | Setting | Default | What it does |
 |---|---|---|
-| `max-changes` | `10000000` | Changed blocks of an edit. `-1`: none. |
-| `max-volume` | `50000000` | Blocks an edit may look at: the volume of the selection or shape. `-1`: none. |
+| `max-changes` | `10000000` | Changed blocks of an edit. Unit: blocks. `-1`: none. |
+| `max-volume` | `50000000` | Blocks an edit may look at: the volume of the selection or shape. Unit: blocks. `-1`: none. |
 | `max-waiting` | `10` | Edits of a player that wait behind the running one. `-1`: none. |
-| `max-radius` | `256` | Radius of generation and utility commands. `-1`: none. |
-| `max-brush-radius` | `6` | Size of brushes. `-1`: none. |
+| `max-radius` | `256` | Radius of generation and utility commands. Unit: blocks. `-1`: none. |
+| `max-brush-radius` | `6` | Size of brushes. Unit: blocks. `-1`: none. |
 | `max-iterations` | `20` | Passes of smoothing. `-1`: none. |
-| `max-clipboard` | `50000000` | Volume of a clipboard or a loaded schematic. `-1`: none. |
+| `max-clipboard` | `50000000` | Volume of a clipboard or a loaded schematic. Unit: blocks. `-1`: none. |
 | `max-clipboards` | `100` | Clipboards that /schem loadall fills at once. `-1`: none. |
 | `max-entities` | `1000` | Entities an edit creates. `-1`: none. |
 | `max-block-entities` | `50000` | Block entities an edit creates. `-1`: none. |
 | `max-points` | `20` | Points of polygon, convex and curve selections. `-1`: none. |
-| `max-delete-chunks` | `1000` | Chunks that /delchunks deletes at once. `-1`: none. |
-| `max-history-days` | `7` | Days of history kept per player. `-1`: none. |
-| `max-history-mb` | `1024` | Megabytes of history kept per player. `-1`: none. |
+| `max-delete-chunks` | `1000` | Chunks that /delchunks deletes at once. Unit: chunks. `-1`: none. |
+| `max-history-days` | `7` | Days of history kept per player. Unit: days. `-1`: none. |
+| `max-history-mb` | `1024` | Megabytes of history kept per player. Unit: MB. `-1`: none. |
 | `max-schematics` | `200` | Number of schematics stored per player. `-1`: none. |
-| `max-schematic-mb` | `200` | Megabytes of schematics stored per player. `-1`: none. |
+| `max-schematic-mb` | `200` | Megabytes of schematics stored per player. Unit: MB. `-1`: none. |
 
 ---
 

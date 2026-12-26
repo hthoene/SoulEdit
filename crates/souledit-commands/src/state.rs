@@ -41,7 +41,7 @@ const PICTURES: usize = 128 << 20;
 #[derive(Debug)]
 pub struct State {
     folder: PathBuf,
-    settings: Current<Settings>,
+    settings: Arc<Current<Settings>>,
     colors: RwLock<Arc<BlockColors>>,
     /// What other plugins have added to patterns and masks.
     foreign: RwLock<Arc<Names>>,
@@ -108,7 +108,7 @@ impl State {
             transfers: Arc::new(Transfers::new(folder.join("temp/web"))),
             unpacking: Unpacking::new(folder.join("temp/backups")),
             server,
-            settings,
+            settings: Arc::new(settings),
             colors: RwLock::default(),
             foreign: RwLock::default(),
             sessions: Sessions::new(folder.join("sessions"), Arc::clone(&clipboards)),
@@ -127,9 +127,17 @@ impl State {
 
     /// Reads the settings again. If anything is wrong, the old ones stay. Touches files.
     pub fn reload(&self) -> Vec<Problem> {
-        let problems = self.settings.reload();
+        self.settings.reload()
+    }
+
+    /// The settings with their file, for whoever changes them there.
+    pub const fn current(&self) -> &Arc<Current<Settings>> {
+        &self.settings
+    }
+
+    /// Does what has to follow a change of the settings.
+    pub fn settings_changed(&self) {
         self.sessions.limit_clipboards(self.max_file());
-        problems
     }
 
     /// The colours of the blocks as they are now.
