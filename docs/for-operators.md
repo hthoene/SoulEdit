@@ -148,7 +148,6 @@ The history belongs to a world, not to its name. Each world has an identity, a U
 - **When the ground changes although the identity stays:** SoulWorlds says so after `/worlds regen` and when it brings back an earlier state of the same world. The history then begins anew, and the former one is there again once SoulWorlds has brought the former ground back, under whatever name. Here, too, `/souledit takeback <world>` changes it. Edits in the moment between the opening of the new world and its history count for the former one.
 - **After the update** the edits so far belong to the worlds that are there at the first start.
 - **If `worlds.json` is damaged** it is kept beside as `worlds.json.damaged`, the console says so, and the edits from before count for the worlds that are there then.
-- **A renamed world** begins without a history: SoulEdit looks for it only under its name.
 
 ## Deleting chunks
 
