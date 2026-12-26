@@ -729,13 +729,14 @@ impl Backups for Archive {
         all.collect()
     }
 
-    fn open(&self, name: &str) -> Result<Option<Box<dyn OpenBackup>>, BackupError> {
+    fn open(&self, name: &str) -> Result<Box<dyn OpenBackup>, BackupError> {
         if name.contains("busy") {
             return Err(BackupError::Busy);
         }
         let found = self.0.iter().find(|(known, ..)| *known == name);
         let (.., chunk) = found.ok_or(BackupError::Gone)?;
-        Ok(chunk.clone().map(|chunk| Box::new(chunk) as _))
+        let chunk = chunk.clone().ok_or(BackupError::WithoutWorld)?;
+        Ok(Box::new(chunk))
     }
 }
 
@@ -744,12 +745,14 @@ impl OpenBackup for BackupChunk {
         match at.x {
             0 => Ok(Some(self.anvil())),
             1 => Ok(None),
-            _ => Err(BackupError::Failed("no room".to_owned())),
+            2 => Err(BackupError::TooOld),
+            _ => Err(BackupError::Failed("damaged".to_owned())),
         }
     }
 
     fn entities(&self, at: ChunkPos) -> Result<Option<Vec<u8>>, BackupError> {
-        Ok((at.x == 0).then(|| self.entities()))
+        // The server has them for a chunk that is too old, too.
+        Ok((at.x != 1).then(|| self.entities()))
     }
 }
 
@@ -777,14 +780,15 @@ fn the_server_hands_its_own_backups_out() {
     assert_eq!(name, Some(format!("{good}.zip")));
 
     let wide = Asked {
-        bounds: BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(47, 3, 3)),
+        bounds: BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(63, 3, 3)),
         ..asked(Choice::Named(good.into()))
     };
     let restored = run(&folder.0, wide);
     let mut left = restored.left();
-    left.sort_by_key(|(error, _)| *error == ChunkError::Refused);
-    assert_eq!(left, [(ChunkError::Missing, 1), (ChunkError::Refused, 1)]);
-    assert_eq!(restored.findings.said.as_deref(), Some("no room"));
+    left.sort_by_key(|(error, _)| format!("{error:?}"));
+    let expected = [ChunkError::Missing, ChunkError::Refused, ChunkError::TooOld];
+    assert_eq!(left, expected.map(|error| (error, 1)));
+    assert_eq!(restored.findings.said.as_deref(), Some("damaged"));
 
     let error = |name: &str| {
         let restored = run(&folder.0, asked(Choice::Named(name.into())));

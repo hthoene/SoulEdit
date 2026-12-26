@@ -102,6 +102,7 @@ fn told(error: &SnapshotError) -> Message {
         SnapshotError::Damaged(name) => Message::new("snapshot.damaged").arg(name.as_str()),
         SnapshotError::Unread(name) => Message::new("snapshot.unread").arg(name.as_str()),
         SnapshotError::Busy => Message::new("snapshot.busy"),
+        SnapshotError::Unloaded => Message::new("snapshot.unloaded"),
         SnapshotError::TooLarge { most } => {
             Message::new("snapshot.too-large").arg(grouped(most >> 20))
         }

@@ -58,6 +58,16 @@ pub enum ChunkError {
     NotUpgraded,
     /// The plugin may not have it upgraded until an operator allows it.
     Denied,
+    /// It is from before Minecraft 1.20, and the server that reads it is set not to upgrade such.
+    TooOld,
+    /// The server that reads it has too little room on its disk.
+    NoSpace,
+    /// The world is not loaded any more, so the server does not read it.
+    Unloaded,
+    /// The backup of the server was deleted meanwhile.
+    Gone,
+    /// The server has closed the backup meanwhile, and as many others are open as it allows.
+    Busy,
     /// The server cannot read or upgrade it, and has said why.
     Refused,
 }

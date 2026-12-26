@@ -11,7 +11,7 @@ use super::opening::Unpacked;
 use super::own::StateNames;
 use super::places::{Place, Places};
 use super::region::{Form, OLD_EXTENSION, Region, Stored};
-use super::server::OpenBackup;
+use super::server::{BackupError, OpenBackup};
 use super::{MOST_RECORD, anvil, own};
 use crate::common::nbt::{Compound, Tag};
 use crate::common::pos::{BlockBox, ChunkPos};
@@ -327,7 +327,12 @@ impl Source {
     pub fn entities(&self, at: ChunkPos) -> Result<(DataVersion, Vec<Compound>), ChunkError> {
         if let Some((_, bytes)) = self.stored(About::Entities, at)? {
             let (mut root, version) = anvil::root(&bytes)?;
-            return Ok((version, anvil::compounds(&mut root, "Entities")?));
+            let entities = anvil::compounds(&mut root, "Entities")?;
+            // The server upgrades entities also where it does not upgrade the blocks.
+            if matches!(self.content, Content::OfServer(_)) && !entities.is_empty() {
+                self.stored(About::Blocks, at)?;
+            }
+            return Ok((version, entities));
         }
         let version = self.tables.states.data_version();
         if matches!(self.content, Content::OfServer(_)) {
@@ -386,8 +391,11 @@ impl Source {
                     About::Entities => opened.entities(at),
                 };
                 let bytes = read.map_err(|error| {
-                    *self.lock_said() = Some(error.to_string());
-                    ChunkError::Refused
+                    let why = error.of_chunk();
+                    if let BackupError::Failed(said) = error {
+                        *self.lock_said() = Some(said);
+                    }
+                    why
                 })?;
                 return Ok(bytes.map(|bytes| (Form::Anvil, bytes)));
             }

@@ -104,6 +104,11 @@ fn about(
         (ChunkError::Unnamed, "snapshot.restore.unnamed"),
         (ChunkError::NotUpgraded, "snapshot.restore.not-upgraded"),
         (ChunkError::Denied, "snapshot.restore.upgrade-denied"),
+        (ChunkError::TooOld, "snapshot.restore.too-old"),
+        (ChunkError::NoSpace, "snapshot.restore.no-space"),
+        (ChunkError::Unloaded, "snapshot.restore.unloaded"),
+        (ChunkError::Gone, "snapshot.restore.gone"),
+        (ChunkError::Busy, "snapshot.restore.busy"),
     ] {
         if let Some(chunks) = findings.left.get(&error) {
             tell(Message::new(text).arg(grouped(chunks.len() as u64)));

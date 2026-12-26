@@ -12,10 +12,6 @@ use soulkit_server::sdk::{self, Error, ErrorCode, scheduler};
 /// How long a list is new enough for suggestions.
 const FRESH: Duration = Duration::from_secs(5);
 
-/// A chunk where no world has any. To ask for it tells whether a backup holds the world, and the
-/// server unpacks nothing for that.
-const NOWHERE: ChunkPos = ChunkPos::new(i32::MAX, i32::MAX);
-
 /// The backups of the server. Clones share them.
 #[derive(Clone, Debug, Default)]
 pub struct Archive(Arc<Shared>);
@@ -61,13 +57,25 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What an answer of the server means for us. No other place looks at the codes of an open backup.
+/// What an answer of an open backup means for us. No other place looks at its codes.
 fn reason(error: &Error) -> BackupError {
     match error.code() {
         ErrorCode::NotFound => BackupError::Gone,
-        ErrorCode::Limit => BackupError::Busy,
+        ErrorCode::NotLoaded => BackupError::Unloaded,
+        ErrorCode::InvalidArgument => BackupError::WithoutWorld,
+        ErrorCode::Unsupported => BackupError::TooOld,
+        ErrorCode::Limit => BackupError::NoSpace,
         _ => BackupError::Failed(error.to_string()),
     }
+}
+
+fn open(name: &str) -> Result<Arc<sdk::backups::OpenBackup>, BackupError> {
+    let opened = sdk::backups::open(name);
+    opened.map(Arc::new).map_err(|error| match error.code() {
+        ErrorCode::NotFound => BackupError::Gone,
+        ErrorCode::Limit => BackupError::Busy,
+        _ => BackupError::Failed(error.to_string()),
+    })
 }
 
 impl Archive {
@@ -84,7 +92,7 @@ impl Archive {
             Ok(all) => all,
             // `commands.blocked` of the server keeps them from everybody.
             Err(error) if error.code() == ErrorCode::Denied => Vec::new(),
-            Err(error) => return Err(reason(&error)),
+            Err(error) => return Err(BackupError::Failed(error.to_string())),
         };
         let all: Vec<_> = all
             .into_iter()
@@ -105,10 +113,9 @@ impl Archive {
         if let Some(open) = all.get(name).and_then(Weak::upgrade) {
             return Ok(open);
         }
-        let backup = sdk::backups::open(name).map_err(|error| reason(&error))?;
         let open = Arc::new(Open {
             name: name.to_owned(),
-            backup: Mutex::new(Arc::new(backup)),
+            backup: Mutex::new(open(name)?),
         });
         all.insert(name.to_owned(), Arc::downgrade(&open));
         Ok(open)
@@ -135,17 +142,15 @@ impl Backups for OfWorld {
         known.all.clone()
     }
 
-    fn open(&self, name: &str) -> Result<Option<Box<dyn OpenBackup>>, BackupError> {
+    fn open(&self, name: &str) -> Result<Box<dyn OpenBackup>, BackupError> {
         let reading = Reading {
             open: self.archive.open(name)?,
             world: self.world.clone(),
         };
-        let backup = Arc::clone(&lock(&reading.open.backup));
-        let asked = backup.chunk_nbt(&reading.world, NOWHERE.x, NOWHERE.z);
-        match asked.map_err(|error| reason(&error)) {
-            Ok(_) => Ok(Some(Box::new(reading))),
-            Err(BackupError::Gone) => Ok(None),
-            Err(error) => Err(error),
+        if reading.read(|backup| backup.has_world(&reading.world))? {
+            Ok(Box::new(reading))
+        } else {
+            Err(BackupError::WithoutWorld)
         }
     }
 }
@@ -161,7 +166,7 @@ impl Reading {
             done => return done,
         }
         // The server has closed it meanwhile.
-        let again = Arc::new(sdk::backups::open(&self.open.name).map_err(|error| reason(&error))?);
+        let again = open(&self.open.name)?;
         *lock(&self.open.backup) = Arc::clone(&again);
         read(&again).map_err(|error| reason(&error))
     }

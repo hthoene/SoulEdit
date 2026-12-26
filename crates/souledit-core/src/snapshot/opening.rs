@@ -146,7 +146,6 @@ impl Opening {
             }
             Stage::OfServer(name) => {
                 let opened = self.search.server.open(&name)?;
-                let opened = opened.ok_or(SnapshotError::WithoutWorld(name))?;
                 Ok(Opened::Ready(Content::OfServer(opened)))
             }
             Stage::Over => Ok(Opened::Going),

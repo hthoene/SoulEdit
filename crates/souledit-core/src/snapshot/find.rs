@@ -392,9 +392,11 @@ impl Finder {
             }
             Kind::OfServer => match self.server.open(&snapshot.name) {
                 // While others read, nobody can look into it. Whoever wants to use it hears that.
-                Ok(Some(_)) | Err(SnapshotError::Busy) => return Ok(self.take(snapshot)),
-                // The server has deleted it meanwhile.
-                Ok(None) | Err(SnapshotError::Unknown(_)) => {}
+                Ok(_) | Err(SnapshotError::Busy) => return Ok(self.take(snapshot)),
+                // The second one the server has deleted meanwhile.
+                Err(SnapshotError::WithoutWorld(_) | SnapshotError::Unknown(_)) => {}
+                // It is the same with all others.
+                Err(SnapshotError::Unloaded) => return Err(SnapshotError::Unloaded),
                 Err(error) => self.leave_out(snapshot, error)?,
             },
             _ => match snapshot.listing(&self.places) {

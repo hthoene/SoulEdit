@@ -54,6 +54,8 @@ pub enum SnapshotError {
     Unread(String),
     /// The server lets nobody open another of its own for now.
     Busy,
+    /// The world is not loaded, so the server reads nothing for it.
+    Unloaded,
     /// Unpacked it takes more room on the disk than allowed, in bytes.
     TooLarge {
         /// The limit.
@@ -87,6 +89,7 @@ impl fmt::Display for SnapshotError {
             Self::Damaged(name) => write!(f, "{name} is damaged"),
             Self::Unread(name) => write!(f, "{name} is packed in an unknown way"),
             Self::Busy => f.write_str("too many backups of the server are open"),
+            Self::Unloaded => f.write_str("the world is not loaded"),
             Self::TooLarge { most } => write!(f, "more than {most} bytes to unpack"),
         }
     }
