@@ -803,7 +803,7 @@ Takes back what a player, or with \* anybody, has changed around you with SoulEd
 - `history` – one of: history
 - `player` – the name or UUID of a player, \* for everybody, #console, or #import
 - `radius` – a whole number from 1 to 100000
-- `time` – a time, such as 30d, 12h or 1w3d
+- `time` – a length of time from 0 s to 1000 y, in s, m, h, d, w or y
 - Permission: `souledit.history.rollback`
 
 ### `/redo [times=1] [player]`
@@ -2127,7 +2127,7 @@ Tells about the chunk you are in.
 
 Deletes the chunks the selection touches, so that the server generates them anew.
 
-- `-o` – Only those that were not saved for this long, such as 30d. (a time, such as 30d, 12h or 1w3d)
+- `-o` – Only those that were not saved for this long, such as 30d. (a length of time from 0 s to 1000 y, in s, m, h, d, w or y)
 - Permission: `souledit.chunk.delete`
 
 ### `/listchunks [-p <page>]`

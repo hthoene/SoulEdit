@@ -505,7 +505,7 @@ fn a_rollback_says_what_is_wrong_with_its_line() {
         ),
         ("//frb other", "radius"),
         ("//frb other 5", "time"),
-        ("//frb other 5 x", "Not a time"),
+        ("//frb other 5 x", "Not a length of time"),
         ("//frb", "player"),
     ] {
         let told = server.type_line(line);

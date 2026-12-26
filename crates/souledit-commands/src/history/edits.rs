@@ -1,5 +1,7 @@
 //! `//history`: lists the edits that can be undone.
 
+use std::time::Duration;
+
 use soulkit::arguments;
 use soulkit::command::caller::OnlinePlayer;
 use soulkit::command::kind::{OnePlayer, PAGE};
@@ -46,7 +48,7 @@ pub const COMMAND: Command = Command::with(&["/history"], "souledit.history.list
                 Message::new("history.edits.line")
                     .arg(*number)
                     .arg(Message::text(typed).tone(Tone::Accent))
-                    .arg(age(now.saturating_sub(entry.time_ms)))
+                    .arg(Message::ago(Duration::from_millis(now.saturating_sub(entry.time_ms))))
                     .arg(grouped(entry.changed))
                     .arg(file_size(entry.bytes))
                     .click(Click::Suggest(format!("//undo {number}{of}")))
@@ -56,28 +58,3 @@ pub const COMMAND: Command = Command::with(&["/history"], "souledit.history.list
     })
 .text("history.edits")
 .takes(Input::PARAMS);
-
-/// How long ago something was, in the largest unit that fits.
-pub fn age(ms: u64) -> Message {
-    let seconds = ms / 1_000;
-    let (text, unit) = match seconds {
-        0..60 => ("history.edits.seconds", 1),
-        60..3_600 => ("history.edits.minutes", 60),
-        3_600..86_400 => ("history.edits.hours", 3_600),
-        _ => ("history.edits.days", 86_400),
-    };
-    Message::new(text).arg((seconds / unit).to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::testing::english;
-
-    use super::*;
-
-    #[test]
-    fn ages_use_the_largest_unit() {
-        let ages = [999, 59_999, 60_000, 7_200_000, 200_000_000].map(|ms| english(&age(ms)));
-        assert_eq!(ages, ["0 s ago", "59 s ago", "1 min ago", "2 h ago", "2 d ago"]);
-    }
-}

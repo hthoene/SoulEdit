@@ -1,6 +1,7 @@
 //! `/snapshot list`: lists the snapshots of the world.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use jiff::Timestamp;
 use souledit_core::snapshot::Choice;
@@ -12,7 +13,6 @@ use soulkit::message::{Click, Message, Tone};
 
 use super::looking::look;
 use super::{GROUP, passed_over, shown};
-use crate::history::age;
 use crate::session::ListedSnapshots;
 use crate::{Command, SoulEdit};
 
@@ -44,7 +44,7 @@ pub const COMMAND: Command = Command::with(&["list"], "souledit.snapshot.list", 
                     .arg(*number)
                     .arg(Message::text(&snapshot.name).tone(Tone::Accent))
                     .arg(shown(snapshot.time, zone))
-                    .arg(age(u64::try_from(passed).unwrap_or(0)))
+                    .arg(Message::ago(Duration::from_millis(u64::try_from(passed).unwrap_or(0))))
                     .click(Click::Suggest(format!("/snapshot use {}", snapshot.name)))
             });
             lines.extend(page.unwrap_or_else(|fault| vec![fault.what.tone(Tone::Error)]));
