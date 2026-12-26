@@ -40,5 +40,6 @@
   "souledit.history.world-changed": "%s ist eine andere Welt als vorher mit demselben Namen. Der Verlauf der alten bleibt bei ihr. Gehört er zu dieser Welt, etwa nach einem Umzug oder aus einem Backup, holt %s ihn zurück.",
   "souledit.history.world-gone": "Diese Bearbeitung war in %s, und diese Welt ist nicht geladen.",
   "souledit.history.world-other": "Diese Bearbeitung war in einer anderen Welt, die vorher %s hieß. Gehört sie zur jetzigen, etwa nach einem Umzug oder aus einem Backup, holt %s ihren Verlauf zurück.",
+  "souledit.history.world-shared": "%s hat dieselbe Kennung wie %s, und der Verlauf bleibt bei jener Welt. Diese hier beginnt deshalb mit einem leeren Verlauf.",
   "souledit.history.worlds-damaged": "Die Datei ist beschädigt: %s Sie bleibt als %s erhalten. Die Bearbeitungen von davor zählen für die Welten, die jetzt da sind."
 }

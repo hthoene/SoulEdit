@@ -6,7 +6,7 @@ use souledit_commands::{State, limits, settings};
 use soulkit::message::Message;
 use soulkit_api::By;
 use soulkit_api::panel::{Address, Block, Making, Mark, News, Noun};
-use soulkit_server::panel::{Pages, Panel, Sections, Settings, Table};
+use soulkit_server::panel::{Pages, Panel, Sections, Settings, Table, told};
 
 use crate::server::Shared;
 
@@ -17,14 +17,14 @@ const LIMITS: &str = "limits";
 /// The pages. `shared` is what will hold them.
 pub fn pages(state: &Arc<State>, shared: &Weak<Shared>) -> Pages {
     let (then, words) = (Weak::clone(shared), Weak::clone(shared));
-    let plain = move |message: &Message| Some(words.upgrade()?.texts.plain(message));
+    let said = move |message: &Message| Some(words.upgrade()?.texts.for_panel(message));
     Panel::new("souledit")
         .then(move || {
             if let Some(shared) = then.upgrade() {
                 shared.settings_changed();
             }
         })
-        .words(move |message| plain(message).unwrap_or_else(|| message.render(&|_| None)))
+        .words(move |message| said(message).unwrap_or_else(|| message.render(&|_| None)))
         .settings(grouped(
             Settings::new(SETTINGS, "Settings", state.current()).info(|info| {
                 let help = "How SoulEdit works on this server, from its config.toml.";
@@ -136,8 +136,13 @@ fn groups(state: &State) -> Table<Groups> {
         |all| &all.limits.groups,
         |all| &mut all.limits.groups,
     )
-    .names(limits::check_group)
-    .help(|group| format!("For players with the right {}.", limits::node(group)))
+    .names(|name| {
+        limits::check_group(name).map_err(|_| told(&Message::new("page.group-name").arg(name)))
+    })
+    .help(|group| {
+        let node = Message::typed(limits::node(group));
+        told(&Message::new("page.group-of").arg(node))
+    })
     .page(LIMITS, "Limits for groups", "everybody")
     .info(|info| info.help = Some(base.to_owned()))
     .noun(
@@ -176,6 +181,13 @@ mod tests {
         let state = Arc::new(state);
         let pages = pages(&state, &Weak::new());
         (state, pages)
+    }
+
+    /// `UPDATE_PAGES=1` writes what the pages say of themselves into `lang/pages`.
+    #[test]
+    fn pages_have_their_texts() {
+        let (_, pages) = open("panel-texts", "");
+        pages.check_texts(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang/pages"));
     }
 
     #[test]
