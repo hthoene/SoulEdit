@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use souledit_commands::identities;
 use souledit_commands::log::CommandLog;
-use souledit_commands::permissions::EXTRA;
+use souledit_commands::permissions::{BUILDER, EXTRA, builder};
 use souledit_commands::settings::Engine;
 use souledit_commands::{ClipboardRoom, RENAMED_TEXTS, State};
 use souledit_core::common::state::Fact;
@@ -19,9 +19,8 @@ use soulkit_server::register::Names;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{Concurrent, Owner, data_dir, plugins, scheduler, warn};
 use soulkit_server::target::{by_target, default_workers, workers};
-use soulkit_server::{Soon, Texts, Wait, worlds};
+use soulkit_server::{PermissionSet, PermissionSets, Soon, Texts, Wait, worlds};
 
-use crate::builders::{self, Builders};
 use crate::cui::{self, Mods};
 use crate::foreign::{self, Interface};
 use crate::input::{self, Commands};
@@ -180,7 +179,15 @@ impl ConcurrentPlugin for SoulEdit {
                     shared.map_or(Ok(()), |shared| shared.write_log())
                 })
             },
-            builders: Builders::new(Weak::clone(shared)),
+            builders: {
+                let state = Arc::clone(&state);
+                let is_off = move |node: &str| state.settings().permissions.is_off(node);
+                let set = PermissionSet {
+                    node: BUILDER,
+                    brings: builder(),
+                };
+                PermissionSets::except([set], is_off)
+            },
             foreign: Interface::new(&state, shared, plugins),
             names: Arc::new(Names::new(state.roots())),
             state,
@@ -207,7 +214,7 @@ impl ConcurrentPlugin for SoulEdit {
         }
         input::register(load)?;
         players::register(load)?;
-        builders::register(load)?;
+        shared.builders.load(load)?;
         cui::register(load)?;
         exchange::register(load, &shared)?;
         crate::renewed::listen(load)?;
@@ -258,11 +265,12 @@ impl ConcurrentPlugin for SoulEdit {
             .selections
             .look(&self.shared.state.sessions);
         tell_missing(&self.shared)?;
+        self.shared.builders.look_at_all();
         players::start(&self.shared)
     }
 
     fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
-        self.shared.builders.stop();
+        self.shared.builders.finish();
         self.shared.chunks.stop();
         self.shared.state.stop_files();
         self.shared.previews.stop(ctx);

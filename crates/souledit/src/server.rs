@@ -53,9 +53,8 @@ use soulkit_server::sdk::{
     server, warn,
 };
 use soulkit_server::target::by_target;
-use soulkit_server::{Reply, Soon, Texts, Who, clock, trouble, who, worlds};
+use soulkit_server::{PermissionSets, Reply, Soon, Texts, Who, clock, trouble, who, worlds};
 
-use crate::builders::Builders;
 use crate::chunks;
 use crate::cui::{self, Mods};
 use crate::exchange;
@@ -93,7 +92,7 @@ pub struct Shared {
     /// Who is shown what the next click with a brush does.
     pub previews: Previews,
     /// Who has the permissions of builders.
-    pub builders: Builders,
+    pub builders: PermissionSets,
     /// Items on their way back to players.
     pub returns: Returns,
     /// Deletes chunks.

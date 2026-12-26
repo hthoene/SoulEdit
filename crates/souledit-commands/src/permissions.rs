@@ -6,7 +6,6 @@ use std::sync::LazyLock;
 use soulkit::command::spec::all;
 
 use crate::COMMANDS;
-use crate::settings::Permissions;
 
 /// Whoever has it has all of [`builder`] that nobody has denied them.
 pub const BUILDER: &str = "souledit.preset.builder";
@@ -164,32 +163,9 @@ pub fn builder() -> &'static [&'static str] {
     &NODES
 }
 
-/// What a player has to be given because of [`BUILDER`]; nothing without it. `set` tells what
-/// somebody has decided on purpose: whatever is denied or allowed already is left as it is.
-pub fn missing<E>(
-    settings: &Permissions,
-    set: impl Fn(&str) -> Result<Option<bool>, E>,
-) -> Result<Vec<&'static str>, E> {
-    let mut missing = Vec::new();
-    if settings.is_off(BUILDER) || set(BUILDER)? != Some(true) {
-        return Ok(missing);
-    }
-    for &node in builder() {
-        if !settings.is_off(node) && set(node)?.is_none() {
-            missing.push(node);
-        }
-    }
-    Ok(missing)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn given(settings: &Permissions, set: &[(&str, bool)]) -> Vec<&'static str> {
-        let find = |node: &str| set.iter().find(|(name, _)| *name == node).map(|set| set.1);
-        missing(settings, |node| Ok::<_, ()>(find(node))).unwrap_or_default()
-    }
 
     #[test]
     fn the_preset_names_only_what_there_is_and_nothing_harmful() {
@@ -220,36 +196,5 @@ mod tests {
         };
         assert_eq!(builder().iter().find(harmful), None);
         assert!(builder().contains(&"souledit.region.set"));
-    }
-
-    #[test]
-    fn what_is_denied_or_off_stays_so() {
-        let mut settings = Permissions::default();
-        let (set, walls) = ("souledit.region.set", "souledit.region.walls");
-        assert_eq!(given(&settings, &[]), [""; 0]);
-        assert_eq!(given(&settings, &[(BUILDER, false)]), [""; 0]);
-        assert_eq!(given(&settings, &[(BUILDER, true)]), builder());
-
-        // A wildcard gives most already.
-        let nodes = given(&settings, &[(BUILDER, true), (walls, false), (set, true)]);
-        assert_eq!(nodes.len(), builder().len() - 2);
-        assert!(!nodes.contains(&walls) && !nodes.contains(&set));
-
-        settings.off = vec!["souledit.brush.*".to_owned()];
-        let nodes = given(&settings, &[(BUILDER, true)]);
-        assert!(nodes.contains(&set));
-        assert!(!nodes.iter().any(|node| node.starts_with("souledit.brush")));
-        settings.off = vec![BUILDER.to_owned()];
-        assert_eq!(given(&settings, &[(BUILDER, true)]), [""; 0]);
-    }
-
-    #[test]
-    fn without_an_answer_nothing_is_given() {
-        let set = |node: &str| match node {
-            BUILDER => Ok(Some(true)),
-            "souledit.region.walls" => Err("the permission plugin fails"),
-            _ => Ok(None),
-        };
-        assert!(missing(&Permissions::default(), set).is_err());
     }
 }
