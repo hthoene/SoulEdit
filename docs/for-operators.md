@@ -141,9 +141,9 @@ The history belongs to a world, not to its name. Each world has an identity, a U
 
 `//regen` makes the blocks of the selection as the world's generator makes them, `//feature` and `//structure` place a geode or a village. Unlike `/delchunks` these are edits: history, limits, masks and protected areas count, and `//undo` takes them back. They need the native build.
 
-- **Load:** the server generates beside its ticks, a square of `chunks.regen-side` (16) chunks after the other, some seconds each. Even a small selection takes one whole square. @LOAD@ `//cancel` ends it within a moment, and the world stays as it was.
+- **Load:** the server generates beside its ticks, a square of `chunks.regen-side` (16) chunks after the other, some seconds each. Even a small selection takes one whole square. 512×512 blocks in full height took 22 to 24 seconds on a busy machine, 42 with another seed and biomes; the memory of the server grew by at most 125 MB, and its ticks took the thread of the world 5 ms at the 95th percentile (11 ms with the other seed, which changes nearly every block). `//cancel` ends it within a moment, and the world stays as it was.
 - **How many at once:** `max-regen-chunks` (4,096) in `[limits.default]`, no limit for operators. `max-block-entities` counts for all three commands, `max-entities` for the entities of features, structures and `//regen -c`. The clipboard limits do not count for `//regen` without `-c`.
-- **What differs from before:** single blocks where features of neighbouring chunks meet, in dense forests whole trees, and the loot of chests. Springs flow again and fences join, as in a new chunk; `//undo` does not take back what has flowed since.
+- **What differs from before:** single blocks where features of neighbouring chunks meet, in dense forests whole trees, and the loot of chests. Springs flow again and fences join, as in a new chunk; `//undo` does not take back what has flowed or fallen since.
 - **Worlds of other generators:** a plugin's generator has to allow it. Where it does not, the commands say so and change nothing. In the plot worlds of SoulPlots `/plot clear` brings the ground back.
 - **`//regen` is not in the [set for builders](#a-set-for-builders):** it overwrites everything in the selection. `//feature` and `//structure` are.
 
