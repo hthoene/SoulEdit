@@ -9,6 +9,7 @@
 # script out.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
+. scripts/windows.sh
 export PROFILE=${PROFILE:-release}
 ID=$(python3 scripts/project.py id) || exit 1
 VERSION=$(python3 scripts/release.py version) || exit 1
@@ -19,29 +20,6 @@ ZIG_TARGETS=(
     x86_64-unknown-linux-gnu.2.28 aarch64-unknown-linux-gnu.2.28
     x86_64-apple-darwin aarch64-apple-darwin
 )
-WINDOWS=x86_64-pc-windows-msvc
-TOOLS=${XDG_CACHE_HOME:-$HOME/.cache}/soulshale-plugin-tools/release
-export PATH=$TOOLS/bin:$PATH
-
-tool() {
-    [ -x "$TOOLS/bin/$1" ] || CARGO_TARGET_DIR=$TARGET/tools-$1 cargo install --debug --locked \
-        --root "$TOOLS" --version "$2" "$1" "${@:3}"
-}
-
-zig() {
-    [ -d "$TOOLS/zig/ziglang" ] ||
-        python3 -m pip install --quiet --no-deps --target "$TOOLS/zig" ziglang==0.14.1
-}
-
-# Crates with C in them ask for clang-cl and llvm-ar when they are built for Windows. Both are in zig.
-clang() {
-    local at=$TOOLS/zig/ziglang
-    mkdir -p "$TOOLS/bin"
-    printf '#!/bin/sh\nexec "%s" clang --driver-mode=cl -Xclang -internal-isystem -Xclang "%s" "$@"\n' \
-        "$at/zig" "$at/lib/include" >"$TOOLS/bin/clang-cl" &&
-        printf '#!/bin/sh\nexec "%s" ar "$@"\n' "$at/zig" >"$TOOLS/bin/llvm-ar" &&
-        chmod +x "$TOOLS/bin/clang-cl" "$TOOLS/bin/llvm-ar"
-}
 
 # What crates call of the frameworks of macOS. Apple's SDK may not be passed on, and a linker only has
 # to know the names: the system brings the frameworks. A missing one ends the build, so add it here.
@@ -78,13 +56,6 @@ unix() {
         cargo zigbuild --locked --profile "$PROFILE" -p "$ID" "${ZIG_TARGETS[@]/#/--target=}"
 }
 
-# With the C runtime in the library, so that nobody has to install it.
-windows() {
-    CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" \
-        CARGO_TARGET_DIR=$TARGET/windows \
-        cargo xwin build --locked --profile "$PROFILE" -p "$ID" --target "$WINDOWS"
-}
-
 # What can be told before the long build.
 may_publish() {
     [ "$PROFILE" = release ] || { echo "PROFILE=$PROFILE is no release"; return 1; }
@@ -119,7 +90,7 @@ step "notes" python3 scripts/release.py notes || exit 1
 
 pids=()
 step "cargo-zigbuild" tool cargo-zigbuild 0.24.1 & pids+=($!)
-step "cargo-xwin" tool cargo-xwin 0.24.2 & pids+=($!)
+step "cargo-xwin" tool cargo-xwin "$XWIN" & pids+=($!)
 step "cargo-about" tool cargo-about 0.9.3 --features cli & pids+=($!)
 step "zig" zig & pids+=($!)
 step "clang" clang & pids+=($!)
@@ -130,7 +101,7 @@ all "${pids[@]}" || exit 1
 pids=()
 step "licences" python3 scripts/release.py licences & pids+=($!)
 step "Linux and macOS" unix & pids+=($!)
-step "Windows" windows & pids+=($!)
+step "Windows" windows build --profile "$PROFILE" -p "$ID" & pids+=($!)
 [[ $(python3 scripts/project.py builds) != *wasm* ]] || { scripts/package.sh --wasm & pids+=($!); }
 all "${pids[@]}" || exit 1
 
