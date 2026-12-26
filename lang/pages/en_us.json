@@ -491,7 +491,7 @@
   "souledit.pages.where-players-read-what-a-click-with-a-e288": "Where players read what a click with a tool or brush has done: \"hotbar\" is the line above the hotbar, \"chat\" the chat.",
   "souledit.pages.where-schem-share-and-download-send-a-484b": "Where /schem share and /download send a clipboard, by the name players choose it with: { site = \"https://example.com/upload/secret\" }. The first one in the order of the names counts when none is named. A program of yours has to answer there; docs/for-operators.md says how. Only the operator sees the address, so it can hold a secret. With none nobody can share.",
   "souledit.pages.whether-a-block-that-the-super-pickaxe-a08e": "Whether a block that the super pickaxe breaks drops as an item.",
-  "souledit.pages.whether-backups-of-older-versions-of-the-2bbb": "Whether backups of older versions of the game can be used, from Minecraft 1.12 on. Their blocks, chests, signs, entities and biomes are upgraded, with the memory of [schematics].",
+  "souledit.pages.whether-backups-of-older-versions-of-the-e278": "Whether backups of older versions of the game can be used, from Minecraft 1.2 on. Their blocks, chests, signs, entities and biomes are upgraded, with the memory of [schematics].",
   "souledit.pages.whether-brushes-can-be-bound-to-blocks-18c3": "Whether brushes can be bound to blocks. Such a block cannot be placed while it is a brush.",
   "souledit.pages.whether-chunk-selects-the-whole-height-3dc4": "Whether //chunk selects the whole height of the world instead of 256 blocks.",
   "souledit.pages.whether-command-blocks-functions-and-76c1": "Whether command blocks, functions and /execute may run SoulEdit's commands. They do so without any check of permissions.",

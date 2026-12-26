@@ -206,13 +206,24 @@ def of_1_12(path, corner):
     write(path, "Schematic", file)
 
 
-def region_of_1_12(path, corner):
-    """A region file of 1.12.2 with the two chunks from `corner` on, along x. What stands at x 15 of the
-    first one has its other half or its trunk in the next one."""
+# The number each version gave its data; before 1.9 there was none.
+DATA_VERSIONS = {"1.12": 1343, "1.11": 922, "1.9": 184, "1.8": None, "1.7": None, "1.6": None, "1.2": None}
+
+
+def region_with_numbers(path, corner, version):
+    """A region file of a version from 1.2 to 1.12 with the two chunks from `corner` on, along x. What
+    stands at x 15 of the first one has its other half or its trunk in the next one."""
     x0, y0, z0 = corner
-    wool = {"Slot": Byte(3), "id": "minecraft:wool", "Damage": Short(14), "Count": Byte(5)}
+    number = int(version[2:])
+    is_named = number < 11
+
+    def kind(name, new):
+        return name if is_named else f"minecraft:{new}"
+
+    # Up to 1.7 items were numbers.
+    wool = {"Slot": Byte(3), "id": "minecraft:wool" if number > 7 else Short(35), "Damage": Short(14), "Count": Byte(5)}
     pig = {
-        "id": "minecraft:pig",
+        "id": kind("Pig", "pig"),
         "Pos": [x0 + 5.5, y0 + 10.0, z0 + 5.5],
         "Motion": [0.0, 0.0, 0.0],
         "UUIDMost": Long(5),
@@ -221,22 +232,39 @@ def region_of_1_12(path, corner):
         "NoAI": Byte(1),
         "NoGravity": Byte(1),
         "Invulnerable": Byte(1),
+        **({} if number > 8 else {"HealF": 10.0, "Equipment": [{}] * 5}),
+    }
+    crystal = {
+        "id": kind("EnderCrystal", "ender_crystal"),
+        "Pos": [x0 + 8.5, y0 + 5.0, z0 + 8.5],
+        "Motion": [0.0, 0.0, 0.0],
+        **({"UUIDMost": Long(7), "UUIDLeast": Long(8)} if number > 2 else {}),
     }
     first = [(0, 0, 35, 14), (1, 0, 26, 0), (2, 0, 63, 4), (3, 0, 253, 0), (4, 0, 85, 0), (5, 0, 85, 0)]
-    first += [(6, 0, 64, 0), (15, 0, 54, 3), (15, 2, 18, 0)]
+    # The hinge of the door is on the right.
+    first += [(6, 0, 64, 0), (6, 0, 64, 9, 1), (15, 0, 54, 3), (15, 2, 18, 0)]
+    # Up to 1.6 the data value says what a pot holds: nothing, a poppy, a fern.
+    first += [(x, 0, 140, value if number < 7 else 0) for x, value in ((7, 0), (8, 1), (9, 11))]
+    lines = SIGN if number > 7 else {"Text1": "1999", "Text2": '"Line" 2', "Text3": "Line 3", "Text4": ""}
     data = [
-        {"id": "minecraft:bed", "x": 1, "color": 11},
-        {"id": "minecraft:sign", "x": 2, **SIGN},
-        {"id": "minecraft:chest", "x": 15, "Items": [wool]},
+        {"id": kind("Sign", "sign"), "x": 2, **lines},
+        {"id": kind("Chest", "chest"), "x": 15, "Items": [wool]},
     ]
+    if number > 11:
+        data.append({"id": "minecraft:bed", "x": 1, "color": 11})
+    if number > 6:
+        items = ((0, ""), (38, "minecraft:red_flower"), (31, "minecraft:tallgrass"))
+        for x, (item, name), value in zip((7, 8, 9), items, (0, 0, 2)):
+            held = name if number > 7 else item
+            data.append({"id": kind("FlowerPot", "flower_pot"), "x": x, "Item": held, "Data": value})
     data = [{**entry, "x": x0 + entry["x"], "y": y0, "z": z0} for entry in data]
-    chunks = [(0, first, data, [pig]), (1, [(0, 0, 54, 3), (0, 2, 17, 0)], [], [])]
+    chunks = [(0, first, data, [pig, crystal]), (1, [(0, 0, 54, 3), (0, 2, 17, 0)], [], [])]
     table, body = bytearray(8192), b""
     for east, blocks, block_data, entities in chunks:
         kinds, values = bytearray(4096), bytearray(2048)
-        for x, z, kind, value in blocks:
-            at = (y0 & 15) * 256 + z * 16 + x
-            kinds[at] = kind
+        for x, z, block, value, *up in blocks:
+            at = ((y0 & 15) + sum(up)) * 256 + z * 16 + x
+            kinds[at] = block
             values[at // 2] |= value << at % 2 * 4
         level = {
             "xPos": (x0 >> 4) + east,
@@ -249,7 +277,13 @@ def region_of_1_12(path, corner):
             "TileEntities": block_data,
             "Entities": entities,
         }
-        packed = zlib.compress(b"\x0a" + text("") + tag({"DataVersion": 1343, "Level": level})[1])
+        if number == 2:
+            # As 1.2 has made it of an older world: the upper half of a door says nothing.
+            level["convertedFromAlphaFormat"] = Byte(1)
+        root = {"Level": level}
+        if DATA_VERSIONS[version]:
+            root["DataVersion"] = DATA_VERSIONS[version]
+        packed = zlib.compress(b"\x0a" + text("") + tag(root)[1])
         packed = struct.pack(">IB", len(packed) + 1, 2) + packed
         packed += bytes(-len(packed) % 4096)
         slot = 4 * ((z0 >> 4) % 32 * 32 + ((x0 >> 4) + east) % 32)

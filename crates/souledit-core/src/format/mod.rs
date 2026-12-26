@@ -5,7 +5,6 @@
 //! at its [`Outline`], from which a format recognises its files and finds sizes and versions
 //! wherever they stand, then at the content.
 
-mod ancient;
 mod commands;
 mod error;
 mod filling;

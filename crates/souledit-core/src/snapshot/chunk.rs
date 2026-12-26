@@ -52,8 +52,6 @@ pub enum ChunkError {
     Doubled,
     /// The snapshot does not have it, or it was not finished then.
     Missing,
-    /// The server upgrades nothing of the version that has written it.
-    TooOld,
     /// Its blocks are numbers, and the list that explains them is missing.
     Unnamed,
     /// An older version has written it, and nobody may upgrade it.
@@ -87,7 +85,7 @@ impl<'a> Names<'a> {
         upgraders: Option<&Upgraders>,
     ) -> Result<Self, ChunkError> {
         if version < NAMED {
-            return Err(ChunkError::TooOld);
+            return Err(ChunkError::Damaged);
         }
         let now = tables.states.data_version();
         if version < now && upgraders.is_none() {

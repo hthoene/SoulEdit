@@ -3,6 +3,7 @@
 //! The server knows how, see [`Upgrade`]. An `Origin` says which version some content is of; what
 //! is of the server's own version or a newer one is left as it is.
 
+pub(crate) mod ancient;
 mod queue;
 mod stack;
 
@@ -17,11 +18,13 @@ use crate::common::state::{Block, DataVersion, StateId, StateTable};
 pub(crate) use queue::{Job, Queue, Record};
 pub(crate) use stack::{Around, Named, Numbers, Stack, Telling};
 pub(crate) use stack::{
-    counts_around, has_no_data_now, is_joining, is_missing, kind, looks_around,
+    counts_around, fill_pots, has_no_data_now, is_joining, is_missing, kind, looks_around,
 };
 
 /// Before this version the data of trapped chests had the type of the others.
 const TRAPPED_CHESTS: DataVersion = DataVersion(1624);
+/// The last version whose blocks were numbers, 1.12.2. It knows those of all versions before it.
+pub(crate) const LAST_NUMBERED: DataVersion = DataVersion(1343);
 /// The largest record that the server takes, in bytes.
 const MOST_RECORD: usize = 2 << 20;
 /// The memory the server needs for the worst record, for each byte of it.

@@ -10,6 +10,7 @@
 //! are worked out here, also across the borders of a stack: how far leaves are from a log, since
 //! those far away decay, and which chests are double.
 
+use std::collections::HashSet;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -27,6 +28,34 @@ const LOGS: [u16; 2] = [17, 162];
 const CHESTS: [u16; 2] = [54, 146];
 const NOTE_BLOCK: u16 = 25;
 const FLOWER_POT: u16 = 140;
+/// What a flower pot held by its data value before 1.7, when it had no data besides.
+const IN_POTS: [(&str, i32); 14] = [
+    ("", 0),
+    ("red_flower", 0),
+    ("yellow_flower", 0),
+    ("sapling", 0),
+    ("sapling", 1),
+    ("sapling", 2),
+    ("sapling", 3),
+    ("red_mushroom", 0),
+    ("brown_mushroom", 0),
+    ("cactus", 0),
+    ("deadbush", 0),
+    ("tallgrass", 2),
+    ("sapling", 4),
+    ("sapling", 5),
+];
+/// The numbers that these items had in 1.7.
+const PLANTS: [(i64, &str); 8] = [
+    (6, "sapling"),
+    (31, "tallgrass"),
+    (32, "deadbush"),
+    (37, "yellow_flower"),
+    (38, "red_flower"),
+    (39, "brown_mushroom"),
+    (40, "red_mushroom"),
+    (81, "cactus"),
+];
 /// Kinds up to 255 that no version had.
 const MISSING: [u16; 2] = [253, 254];
 /// Kinds that join those beside them: stairs, fences and their gates, panes and bars, walls,
@@ -61,6 +90,8 @@ pub(crate) struct Stack {
     pub biomes: Option<(Tag, Arc<BiomeTable>)>,
     /// The dimension it was in.
     pub dimension: &'static str,
+    /// Whether 1.2 has made it of a chunk in the form before `.mca`, whose doors said less.
+    pub is_converted: bool,
     pub around: Option<Around>,
     pub states: Arc<StateTable>,
 }
@@ -126,12 +157,72 @@ impl Telling {
             is_small.then(|| (Box::from(name), value.clone()))
         });
         let mut part: Compound = kept.collect();
+        let item = part.get("Item").and_then(whole);
+        if let Some(item) = item {
+            let plant = PLANTS.iter().find(|(number, _)| *number == item);
+            let plant = plant.map_or(String::new(), |(_, name)| format!("minecraft:{name}"));
+            part.insert("Item", Tag::String(plant));
+        }
+        self.at(at, part)
+    }
+
+    fn at(&self, at: BlockPos, mut part: Compound) -> Tag {
         part.insert("id", Tag::String(self.0.to_owned()));
         let place = [at.x & 15, at.y & 255, at.z & 15];
         for (name, at) in ["x", "y", "z"].into_iter().zip(place) {
             part.insert(name, Tag::Int(at));
         }
         Tag::Compound(part)
+    }
+}
+
+fn whole(tag: &Tag) -> Option<i64> {
+    match *tag {
+        Tag::Byte(number) => Some(number.into()),
+        Tag::Short(number) => Some(number.into()),
+        Tag::Int(number) => Some(number.into()),
+        _ => None,
+    }
+}
+
+/// Tells of the flower pots in these sections that have no data what their data value says they
+/// hold. The server does not know that.
+pub(crate) fn fill_pots(sections: &[(usize, Numbers)], entities: &mut Vec<Tag>) {
+    let is_pot = |number: &u16| kind(*number) == FLOWER_POT;
+    let mut told = None;
+    for (up, numbers) in sections {
+        if !numbers.iter().any(is_pot) {
+            continue;
+        }
+        let told = told.get_or_insert_with(|| {
+            let places = entities.iter().filter_map(|entity| match entity {
+                Tag::Compound(entity) => {
+                    Some(["x", "y", "z"].map(|axis| entity.get(axis).and_then(whole)))
+                }
+                _ => None,
+            });
+            places.collect::<HashSet<_>>()
+        });
+        let pots = BlockIndex::all()
+            .zip(&**numbers)
+            .filter(|(_, number)| is_pot(number));
+        for (block, &number) in pots {
+            let at = block.get();
+            let place = [at & 15, up * 16 + (at >> 8), at >> 4 & 15];
+            let [x, y, z] = place.map(|at| i32::try_from(at).unwrap_or(0));
+            if told.contains(&[x, y, z].map(|at| Some(at.into()))) {
+                continue;
+            }
+            let (item, data) = IN_POTS.get(usize::from(number & 15)).unwrap_or(&IN_POTS[0]);
+            let item = if item.is_empty() {
+                String::new()
+            } else {
+                format!("minecraft:{item}")
+            };
+            let part = compound([("Item", Tag::String(item)), ("Data", Tag::Int(*data))]);
+            entities
+                .extend(Telling::of(FLOWER_POT).map(|pot| pot.at(BlockPos::new(x, y, z), part)));
+        }
     }
 }
 
@@ -178,6 +269,9 @@ impl Stack {
         ]);
         if let Some((biomes, _)) = &self.biomes {
             level.insert("Biomes", biomes.clone());
+        }
+        if self.is_converted {
+            level.insert("convertedFromAlphaFormat", Tag::Byte(1));
         }
         let chunk = compound([
             ("DataVersion", Tag::Int(version.0)),
@@ -406,6 +500,34 @@ mod tests {
             low: 0,
             numbers: numbers.collect(),
         }
+    }
+
+    #[test]
+    fn flower_pots_hold_what_their_data_value_or_the_number_of_an_item_says() {
+        let pot = Telling::of(FLOWER_POT).unwrap();
+        let told = |tag: &Tag| match tag {
+            Tag::Compound(data) => (data.get("Item").cloned(), data.get("Data").cloned()),
+            _ => (None, None),
+        };
+        let holds = |item: &str, data| {
+            let item = Tag::String(item.to_owned());
+            (Some(item), Some(Tag::Int(data)))
+        };
+        let data = compound([("Item", Tag::Int(38)), ("Data", Tag::Int(4))]);
+        let mut entities = vec![pot.part(BlockPos::new(1, 17, 0), &data)];
+        let mut numbers: Numbers = Box::new([0; SECTION_BLOCKS]);
+        for (at, value) in [(0, 0), (256, 13), (257, 1)] {
+            numbers[at] = FLOWER_POT << 4 | value;
+        }
+        fill_pots(&[(1, numbers)], &mut entities);
+        let all: Vec<_> = entities.iter().map(told).collect();
+        let tulip = holds("minecraft:red_flower", 4);
+        assert_eq!(all, [tulip, holds("", 0), holds("minecraft:sapling", 5)]);
+        let Tag::Compound(last) = &entities[2] else {
+            panic!("{entities:?}")
+        };
+        let place = ["x", "y", "z"].map(|axis| last.get(axis).and_then(whole));
+        assert_eq!(place, [Some(0), Some(17), Some(0)]);
     }
 
     #[test]

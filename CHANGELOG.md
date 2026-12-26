@@ -7,7 +7,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - **Needs a Soulshale newer than 0.1.0-beta.40.** On beta.40 this version does not start. The WASM build needs a WebAssembly layer newer than 0.1.5.
 - **The WASM build says at the start which grants are missing** and what does not work without them, and `/wasm info souledit` lists them.
 - **`/restore` and `/snapshot` in the WASM build read the backups that the server makes,** incremental ones and `.zip`, once an operator has typed `/wasm grant souledit backups.read`. Until then it finds only those in its own folder, as before, and says so.
-- **`/restore` reads backups from Minecraft 1.12 on,** from before the blocks had names: blocks, chests, signs, with `-e` entities and with `-b` biomes. Fences, panes, walls and stairs join with `//perf neighbors on`, or by `//update` afterwards. The WASM build needs the grant `data.upgrade`.
+- **`/restore` reads backups from Minecraft 1.2 on,** from before the blocks had names: blocks, chests, signs, with `-e` entities and with `-b` biomes. What chests hold and most entities come from 1.9 on; the answer counts what is missing from older ones. Fences, panes, walls and stairs join with `//perf neighbors on`, or by `//update` afterwards. The WASM build needs the grant `data.upgrade`.
+- `.schematic` files from before Minecraft 1.8 keep the flowers in their pots, and all text on their signs, also numbers and what is in quotation marks.
 - Times in the edit log and in the names of backups are those of the server's clock, in the WASM build too. It took UTC before.
 - `souledit.preset.builder` costs one question to the permission plugin for all it brings, instead of one for each permission.
 - An RCON client reads all answers to its commands, also how an edit ended if that takes no longer than 5 seconds.

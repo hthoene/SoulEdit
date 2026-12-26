@@ -2778,7 +2778,7 @@ What other plugins may do with this one.
 |---|---|---|
 | `folder` | `"backups"` | The folder with the backups of the worlds, out of which /restore brings back a selection. It is only read. From the folder of the server, where the default is the one Soulshale puts its own backups in; for the WASM build from the folder of this file, and it gets those of the server with /wasm grant souledit backups.read. Copies of folders, .zip, .tar, .tar.gz and .tar.zst files work too, if the time is in their name. "" switches /restore and /snapshot off. |
 | `time-zone` | `""` | The time zone of the times in the names of the backups, and of dates typed by players who have not chosen one with /souledit tz: a name such as "Europe/Berlin" or a distance such as "+02:00". "" is that of the server. The times in the names of Soulshale's own backups are always in UTC. |
-| `load-older` | `true` | Whether backups of older versions of the game can be used, from Minecraft 1.12 on. Their blocks, chests, signs, entities and biomes are upgraded, with the memory of [schematics]. |
+| `load-older` | `true` | Whether backups of older versions of the game can be used, from Minecraft 1.2 on. Their blocks, chests, signs, entities and biomes are upgraded, with the memory of [schematics]. |
 | `max-unpacked-mb` | `4096` | Megabytes of disk that a /restore may take until it is over. Backups that are packed have to be unpacked first, but only the parts of them that are needed. Unit: MB. |
 
 ### `[wand]`
