@@ -247,8 +247,33 @@ class Server:
         return folder
 
     def join(self, tester, name="Tester", op=True):
-        self.players.append(Player(self, tester, name, op))
-        return self.players[-1]
+        """A player who can use commands. In the WASM build their session takes some ticks to load, and
+        the first command of a test is often faster."""
+        player = Player(self, tester, name, op or self.wasm)
+        self.players.append(player)
+        if self.wasm:
+            until = time.monotonic() + 20
+            # Seldom, or the server throws the player out for spam.
+            time.sleep(0.6)
+            while not self.is_loaded(player):
+                time.sleep(1)
+                if time.monotonic() > until:
+                    sys.exit(f"the session of {name} is not loaded within 20 s")
+            if not op:
+                self.ask(f"deop {name}", "operator")
+        return player
+
+    def is_loaded(self, player):
+        """Whether the player's session is loaded: a command that changes nothing gets another answer."""
+        start = len(player.heard)
+        player.do("//size")
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            for _, words in player.heard[start:]:
+                if words[:2] == ["chat", "SoulEdit"]:
+                    return "still being loaded" not in " ".join(words)
+            time.sleep(0.02)
+        return False
 
     def is_block(self, at, block):
         """Whether the block is there now."""
