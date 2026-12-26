@@ -23,6 +23,7 @@ mod sessions;
 mod slice;
 #[cfg(test)]
 mod tests;
+mod updating;
 mod view;
 mod waiting;
 
@@ -38,3 +39,4 @@ pub use recorder::{Change, EntityChange, EntityTruth, RecordError, Recorder};
 pub use rehearsal::{Rehearsal, Rehearsed};
 pub use sessions::Sessions;
 pub use slice::Engine;
+pub use updating::Updates;

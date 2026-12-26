@@ -108,6 +108,7 @@ pub fn search(call: &Call<'_>, world: String, which: Which, at: BlockPos) -> Ans
         urgency: Urgency::Bulk,
         is_quiet: false,
         drops: false,
+        updates: None,
         recording: None,
         then: None,
         kept_out: KeptOut::default(),

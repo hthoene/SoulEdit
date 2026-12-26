@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use super::{Allowed, Forbidden, Payment, RecordError, Recorder, Unpaid, Urgency};
+use super::{Allowed, Forbidden, Payment, RecordError, Recorder, Unpaid, Updates, Urgency};
 use crate::common::shared;
 use crate::op::{EntityOperation, Operation};
 use crate::world::WorldError;
@@ -40,6 +40,8 @@ pub struct Edit {
     pub breaker: Option<u128>,
     /// How it pays for its blocks; without one they cost nothing.
     pub payment: Option<Payment>,
+    /// Which blocks get the updates of the game once all of them are there; without this none do.
+    pub updates: Option<Updates>,
     /// Who keeps the old content. Without one the edit cannot be taken back.
     pub recorder: Option<Box<dyn Recorder>>,
 }
@@ -51,6 +53,8 @@ pub struct Summary {
     pub end: End,
     /// Blocks it changed.
     pub changed: u64,
+    /// Blocks that got all their updates.
+    pub updated: u64,
     /// Entities it removed or added.
     pub entities: u64,
     /// Positions and entities it left out because they may not be changed.
@@ -118,6 +122,9 @@ pub struct Progress {
     pub session: SessionId,
     /// Whether it only looks at the world so far. The chunks are then those it has read.
     pub is_reading: bool,
+    /// Whether the blocks are written and get their updates. The chunks then count twice, once for
+    /// each kind of update.
+    pub is_updating: bool,
     /// Blocks changed so far.
     pub changed: u64,
     /// Chunks done.

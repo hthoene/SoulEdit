@@ -168,7 +168,7 @@ impl Edits {
             this.tell(&world, Message::Rehearse(session, start, rehearsal));
         };
         match work {
-            Work::Ready(start) => begin(start),
+            Work::Ready(start) => begin(*start),
             Work::Prepare(prepare) => self.0.background.run(true, move || {
                 if let Ok(Some(start)) = prepare() {
                     begin(start);
@@ -221,7 +221,7 @@ impl Edits {
             if let Work::Ready(start) = &order.work
                 && key(start.world) == key(world)
             {
-                retain_unused(&start.operation, &mut chunks);
+                retain_unused(&start.operation, start.updates.is_some(), &mut chunks);
             }
         }
         let world = self.world(world);
@@ -363,7 +363,7 @@ impl Edits {
             mut listener,
         } = order;
         let prepare = match work {
-            Work::Ready(start) => return self.start(session, start, listener, handle),
+            Work::Ready(start) => return self.start(session, *start, listener, handle),
             Work::Prepare(prepare) => prepare,
         };
         lock(&self.0.preparing).insert(session);
@@ -480,6 +480,7 @@ const fn nothing(end: End) -> Summary {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        updated: 0,
         unpaid: Vec::new(),
         took_ns: 0,
     }

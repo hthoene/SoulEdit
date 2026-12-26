@@ -8,9 +8,6 @@ use soulkit::message::Message;
 
 use crate::SoulEdit;
 
-/// The extension of a format we know but cannot read yet, with its name.
-const UNREAD: [(&str, &str); 1] = [("schematic", "legacy")];
-
 /// Names that open a device on Windows, with whatever extension.
 const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
 
@@ -93,13 +90,10 @@ pub fn format_of(file: &str) -> Option<&'static str> {
     if stem.is_empty() || stem.ends_with('/') {
         return None;
     }
-    let known = FORMATS.iter().map(|format| {
-        let name = format.name();
-        (format.extension, name.split('.').next().unwrap_or(name))
-    });
-    let mut all = known.chain(UNREAD);
-    all.find(|(known, _)| extension.eq_ignore_ascii_case(known))
-        .map(|(_, name)| name)
+    let mut all = FORMATS.iter();
+    let known = all.find(|format| extension.eq_ignore_ascii_case(format.extension))?;
+    let name = known.name();
+    Some(name.split('.').next().unwrap_or(name))
 }
 
 /// The names a file may have that was typed like this, the likeliest first.
@@ -110,7 +104,7 @@ pub fn candidates(typed: &str, format: Option<&Format>) -> Vec<String> {
     }
     let ours = FORMATS.iter().map(|format| format.extension);
     let extensions = format.map(|format| format.extension).into_iter();
-    for extension in extensions.chain(ours).chain(UNREAD.map(|(known, _)| known)) {
+    for extension in extensions.chain(ours) {
         let name = format!("{typed}.{extension}");
         if !all.contains(&name) {
             all.push(name);
@@ -136,17 +130,9 @@ pub fn formats() -> impl Iterator<Item = &'static str> {
     FORMATS.iter().map(|format| format.name())
 }
 
-/// The extension of the files of a format, also of one we cannot read yet; `None` if there is no
-/// such format.
+/// The extension of the files of a format; `None` if there is no such format.
 pub fn extension_of(format: &str) -> Option<&'static str> {
-    let known = Format::named(format).map(|format| format.extension);
-    let mut unread = UNREAD.iter();
-    known.or_else(|| {
-        let is_it = |(extension, name): &&(&str, &str)| {
-            format.eq_ignore_ascii_case(name) || format.eq_ignore_ascii_case(extension)
-        };
-        unread.find(is_it).map(|&(extension, _)| extension)
-    })
+    Format::named(format).map(|format| format.extension)
 }
 
 /// Whether a file has an extension.

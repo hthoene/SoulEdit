@@ -1,12 +1,14 @@
 //! `/delchunks`: deletes the chunks of the region.
 
+use std::time::Duration;
+
 use soulkit::arguments;
 use soulkit::command::Setting;
 use soulkit::message::Message;
 
-use crate::age::Age;
 use crate::deletion::{MOST, spread, touched, warning};
 use crate::edit::grouped;
+use crate::history::{AGE, in_ms};
 use crate::limits::Limit;
 use crate::{Call, Command, Failure, NewDeletion, Outcome, SoulEdit};
 
@@ -15,7 +17,7 @@ const COUNTED: u64 = 4_096;
 
 arguments! {
     struct Input for SoulEdit {
-        older: Option<u64> = Setting('o', Age),
+        older: Option<Duration> = Setting('o', AGE),
     }
 }
 
@@ -29,7 +31,7 @@ pub(super) fn check(call: &Call<'_>) -> Result<(), Failure> {
 }
 
 pub const COMMAND: Command = Command::with(&["delchunks"], "souledit.chunk.delete", |given, call| {
-        let unsaved_ms = Input::read(given)?.older;
+        let unsaved_ms = Input::read(given)?.older.map(in_ms);
         check(call)?;
         let region = call.region()?;
         let mut count = spread(region.shape.bounds());
@@ -85,9 +87,13 @@ mod tests {
         server.configure("confirm.delete-chunks = false\nlimits.default.max-delete-chunks = 1");
         assert_eq!(server.type_line("/delchunks"), [""; 0]);
         assert_eq!(server.deletions.borrow().len(), 1);
-        for wrong in ["d", "3", "3x", "3d4", "99999999999999999999d"] {
+        for (wrong, why) in [
+            ("d", "Not a length of time"),
+            ("3d4", "Type a unit"),
+            ("99999999999999999999d", "The time must be from 0 s to 1000 y"),
+        ] {
             let told = server.type_line(&format!("/delchunks -o {wrong}"));
-            assert!(told[0].starts_with("Not a time"), "{wrong}: {told:?}");
+            assert!(told[0].starts_with(why), "{wrong}: {told:?}");
         }
     }
 

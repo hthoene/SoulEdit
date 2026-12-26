@@ -19,7 +19,7 @@ pub const COMMAND: Command = Command::with(&["deletebrush"], PERMISSION, |given,
     if global {
         return change_global(call, move |all| {
             let is_known = all.remove(&name).is_some();
-            let what = |text| Message::new(text).arg(name);
+            let what = |text| Message::new(text).arg(name.as_str());
             if is_known {
                 Ok(what("brush.deletebrush.done-global"))
             } else {

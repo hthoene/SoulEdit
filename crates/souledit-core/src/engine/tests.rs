@@ -32,6 +32,7 @@ mod rehearsals;
 mod search;
 mod stamped;
 mod transforms;
+mod updating;
 mod waiting;
 
 const HEIGHTS: RangeInclusive<i32> = 0..=3;
@@ -111,6 +112,7 @@ impl<const SMALL: bool> Simulation<SMALL> {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         });
     }
 
@@ -491,6 +493,7 @@ fn a_limit_ends_the_edit_at_the_same_block_for_any_workers() {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         });
         let summary = sim.finish().remove(0).summary;
         assert_eq!((summary.end, summary.changed), (End::LimitReached, 123_456));
@@ -584,6 +587,7 @@ fn what_is_not_allowed_stays_and_is_counted() {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     });
     let summary = sim.finish().remove(0).summary;
     let asked = area([0, 0, 0], [47, 20, 40]);
@@ -667,6 +671,7 @@ fn forbidden_blocks_are_left_out_wherever_they_come_from() {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     });
     let summary = sim.finish().remove(0).summary;
     let world = &sim.world;
@@ -737,6 +742,7 @@ fn forbidden_water_comes_in_no_other_block_either() {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     });
     let summary = sim.finish().remove(0).summary;
     for (x, (old, _, then)) in (0..).zip(cases) {
@@ -801,6 +807,7 @@ fn changed_biomes_count_as_changes() {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     };
     sim.engine.submit(set(Some(5_000)));
     let summary = sim.finish().remove(0).summary;
@@ -968,6 +975,7 @@ fn recorded<const SMALL: bool>(
             log: Arc::clone(&log),
             fail_after,
         })),
+        updates: None,
     });
     log
 }
@@ -1102,6 +1110,7 @@ fn a_failure_behind_the_limit_does_not_count() {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     });
     // The first tick computes chunks before and behind the failure; the first one has enough.
     let summary = sim.finish().remove(0).summary;
@@ -1162,6 +1171,7 @@ fn shared_memory_gives_the_same_blocks_for_any_workers() {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     });
     while !engine.is_idle() {
         engine.slice(&mut world, 30_000_000);

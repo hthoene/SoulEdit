@@ -4,8 +4,10 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::ancient::version_of;
 use super::commands::{has_commands, is_of_operators};
 use super::filling::Filling;
+use super::numbered::Numbered;
 use super::palette::{Palette, Strange};
 use super::{FormatError, LeftOut, Reads};
 use crate::clipboard::{Clipboard, ContentBuilder, Grid, Missing, Room};
@@ -16,7 +18,7 @@ use crate::common::section::{BlockEntity, Section};
 use crate::common::state::{Block, DataVersion, Fact, StateId, StateTable};
 use crate::engine::Permit;
 use crate::entity::{LIMITS, gather_riders, uuid};
-use crate::upgrade::{Origin, Upgraders};
+use crate::upgrade::{Origin, Upgraders, has_name};
 use crate::world::Entity;
 
 /// Farther away no block lies, whatever a file says. Leaves room to calculate.
@@ -36,6 +38,8 @@ pub struct Header {
     pub offset: [i32; 3],
     /// The version of the game's data.
     pub version: DataVersion,
+    /// Whether the blocks have the numbers they had before Minecraft 1.13 instead of names.
+    pub has_numbers: bool,
     /// How many entities there are.
     pub entities: u64,
     /// Whether the places of entities are always counted from the lowest corner.
@@ -79,6 +83,8 @@ pub struct Parts {
     pub blocks: Filling,
     /// The numbers of the biomes, if there are any; one layer if it holds for all heights.
     pub biomes: Option<Filling>,
+    /// The rest of the blocks as long as they are numbers of the game.
+    pub numbered: Option<Numbered>,
     bounds: Bounds,
     /// The box and what lies where it is pasted.
     place: (BlockBox, BlockPos),
@@ -96,6 +102,14 @@ pub struct Parts {
     next_id: u128,
     /// What does not come along.
     pub left_out: LeftOut,
+    /// Names that nobody knows here, as far as they are known before the blocks are packed.
+    pub strange: Strange,
+    /// Whether there are fences, stairs and the like that do not join the blocks beside them yet.
+    pub is_unjoined: bool,
+    /// Whether the data of some blocks or entities is of an older version than the blocks.
+    has_ancient: bool,
+    /// How many stacks of blocks have got names.
+    pub named: usize,
     is_relative: bool,
     permit: Permit,
 }
@@ -155,7 +169,7 @@ impl Parts {
         bounds.allow(place.0.volume())?;
         let upgraders = bounds.upgraders.as_ref();
         let now = bounds.states.data_version();
-        if header.version < OLDEST {
+        if header.version < OLDEST && !header.has_numbers {
             return Err(FormatError::TooOld(header.version));
         }
         if header.version < now && upgraders.is_none() {
@@ -166,8 +180,11 @@ impl Parts {
             too_many: (header.entities > most).then_some([header.entities, most]),
             ..LeftOut::default()
         };
+        let blocks = Filling::new(place.0, bounds.room.clone())?;
+        let numbered = header.has_numbers.then(|| Numbered::new(&blocks));
         Ok(Self {
-            blocks: Filling::new(place.0, bounds.room.clone())?,
+            blocks,
+            numbered: numbered.transpose()?,
             biomes: None,
             place,
             origin: Origin::new(header.version, now, upgraders.map(|by| &by.by)),
@@ -179,6 +196,10 @@ impl Parts {
             ids: HashSet::new(),
             next_id: 1,
             left_out,
+            strange: Strange::default(),
+            is_unjoined: false,
+            has_ancient: false,
+            named: 0,
             is_relative: header.is_relative,
             permit: bounds.room.memory.take(0),
             bounds,
@@ -205,6 +226,40 @@ impl Parts {
         let upgraders = self.bounds.upgraders.as_ref();
         let is_old = self.origin.is_old();
         is_old.then(|| Some((self.origin.clone(), upgraders?.clone())))?
+    }
+
+    /// What a file with numbers has besides the kinds of its blocks.
+    pub fn numbers(&mut self) -> Result<&mut Numbered, FormatError> {
+        self.numbered.as_mut().ok_or(FormatError::Damaged)
+    }
+
+    /// The states of this server.
+    pub const fn states(&self) -> &Arc<StateTable> {
+        &self.bounds.states
+    }
+
+    /// The version of the data of a block or an entity if it is another one than that of the file.
+    pub fn version_of(&self, data: &EncodedCompound) -> Option<DataVersion> {
+        if !self.has_ancient {
+            return None;
+        }
+        version_of(&data.decode(LIMITS).ok()?)
+    }
+
+    /// How many block entities and entities are to be upgraded.
+    pub const fn records(&self) -> usize {
+        self.block_entities.len() + self.old_entities.len()
+    }
+
+    /// Gives a block state the next number.
+    pub fn number_state(&mut self, state: StateId) -> Result<u16, FormatError> {
+        self.block_names.add(state)
+    }
+
+    /// All blocks have names now, after so many stacks. Forgets data that is a part of its block.
+    pub fn have_names(&mut self, stacks: usize) {
+        self.named = stacks;
+        self.block_entities.retain(|(_, data)| !data.is_empty());
     }
 
     /// Names the number of a block state.
@@ -259,6 +314,7 @@ impl Parts {
         if self.block_entities.len() as u64 >= most {
             return Err(FormatError::TooManyBlockEntities { most });
         }
+        self.has_ancient |= self.numbered.is_some() && has_name(&data);
         let data = EncodedCompound::new(&data)?;
         let bytes = data.as_bytes().len() + size_of::<(BlockPos, EncodedCompound)>();
         self.reserve(bytes)?;
@@ -363,6 +419,7 @@ impl Parts {
         }
         data.remove("Pos");
         if self.origin.is_old() {
+            self.has_ancient |= self.numbered.is_some() && has_name(&data);
             let data = EncodedCompound::new(&data)?;
             let entity = OldEntity { pos, data };
             self.reserve(entity.bytes())?;
@@ -430,7 +487,7 @@ impl Parts {
             count: grid.count().unwrap_or(0),
             next: 0,
             entity: 0,
-            strange: Strange::default(),
+            strange: std::mem::take(&mut self.strange),
             air: air.unwrap_or(StateId::KEEP),
             numbers: Section::uniform(super::filling::NOTHING),
             blocks: Section::uniform(StateId::KEEP),

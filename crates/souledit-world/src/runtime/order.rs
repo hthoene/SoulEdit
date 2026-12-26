@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Acquire, Ordering::Release};
 
 use souledit_core::engine::{
-    Allowed, Forbidden, Payment, Progress, RecordError, Recorder, SessionId, Summary, Urgency,
+    Allowed, Forbidden, Payment, Progress, RecordError, Recorder, SessionId, Summary, Updates,
+    Urgency,
 };
 use souledit_core::op::{EntityOperation, Operation};
 use soulkit_server::sdk::WorldHandle;
@@ -52,7 +53,7 @@ impl Handle {
 /// What to do when an order's turn has come.
 pub enum Work {
     /// This edit.
-    Ready(Start),
+    Ready(Box<Start>),
     /// The edit that a background job answers, or none.
     Prepare(Prepare),
 }
@@ -86,6 +87,8 @@ pub struct Start {
     pub breaker: Option<u128>,
     /// How it pays for its blocks; without one they cost nothing.
     pub payment: Option<Payment>,
+    /// Which blocks get the updates of the game once all of them are there; without this none do.
+    pub updates: Option<Updates>,
     /// Who keeps the old content.
     pub recorder: Option<Box<dyn Recorder>>,
 }

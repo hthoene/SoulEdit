@@ -20,6 +20,7 @@ impl Running {
         let edit = Edit {
             entities: None,
             recorder: None,
+            updates: None,
             ..edit
         };
         let mut running = Self::new(id, edit, world, memory, started_ns);

@@ -399,7 +399,7 @@ fn files_are_listed_and_suggested() {
 fn formats_are_listed() {
     let server = Server::new("schem-formats");
     let lines = server.type_line("/schem formats");
-    assert_eq!(lines.len(), 6);
+    assert_eq!(lines.len(), 7);
     assert!(lines[1].starts_with("sponge.3"), "{lines:?}");
 }
 
@@ -449,6 +449,29 @@ fn files_of_older_versions_are_upgraded_as_the_settings_say() {
     server.configure("schematics.load-older = false");
     let refused = told(&server, "/schem load old.nbt");
     assert!(refused.contains("load-older"), "{refused}");
+}
+
+#[test]
+fn files_whose_blocks_are_numbers_are_loaded() {
+    let (server, _) = server("schem-numbers");
+    let bytes = |bytes: [i8; 3]| Tag::ByteArray(bytes.to_vec());
+    let file = Compound::from_iter([
+        (Box::from("Materials"), Tag::String("Alpha".to_owned())),
+        (Box::from("Width"), Tag::Short(3)),
+        (Box::from("Height"), Tag::Short(1)),
+        (Box::from("Length"), Tag::Short(1)),
+        (Box::from("Blocks"), bytes([1, 53, -3])),
+        (Box::from("Data"), bytes([0, 0, 0])),
+    ]);
+    let mut raw = Vec::new();
+    write_named("Schematic", &file, &mut raw).unwrap();
+    let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+    packed.write_all(&raw).unwrap();
+    server.write("schematics/castle.schematic", packed.finish().unwrap());
+    let loaded = told(&server, "/schem load castle schematic");
+    assert!(loaded.contains("format legacy"), "{loaded}");
+    assert!(loaded.contains("does not know: 253"), "{loaded}");
+    assert!(loaded.contains("//perf neighbors on"), "{loaded}");
 }
 
 #[test]

@@ -73,7 +73,8 @@ pub fn order<T: Send + Sync + 'static>(
 }
 
 /// A share in percent with three digits behind the point.
-pub fn percent(part: u64, all: u64) -> String {
+pub fn percent(part: u64, all: u64) -> Message {
     let thousandths = u128::from(part) * 100_000 / u128::from(all.max(1));
-    format!("{}.{:03}", thousandths / 1000, thousandths % 1000)
+    let thousandths = u32::try_from(thousandths).unwrap_or(u32::MAX);
+    Message::decimal(f64::from(thousandths) / 1000.0, 3)
 }

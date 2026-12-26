@@ -4,6 +4,7 @@ use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
 use souledit_core::common::pos::{BlockBox, BlockIndex, BlockPos, SectionPos};
 use souledit_core::common::section::{BlockEntity, SectionContent};
 use souledit_core::common::shape::{Selection, SelectionKind};
+use souledit_core::engine::Updates;
 use souledit_core::op::Operation;
 use souledit_core::sim::{SimClock, SimWorld, states};
 use souledit_core::world::OldWorld;
@@ -48,6 +49,27 @@ fn nothing_happens_without_a_selection_that_may_be_edited() {
     assert!(answer(&server).contains("//cancel"));
     assert!(server.type_line("//set stoone")[1].contains("stoone"));
     assert!(server.edits.borrow().is_empty());
+}
+
+#[test]
+fn an_update_changes_nothing_by_itself_and_tells_what_it_did() {
+    let server = Server::new("update");
+    select(&server, [Some([1, 300, 1]), Some([3, 330, 3])]);
+    server.type_line("//limit 100");
+    assert!(server.type_line("//update lighting").len() > 1);
+    server.type_line("//update");
+    let edit = server.edits.take().remove(0);
+    assert!(edit.outside && edit.recording.is_none() && edit.limit == Some(100));
+    assert!(matches!(edit.updates, Some(Updates::Within(_))));
+    let mut world = world::empty();
+    assert_eq!(
+        world::carry_out(edit, &mut world),
+        [
+            "0 blocks updated in 0.1 s.",
+            "//undo does not take back what they have changed.",
+            "What lies above or below the world was left out.",
+        ]
+    );
 }
 
 #[test]

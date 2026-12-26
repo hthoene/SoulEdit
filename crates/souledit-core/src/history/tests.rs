@@ -46,6 +46,7 @@ const ONE_ENTITY: Summary = Summary {
     entities: 1,
     left_out: 0,
     not_loaded: 0,
+    updated: 0,
     unpaid: Vec::new(),
     took_ns: 0,
 };
@@ -276,6 +277,7 @@ impl Sim {
             breaker: None,
             payment: None,
             recorder: Some(recorder),
+            updates: None,
         });
     }
 

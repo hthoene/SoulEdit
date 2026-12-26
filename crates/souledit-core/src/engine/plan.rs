@@ -190,6 +190,11 @@ impl Plan {
         (area + near) * self.read_heights.clone().count() as u64
     }
 
+    /// Whether a chunk lies in or next to a rectangle around those it may change.
+    pub const fn is_near(&self, chunk: ChunkPos) -> bool {
+        self.chunks.grown(1).contains(chunk)
+    }
+
     /// The number of chunks to go through.
     pub fn len(&self) -> u64 {
         if self.heights.is_empty() {
@@ -272,10 +277,12 @@ impl Plan {
     }
 }
 
-/// Takes out of `chunks` those that an operation reads or changes, in a world of any height.
-pub fn retain_unused(operation: &Operation, chunks: &mut Vec<ChunkPos>) {
+/// Takes out of `chunks` those that an operation reads or changes, in a world of any height, and
+/// those around them if `updates` follow.
+pub fn retain_unused(operation: &Operation, updates: bool, chunks: &mut Vec<ChunkPos>) {
     let plan = Plan::new(operation, &(i32::MIN..=i32::MAX));
-    chunks.retain(|&chunk| !plan.holds(chunk, Position::default()));
+    let is_used = |chunk| plan.holds(chunk, Position::default()) || updates && plan.is_near(chunk);
+    chunks.retain(|&chunk| !is_used(chunk));
 }
 
 #[cfg(test)]

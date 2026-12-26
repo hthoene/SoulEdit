@@ -23,7 +23,7 @@ pub const COMMAND: Command = Command::with(&["status"], "souledit.status", |_, c
                     .arg(size_kb(&folder)),
             );
             if let Some(tick_ms) = host.tick_ms() {
-                lines.push(Message::new("general.status.tick").arg(format!("{tick_ms:.1}")));
+                lines.push(Message::new("general.status.tick").arg(Message::decimal(tick_ms, 1)));
             }
             lines
         })))
@@ -50,7 +50,7 @@ fn edits(mut now: Activity) -> Vec<Message> {
     let mib = |bytes: usize| bytes.div_ceil(1 << 20);
     lines.extend([
         Message::new("general.status.speed").arg(grouped(now.blocks_per_second)),
-        Message::new("general.status.own-tick").arg(format!("{:.1}", now.tick_ms)),
+        Message::new("general.status.own-tick").arg(Message::decimal(now.tick_ms, 1)),
         Message::new("general.status.memory")
             .arg(mib(now.memory))
             .arg(mib(now.memory_limit)),

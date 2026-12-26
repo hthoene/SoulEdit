@@ -105,7 +105,7 @@ impl<E: Executor> Engine<E> {
     ) -> Vec<ChunkPos> {
         chunks.retain(|&chunk| !self.running.iter().any(|edit| edit.uses(chunk)));
         for (_, edit) in &self.new {
-            retain_unused(&edit.operation, &mut chunks);
+            retain_unused(&edit.operation, edit.updates.is_some(), &mut chunks);
         }
         // An edit that is over may have left them loaded.
         for &chunk in &chunks {
@@ -126,7 +126,7 @@ impl<E: Executor> Engine<E> {
             return false;
         }
         let mut free = self.reserved.clone();
-        retain_unused(&edit.operation, &mut free);
+        retain_unused(&edit.operation, edit.updates.is_some(), &mut free);
         free.len() < self.reserved.len()
     }
 
@@ -158,6 +158,7 @@ impl<E: Executor> Engine<E> {
                 summary: Summary {
                     end: end.clone(),
                     changed: 0,
+                    updated: 0,
                     entities: 0,
                     left_out: 0,
                     not_loaded: 0,
@@ -405,6 +406,7 @@ impl<E: Executor> Engine<E> {
         let result = match step {
             Step::Read | Step::ReadEarly => edit.read(tools, world, later, step),
             Step::Entities => edit.change_entities(tools, world),
+            Step::Update => edit.update(tools, world, left_ns),
             Step::Write => {
                 let next = edit.next_heights().filter(|_| edit.is_guest);
                 let host = next.and_then(|(chunk, heights)| {
@@ -447,11 +449,14 @@ impl<E: Executor> Engine<E> {
                 Content::Entities(job, result) => {
                     edit.changed_entities(&mut self.tools, *job, result);
                 }
+                Content::Noted(noting) => edit.noted(&mut self.tools, *noting),
+                Content::Fetched(fetching) => edit.fetched(&mut self.tools, *fetching),
                 Content::Closed(summary) => self.finish(at, summary),
             }
         }
         for edit in &mut self.running {
             edit.go_on_with_entities(&self.tools);
+            edit.go_on_with_updates(&self.tools);
         }
     }
 

@@ -113,6 +113,7 @@ fn read(outline: &Outline) -> Result<Header, FormatError> {
         corner,
         offset: corner,
         version: DataVersion(outline.int("MinecraftDataVersion").unwrap_or(0)),
+        has_numbers: false,
         entities,
         is_relative: true,
         content: Box::new(Reading {

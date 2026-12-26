@@ -132,6 +132,7 @@ fn a_brush_and_a_huge_edit_that_met_are_taken_back_in_any_order() {
                 breaker: None,
                 payment: None,
                 recorder: Some(recorder),
+                updates: None,
             });
             sim.engine.read_interactive(&mut sim.world);
             if cancel {

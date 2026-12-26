@@ -1,0 +1,22 @@
+{
+  "souledit.web.address.host": "Die Adresse braucht den vollen Namen eines Servers, zum Beispiel https://example.com/house.schem. Zahlen an seiner Stelle gehen nicht.",
+  "souledit.web.address.long": "Eine Adresse hat höchstens %s Zeichen.",
+  "souledit.web.address.not-https": "Es gehen nur Adressen, die mit https:// beginnen.",
+  "souledit.web.address.odd": "Das Zeichen %s kann nicht in einer Adresse stehen. Kopiere die Adresse aus deinem Browser.",
+  "souledit.web.address.user": "Eine Adresse mit Benutzername und @ geht nicht.",
+  "souledit.web.busy": "Gerade sind zu viele Dateien unterwegs. Versuch es gleich noch einmal.",
+  "souledit.web.certificate": "%s weist nicht nach, dass es der richtige Server ist: Sein Zertifikat ist nicht vertrauenswürdig. Es wurde nichts geladen oder gesendet.",
+  "souledit.web.config.not-host": "Das ist kein Name eines Servers. Richtig sind \"example.com\", \"*.example.com\" für alle Namen darunter und \"example.com:8443\" mit einem Port.",
+  "souledit.web.cut": "Die Antwort von %s ist beschädigt, abgeschnitten oder etwas anderes als erwartet.",
+  "souledit.web.fetching": "Laden aus dem Web: %s. `//cancel` bricht es ab.",
+  "souledit.web.kind": "%s; oder eine Webadresse, die mit https:// beginnt",
+  "souledit.web.native-only": "Die WASM-Fassung von SoulEdit hat keinen Zugang zum Web. Dafür braucht es die native Fassung, souledit.soul.",
+  "souledit.web.not-allowed": "Du darfst keine Dateien von Webadressen laden.",
+  "souledit.web.off": "Dieser Server lädt keine Dateien von Webadressen. Ein Operator kann Server mit web.allowed-hosts in config.toml erlauben.",
+  "souledit.web.other-host": "Dieser Server lädt keine Dateien von %s. Ein Operator kann es mit web.allowed-hosts in config.toml erlauben.",
+  "souledit.web.redirect": "%s leitet an eine andere Stelle weiter, und dem wird nicht gefolgt.",
+  "souledit.web.status": "%s hat diese Datei nicht oder gibt sie nicht heraus: Die Antwort ist die Nummer %s.",
+  "souledit.web.timed-out": "%s hat länger als %s Sekunden gebraucht. Es wurde nichts geladen oder gesendet.",
+  "souledit.web.too-large": "Die Datei ist größer als die %s MB, die dieser Server unterwegs erlaubt.",
+  "souledit.web.unreachable": "%s ist nicht erreichbar. Mehr steht im Log des Servers."
+}

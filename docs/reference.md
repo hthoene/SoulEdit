@@ -546,6 +546,13 @@ Repeats the selection, each copy next to the one before.
 - `-m` – Only copies blocks that match this mask. (a mask: stone, ##wool or #existing)
 - Permission: `souledit.region.stack`
 
+### `//update [effect=neighbors]`
+
+Lets the blocks of the selection react: fences connect, water flows, sand falls. //undo does not take that back.
+
+- `effect` – one of: neighbors
+- Permission: `souledit.region.update`
+
 ### `//walls <pattern>`
 
 Sets the sides of the selection, without floor and ceiling.
@@ -660,7 +667,7 @@ Deletes a schematic, or with \* all that you have saved. There is no way back.
 
 Makes a link from which your clipboard can be downloaded as a file.
 
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `download-format`
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy, default in the setting `download-format`
 - Permission: `souledit.clipboard.download`
 
 ### `/schem formats`
@@ -679,7 +686,7 @@ Lists schematics: all of a folder, those with a text in their name, yours with m
 - `-d` – Oldest first.
 - `-n` – Newest first.
 - `-p` – Shows this page. (a whole number from 1 to 100000)
-- `-f` – Only files of this format. (a format: sponge.3, sponge.2, sponge.1, structure, litematic)
+- `-f` – Only files of this format. (a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy)
 - Permission: `souledit.schematic.list`
 
 ### `/schem load <name> [format]`
@@ -687,7 +694,7 @@ Lists schematics: all of a folder, those with a text in their name, yours with m
 Loads a schematic as your clipboard. The format is found by itself.
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes; or a web address that begins with https://
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy
 - Permission: `souledit.schematic.load`
 
 ### `/schem loadall <name> [-r]`
@@ -710,7 +717,7 @@ Moves the file your clipboard was loaded from to another folder.
 Saves your clipboard as a file, turned and mirrored as it is.
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `schem-save-format`
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy, default in the setting `schem-save-format`
 - `-f` – Replaces the file if there is one.
 - Permission: `souledit.schematic.save`
 
@@ -720,7 +727,7 @@ Puts your clipboard online as a file and gives you a link to it. Without a name 
 
 - `name` – the name of a schematic, also with folders: houses/oak. Put a name with spaces in quotes
 - `destination` – one of the places that the settings name
-- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, default in the setting `schem-share-format`
+- `format` – a format: sponge.3, sponge.2, sponge.1, structure, litematic, legacy, default in the setting `schem-share-format`
 - Permission: `souledit.schematic.share`
 
 ### `/schem unload [name] [-p <page>]`
@@ -803,7 +810,7 @@ Takes back what a player, or with \* anybody, has changed around you with SoulEd
 - `history` – one of: history
 - `player` – the name or UUID of a player, \* for everybody, #console, or #import
 - `radius` – a whole number from 1 to 100000
-- `time` – a time, such as 30d, 12h or 1w3d
+- `time` – a length of time from 0 s to 1000 y, in s, m, h, d, w or y
 - Permission: `souledit.history.rollback`
 
 ### `/redo [times=1] [player]`
@@ -2127,7 +2134,7 @@ Tells about the chunk you are in.
 
 Deletes the chunks the selection touches, so that the server generates them anew.
 
-- `-o` – Only those that were not saved for this long, such as 30d. (a time, such as 30d, 12h or 1w3d)
+- `-o` – Only those that were not saved for this long, such as 30d. (a length of time from 0 s to 1000 y, in s, m, h, d, w or y)
 - Permission: `souledit.chunk.delete`
 
 ### `/listchunks [-p <page>]`
@@ -2278,6 +2285,7 @@ Besides these: blocks and tags as in patterns, `!` for what does not match, a co
 | `#haslight` | `#haslight` | Blocks with any light |
 | `#nolight` | `#nolight` | Blocks without any light |
 | `#brightness[min][max]` | `#brightness[1][15]` | Blocks that give this much light themselves, 0 to 15 |
+| `#opacity[min][max]` | `#opacity[1][14]` | Blocks that take this much of the light, from 0 for air and glass to 15 for stone |
 | `{[min][max]` | `{[2][8]` | Blocks this far from the clicked block or from where you build |
 | `#xaxis` | `#xaxis` | The line along x through the clicked block or where you build |
 | `#yaxis` | `#yaxis` | The line along y through the clicked block or where you build |
@@ -2416,6 +2424,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.nbt` | operators | Data of block entities in patterns, seeing it with `/tool info` and `//nbtinfo`, and what could run commands in files from the web. |
 | `souledit.perf` | operators | `//perf` |
 | `souledit.placement` | operators | `/placement`, `/toggleplace` |
+| `souledit.preset.builder` | operators | Everything below [For builders](#for-builders) that is not denied to the player. |
 | `souledit.region.center` | operators | `//center` |
 | `souledit.region.curve` | operators | `//curve` |
 | `souledit.region.deform` | operators | `//deform` |
@@ -2435,6 +2444,7 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.region.smooth` | operators | `//smooth` |
 | `souledit.region.snowsmooth` | operators | `//snowsmooth` |
 | `souledit.region.stack` | operators | `//stack` |
+| `souledit.region.update` | operators | `//update` |
 | `souledit.region.walls` | operators | `//walls` |
 | `souledit.registry` | operators | `//registry` |
 | `souledit.reload` | operators | `/souledit reload` |
@@ -2509,6 +2519,12 @@ Operators have all of them by default, nobody else any. With a permission plugin
 | `souledit.web` | operators | Loading schematics and images from the web addresses that `web.allowed-hosts` names. |
 | `souledit.world` | operators | `//world` |
 
+## For builders
+
+`souledit.preset.builder` brings these. One that is denied to a player stays denied.
+
+`souledit.biome.info`, `souledit.biome.list`, `souledit.biome.replace`, `souledit.biome.set`, `souledit.brush.apply`, `souledit.brush.biome`, `souledit.brush.blendball`, `souledit.brush.butcher`, `souledit.brush.catenary`, `souledit.brush.circle`, `souledit.brush.cliff`, `souledit.brush.clipboard`, `souledit.brush.command`, `souledit.brush.copypaste`, `souledit.brush.cylinder`, `souledit.brush.deform`, `souledit.brush.dilate`, `souledit.brush.erode`, `souledit.brush.extinguish`, `souledit.brush.flatten`, `souledit.brush.forest`, `souledit.brush.gravity`, `souledit.brush.height`, `souledit.brush.heightmap`, `souledit.brush.layer`, `souledit.brush.line`, `souledit.brush.lower`, `souledit.brush.morph`, `souledit.brush.none`, `souledit.brush.options.mask`, `souledit.brush.options.material`, `souledit.brush.options.primary`, `souledit.brush.options.range`, `souledit.brush.options.scroll`, `souledit.brush.options.secondary`, `souledit.brush.options.size`, `souledit.brush.options.target`, `souledit.brush.options.targetoffset`, `souledit.brush.options.tracemask`, `souledit.brush.options.transform`, `souledit.brush.paint`, `souledit.brush.plugin`, `souledit.brush.populateschematic`, `souledit.brush.preset`, `souledit.brush.pull`, `souledit.brush.raise`, `souledit.brush.recursive`, `souledit.brush.rock`, `souledit.brush.scatter`, `souledit.brush.scattercommand`, `souledit.brush.set`, `souledit.brush.shatter`, `souledit.brush.smooth`, `souledit.brush.snow`, `souledit.brush.snowsmooth`, `souledit.brush.sphere`, `souledit.brush.splatter`, `souledit.brush.spline`, `souledit.brush.stencil`, `souledit.brush.surface`, `souledit.brush.surfacespline`, `souledit.brush.sweep`, `souledit.brush.visualize`, `souledit.cancel`, `souledit.clipboard.clear`, `souledit.clipboard.copy`, `souledit.clipboard.cut`, `souledit.clipboard.download`, `souledit.clipboard.flip`, `souledit.clipboard.paste`, `souledit.clipboard.place`, `souledit.clipboard.rotate`, `souledit.confirm`, `souledit.cui`, `souledit.generation.biome`, `souledit.generation.caves`, `souledit.generation.cone`, `souledit.generation.cylinder`, `souledit.generation.forest`, `souledit.generation.image`, `souledit.generation.ore`, `souledit.generation.pumpkins`, `souledit.generation.pyramid`, `souledit.generation.shape`, `souledit.generation.sphere`, `souledit.global-mask`, `souledit.global-transform`, `souledit.help`, `souledit.history.clear`, `souledit.history.redo`, `souledit.history.undo`, `souledit.limit`, `souledit.limits`, `souledit.navigation.ascend`, `souledit.navigation.ceil`, `souledit.navigation.descend`, `souledit.navigation.jumpto`, `souledit.navigation.jumpto.wand`, `souledit.navigation.thru`, `souledit.navigation.thru.wand`, `souledit.navigation.unstuck`, `souledit.navigation.up`, `souledit.placement`, `souledit.region.center`, `souledit.region.curve`, `souledit.region.deform`, `souledit.region.faces`, `souledit.region.fall`, `souledit.region.flora`, `souledit.region.forest`, `souledit.region.hollow`, `souledit.region.lay`, `souledit.region.line`, `souledit.region.move`, `souledit.region.naturalize`, `souledit.region.overlay`, `souledit.region.replace`, `souledit.region.revolve`, `souledit.region.set`, `souledit.region.smooth`, `souledit.region.snowsmooth`, `souledit.region.stack`, `souledit.region.update`, `souledit.region.walls`, `souledit.schematic.delete`, `souledit.schematic.formats`, `souledit.schematic.list`, `souledit.schematic.load`, `souledit.schematic.save`, `souledit.search`, `souledit.selection.allowed`, `souledit.selection.chunk`, `souledit.selection.contract`, `souledit.selection.count`, `souledit.selection.distr`, `souledit.selection.draw`, `souledit.selection.expand`, `souledit.selection.hpos`, `souledit.selection.inset`, `souledit.selection.outset`, `souledit.selection.pos`, `souledit.selection.sel`, `souledit.selection.shift`, `souledit.selection.size`, `souledit.selection.trim`, `souledit.selection.wand`, `souledit.selection.wand.toggle`, `souledit.superpickaxe`, `souledit.superpickaxe.area`, `souledit.superpickaxe.recursive`, `souledit.tool.cycler`, `souledit.tool.deltree`, `souledit.tool.farwand`, `souledit.tool.floodfill`, `souledit.tool.info`, `souledit.tool.lrbuild`, `souledit.tool.navwand`, `souledit.tool.none`, `souledit.tool.repl`, `souledit.tool.selwand`, `souledit.tool.stacker`, `souledit.tool.tree`, `souledit.utility.butcher`, `souledit.utility.calc`, `souledit.utility.drain`, `souledit.utility.extinguish`, `souledit.utility.fill`, `souledit.utility.fillr`, `souledit.utility.fixlava`, `souledit.utility.fixwater`, `souledit.utility.green`, `souledit.utility.remove`, `souledit.utility.removeabove`, `souledit.utility.removebelow`, `souledit.utility.removenear`, `souledit.utility.replacenear`, `souledit.utility.snow`, `souledit.utility.thaw`, `souledit.version`
+
 ## Placeholders
 
 What other plugins show of a player, in a scoreboard for example, through Soulshale's placeholder service. Numbers come without separators; a value is empty where nothing can be said. Your own texts can have placeholders of other plugins, too: [for server operators](for-operators.md#placeholders).
@@ -2566,6 +2582,7 @@ They are in `plugins/souledit/config.toml`; `/souledit reload` reads them again.
 | Setting | Default | What it does |
 |---|---|---|
 | `prefix` | `"SoulEdit"` | The name in front of messages to players; its colours are in the section "colors". Or a whole beginning with colours of its own, such as "\<gold>Name\</gold> \<gray>:". "": none. |
+| `default-language` | `"en_us"` | What players read whose own language has no texts, as its file is called: "de". |
 | `clicks` | `"hotbar"` | Where players read what a click with a tool or brush has done: "hotbar" is the line above the hotbar, "chat" the chat. |
 
 ### `[confirm]`
@@ -2627,7 +2644,7 @@ The colours of messages. Each is black, dark_blue, dark_green, dark_aqua, dark_r
 
 | Setting | Default | What it does |
 |---|---|---|
-| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower. Players switch it for themselves with //perf. Has no effect yet: it waits for a function of Soulshale. |
+| `neighbors` | `false` | Whether the blocks around an edit react to it: sand falls, water flows, fences connect. Makes edits much slower, and //undo does not take back what the blocks do then. Players switch it for themselves with //perf. |
 
 ### `[chunks]`
 
@@ -2700,9 +2717,9 @@ What other plugins may do with this one.
 | `folder` | `"schematics"` | The folder of the schematics, from the folder of this file. |
 | `per-player` | `false` | Whether every player has a folder of their own in it, named by their UUID. Those with souledit.schematic.others also reach the folders of others, with the UUID before the name. |
 | `allow-symlinks` | `false` | Whether links in the folder are followed, wherever they lead. |
-| `load-older` | `true` | Whether files of older versions of the game are loaded, from Minecraft 1.13 on. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests take a while. |
+| `load-older` | `true` | Whether files of older versions of the game are loaded, also .schematic files from before Minecraft 1.13. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests take a while. |
 | `upgrade-workers` | `0` | How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0 means as many as there are. The WASM build always has one. Unit: threads. |
-| `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. Unit: MB. |
+| `upgrade-memory-mb` | `200` | Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones lose their data. The blocks of a .schematic file come all the same, only slower. Unit: MB. |
 
 ### `[web]`
 

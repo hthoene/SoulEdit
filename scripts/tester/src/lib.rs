@@ -11,13 +11,17 @@
 //!   a player's name goes into the request as it is.
 //! - `/probe grant <player> <permission>` answers `granted: <permission>`; it ends when the player
 //!   leaves
+//! - `/probe deny <player> <permission> [ticks]` answers `denied: <permission>`, and holds as long
+//!   or for so many ticks
+//! - `/probe answer <permission> allow|deny|unset [world]` answers `answers: <permission>`. It is the
+//!   permission plugin of the server, with the same answers for all players
 //! - `/probe create <world>` and `/probe unload <world>`: a flat world beside the others
 //! - `/probe protect <x>` answers `protected: <x>`; from there on to the east nobody may change blocks
 
 use std::fs::File;
 use std::io::Write as _;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use soulshale_plugin::abi::worlds::environment;
@@ -26,9 +30,47 @@ use soulshale_plugin::services::{
     Action, Protection, ProtectionProvider, ServicePriority, placeholder, register_placeholders,
     register_protection, resolve_placeholders,
 };
-use soulshale_plugin::{Concurrent, Owner, data_dir, error, raw, scheduler, server};
+use soulshale_plugin::slots::{Permission, permission_provider};
+use soulshale_plugin::{
+    Concurrent, Owner, data_dir, error, permissions_changed, raw, scheduler, server,
+};
 
 struct Probe;
+
+/// What the permission plugin answers: a permission, the world it holds in or none for all, and
+/// whether it is allowed.
+static ANSWERS: Mutex<Vec<(String, Option<String>, bool)>> = Mutex::new(Vec::new());
+
+/// Which world each player is in. [`Player::position`] does not know it yet when they join.
+static WORLDS: Mutex<Vec<(Uuid, String)>> = Mutex::new(Vec::new());
+
+fn arrives(player: Uuid, there: &Location) -> Result<()> {
+    let world = World(there.world).dimension()?;
+    let mut worlds = WORLDS.lock().unwrap_or_else(PoisonError::into_inner);
+    worlds.retain(|(known, _)| *known != player);
+    worlds.push((player, world));
+    Ok(())
+}
+
+fn may(player: Uuid, node: &str) -> Permission {
+    let worlds = WORLDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let there = worlds.iter().find(|(known, _)| *known == player);
+    let there = there.map(|(_, world)| world.clone());
+    drop(worlds);
+    let answers = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);
+    let holds = |place: &Option<String>| match (place, &there) {
+        (Some(world), Some(there)) => there.ends_with(world),
+        (place, _) => place.is_none(),
+    };
+    let found = answers
+        .iter()
+        .find(|(known, place, _)| known == node && holds(place));
+    match found {
+        Some((.., true)) => Permission::Allow,
+        Some((.., false)) => Permission::Deny,
+        None => Permission::Undefined,
+    }
+}
 
 /// Protects all blocks from [`FROM`] on.
 struct East;
@@ -48,6 +90,13 @@ impl ProtectionProvider for East {
 impl ConcurrentPlugin for Probe {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let select = load.event_kind("souledit:select")?;
+        permission_provider(may)?;
+        load.on::<event::PlayerJoin>().handle(|_, ctx, join| {
+            let player = join.player();
+            arrives(player, &ctx.player(player).entity().location()?)
+        })?;
+        load.on::<event::PlayerChangeWorld>()
+            .handle(|_, _, change| arrives(change.player(), &change.to()))?;
         // A value that looks like a placeholder and like an argument.
         register_placeholders("probe", ServicePriority::Normal, |player, name| {
             let player = player.and_then(|player| Player::new(player).name().ok());
@@ -95,6 +144,39 @@ impl ConcurrentPlugin for Probe {
                 Ok(1)
             }),
         );
+        let deny = Command::literal("deny").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let line = given.string("line").unwrap_or_default();
+                let (name, node) = line.split_once(' ').unwrap_or((line, ""));
+                let (node, ticks) = node.split_once(' ').unwrap_or((node, "0"));
+                let ticks = ticks.parse().unwrap_or(0);
+                raw::commands::grant(Player::find(name)?.uuid(), node, false, ticks)?;
+                given.reply(&Text::plain(format!("denied: {node}")))?;
+                Ok(1)
+            }),
+        );
+        let answer = Command::literal("answer").then(
+            Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
+                let line = given.string("line").unwrap_or_default();
+                let mut words = line.split(' ');
+                let node = words.next().unwrap_or_default();
+                let allowed = match words.next() {
+                    Some("allow") => Some(true),
+                    Some("deny") => Some(false),
+                    _ => None,
+                };
+                let world = words.next().map(str::to_owned);
+                let mut answers = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);
+                answers.retain(|(known, place, _)| known != node || *place != world);
+                if let Some(allowed) = allowed {
+                    answers.push((node.to_owned(), world, allowed));
+                }
+                drop(answers);
+                permissions_changed(None)?;
+                given.reply(&Text::plain(format!("answers: {node}")))?;
+                Ok(1)
+            }),
+        );
         let protect = Command::literal("protect").then(
             Command::argument("line", ArgType::GreedyString).executes(|_, _, given| {
                 let from: i32 = given
@@ -132,6 +214,8 @@ impl ConcurrentPlugin for Probe {
                 .then(ask)
                 .then(set)
                 .then(grant)
+                .then(deny)
+                .then(answer)
                 .then(protect)
                 .then(create)
                 .then(unload),

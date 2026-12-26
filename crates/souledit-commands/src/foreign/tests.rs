@@ -249,6 +249,7 @@ impl Running {
             breaker: None,
             payment: None,
             recorder,
+            updates: None,
         });
         self.begun.insert(edit, (session, id));
         self.most = self.most.max(self.begun.len());
@@ -307,6 +308,7 @@ impl Running {
             breaker: None,
             payment: None,
             recorder: Some(replay.recorder),
+            updates: None,
         });
         while !self.engine.is_idle() {
             self.engine.slice(&mut self.world, 30_000_000);
@@ -401,6 +403,7 @@ const fn nothing(end: End) -> Summary {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        updated: 0,
         unpaid: Vec::new(),
         took_ns: 0,
     }

@@ -1,8 +1,8 @@
 //! What the content of older versions of the game is now, as the server knows it.
 
 use souledit_core::common::state::{DataVersion, StateId};
-use souledit_core::upgrade::{RecordKind, Upgrade};
-use soulkit_server::sdk::DataVersion as Version;
+use souledit_core::upgrade::{RecordKind, Refused, Upgrade};
+use soulkit_server::sdk::{DataVersion as Version, ErrorCode, GeneratorType, upgrade_chunk};
 use soulkit_server::target::by_target;
 
 use crate::Edits;
@@ -29,6 +29,17 @@ impl Upgrade for Upgrader {
             RecordKind::Entity => from.entity(nbt),
         };
         upgraded.ok()
+    }
+
+    fn chunk(&self, _: DataVersion, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
+        // Of another world the server would prepare the chunk for new terrain.
+        let upgraded = upgrade_chunk("minecraft:overworld", GeneratorType::Flat, nbt);
+        upgraded.map_err(|error| match error.code() {
+            ErrorCode::Limit => Refused::TooLarge,
+            // Only the sandbox denies it.
+            ErrorCode::Denied => Refused::Denied,
+            _ => Refused::Other(error.to_string()),
+        })
     }
 
     fn helpers(&self) -> usize {

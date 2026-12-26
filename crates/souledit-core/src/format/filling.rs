@@ -125,6 +125,11 @@ impl Filling {
         })
     }
 
+    /// An empty one for the same box.
+    pub fn another(&self) -> Result<Self, FormatError> {
+        Self::new(self.bounds, self.room.clone())
+    }
+
     /// The box.
     pub const fn bounds(&self) -> &BlockBox {
         &self.bounds
@@ -297,6 +302,47 @@ impl Filling {
         part.ok_or_else(|| io::Error::other("sections came back damaged"))
     }
 
+    /// Whether a section can have a block with a number that `matches`. What is on disk can.
+    pub fn may_have(&self, number: usize, matches: impl Fn(u16) -> bool) -> bool {
+        match self.sections.get(number) {
+            None | Some(Part::Empty) => false,
+            Some(Part::Uniform(only)) => matches(*only),
+            Some(Part::Half(palette, _) | Part::Byte(palette, _)) => {
+                palette.iter().any(|&number| matches(number))
+            }
+            Some(Part::Full(_) | Part::Away(..)) => true,
+        }
+    }
+
+    /// Forgets a section.
+    pub fn forget(&mut self, number: usize) {
+        if let Some(part) = self.sections.get_mut(number) {
+            let part = std::mem::replace(part, Part::Empty);
+            self.permit.shrink(part.bytes());
+            if let Part::Away(form, at) = part {
+                self.free[form].push(at);
+            }
+        }
+    }
+
+    /// Puts a whole section in place of what is there.
+    pub fn put_section(
+        &mut self,
+        number: usize,
+        section: &mut Section<u16>,
+    ) -> Result<(), FormatError> {
+        section.compact();
+        self.forget(number);
+        let part = Part::of(section);
+        self.reserve(part.bytes(), number)?;
+        let place = self.sections.get_mut(number).ok_or(FormatError::Damaged)?;
+        if part.bytes() > 0 {
+            self.here.push_back(number);
+        }
+        *place = part;
+        Ok(())
+    }
+
     /// Unpacks a section and forgets it. Blocks outside of the box become [`NOTHING`]. `false` if
     /// nothing has arrived for it.
     pub fn take(&mut self, number: usize, into: &mut Section<u16>) -> io::Result<bool> {
@@ -344,6 +390,35 @@ impl Filling {
 }
 
 impl Part {
+    /// A section in the narrowest form. Its palette holds each number once.
+    fn of(section: &Section<u16>) -> Self {
+        let palette = section.palette();
+        let Some(places) = section.indices() else {
+            return palette
+                .first()
+                .map_or(Self::Empty, |&only| Self::Uniform(only));
+        };
+        #[allow(clippy::cast_possible_truncation, reason = "at most 256 numbers")]
+        let place = |at: usize| places[at] as u8;
+        match palette.len() {
+            0..=16 => {
+                let mut own = Vec::with_capacity(16);
+                own.extend_from_slice(palette);
+                let both = |at: usize| place(2 * at) | place(2 * at + 1) << 4;
+                Self::Half(own, Box::new(std::array::from_fn(both)))
+            }
+            17..=256 => {
+                let mut own = Vec::with_capacity(256);
+                own.extend_from_slice(palette);
+                Self::Byte(own, Box::new(std::array::from_fn(place)))
+            }
+            _ => {
+                let number = |at: usize| palette[usize::from(places[at])];
+                Self::Full(Box::new(std::array::from_fn(number)))
+            }
+        }
+    }
+
     /// Sets a block; `false` if the form is too narrow for one more number.
     #[allow(
         clippy::cast_possible_truncation,

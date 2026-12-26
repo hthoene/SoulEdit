@@ -1,0 +1,12 @@
+{
+  "souledit.pickaxe.area.done": "Die Superspitzhacke ist an und baut alle Blöcke derselben Art im Umkreis von %s Blöcken ab.",
+  "souledit.pickaxe.area.help": "Lässt die Superspitzhacke alle Blöcke derselben Art rund um den getroffenen abbauen.",
+  "souledit.pickaxe.recursive.done": "Die Superspitzhacke ist an und baut verbundene Blöcke derselben Art bis %s Blöcke entfernt ab.",
+  "souledit.pickaxe.recursive.help": "Lässt die Superspitzhacke verbundene Blöcke derselben Art abbauen.",
+  "souledit.pickaxe.single.done": "Die Superspitzhacke ist an und baut einzelne Blöcke ab.",
+  "souledit.pickaxe.single.help": "Lässt die Superspitzhacke den Block abbauen, den du triffst.",
+  "souledit.pickaxe.toggle.help": "Schaltet die Superspitzhacke um, mit der ein Linksklick Blöcke sofort abbaut.",
+  "souledit.pickaxe.toggle.off": "Die Superspitzhacke ist aus.",
+  "souledit.pickaxe.toggle.on": "Die Superspitzhacke ist an: Linksklick mit einer beliebigen Spitzhacke.",
+  "souledit.pickaxe.too-far": "Die Superspitzhacke reicht hier höchstens %s Blöcke weit."
+}

@@ -13,6 +13,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
+use souledit_core::common::harmless;
 use souledit_core::format::{Format, FormatError, Loading};
 use souledit_core::upgrade::{UpgradeRoom, Upgraders};
 use soulkit::area;
@@ -275,6 +276,11 @@ pub(crate) fn told(error: &FormatError) -> Message {
         FormatError::DiskFull => Message::new("schematic.disk-full"),
         FormatError::TooOld(version) => Message::new("schematic.too-old").arg(version.0),
         FormatError::NotUpgraded => Message::new("schematic.not-upgraded"),
+        FormatError::UpgradeDenied => Message::new("schematic.upgrade-denied"),
+        FormatError::UpgradeTooLarge => Message::new("schematic.upgrade-too-large"),
+        FormatError::UpgradeRefused(why) => {
+            Message::new("schematic.upgrade-refused").arg(harmless(why))
+        }
         FormatError::NoRoom => Message::new("schematic.no-room"),
         FormatError::NoContent(_) => Message::new("schematic.no-content"),
     };

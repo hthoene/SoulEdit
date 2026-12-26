@@ -42,6 +42,7 @@ fn edit(session: u128, operation: Operation, limit: Option<u64>) -> Edit {
         breaker: None,
         payment: None,
         recorder: None,
+        updates: None,
     }
 }
 

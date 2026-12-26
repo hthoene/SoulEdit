@@ -52,6 +52,7 @@ use soulkit_server::sdk::{
 };
 use soulkit_server::{Soon, Texts, Who, trouble, who, worlds};
 
+use crate::builders::Builders;
 use crate::chunks;
 use crate::cui::{self, Mods};
 use crate::exchange;
@@ -78,7 +79,7 @@ pub struct Shared {
     /// Brings them there.
     pub logging: Soon,
     /// All texts.
-    pub texts: Texts,
+    pub texts: Arc<Texts>,
     /// Known from `enable` on; no command runs earlier.
     pub running: OnceLock<Running>,
     /// Who is shown an outline.
@@ -87,6 +88,8 @@ pub struct Shared {
     pub mods: Mods,
     /// Who is shown what the next click with a brush does.
     pub previews: Previews,
+    /// Who has the permissions of builders.
+    pub builders: Builders,
     /// Items on their way back to players.
     pub returns: Returns,
     /// Deletes chunks.
@@ -177,6 +180,7 @@ impl Shared {
             breaker: None,
             payment,
             recorder: Some(replay.recorder),
+            updates: None,
         };
         Ok(Some((start, world)))
     }
@@ -214,8 +218,9 @@ impl Shared {
     /// Does what follows every change of the settings, however it came. Touches files.
     fn follow_settings(&self) -> Vec<Problem> {
         self.state.settings_changed();
-        // They may let another plugin in or shut one out.
+        // They may let another plugin in or shut one out, or switch permissions off.
         self.foreign.look_soon();
+        self.builders.look_at_all();
         self.read_texts()
     }
 
@@ -240,6 +245,8 @@ impl Shared {
         let settings = self.state.settings();
         self.texts.use_palette(settings.colors.palette());
         self.texts.use_name(&settings.messages.prefix);
+        self.texts
+            .use_default_language(&settings.messages.default_language);
         self.texts.read(&self.state.texts())
     }
 }
@@ -602,10 +609,11 @@ impl<P: Place> Server<P> {
                 .map(|player| player.uuid().to_u128()),
             payment: None,
             recorder: None,
+            updates: edit.updates,
         };
         let pays = self.pays().map(|pays| (pays, edit.drops));
         let work = match edit.recording {
-            None if pays.is_none() => Work::Ready(start),
+            None if pays.is_none() => Work::Ready(Box::new(start)),
             None => self.unrecorded(start, pays),
             Some(recording) => self.recorded(start, &edit.world, recording, running.names(), pays),
         };
@@ -651,9 +659,10 @@ impl<P: Place> Server<P> {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         };
         let work = match self.pays() {
-            None => Work::Ready(start),
+            None => Work::Ready(Box::new(start)),
             Some(pays) => {
                 let shared = Arc::clone(&self.shared);
                 Work::Prepare(Box::new(move || {
@@ -708,7 +717,7 @@ impl<P: Place> Server<P> {
         };
         let slot = self.shared.state.sessions.get(self.sender);
         if let Some(history) = slot.history().filter(|_| !is_paid) {
-            return Work::Ready(with(history));
+            return Work::Ready(Box::new(with(history)));
         }
         let shared = Arc::clone(&self.shared);
         Work::Prepare(Box::new(move || {
@@ -931,11 +940,8 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 context: self.shared.running.get().map(context),
                 shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.shared.state.images()),
-                presets: self
-                    .shared
-                    .state
-                    .presets
-                    .with(|shared| session.with(|session| session.preset_names(shared))),
+                presets: session
+                    .with(|session| session.preset_names(&self.shared.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
                 snapshots: world_folder.map(|folder| self.shared.state.snapshots(&folder)),
             }

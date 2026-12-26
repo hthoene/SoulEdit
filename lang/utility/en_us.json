@@ -1,5 +1,6 @@
 {
-  "souledit.utility.butcher.done": "%s mobs removed in %s s.",
+  "souledit.utility.butcher.done_one": "%s mob removed in %s s.",
+  "souledit.utility.butcher.done_other": "%s mobs removed in %s s.",
   "souledit.utility.butcher.flag-a": "Also animals.",
   "souledit.utility.butcher.flag-b": "Also bats.",
   "souledit.utility.butcher.flag-f": "All of -p -n -g -a -b -t.",
@@ -26,7 +27,8 @@
   "souledit.utility.fixwater.nothing": "There is no water here.",
   "souledit.utility.green.flag-f": "Also on coarse dirt.",
   "souledit.utility.green.help": "Lets grass grow on the dirt around you.",
-  "souledit.utility.remove.done": "%s entities removed in %s s.",
+  "souledit.utility.remove.done_one": "%s entity removed in %s s.",
+  "souledit.utility.remove.done_other": "%s entities removed in %s s.",
   "souledit.utility.remove.help": "Removes things that are no mobs, such as items, arrows or boats, around you at every height; with -1 in all loaded chunks.",
   "souledit.utility.removeabove.help": "Removes the blocks above you.",
   "souledit.utility.removebelow.help": "Removes the blocks below you.",

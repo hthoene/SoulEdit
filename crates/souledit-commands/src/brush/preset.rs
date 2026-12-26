@@ -19,17 +19,18 @@ pub const GLOBAL: &str = "souledit.brush.preset.global";
 /// The most characters of a name.
 const LONGEST: usize = 64;
 
-/// Changes the brushes of everybody off the tick, if the sender may. The answer of `change` is told.
+/// Changes the brushes of everybody off the tick, if the sender may. The answer of `change` is told;
+/// one that refuses changes nothing before.
 pub fn change_global(
     call: &Call<'_>,
-    change: impl FnOnce(&mut BTreeMap<String, Preset>) -> Result<Message, Message> + Send + 'static,
+    change: impl Fn(&mut BTreeMap<String, Preset>) -> Result<Message, Message> + Send + 'static,
 ) -> Answer {
     if !call.host.may(GLOBAL) {
         return Err(Message::new("brush.preset.not-global").into());
     }
     let state = Arc::clone(call.state);
     Ok(Outcome::Later(Box::new(move |_| {
-        let told = match state.presets.change(change) {
+        let told = match state.presets.change_now(|all| change(&mut all.0)) {
             Ok(Ok(done)) => done,
             Ok(Err(why)) => why.tone(Tone::Error),
             Err(error) => failed(&error),

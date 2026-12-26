@@ -24,7 +24,7 @@ NAME = tomllib.loads((ROOT / "package/plugin.toml").read_text())["name"]
 # Where a player at HOME looks who looks down by 30 degrees to the south.
 HOME = (0.5, -60, 0.5)
 AIM = (0, -61, 3)
-CHANGED = r"([\d,]+) blocks changed in ([\d.]+) s"
+CHANGED = r"([\d,]+) blocks? changed in ([\d.]+) s"
 
 
 def run(server, line, seconds=900):
@@ -1064,9 +1064,9 @@ def placeholders(server, tester):
     start = len(player.heard)
     player.do("//setbiome {probe_rank}")
     told = " ".join(player.wait_for("chat", start))
-    # The WASM layer skips a plugin that asks itself, and answers with nothing.
-    volume = "" if server.wasm else " 400"
-    expected = "SoulEdit » [Watcher {probe_rank} %s] no {probe_rank}, {nobody_knows}," + volume
+    # The WASM layer skips a plugin that asks itself, so its own value stays as it is written.
+    volume = "{souledit_selection_volume}" if server.wasm else "400"
+    expected = "SoulEdit » [Watcher {probe_rank} %s] no {probe_rank}, {nobody_knows}, " + volume
     assert told == expected, f"{told!r}, not {expected!r}"
     server.say("//setbiome {probe_rank}")
     server.wait_for(re.escape("[nobody {probe_rank} %s] no {probe_rank}, {nobody_knows}"), 10)
@@ -1202,6 +1202,8 @@ def rare_patterns(server, tester):
         server.ask(f"fill 210 -60 {213 + z} 220 {-59 + 2 * z} {213 + z} stone", "filled")
     server.ask("setblock 209 -60 209 glowstone", "Changed")
     assert count("#brightness[15][15]") == 1
+    assert count("#opacity[15][15]") == count("#fullcube") > 256
+    assert count("#opacity[0][0]") == count("#air")
     assert count("#surfaceangle[40][90]") == count("/[40d][90d][-o]") > 0
     assert count("#surfaceangle[0][90][2]") > count("#surfaceangle[0][90]")
     run(server, "//replace stone #anglecolor")
@@ -1272,6 +1274,102 @@ def reloaded_tags(server, tester):
     player.leave()
     shutil.rmtree(pack)
     server.say("reload")
+
+
+def updates(server, tester):
+    """Blocks that react to an edit, only when asked, also across the border of two chunks."""
+    config = next(server.folder.glob("plugins/**/souledit/config.toml"))
+    before = config.read_text()
+    assert before.count("neighbors = false") == 1, "config.toml has no default for side effects"
+    server.ask("forceload add 800 800 831 831", "force loaded")
+
+    def select(low, high):
+        for number, corner in enumerate((low, high), 1):
+            server.say(f"//pos{number} {','.join(map(str, corner))}")
+
+    server.say("//world overworld")
+    ends = (814, -60, 808), (817, -60, 808)
+    alone, joined = (f"oak_fence[east={is_joined},west={is_joined}]" for is_joined in ("false", "true"))
+    border = [(815, -60, 808), (816, -60, 808)]
+    select(*ends)
+    run(server, "//set oak_fence")
+    for at in border:
+        stays(server, at, alone)
+    server.ask("//update", r"\b4 blocks updated in")
+    for at in border:
+        expect(server, at, joined)
+    run(server, "//undo")
+    # The setting is the default for everybody who has not switched.
+    config.write_text(before.replace("neighbors = false", "neighbors = true"))
+    server.ask("souledit reload", "up to date|again|read")
+    run(server, "//set oak_fence")
+    for at in border:
+        expect(server, at, joined)
+    run(server, "//undo")
+    config.write_text(before)
+    server.ask("souledit reload", "up to date|again|read")
+    run(server, "//set oak_fence")
+    for at in border:
+        stays(server, at, alone)
+    run(server, "//undo")
+    # Water behind a wall stays, and flows when an edit takes the wall away.
+    wall, water, open_side = (815, -60, 815), (814, -60, 815), (814, -60, 816)
+    for at, block in ((wall, "stone"), (water, "water")):
+        select(at, at)
+        run(server, f"//set {block}")
+    select(wall, wall)
+    run(server, "//set air")
+    for at in (wall, open_side):
+        stays(server, at, "air")
+    run(server, "//undo")
+    server.ask("//perf neighbors on", "neighbors: on")
+    run(server, "//set air")
+    for at in (wall, open_side):
+        expect(server, at, "water[level=1]")
+    select(*ends)
+    run(server, "//set oak_fence")
+    for at in border:
+        expect(server, at, joined)
+    run(server, "//undo")
+    # What reacts beside the edit, across the border: a lamp, and a torch that loses its hold.
+    server.ask("setblock 816 -60 808 redstone_lamp", "Changed")
+    server.ask("setblock 815 -60 807 stone", "Changed")
+    server.ask("setblock 816 -60 807 wall_torch[facing=east]", "Changed")
+    select((815, -60, 808), (815, -60, 808))
+    run(server, "//set redstone_block")
+    expect(server, (816, -60, 808), "redstone_lamp[lit=true]")
+    select((815, -60, 807), (815, -60, 807))
+    run(server, "//set air")
+    expect(server, (816, -60, 807), "air")
+    # An undo brings back what the edit has replaced, but not the torch.
+    run(server, "//undo")
+    expect(server, (815, -60, 807), "stone")
+    stays(server, (816, -60, 807), "air")
+    # Sand falls, and stays where it is after the undo.
+    select((810, -50, 820), (820, -50, 822))
+    run(server, "//set sand")
+    expect(server, (815, -50, 821), "air")
+    expect(server, (815, -60, 821), "sand", 10)
+    run(server, "//undo")
+    stays(server, (815, -60, 821), "sand")
+    server.ask("//perf neighbors off", "neighbors: off")
+    run(server, "//set sand")
+    stays(server, (815, -50, 821), "sand")
+    # A torch loses its hold beside an edit, but not where the player may change nothing.
+    server.ask("fill 812 -60 803 815 -60 803 stone", "filled")
+    server.ask("setblock 813 -60 804 wall_torch[facing=south]", "Changed")
+    server.ask("setblock 816 -60 803 wall_torch[facing=east]", "Changed")
+    server.ask("probe protect 816", "protected: 816")
+    player = builder(server, tester, name="Neighbor")
+    # Operators pass protection until they switch that off.
+    player.slowly("//wea", "//perf neighbors on", "//pos1 812,-60,803", "//pos2 817,-60,803", "//set air")
+    expect(server, (813, -60, 804), "air")
+    expect(server, (815, -60, 803), "air")
+    stays(server, (816, -60, 803), "wall_torch")
+    player.leave()
+    server.ask("probe protect 1000000", "protected: 1000000")
+    select((800, -60, 800), (831, -50, 831))
+    run(server, "//set air")
 
 
 def reading(server, _):
@@ -1603,6 +1701,105 @@ def older_files(server, _):
     run(server, "//undo")
 
 
+def files_with_numbers(server, _):
+    """A .schematic from before Minecraft 1.13: what its numbers and data mean, also across chunks."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    old_files.of_1_12(folder / "numbers.schematic", (320, -60, 352))
+    server.ask("forceload add 320 352 351 367", "force|marked")
+    for line in ("//world overworld", "//pos1 320,-60,352", "//placement pos1"):
+        server.say(line)
+    start = len(server.lines)
+    server.ask("/schem load numbers", "is in your clipboard", 30)
+    server.wait_for("does not know: 253", 5, start)
+    server.wait_for("//perf neighbors on", 5, start)
+    run(server, "//paste -oe")
+    for at, block in {
+        (0, 0, 0): "red_wool",
+        (1, 0, 0): "blue_bed",
+        (2, 0, 0): "red_banner[rotation=4]",
+        (3, 0, 0): "oak_sign[rotation=4]",
+        (4, 0, 0): "oak_door[half=lower,facing=east,hinge=right]",
+        (4, 1, 0): "oak_door[half=upper,facing=east,hinge=right]",
+        (5, 0, 0): "air",
+        (15, 0, 0): "chest[facing=south,type=right]",
+        (16, 0, 0): "chest[facing=south,type=left]",
+        (15, 0, 2): "oak_leaves[distance=1,persistent=false]",
+    }.items():
+        x, y, z = at
+        expect(server, (320 + x, -60 + y, 352 + z), block)
+    wool = server.ask("data get block 335 -60 352 Items", "block data|No elements")
+    assert "red_wool" in wool and "count: 5" in wool, wool
+    sign = server.ask("data get block 323 -60 352 front_text", "block data|No elements")
+    assert "Line 1" in sign, sign
+    assert count(server, "type=armor_stand,name=Kurt") == 1, "the armour stand is missing"
+    server.say("//pos2 351,-59,354")
+    server.ask("//update", "blocks updated in")
+    expect(server, (326, -60, 352), "oak_fence[east=true]")
+    run(server, "//undo")
+
+    # What the server does not take leaves the clipboard as it is.
+    old_files.full_of_pots(folder / "pots.schematic")
+    server.ask("/schem load pots", "would take more memory to upgrade than the server allows", 60)
+    run(server, "//paste -o")
+    expect(server, (320, -60, 352), "red_wool")
+    run(server, "//undo")
+
+
+def contents_before_1_12(server, _, taken=True):
+    """What is in the chests, signs and entities of .schematic files from 1.9 to 1.11. What is broken or
+    older costs only itself. Before `soulshale.data` 1.12 the server has `taken` nothing up to 1.10."""
+    folder = next(server.folder.glob("plugins/**/souledit/config.toml")).parent / "schematics"
+    corner = (320, -60, 368)
+    x, y, z = corner
+    server.ask("forceload add 320 368 335 383", "force|marked")
+    for line in ("//world overworld", f"//pos1 {x},{y},{z}", "//placement pos1"):
+        server.say(line)
+
+    def block(east, path):
+        return server.ask(f"data get block {x + east} {y} {z} {path}", "block data|no block entity|No elements")
+
+    def entity(selector, path):
+        return server.ask(f"data get entity @e[{selector},limit=1] {path}", "entity data|No entity|No elements")
+
+    for version in ("1.9", "1.10", "1.11"):
+        old_files.before_1_12(folder / f"of-{version}.schematic", corner, version)
+        is_there = taken or version == "1.11"
+        start = len(server.lines)
+        server.ask(f"/schem load of-{version}.schematic", "is in your clipboard", 30)
+        blocks, entities = (2, 1) if is_there else (5, 4)
+        server.wait_for(f"The data of {blocks} chests, signs and other blocks could not be upgraded", 5, start)
+        server.wait_for(f"{entities} entities could not be upgraded", 5, start)
+        run(server, "//paste -oe")
+        for east, name in enumerate(("chest", "oak_sign[rotation=4]", "spawner", "chest", "chest", "red_wool")):
+            expect(server, (x + east, y, z), name)
+        assert "minecraft:" not in (broken := block(3, "Items")), broken
+        assert "minecraft:" not in (older := block(4, "Items")), older
+        if is_there:
+            items = block(0, "Items")
+            for part in (
+                "count: 5",
+                "minecraft:red_wool",
+                '"minecraft:damage": 7',
+                '"minecraft:sharpness": 5',
+                "minecraft:swiftness",
+                "minecraft:zombified_piglin_spawn_egg",
+            ):
+                assert part in items, f"{version}: no {part} in {items}"
+            sign = block(1, "front_text")
+            assert all(f"Line {line}" in sign for line in range(1, 5)), sign
+            assert "minecraft:skeleton" in (made := block(2, "SpawnData")), made
+            frame = f"type=item_frame,x={x + 5},y={y},z={z + 1},distance=..2"
+            assert "minecraft:clock" in (item := entity(frame, "Item")), item
+            assert f"I; {x + 5}, {y}, {z + 1}" in (place := entity(frame, "block_pos")), place
+            helmet = entity(f'type=armor_stand,name="Stand {version}"', "equipment")
+            assert "minecraft:golden_helmet" in helmet, helmet
+            carried = entity(f'type=donkey,name="Donkey {version}"', "Items")
+            assert "minecraft:red_wool" in carried, carried
+        stands = count(server, f'type=armor_stand,name="Stand {version}"')
+        assert stands == is_there, f"{version}: {stands} armour stands"
+        run(server, "//undo")
+
+
 def snapshots(server, _):
     """What is destroyed after a backup comes back out of it: out of one of the server's own, the
     same as a .zip, and a copy of the folder."""
@@ -1693,6 +1890,65 @@ def litematica(server, _):
     assert "[353.5d, -60.0d, 340.5d]" in pig, pig
     run(server, "//undo")
     assert count(server, "type=pig,name=Hugo") == 0, "the pig is still there"
+
+
+def builders(server, tester):
+    """One permission brings those of a builder, but none that is denied, and goes with all of them,
+    also when the settings are read again."""
+    player = server.join(tester, name="Builder", op=False)
+
+    def may(line, allowed):
+        """Fails unless the player soon may, or may not, use a command."""
+        until = time.monotonic() + 10
+        while True:
+            start = len(player.heard)
+            player.slowly(line)
+            # Whoever is no operator is kicked for more than ten lines in a row.
+            time.sleep(0.8)
+            told = " ".join(" ".join(words) for _, words in player.heard[start:])
+            if told and ("nknown" not in told) == allowed:
+                return
+            assert time.monotonic() < until, f"{line}, allowed: {allowed}, told: {told}"
+
+    preset = "souledit.preset.builder"
+    may("//limits", False)
+    server.ask("probe deny Builder souledit.version", "denied")
+    server.ask(f"probe grant Builder {preset}", "granted")
+    may("//limits", True)
+    may("/souledit version", False)
+    may("//fast", False)
+    server.ask("souledit reload", "up to date")
+    may("//limits", True)
+    may("/souledit version", False)
+    server.ask(f"probe deny Builder {preset}", "denied")
+    may("//limits", False)
+    player.leave()
+
+    # The same from the permission plugin, which can answer differently in each world.
+    server.ask(f"probe answer {preset} allow overworld", "answers")
+    server.ask("probe answer souledit.version deny", "answers")
+    player = server.join(tester, name="Builder", op=False)
+    may("//limits", True)
+    may("/souledit version", False)
+    server.ask("probe answer souledit.version unset", "answers")
+    may("/souledit version", True)
+    server.ask("probe answer souledit.limits deny", "answers")
+    may("//limits", False)
+    may("/souledit version", True)
+    for world, allowed in (("the_nether", False), ("overworld", True)):
+        server.ask(f"execute in {world} run tp Builder 0 100 0", "Teleported")
+        may("/souledit version", allowed)
+        may("//limits", False)
+    server.ask("probe answer souledit.limits unset", "answers")
+    may("//limits", True)
+    # What another plugin denies for a while is there again afterwards, also if we have looked since.
+    server.ask("probe deny Builder souledit.limits 100", "denied")
+    server.ask("souledit reload", "up to date")
+    may("//limits", False)
+    may("//limits", True)
+    server.ask(f"probe answer {preset} unset overworld", "answers")
+    may("//limits", False)
+    player.leave()
 
 
 def switched_off(server, _):
@@ -1839,7 +2095,7 @@ def inventory(server, tester):
         time.sleep(0.8)
 
     player.slowly("//world overworld", "//pos1 848,-50,848", "//pos2 863,-50,857")
-    tells("//set stone", "32 stone")
+    tells("//set stone", "32 block.minecraft.stone")
     has("stone", 64)
     expect(server, (848, -50, 848), "stone")
     for line, left in (("//undo", 192), ("//redo", 64), ("//undo", 192), ("//redo", 64)):
@@ -1853,6 +2109,8 @@ def inventory(server, tester):
     server.ask("setblock 848 -40 848 air", "Changed")
     player.slowly("//paste -o")
     has("chest", 0)
+    # It is paid for before it is placed.
+    expect(server, (848, -40, 848), "chest")
     assert "diamond" not in (answer := content(server, (848, -40, 848))), answer
     player.slowly("//undo")
     has("chest", 1)
@@ -2013,10 +2271,11 @@ def forbidden_anywhere(server, tester):
         types("//pos1 934,-40,860", "//pos2 936,-40,862")
         start = len(player.heard)
         types("//set #clipboard")
-        hears(player, start, "9 lava")
+        hears(player, start, "9 block.minecraft.lava")
         player.go(940, -39, 850)
         types("//paste")
-        for at in ((931, -40, 848), (934, -40, 860), (936, -40, 862), (940, -39, 850)):
+        # As far from the player as it was when they copied it.
+        for at in ((931, -40, 848), (934, -40, 860), (936, -40, 862), (942, -41, 851)):
             assert not server.is_block(at, "lava[level=0]"), f"lava at {at}"
         types("//pos1 930,-40,848", "//pos2 930,-40,848", "//set air", "//undo")
         expect(server, (930, -40, 848), "lava")
@@ -2028,8 +2287,8 @@ def forbidden_anywhere(server, tester):
         player.go(940, -39, 856)
         start = len(player.heard)
         types("//paste")
-        hears(player, start, "1 water")
-        expect(server, (940, -39, 856), "oak_slab[waterlogged=false]")
+        hears(player, start, "1 block.minecraft.water")
+        expect(server, (930, -40, 858), "oak_slab[waterlogged=false]")
 
 
 def no_refund_lost(server, tester):
@@ -2044,6 +2303,7 @@ def no_refund_lost(server, tester):
             return int(number[1]) if number else 0
 
         # They die at every moment of an undo.
+        server.ask("forceload add 905 850", "force load")
         server.ask("setblock 905 -45 850 bedrock", "Changed")
         server.ask("spawnpoint Mortal 905 -44 850", "spawn point")
         for delay in (0.1, 0.13, 0.16, 0.19, 0.22, 0.25):
@@ -2126,19 +2386,23 @@ CHECKS = [
     ("placeholders, ours and those of another plugin", placeholders),
     ("shapes, formulas, plants and ores", generation),
     ("schematics of older versions of the game", older_files),
+    ("schematics from before 1.13", files_with_numbers),
+    ("the contents of schematics from 1.9 to 1.11", contents_before_1_12),
     ("a selection back out of backups", snapshots),
     ("a file of Litematica", litematica),
     ("who has changed a block, and a rollback after a restart", rollback),
+    ("one permission for builders", builders),
     ("deleting chunks and bringing them back", deleted_chunks),
+    ("blocks that react to an edit when asked", updates),
+    ("tags of data packs that are reloaded", reloaded_tags),
     ("the history of worlds with the same name", same_name),
+    # The last one, because what the console has chosen before is gone afterwards.
     ("switching the plugin off in the middle of an edit and a save", switched_off),
 ]
 
 # Checks that wait for a fix in Soulshale, and for which one. `server.py test` names them; once it is
 # there they move up to CHECKS.
-WAITING = [
-    ("tags of data packs that are reloaded", reloaded_tags, "tag_entries answers with the tags of the start"),
-]
+WAITING = []
 
 # Runs: each gets a `Bench` (bench.py) and calls `bench.record(target, what, value)`.
 

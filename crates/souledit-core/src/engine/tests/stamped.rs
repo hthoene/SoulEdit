@@ -228,6 +228,7 @@ fn limits_and_protection_count_every_block_of_a_build() {
             forbidden: None,
             breaker: None,
             recorder: None,
+            updates: None,
         });
         (sim.finish().remove(0).summary, sim.world)
     };
@@ -372,6 +373,7 @@ fn a_rehearsal_finds_the_blocks_of_builds_or_the_box_around_them() {
             breaker: None,
             payment: None,
             recorder: None,
+            updates: None,
         };
         let heard = Arc::new(Mutex::new(None));
         let tell = Arc::clone(&heard);

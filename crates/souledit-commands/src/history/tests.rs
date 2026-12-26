@@ -35,6 +35,7 @@ const NOTHING: Summary = Summary {
     entities: 0,
     left_out: 0,
     not_loaded: 0,
+    updated: 0,
     unpaid: Vec::new(),
     took_ns: 0,
 };
@@ -112,6 +113,7 @@ impl Running {
             breaker: None,
             payment: None,
             recorder: Some(recorder),
+            updates: None,
         });
         for _ in 0..1_000 {
             self.engine.slice(&mut self.world, 30_000_000);
@@ -295,7 +297,7 @@ fn caves_are_undone() {
     assert_eq!(summary.end, End::Done);
     assert!(summary.changed > 1_000, "{summary:?}");
     let told = running.replay("//undo");
-    let blocks = crate::edit::grouped(summary.changed);
+    let blocks = english(&crate::edit::grouped(summary.changed));
     assert!(told[0].contains(&format!("{blocks} blocks")), "{told:?}");
     for (x, z) in (-20..60).flat_map(|x| (-20..60).map(move |z| (x, z))) {
         for at in (0..=60).map(|y| BlockPos::new(x, y, z)) {
@@ -318,7 +320,7 @@ fn an_edit_that_a_formula_ended_is_undone() {
     assert!(matches!(summary.end, End::Failed(Failure::Formula(_))));
     assert!(summary.changed > 0 && running.block() != stone);
     let told = running.replay("//undo");
-    let blocks = crate::edit::grouped(summary.changed);
+    let blocks = english(&crate::edit::grouped(summary.changed));
     assert!(told[0].contains(&format!("{blocks} blocks")), "{told:?}");
     assert_eq!(running.block(), stone);
 }
@@ -504,7 +506,7 @@ fn a_rollback_says_what_is_wrong_with_its_line() {
         ),
         ("//frb other", "radius"),
         ("//frb other 5", "time"),
-        ("//frb other 5 x", "Not a time"),
+        ("//frb other 5 x", "Not a length of time"),
         ("//frb", "player"),
     ] {
         let told = server.type_line(line);

@@ -11,5 +11,7 @@ area! { Command:
     takeback, toggleplace, transforms, tz, version, wea, world,
 }
 
+pub use perf::{SIDE_EFFECTS, SideEffect};
+
 /// `/souledit …`
 static SOULEDIT: Group = Group::new(&["souledit", "se"]);

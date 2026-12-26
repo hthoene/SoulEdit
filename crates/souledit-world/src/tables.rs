@@ -6,8 +6,8 @@ use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::state::{DataVersion, Fact, StateId, StateInfo, StateTableBuilder};
 use souledit_core::common::tables::Tables;
 use soulkit_server::sdk::abi::data::block_type_flag as flag;
-use soulkit_server::sdk::{BlockPos, Error, Key, Result, block_type, raw, registry_entries};
-use soulkit_server::sdk::{registry_tags, tag_entries};
+use soulkit_server::sdk::{BlockPos, Color, Error, Key, Result, block_type, raw, registry_entries};
+use soulkit_server::sdk::{light_opacities, map_colors, registry_tags, tag_entries};
 
 const BLOCKS: &str = "minecraft:block";
 const BIOMES: &str = "minecraft:worldgen/biome";
@@ -99,6 +99,8 @@ fn states() -> Result<StateTableBuilder> {
     blocks.sort_unstable_by_key(|(first, ..)| *first);
 
     let mut table = StateTableBuilder::new(DataVersion(version));
+    // Both for all states at once.
+    let (opacities, colors) = (light_opacities()?, map_colors()?);
     for (first, name, info) in blocks {
         let facts = |flags: u32| {
             let mut facts = Vec::new();
@@ -120,11 +122,13 @@ fn states() -> Result<StateTableBuilder> {
                 facts.push(Fact::FullCube);
             }
             let info = raw::data::block_state_info(state)?;
+            let at = usize::try_from(state).unwrap_or(usize::MAX);
             Ok(StateInfo {
                 text: raw::blocks::state_text(state)?,
                 facts,
-                map_color: u8::try_from(info.map_color).unwrap_or(0),
+                map_color: colors.get(at).copied().flatten().map(Color::value),
                 light: u8::try_from(info.light_emission).unwrap_or(0),
+                opacity: opacities.get(at).copied().unwrap_or(0),
             })
         });
         let states = states.collect::<Result<Vec<_>>>()?;

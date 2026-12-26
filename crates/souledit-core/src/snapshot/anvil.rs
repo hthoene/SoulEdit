@@ -2,11 +2,11 @@
 
 use super::chunk::{ChunkError, Names, OldChunk, OldSection, block_entity, section, spread};
 use super::chunk::{bits_for, unpack, unpack_dense};
-use crate::common::biome::BiomeId;
+use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::nbt::{Compound, Limits, Tag, read_named};
 use crate::common::pos::{ChunkPos, SECTION_BLOCKS};
 use crate::common::section::Section;
-use crate::common::state::{DataVersion, StateId};
+use crate::common::state::{DataVersion, StateId, StateTable};
 use crate::common::tables::Tables;
 use crate::upgrade::Upgraders;
 
@@ -113,6 +113,27 @@ pub fn read(
         unknown: names.unknown,
         origin: names.origin,
     })
+}
+
+/// The sections of a chunk with their heights, and the names in them that nobody knows here.
+type UpgradedBlocks = (Vec<(i32, Section)>, Vec<String>);
+
+/// The blocks of a chunk that this server has upgraded.
+pub(crate) fn upgraded_blocks(
+    bytes: &[u8],
+    states: &StateTable,
+) -> Result<UpgradedBlocks, ChunkError> {
+    let (mut root, _) = root(bytes)?;
+    let biomes = BiomeTable::default();
+    let mut names = Names::of_now(states, &biomes);
+    let mut all = Vec::new();
+    for mut section in compounds(&mut root, "sections")? {
+        let y = int(&section, "Y").ok_or(ChunkError::Damaged)?;
+        section.remove("biomes");
+        let read = flat_section(y, &mut section, &mut names)?;
+        all.extend(read.map(|section| (y, section.blocks)));
+    }
+    Ok((all, names.unknown))
 }
 
 /// The text of a state: its name alone, or a compound with its properties.

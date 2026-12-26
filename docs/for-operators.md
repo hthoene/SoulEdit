@@ -25,43 +25,15 @@ Operators may do everything, everybody else nothing until a permission plugin sa
 
 ### A set for builders
 
-What is harmless on a creative server. A single permission for it will come once Soulshale can tell a denied permission from one that is not set.
+`souledit.preset.builder` gives what is harmless on a creative server: selecting, editing, clipboard, shapes, brushes, tools, biomes, moving about, their own `//undo`, and loading and saving schematics. [All it brings](reference.md#for-builders).
 
-```
-souledit.help
-souledit.version
-souledit.cui
-souledit.search
-souledit.limits
-souledit.limit
-souledit.cancel
-souledit.confirm
-souledit.placement
-souledit.global-mask
-souledit.global-transform
-souledit.selection.*
-souledit.region.*
-souledit.clipboard.*
-souledit.generation.*
-souledit.brush.*
-souledit.tool.*
-souledit.superpickaxe
-souledit.superpickaxe.area
-souledit.superpickaxe.recursive
-souledit.utility.*
-souledit.biome.*
-souledit.navigation.*
-souledit.history.undo
-souledit.history.redo
-souledit.history.clear
-souledit.schematic.load
-souledit.schematic.save
-souledit.schematic.list
-souledit.schematic.formats
-souledit.schematic.delete
-```
+- **What you deny stays denied.** Whoever has the preset but not `souledit.brush.butcher` in the permission plugin does not get that brush. A permission in `permissions.off` is not given either.
+- **It follows your permission plugin:** at once when that says that something has changed, and with every change of world. So a group can have the preset in one world only.
+- **Per world, not per place.** SoulEdit gives the permissions for the whole world a player is in. A permission plugin that allows or denies them only in a part of a world does not get asked for them there.
+- Whoever has `souledit.*` needs no preset. Operators have everything anyway.
+- It needs Soulshale 0.1.0-beta.40 or newer.
 
-**Think twice about these:**
+It brings none of these, so give them one by one. **Think twice about them:**
 
 | Permission | Why |
 |---|---|
@@ -75,6 +47,8 @@ souledit.schematic.delete
 | `souledit.history.*.others`, `souledit.cancel.others` | taking back and stopping what others do |
 | `souledit.tool.inspect`, `souledit.history.rollback` | seeing who has changed a block with SoulEdit, and taking back with `//frb <player> <radius> <time>` what somebody has changed in an area |
 | `souledit.schematic.overwrite`, `souledit.schematic.others` | replacing and deleting files of others |
+| `souledit.brush.preset.global` | saving and deleting brushes for everybody |
+| `souledit.tool.cycler.any` | `/tool cycler` on blocks that `tools.cycler-blocks` does not name |
 
 ## Limits for groups
 
@@ -104,6 +78,7 @@ Edits are computed beside the ticks and written in slices, at most `engine.tick-
 
 - **The server stutters while somebody edits:** lower `tick-budget-ms`. Edits take longer then.
 - **Edits are too slow, and there is time left in the ticks:** raise it.
+- **Edits are too slow and `side-effects.neighbors` is on:** the server updates every changed block one by one then. Switch it off and use `//update` where blocks have to react.
 - **`engine.workers`** says how many threads compute, by default half of the processor's cores and at most 8.
 
 These settings need a restart. Measured numbers with their conditions are in the [architecture, section 9.2](architecture.md#92-performance-targets).
@@ -352,19 +327,19 @@ Each is about the player who sees it: selection, running edit, clipboard, limits
 - What a player types, such as the name of a schematic, is never read as a placeholder. A placeholder cannot contain a `%s` either.
 - A value is shown as plain text: colour codes in it do not become colours.
 
-The WASM build answers only when a player is asked about, and its own values are empty in its own texts. Both lie in the WebAssembly layer, still so in 0.1.4.
+In its own texts the WASM build cannot fill in its own values: they stay as they are written. The WebAssembly layer lets no plugin ask itself.
 
 ## The WASM build
 
 Take the native build unless you want the plugin in a sandbox. Both come from the same code and do the same; the WASM build
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
-- lets ticks wait while formulas with loops compute a lot, for up to about 0.6 s in our measurements. That lies in the WebAssembly layer, still so in 0.1.4, and is reported,
 - **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
 - **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
 - **finds only backups in its own folder**, `plugins/wasm/souledit/backups` by default,
+- **cannot load `.schematic` files from before Minecraft 1.13 without a grant,** and says so. `/wasm grant souledit data.upgrade` allows it. While the server upgrades such a file, its ticks may wait,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
-- needs version 0.1.4 of the WebAssembly layer, which Soulshale 0.1.0-beta.39 installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
+- needs WebAssembly layer 0.1.5 or newer, which Soulshale 0.1.0-beta.40 installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 
 Install only one of the two builds. They keep their files in different folders: when you change from one to the other, move `config.toml`, `lang`, `schematics` and `sessions` along.
 

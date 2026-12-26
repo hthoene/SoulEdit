@@ -8,9 +8,9 @@ use super::SimClock;
 use crate::common::biome::BiomeId;
 use crate::common::light::{SectionLight, set_level};
 use crate::common::pos::{BlockIndex, BlockPos, ChunkPos, SectionPos};
-use crate::common::section::{BlockEntity, Section, SectionContent};
+use crate::common::section::{BlockEntity, BlockSet, Section, SectionContent};
 use crate::common::state::{StateId, StateTable};
-use crate::world::{Entity, OldWorld, WorldAccess, WorldError};
+use crate::world::{Entity, OldWorld, UpdateKind, WorldAccess, WorldError};
 
 /// A world in memory whose sections are uniform until something is written. It serves as the live
 /// world, and a clone of it as the world before an edit.
@@ -39,6 +39,10 @@ pub struct SimWorld {
     entities: Vec<Entity>,
     /// What was broken and by whom, in this order.
     pub broken_by: Vec<(BlockPos, StateId, u128)>,
+    /// The calls that ran updates, with their blocks. Nothing reacts to them.
+    pub updated: Vec<(UpdateKind, Vec<BlockPos>)>,
+    /// What updating a block costs on the clock.
+    pub update_ns: u64,
     requests: VecDeque<(ChunkPos, bool)>,
     /// Loaded by a request and not released.
     kept: HashSet<ChunkPos>,
@@ -68,6 +72,8 @@ impl SimWorld {
             refused: HashSet::new(),
             entities: Vec::new(),
             broken_by: Vec::new(),
+            updated: Vec::new(),
+            update_ns: 0,
             requests: VecDeque::new(),
             kept: HashSet::new(),
             most_kept: 0,
@@ -232,6 +238,31 @@ impl WorldAccess for SimWorld {
             self.broken_by.extend(broken);
         }
         self.write(chunk, sections)
+    }
+
+    fn update(
+        &mut self,
+        chunk: ChunkPos,
+        blocks: &[(i32, BlockSet)],
+        kind: UpdateKind,
+    ) -> Result<(), WorldError> {
+        self.check(chunk, &[])?;
+        let positions = blocks.iter().flat_map(|(y, set)| {
+            let at = chunk.section(*y);
+            set.iter().map(move |block| at.block(block))
+        });
+        let positions: Vec<_> = positions.collect();
+        for [x, z] in [[-1, 0], [1, 0], [0, -1], [0, 1]] {
+            let touched = |at: &BlockPos| at.offset([x, 0, z]).section().chunk();
+            let beside = ChunkPos::new(chunk.x + x, chunk.z + z);
+            if positions.iter().any(|at| touched(at) == beside) {
+                self.check(beside, &[])?;
+            }
+        }
+        self.clock
+            .advance_ns(self.update_ns * positions.len() as u64);
+        self.updated.push((kind, positions));
+        Ok(())
     }
 
     fn is_loaded(&self, chunk: ChunkPos) -> bool {

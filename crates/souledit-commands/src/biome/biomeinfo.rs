@@ -64,7 +64,8 @@ pub const COMMAND: Command = Command::with(&["biomeinfo"], "souledit.biome.info"
 .takes(Input::PARAMS);
 
 /// A share with two digits behind the point.
-fn percent(part: u64, all: u64) -> String {
+fn percent(part: u64, all: u64) -> Message {
     let hundredths = u128::from(part) * 10_000 / u128::from(all.max(1));
-    format!("{}.{:02}", hundredths / 100, hundredths % 100)
+    let hundredths = u32::try_from(hundredths).unwrap_or(u32::MAX);
+    Message::decimal(f64::from(hundredths) / 100.0, 2)
 }

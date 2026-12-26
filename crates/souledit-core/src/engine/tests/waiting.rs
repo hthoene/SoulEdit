@@ -87,6 +87,7 @@ fn old_sections_that_wait_are_packed_and_go_to_disk_when_memory_is_short() {
                     log: Arc::clone(&log),
                     fail_after: usize::MAX,
                 })),
+                updates: None,
             });
             let mut most = 0;
             while !sim.engine.is_idle() || most == 0 {

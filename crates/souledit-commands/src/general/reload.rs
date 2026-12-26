@@ -14,6 +14,7 @@ pub const COMMAND: Command = Command::with(&["reload"], "souledit.reload", |_, c
         Ok(Outcome::Later(Box::new(move |host| {
             let mut lines = reloaded(&state.reload(), &host.reload_texts());
             let mut others = state.read_colors();
+            others.extend(state.presets.reload());
             if let Some(states) = states {
                 others.extend(state.unknown(&states));
             }

@@ -1,0 +1,14 @@
+{
+  "souledit.biome.biomeinfo.flag-p": "Das Biom, in dem du bist.",
+  "souledit.biome.biomeinfo.flag-t": "Das Biom des Blocks, auf den du blickst.",
+  "souledit.biome.biomeinfo.help": "Zeigt, welche Biome die Auswahl hat und wie viel von jedem.",
+  "souledit.biome.biomeinfo.share": "%s %% · %s · %s",
+  "souledit.biome.biomeinfo.title": "Biome von %s Blöcken",
+  "souledit.biome.biomelist.flag-p": "Zeigt diese Seite.",
+  "souledit.biome.biomelist.found": "Biome: %s",
+  "souledit.biome.biomelist.help": "Listet die Biome dieses Servers auf, auch die aus Datenpaketen; mit Wörtern nur die, deren ID sie enthält.",
+  "souledit.biome.replacebiome.flag-p": "Ändert nur den Block, in dem du bist.",
+  "souledit.biome.replacebiome.help": "Setzt das Biom, wo die Auswahl bestimmte andere hat.",
+  "souledit.biome.setbiome.flag-p": "Ändert nur den Block, in dem du bist.",
+  "souledit.biome.setbiome.help": "Setzt das Biom der Auswahl."
+}

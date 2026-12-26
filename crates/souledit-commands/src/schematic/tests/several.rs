@@ -315,7 +315,7 @@ fn a_lazy_copy_takes_entities_along() {
     let told = run(&server, &mut world, "//lazycopy");
     assert_eq!(told, ["1 blocks and 1 entities are in your clipboard."]);
     let told = run(&server, &mut world, "//lazycut -e");
-    assert_eq!(told[0], "1 blocks are in your clipboard.");
+    assert_eq!(told[0], "1 block is in your clipboard.");
     assert_eq!(at(&world, HERE), "air");
     assert_eq!(world.all_entities().len(), 1);
 }

@@ -178,6 +178,7 @@ impl Shop {
             breaker: None,
             payment: None,
             recorder: Some(recorder),
+            updates: None,
         }
     }
 

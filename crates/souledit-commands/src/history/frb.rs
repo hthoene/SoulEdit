@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+use std::time::Duration;
 
 use souledit_core::common::pos::BlockBox;
 use souledit_core::engine::{End, Summary};
@@ -14,8 +15,7 @@ use soulkit::command::suggest::Offers;
 use soulkit::command::{Fault, Kind, Optional, Required};
 use soulkit::message::{Message, Tone};
 
-use super::{now_ms, unusable};
-use crate::age::Age;
+use super::{AGE, in_ms, now_ms, unusable};
 use crate::edit::{finished, grouped};
 use crate::session::{Ledger, Sender, name_of, read_uuid, uuid};
 use crate::utility::nearby::{LENGTH, Place};
@@ -72,7 +72,7 @@ arguments! {
         history: Option<()> = Optional(Choice(&[(&["history"], ())])),
         player: Who = Required(Whom),
         radius: Option<u32> = Optional(LENGTH),
-        time: Option<u64> = Optional(Age),
+        time: Option<Duration> = Optional(AGE),
     }
 }
 
@@ -84,7 +84,7 @@ pub const COMMAND: Command = Command::with(&["/frb"], "souledit.history.rollback
         }
         let missing = |name: &str| Fault::end(Message::new("common.missing").arg(name));
         let radius = radius.ok_or_else(|| missing("radius"))?;
-        let time_ms = time.ok_or_else(|| missing("time"))?;
+        let time_ms = in_ms(time.ok_or_else(|| missing("time"))?);
         roll_back(call, player, radius, time_ms)
     })
 .text("history.frb")
@@ -121,11 +121,13 @@ fn roll_back(call: &Call<'_>, player: Who, radius: u32, time_ms: u64) -> Answer 
         move |time_ms| state.deleted.gone(&world, time_ms),
     );
     let found = rollback.found();
-    // As for an undo, neither the global masks nor the most blocks of an edit count.
+    // As for an undo, neither the global masks nor the most blocks of an edit count, and nothing
+    // reacts to what comes back.
     let edit = call.unmasked_edit(region, Operation::Search(Box::new(rollback)));
     let is_recorded = edit.recording.is_some();
     Ok(Outcome::Edit(NewEdit {
         limit: None,
+        updates: None,
         tell: Some(Tell::new(move |summary| about(&found, summary, is_recorded))),
         ..edit
     }))

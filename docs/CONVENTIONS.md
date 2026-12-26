@@ -27,6 +27,8 @@ When goals collide, the higher one wins:
 
 Everything in the repository is in English: code, comments, documentation, texts for players, commit messages and branch names. Texts for players live in language files, so that an admin can change them or add a language.
 
+One exception: translations, as `lang/<language>.json` beside `en_us.json`. The file has the name of the language alone, `de.json`, which players from all its countries read; one with a country, `pt_br.json`, holds only what differs there. A language ships once somebody who speaks it has read it, whoever or whatever wrote it.
+
 ## Structure
 
 - **Layers:** core, commands, plugin. The core knows neither Soulshale nor threads nor clocks. The commands know the core. Only the plugin crate knows Soulshale, and it holds no logic that could be tested without a server.

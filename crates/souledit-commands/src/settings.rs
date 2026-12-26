@@ -222,9 +222,9 @@ settings! {
 settings! {
     pub struct SideEffects {
         /// Whether the blocks around an edit react to it: sand falls, water flows, fences connect.
-        /// Makes edits much slower. Players switch it for themselves with //perf. Has no effect yet: it
-        /// waits for a function of Soulshale.
-        neighbors: bool = false => Switch; title "Blocks around react" mark(normal),
+        /// Makes edits much slower, and //undo does not take back what the blocks do then. Players switch
+        /// it for themselves with //perf.
+        neighbors: bool = false => Switch; title "Blocks around react" mark(careful),
     }
 }
 
@@ -326,15 +326,16 @@ settings! {
         per_player: bool = false => Switch; title "A folder for each player" mark(careful),
         /// Whether links in the folder are followed, wherever they lead.
         allow_symlinks: bool = false => Switch; title "Follow links" mark(power),
-        /// Whether files of older versions of the game are loaded, from Minecraft 1.13 on. Their blocks,
-        /// chests, signs, entities and biomes are upgraded. Many full chests take a while.
+        /// Whether files of older versions of the game are loaded, also .schematic files from before
+        /// Minecraft 1.13. Their blocks, chests, signs, entities and biomes are upgraded. Many full chests
+        /// take a while.
         load_older: bool = true => Switch; title "Load files of older versions" mark(normal),
         /// How many of the threads that compute edits upgrade a file at the same time. Edits go first. 0
         /// means as many as there are. The WASM build always has one.
         upgrade_workers: u32 = 0 => Whole(0, 64); unit "threads" title "Threads for upgrades" mark(normal),
         /// Megabytes of memory that the server may need at the same time to upgrade files. 200 are enough for
         /// the largest chest, sign or entity that it takes, one with 2 MB of data. With less, the largest ones
-        /// lose their data.
+        /// lose their data. The blocks of a .schematic file come all the same, only slower.
         upgrade_memory_mb: u32 = 200 => Whole(1, 65_536); unit "MB" title "Memory for upgrades" mark(careful),
     }
 }
@@ -691,8 +692,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // 116 settings, 66 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 215);
+        // 118 settings, 66 defaults of commands, sixteen ores and sixteen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 216);
     }
 
     #[test]

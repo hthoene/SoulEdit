@@ -22,6 +22,7 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>) -> Result<()> {
     load.on::<event::PlayerLeave>().handle(|plugin, _, leave| {
         let sender = Sender::Player(leave.player().to_u128());
         plugin.shared.state.sessions.quit(sender);
+        plugin.shared.builders.leave(leave.player());
         foreign::left(&plugin.shared, leave.player());
         plugin.shared.returns.forget(leave.player());
         save(&plugin.shared);
@@ -45,6 +46,7 @@ pub fn start(shared: &Arc<Shared>) -> Result<()> {
 }
 
 fn come(shared: &Arc<Shared>, player: Uuid) -> Result<()> {
+    shared.builders.look(player);
     let slot = shared.state.sessions.join(Sender::Player(player.to_u128()));
     let all = Arc::clone(shared);
     if slot.is_ready() {

@@ -191,6 +191,7 @@ fn summary(end: End, changed: u64) -> Summary {
         entities: 0,
         left_out: 0,
         not_loaded: 0,
+        updated: 0,
         unpaid: Vec::new(),
         took_ns: 1,
     }

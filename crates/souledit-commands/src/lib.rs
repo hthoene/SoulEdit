@@ -7,7 +7,6 @@
 
 #![forbid(unsafe_code)]
 
-mod age;
 mod block_colors;
 pub mod blocks;
 mod click;
@@ -173,8 +172,10 @@ pub const COMMANDS: command::Commands<SoulEdit, Handler> = &[
 
 /// Texts that had another key before the library or several commands had them.
 pub const RENAMED_TEXTS: &[(&str, &str)] = &[
-    ("chunk.delchunks.age", "common.kind.age"),
-    ("chunk.delchunks.not-age", "common.no-age"),
+    ("chunk.delchunks.age", "common.kind.span"),
+    ("chunk.delchunks.not-age", "common.not-span"),
+    ("common.kind.age", "common.kind.span"),
+    ("common.no-age", "common.not-span"),
     ("general.help.aliases", "common.help.aliases"),
     ("general.help.group", "common.help.group"),
     ("general.help.permission", "common.help.permission"),

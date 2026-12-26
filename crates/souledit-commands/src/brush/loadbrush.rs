@@ -20,7 +20,7 @@ pub const COMMAND: Command = Command::with(&["loadbrush"], PERMISSION, |given, c
     let preset = call
         .session
         .with(|session| session.presets.get(&name).cloned());
-    let preset = preset.or_else(|| call.state.presets.with(|all| all.get(&name).cloned()));
+    let preset = preset.or_else(|| call.state.presets.get().0.get(&name).cloned());
     let preset = preset.ok_or_else(|| Message::new("brush.preset.unknown").arg(name.clone()))?;
     let done = Message::new("brush.loadbrush.done").arg(name).arg(item.clone());
     // Whether the player may use it and it still works is found out at the click.

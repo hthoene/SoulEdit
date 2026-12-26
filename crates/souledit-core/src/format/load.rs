@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use flate2::read::GzDecoder;
 
+use super::numbered::Naming;
 use super::parts::{Bounds, Header, Packing, Parts};
 use super::upgrading::Upgrading;
 use super::{FORMATS, Format, FormatError, Outline};
@@ -84,6 +85,9 @@ pub struct Loaded {
     pub left_out: LeftOut,
     /// Whether the file is of a newer version of the game.
     pub is_newer: bool,
+    /// Whether it has fences, stairs and the like that do not join the blocks beside them, since its
+    /// version of the game did not store that. The updates of the game join them.
+    pub is_unjoined: bool,
 }
 
 /// A file on its way to a clipboard.
@@ -100,11 +104,12 @@ pub struct Loading {
 enum Stage {
     Outline(Box<(Source, Outline)>),
     Content(Box<Reading>),
+    Naming(&'static Format, Box<Naming>),
     Upgrading(&'static Format, Box<Upgrading>),
     Packing {
         packing: Box<Packing>,
         /// The rest of the answer.
-        loaded: (&'static Format, LeftOut, bool),
+        loaded: (&'static Format, LeftOut, [bool; 2]),
     },
 }
 
@@ -141,8 +146,9 @@ impl Loading {
         })
     }
 
-    /// Goes on for a millisecond or less, longer with large records of older versions. Answers the clipboard once it is there. After that, and
-    /// after an error, there is nothing more to do.
+    /// Goes on for a millisecond or less, longer with large records and blocks of older versions.
+    /// Answers the clipboard once it is there. After that, and after an error, there is nothing more
+    /// to do.
     pub fn step(&mut self) -> Result<Option<Loaded>, FormatError> {
         let Some(stage) = self.stage.take() else {
             return Err(FormatError::Damaged);
@@ -166,12 +172,19 @@ impl Loading {
                 } = &mut *reading;
                 if header.content.step(source, parts)? {
                     let Reading { format, parts, .. } = *reading;
-                    match Upgrading::new(parts) {
-                        Ok(upgrading) => Stage::Upgrading(format, Box::new(upgrading)),
-                        Err(parts) => pack(format, *parts)?,
+                    match Naming::new(parts)? {
+                        Ok(naming) => Stage::Naming(format, Box::new(naming)),
+                        Err(parts) => upgrade(format, *parts)?,
                     }
                 } else {
                     Stage::Content(reading)
+                }
+            }
+            Stage::Naming(format, mut naming) => {
+                if naming.step()? {
+                    upgrade(format, naming.finish())?
+                } else {
+                    Stage::Naming(format, naming)
                 }
             }
             Stage::Upgrading(format, mut upgrading) => {
@@ -187,7 +200,7 @@ impl Loading {
             } => {
                 if packing.step()? {
                     let (clipboard, strange) = packing.finish()?;
-                    let (format, mut left_out, is_newer) = loaded;
+                    let (format, mut left_out, [is_newer, is_unjoined]) = loaded;
                     left_out.with_commands[0] = strange.with_commands;
                     return Ok(Some(Loaded {
                         clipboard,
@@ -196,6 +209,7 @@ impl Loading {
                         unknown_count: strange.unknown_count,
                         left_out,
                         is_newer,
+                        is_unjoined,
                     }));
                 }
                 Stage::Packing { packing, loaded }
@@ -214,10 +228,11 @@ impl Loading {
         }
     }
 
-    /// How many chests, signs, entities and the like have been upgraded, and how many there are,
+    /// How many chests, signs, entities, stacks of old blocks and the like have been upgraded, and how many there are,
     /// while that is what it is at.
     pub fn upgraded(&self) -> Option<[usize; 2]> {
         match &self.stage {
+            Some(Stage::Naming(_, naming)) => Some(naming.progress()),
             Some(Stage::Upgrading(_, upgrading)) => Some(upgrading.progress()),
             _ => None,
         }
@@ -226,7 +241,7 @@ impl Loading {
     /// Begins with the content of a file whose outline is known.
     fn content(&self, source: Source, outline: &Outline) -> Result<Stage, FormatError> {
         let format = FORMATS.iter().find(|format| (format.recognises)(outline));
-        let format = *format.ok_or_else(|| foreign(outline))?;
+        let format = *format.ok_or(FormatError::Unknown)?;
         if self.format.is_some_and(|wanted| wanted != format) {
             return Err(FormatError::Other(format));
         }
@@ -243,8 +258,20 @@ impl Loading {
     }
 }
 
+/// Goes on with the data of blocks and with the entities.
+fn upgrade(format: &'static Format, parts: Parts) -> Result<Stage, FormatError> {
+    match Upgrading::new(parts) {
+        Ok(upgrading) => Ok(Stage::Upgrading(format, Box::new(upgrading))),
+        Err(parts) => pack(format, *parts),
+    }
+}
+
 fn pack(format: &'static Format, parts: Parts) -> Result<Stage, FormatError> {
-    let loaded = (format, parts.left_out, parts.is_newer());
+    let loaded = (
+        format,
+        parts.left_out,
+        [parts.is_newer(), parts.is_unjoined],
+    );
     let packing = Box::new(parts.pack()?);
     Ok(Stage::Packing { packing, loaded })
 }
@@ -256,15 +283,6 @@ fn open(file: Box<dyn SchematicFile>, max_unpacked: u64) -> Result<Source, Forma
         FormatError::Damaged => FormatError::Unknown,
         error => error,
     })
-}
-
-/// What a file is that none of our formats recognises.
-fn foreign(outline: &Outline) -> FormatError {
-    if outline.has("Materials") && outline.has("Blocks") {
-        FormatError::Unread("legacy")
-    } else {
-        FormatError::Unknown
-    }
 }
 
 impl fmt::Debug for LoadOrder {

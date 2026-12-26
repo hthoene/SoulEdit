@@ -316,6 +316,7 @@ fn the_breaker_gets_what_really_changes() {
         breaker: Some(7),
         payment: None,
         recorder: None,
+        updates: None,
     });
     sim.finish();
     let mut broken = sim.world.broken_by.clone();

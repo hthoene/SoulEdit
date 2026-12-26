@@ -1,6 +1,7 @@
 //! `/tool inspect`: tells which edits have changed a block.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use souledit_core::common::pos::BlockPos;
 use souledit_core::history::{Folder, Inspection, Page, Touch};
@@ -10,7 +11,7 @@ use soulkit::command::kind::PAGE;
 use soulkit::message::{Click, Message, Tone};
 
 use super::{GROUP, Tool, Use, bind};
-use crate::history::{age, now_ms, owner, unusable};
+use crate::history::{now_ms, owner, unusable};
 use crate::selection::shown;
 use crate::session::Inspected;
 use crate::{Answer, Call, Command, Outcome, PlayerNames, SoulEdit, Task};
@@ -136,7 +137,7 @@ impl Inspecting {
         let (whose, named) = owner(&touch.session, &*self.names);
         let short = |state: &str| state.replace("minecraft:", "");
         Message::new("tool.inspect.line")
-            .arg(age(ms))
+            .arg(Message::ago(Duration::from_millis(ms)))
             .arg(whose.tone(Tone::Accent))
             .arg(short(&touch.before))
             .arg(short(&touch.after))

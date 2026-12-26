@@ -7,7 +7,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use souledit_core::common::section::BlockSet;
 use souledit_core::common::shape::Shape;
 use souledit_core::engine::{
-    End, Failure as Broken, Lack, Missing, Progress, RecordError, Summary, Urgency,
+    End, Failure as Broken, Lack, Missing, Progress, RecordError, Summary, Updates, Urgency,
 };
 use souledit_core::history::KeepLimits;
 use souledit_core::op::Operation;
@@ -168,15 +168,29 @@ impl Call<'_> {
     pub fn edit(&self, region: Region, operation: Operation) -> Answer {
         self.may_wait(self.sender)?;
         let (region, operation) = self.transformed(region, operation)?;
-        let (volume, asks_from) = (region.shape.bounds().volume(), self.settings.confirm.blocks);
+        self.confirm_volume(region.shape.bounds().volume())?;
+        Ok(Outcome::Edit(self.placed_edit(region, operation)?))
+    }
+
+    /// Lets an edit of so many blocks go on only after `//confirm`, if the settings say so.
+    pub fn confirm_volume(&self, volume: u64) -> Result<(), Failure> {
+        let asks_from = self.settings.confirm.blocks;
         // Command blocks have nobody who could answer.
-        if asks_from > 0
-            && volume > asks_from
-            && matches!(self.sender, Sender::Console | Sender::Player(_))
-        {
+        let can_answer = matches!(self.sender, Sender::Console | Sender::Player(_));
+        if asks_from > 0 && volume > asks_from && can_answer {
             self.confirm(|| Message::new("common.edit.confirm").arg(grouped(volume)))?;
         }
-        Ok(Outcome::Edit(self.placed_edit(region, operation)?))
+        Ok(())
+    }
+
+    /// Whether the blocks around the edits of the sender react, as `//perf` or the settings say.
+    fn updates(&self) -> Option<Updates> {
+        let (fast, chosen) = self
+            .session
+            .with(|session| (session.fast, session.neighbors));
+        let is_on = chosen.unwrap_or(self.settings.side_effects.neighbors);
+        let is_off = fast && self.settings.fast.mode == FastMode::SideEffects;
+        (is_on && !is_off).then_some(Updates::Changed)
     }
 
     /// The edit of a click. It goes first if it is small, and says nothing when all is well.
@@ -240,6 +254,7 @@ impl Call<'_> {
             urgency: Urgency::Bulk,
             is_quiet: false,
             drops: false,
+            updates: self.updates(),
             recording: self.recording(region.shape.bounds()),
             tell: None,
             then: None,
@@ -422,11 +437,11 @@ pub fn missing(summary: &Summary) -> impl Iterator<Item = Message> {
 }
 
 /// The first of them with their numbers, and how many kinds more there are.
-fn listed<'a>(all: impl Iterator<Item = &'a Missing>) -> Option<String> {
+fn listed<'a>(all: impl Iterator<Item = &'a Missing>) -> Option<Message> {
     let mut names: Vec<_> = all
         .map(|one| {
-            let name = one.name.strip_prefix("minecraft:").unwrap_or(&one.name);
-            format!("{} {name}", grouped(one.count))
+            let name = Message::item(&*one.name);
+            Message::join([grouped(one.count), Message::text(" "), name])
         })
         .collect();
     if names.is_empty() {
@@ -435,9 +450,9 @@ fn listed<'a>(all: impl Iterator<Item = &'a Missing>) -> Option<String> {
     let more = names.len().saturating_sub(MOST_LISTED);
     names.truncate(MOST_LISTED);
     if more > 0 {
-        names.push(format!("+{more}"));
+        names.push(Message::text(format!("+{more}")));
     }
-    Some(names.join(", "))
+    Some(Message::listed(names))
 }
 
 /// Why an edit has failed, if it has.
@@ -471,6 +486,9 @@ pub fn progress(progress: &Progress, waiting: usize) -> Message {
     if progress.is_reading {
         return Message::new("common.edit.reading").arg(percent);
     }
+    if progress.is_updating {
+        return Message::new("common.edit.updating").arg(percent);
+    }
     let tenths = (progress.running_ns / 100_000_000).max(1);
     let speed = grouped(progress.changed * 10 / tenths);
     let shown = if waiting == 0 {
@@ -486,33 +504,31 @@ pub fn progress(progress: &Progress, waiting: usize) -> Message {
     }
 }
 
-/// A number with a comma between groups of three digits.
-pub fn grouped(number: u64) -> String {
-    let digits = number.to_string();
-    let mut out = String::with_capacity(digits.len() * 4 / 3);
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
+/// How many there are, as the player's language writes it.
+pub fn grouped(number: u64) -> Message {
+    Message::count(number)
+}
+
+/// Tenths with one digit behind the point. More than fit into the number are never shown.
+fn tenths(number: u64) -> Message {
+    let number = u32::try_from(number).unwrap_or(u32::MAX);
+    Message::decimal(f64::from(number) / 10.0, 1)
 }
 
 /// Seconds with one digit behind the point.
-pub fn seconds(ns: u64) -> String {
-    let tenths = ns.div_ceil(100_000_000);
-    format!("{}.{}", tenths / 10, tenths % 10)
+pub fn seconds(ns: u64) -> Message {
+    tenths(ns.div_ceil(100_000_000))
 }
 
 /// A number of bytes, rounded up.
-pub fn file_size(bytes: u64) -> String {
+pub fn file_size(bytes: u64) -> Message {
     const MB: u64 = 1 << 20;
-    if bytes < MB {
-        return format!("{} KB", bytes.div_ceil(1024));
-    }
-    let tenths = (bytes * 10).div_ceil(MB);
-    format!("{}.{} MB", tenths / 10, tenths % 10)
+    let (number, unit) = if bytes < MB {
+        (grouped(bytes.div_ceil(1024)), " KB")
+    } else {
+        (tenths((bytes * 10).div_ceil(MB)), " MB")
+    };
+    Message::join([number, Message::text(unit)])
 }
 
 #[cfg(test)]
@@ -545,7 +561,7 @@ mod tests {
     #[test]
     fn file_sizes_are_rounded_up() {
         assert_eq!(
-            [0, 1, 1025, 1 << 20, 1_600_000].map(file_size),
+            [0, 1, 1025, 1 << 20, 1_600_000].map(|bytes| english(&file_size(bytes))),
             ["0 KB", "1 KB", "2 KB", "1.0 MB", "1.6 MB"]
         );
     }
@@ -558,6 +574,7 @@ mod tests {
             entities: 0,
             left_out: 0,
             not_loaded: 0,
+            updated: 0,
             unpaid: Vec::new(),
             took_ns: 2_080_000_000,
         };

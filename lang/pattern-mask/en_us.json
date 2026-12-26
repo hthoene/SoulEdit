@@ -77,6 +77,7 @@
   "souledit.pattern-mask.mask.has-light": "Blocks with any light",
   "souledit.pattern-mask.mask.no-light": "Blocks without any light",
   "souledit.pattern-mask.mask.brightness": "Blocks that give this much light themselves, 0 to 15",
+  "souledit.pattern-mask.mask.opacity": "Blocks that take this much of the light, from 0 for air and glass to 15 for stone",
   "souledit.pattern-mask.mask.distance": "Blocks this far from the clicked block or from where you build",
   "souledit.pattern-mask.mask.x-axis": "The line along x through the clicked block or where you build",
   "souledit.pattern-mask.mask.y-axis": "The line along y through the clicked block or where you build",

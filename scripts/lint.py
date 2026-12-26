@@ -38,8 +38,8 @@ SUBSCRIBES = re.compile(r"\.on::<(?:\w+::)*(\w+)>")
 BESIDE = """
     E BorderCenterChange BorderSizeChange BorderSizeFinish EntityPotionEffect EntityToggle HandlersChanged
     InventoryClick InventoryClose InventoryDrag PermissionsChanged PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
-    PlayerLeave PlayerMove PlayerRespawn PlayerRespawnLocation PlayerTeleport PlayersMoved
-    ResourcesReloaded VehicleEnter VehicleMove WorldLoad WorldUnload
+    PlayerLeave PlayerMove PlayerRespawn PlayerRespawnLocation PlayerTeleport PlayersCarried PlayersMoved
+    ResourcesReloaded VehicleEnter VehicleSteer WorldLoad WorldUnload
 """.split()
 # The same in every repository. SoulKit has the originals.
 SHARED = [
@@ -65,6 +65,9 @@ NATIVE_TARGETS = [
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
 ]
+
+# A project new plugins are made from stands alone, so it takes nothing from the workspace.
+TEMPLATE = "__plugin_id__"
 
 problems = []
 
@@ -128,6 +131,8 @@ def check_manifests():
     for manifest in sorted([*ROOT.glob("crates/*/Cargo.toml"), *ROOT.glob("examples/*/Cargo.toml")]):
         crate = tomllib.loads(manifest.read_text())
         where = manifest.relative_to(ROOT)
+        if crate["package"]["name"] == TEMPLATE:
+            continue
         if crate.get("lints") != {"workspace": True}:
             problem(where, "needs `[lints] workspace = true`")
         if crate["package"].get("license") != {"workspace": True}:

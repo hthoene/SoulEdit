@@ -45,8 +45,13 @@ pub struct StateTable {
     /// The block of each state.
     owners: Vec<BlockId>,
     facts: [StateSet; FACTS],
+    /// The colour of each state on maps, by its place in `palette` counted from 1; 0 for none.
     map_colors: Vec<u8>,
+    /// Those colours as `0xrrggbb`, each once.
+    palette: Vec<u32>,
     light: Vec<u8>,
+    /// How much light each state takes.
+    opacity: Vec<u8>,
     tags: HashMap<Box<str>, Box<[BlockId]>>,
 }
 
@@ -112,10 +117,12 @@ pub struct StateInfo {
     pub text: String,
     /// The facts that hold.
     pub facts: Vec<Fact>,
-    /// The number of its colour on maps.
-    pub map_color: u8,
+    /// Its colour on maps as `0xrrggbb`; none for what maps look through.
+    pub map_color: Option<u32>,
     /// How much light it gives, 0 to 15.
     pub light: u8,
+    /// How much light it takes, 0 to 15.
+    pub opacity: u8,
 }
 
 /// Collects what the server tells for a [`StateTable`].
@@ -135,7 +142,9 @@ impl StateTableBuilder {
                 owners: Vec::new(),
                 facts: [const { StateSet::new() }; FACTS],
                 map_colors: Vec::new(),
+                palette: Vec::new(),
                 light: Vec::new(),
+                opacity: Vec::new(),
                 tags: HashMap::new(),
             },
         }
@@ -162,8 +171,12 @@ impl StateTableBuilder {
             for fact in info.facts {
                 table.facts[fact as usize].insert(state);
             }
-            table.map_colors.push(info.map_color);
+            let color = info
+                .map_color
+                .map_or(0, |rgb| place(&mut table.palette, rgb));
+            table.map_colors.push(color);
             table.light.push(info.light);
+            table.opacity.push(info.opacity);
             table.owners.push(id);
             texts.push(info.text);
         }
@@ -293,19 +306,28 @@ impl StateTable {
         &self.facts[fact as usize]
     }
 
-    /// The number of a state's colour on maps, 0 (none) for unknown numbers.
-    pub fn map_color(&self, state: StateId) -> u8 {
-        self.map_colors
-            .get(usize::from(state.get()))
-            .copied()
-            .unwrap_or(0)
+    /// The colour of a state on maps as `0xrrggbb`; `None` for one without and unknown numbers.
+    pub fn map_color(&self, state: StateId) -> Option<u32> {
+        let place = *self.map_colors.get(usize::from(state.get()))?;
+        let at = usize::from(place).checked_sub(1)?;
+        self.palette.get(at).copied()
     }
 
     /// The states that give so much light themselves.
     pub fn giving_light(&self, levels: &RangeInclusive<u8>) -> StateSet {
-        let states = self.states().zip(&self.light);
-        let lit = states.filter(|(_, light)| levels.contains(light));
-        lit.map(|(state, _)| state).collect()
+        self.within(&self.light, levels)
+    }
+
+    /// The states that take so much of the light that falls on them.
+    pub fn taking_light(&self, levels: &RangeInclusive<u8>) -> StateSet {
+        self.within(&self.opacity, levels)
+    }
+
+    /// The states whose value lies in a range.
+    fn within(&self, values: &[u8], range: &RangeInclusive<u8>) -> StateSet {
+        let states = self.states().zip(values);
+        let inside = states.filter(|(_, value)| range.contains(value));
+        inside.map(|(state, _)| state).collect()
     }
 
     /// The state of a text such as `oak_log[axis=x]`. Properties that are not named have the
@@ -420,6 +442,17 @@ impl Property {
     fn digit(&self, state_in_block: usize) -> usize {
         state_in_block / usize::from(self.stride) % self.values.len()
     }
+}
+
+/// The place of a colour in the palette, counted from 1. There are 61 on maps; 0, which is none,
+/// for more than 255.
+fn place(palette: &mut Vec<u32>, rgb: u32) -> u8 {
+    let known = palette.iter().position(|known| *known == rgb);
+    let at = known.unwrap_or_else(|| {
+        palette.push(rgb);
+        palette.len() - 1
+    });
+    u8::try_from(at + 1).unwrap_or(0)
 }
 
 /// Finds the properties behind the texts of all states of a block and checks that number and text
@@ -625,6 +658,24 @@ mod tests {
             .map(|&b| table.block(b).name());
         assert_eq!(names.collect::<Vec<_>>(), ["minecraft:log", "mod:log"]);
         assert_eq!(table.tag("wool"), None);
+    }
+
+    #[test]
+    fn colours_and_light_are_answered_as_given() {
+        let mut infos = states(&["a:b[x=1]", "a:b[x=2]", "a:b[x=3]", "a:b[x=4]"]);
+        let facts = [(Some(0), 0), (None, 1), (Some(0x99_3333), 15), (Some(0), 1)];
+        for (info, (color, opacity)) in infos.iter_mut().zip(facts) {
+            (info.map_color, info.opacity) = (color, opacity);
+        }
+        let mut builder = StateTableBuilder::new(DataVersion(1));
+        builder.add_block("a:b", id(0), id(0), infos).unwrap();
+        let told = builder.finish().unwrap();
+        let colors = told.states().map(|state| told.map_color(state));
+        assert!(colors.eq([Some(0), None, Some(0x99_3333), Some(0)]));
+        assert_eq!(told.map_color(StateId::KEEP), None);
+        let taking = |levels| told.taking_light(&levels).iter().collect::<Vec<_>>();
+        assert_eq!(taking(1..=14), [id(1), id(3)]);
+        assert_eq!(taking(0..=15).len(), 4);
     }
 
     #[test]

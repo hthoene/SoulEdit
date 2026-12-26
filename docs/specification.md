@@ -104,13 +104,13 @@ Every command, tool click or brush stroke that changes the world is one **edit**
 
 1. **Reads see the world as it was before the edit.** An edit never sees its own changes, unless its entry describes several passes (`//smooth 5`). `//replace ~spawner glowstone` therefore adds exactly one layer, whatever the order of chunks.
 2. **Random choices depend only on the edit's seed and the position**, not on the order in which blocks are computed. Undo followed by redo gives the same blocks.
-3. **Blocks are set silently:** no neighbour updates, no drops, no block-placed effects. Sand floats, water does not flow and fences keep their connections until something updates them. FAWE works this way, WorldEdit runs the updates. `side-effects.neighbors = true` in the configuration makes that the default for everybody, `//perf neighbors on` switches it for one session, `//update` catches up on a selection.
+3. **Blocks are set silently:** no neighbour updates, no drops, no block-placed effects. Sand floats, water does not flow and fences keep their connections until something updates them. FAWE works this way, WorldEdit runs the updates. `side-effects.neighbors = true` in the configuration makes that the default for everybody, `//perf neighbors on` switches it for one session, `//update` catches up on a selection. Section 18 says at `//perf` what then happens.
 4. **Light, heightmaps and points of interest** always follow the new blocks.
 5. **Block entities:** a new block gets fresh data, or the data of the pattern or clipboard. The data of the replaced block goes to history; containers do not drop their contents. If only the state changes and the block stays the same kind (`^[facing=east]`), its data is kept.
 6. A position whose new block equals the old one (state and block entity data) and whose biome stays the same is **not a change**: it does not count for limits, history or the result message. A position where only the biome changes is one.
 7. Players inside newly placed blocks are not moved; `/unstuck` helps.
 8. The global masks, the tool's mask, the allowed area of protection plugins and the world height apply to every edit, on top of the command's own mask. If a global mask is the reason why an edit has changed nothing, the result names it.
-9. **Protected areas:** positions the player may not edit stay as they are: where they may not break and place blocks, and where a plugin refuses that only to editing tools. That holds in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about, at once for the smallest box around those of a section. For an entity the question is whether the player may damage it, besides the block it stands in. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
+9. **Protected areas:** positions the player may not edit stay as they are: where they may not break and place blocks, and where a plugin refuses that only to editing tools. That holds in every edit including brushes, tools, undo and redo. The message gives their number; they do not count for limits, and only positions that would really change are asked about, at once for the smallest box around those of a section. For an entity the question is whether the player may damage one of its type, besides the block it stands in. `protection.region-restrictions = false` switches this off for everybody, `souledit.bypass.regions` skips it for a player. Without a protection plugin nothing is asked. The console and command blocks may edit everywhere.
 
 ### 2.7 Running, waiting, cancelling
 
@@ -288,7 +288,7 @@ An argument that has only one meaning may stand without inner brackets: `#simple
 **Block colours** come from two places:
 
 - **The table of the operator,** `block-colors.txt` in the plugin's folder: the mean colour of each full, opaque block and how uneven it looks, from 0 for the plainest to 100. `scripts/block-colors.py` makes it from a client the operator has; it is not delivered (section 20). `/souledit reload` reads it again. Faulty lines, a table that is cut off and one from another version of the game are named, at the start and at each reload, and what is right in the table counts.
-- **The colours of maps** for all blocks the table does not have, or for all without a table: the server tells the number of each block's map colour, and what colour a number stands for is part of the publicly documented format of map files.
+- **The colours of maps** for all blocks the table does not have, or for all without a table: the server tells it for each block.
 
 `max-complexity` leaves out blocks that look more uneven than this number. A block that is not in the table counts as 100. Without a table it changes nothing.
 
@@ -361,6 +361,7 @@ group   = "[" , mask , "]" ;
 | `#light`, `#skylight`, `#blocklight` `[min][max]` | Light level in the range, 0 to 15: the higher of the two, that from the sky (whatever the time of day), or that from blocks. The server computes light a moment after an edit; until then the old levels count. Blocks of a clipboard have none. | rare |
 | `#haslight`, `#nolight` | Light level above 0, or 0. | rare |
 | `#brightness[min][max]` | The light the block itself gives, 0 to 15, whatever the light around it. | rare |
+| `#opacity[min][max]` | How much light the block takes, 0 to 15: 15 lets none through, such as stone, 1 is water and leaves, 0 air and glass. For blocks whose light depends on their shape, such as slabs, stairs and layers of snow, it is what light loses through their open sides: a single slab has 0, a double one 15. | rare |
 | `#surfaceangle[min][max][depth=1]` | The top `depth` blocks of the ground, 1 to 128, where its surface is this steep in degrees: with 1 the same as `/[min d][max d][-o]` (4.2). | rare |
 | `#id`, `#data`, `#iddata` | Same kind, same state values, or both, as the clicked block (tools and brushes). | common |
 | `{[min][max]` | Distance from the clicked block or the placement position. | rare |
@@ -663,9 +664,9 @@ As `//overlay` with a chance: short grass, ferns and the flowers of the tag `#sm
 
 Lets every non-air block of the region drop in its column until it lies on something, keeping the order. Everything but air falls and carries what is above it, water and plants too; block entities keep their data. Places left empty get the pattern. With `-m` nothing falls out of the selection, otherwise blocks fall to the first ground below.
 
-> **`//update [side effects=neighbors]`** · `souledit.region.update` · common · world · undo
+> **`//update [side effects=neighbors]`** · `souledit.region.update` · common · world · not undoable
 
-Runs neighbour and shape updates for every block of the region: water flows, sand falls, fences and stairs connect, unsupported torches break. Undo covers changes inside the region and up to one block around it, as far as they happen during the edit; what water or sand does in later ticks is not part of it, and the message says so.
+Runs shape and neighbour updates for every block of the region: water flows, sand falls, fences and stairs connect, unsupported torches break and drop, redstone reacts. The region may be as large as for any edit, `max-changes` counts the updated blocks, and protected blocks and those right beside them get no updates. Global masks and the transform do not count: the command sets nothing by itself. `//undo` does not take back what the updates change, as for all indirect changes in the original, and the message says so.
 
 > **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
 
@@ -734,13 +735,23 @@ A file belongs to the player who has saved it; `owners.json` in the same folder 
 | `sponge.1` | yes | no | `.schem` |
 | `structure` (structure blocks) | yes | yes | `.nbt` |
 | `litematic` (client mod Litematica) | yes | no | `.litematic` |
-| `legacy` (numbers, before 1.13) | see open questions | no | `.schematic` |
+| `legacy`, also `mcedit`, `mce` and `schematic` (numbers, before 1.13) | yes | no | `.schematic` |
 
 > **`/schem load <name> [format]`** · `souledit.schematic.load` · core · any · no undo
 
 Loads a file as the clipboard. The format is recognised from the content, not the extension. For `load` and `save` the format may also stand in front of the name, as FAWE documents it. Unknown blocks become air, and the message lists up to ten of them. Data that does not match the file's own sizes, is damaged or exceeds the limits (also after unpacking) is an error and the old clipboard stays. The origin and the original place come from the file if it names them, otherwise the lowest corner. The clipboard is replaced once the whole file is read; until then commands mean the old one. Entities come along; more than `max-entities` are left out, which the message says.
 
-**Files of older versions of the game**, from 1.13 on (data version 1451), are upgraded while they are read: block states, block entities, entities and biomes. A file of Sponge version 1 does not name its version and counts as 1.13.2; one of an older version of the game, or a structure without a version, is refused. A chest, sign or entity the server cannot upgrade, because it is damaged or too large (2 MiB), is left out, and the message says how many: the block stays, without its data. A block or biome nobody knows is treated as in a new file. The upgrade runs beside the tick on the threads that compute edits, behind the edits. Many full chests take a while (50,000 about 25 s on one thread): the progress is shown like that of an edit, and `//cancel` ends loading and saving. Settings: `schematics.load-older` (true), `schematics.upgrade-workers` (0: as many as there are) and `schematics.upgrade-memory-mb` (200), the memory all upgrades may take at the same time.
+**Files of older versions of the game** are upgraded while they are read: block states, block entities, entities and biomes. A file of Sponge version 1 does not name its version and counts as 1.13.2; one of an older version of the game, or a structure without a version, is refused; `.schematic` files are described below. A chest, sign or entity the server cannot upgrade, because it is damaged or too large (2 MiB), is left out, and the message says how many: the block stays, without its data. A block or biome nobody knows is treated as in a new file. The upgrade runs beside the tick on the threads that compute edits, behind the edits. Many full chests take a while (50,000 about 25 s on one thread): the progress is shown like that of an edit, and `//cancel` ends loading and saving. Settings: `schematics.load-older` (true), `schematics.upgrade-workers` (0: as many as there are) and `schematics.upgrade-memory-mb` (200), the memory all upgrades may take at the same time.
+
+**Files from before Minecraft 1.13** (`.schematic`) have numbers for blocks and do not name their version. They are only read, after the [public description](https://minecraft.wiki/w/Schematic_file_format) of the format:
+
+- NBT packed with gzip. `Width`, `Height` and `Length` are the size, `Blocks` has the lower 8 bits of each number and `Data` the data value, first along x, then z, then y. `AddBlocks` (two blocks per byte, the first in the high half) or `Add` (one per byte) have the higher bits. `WEOrigin` and `WEOffset` with `X`, `Y` and `Z` are the original place and the place it is pasted at, `TileEntities` and `Entities` the data of blocks and the entities. Everything else is left out, also the `Biomes` of MCEdit-Unified, whose form is described nowhere. `Materials` other than `Alpha` (Classic, Pocket) have other numbers and are refused.
+- All numbers are read as those of 1.12.2, the last version that wrote such files; it knows all older ones. A number no version had, which only mods used, is an unknown block: it becomes air, and the message lists the number.
+- What a number means can depend on the data of the block and on the block above or below: the colour of beds and banners, skulls, flower pots, note blocks, doors, tall plants, snow on grass. So the server upgrades the blocks as whole chunks: the box is cut along the borders of chunks into stacks of 16 × 16 blocks, up to 256 high. A door or a plant that such a cut divides, at a height that is a multiple of 256, or that the box itself divides, stays as its half alone tells: closed or open and so on may be wrong. In a file from a world of that time no cut lies within the box, since it was 256 high.
+- **Joined blocks:** these versions did not store how blocks join those beside them, and the server cannot know it from a chunk. Fences, gates in walls, panes, walls, stairs around a corner, redstone, tripwire, vines, stems and chorus plants come as if they stood alone, inside of a chunk as well as at its borders. The updates of the game join them: with `//perf neighbors on` while pasting, or by `//update` afterwards. The message says so. SoulEdit works out itself, also across the borders of chunks, what these updates do not repair: how far leaves are from a log, since those too far away decay, and the two halves of large chests. Leaves whose log is not in the file decay, as they do when their log is cut down, unless they were placed by hand.
+- **Contents and entities** of files from 1.9 on are upgraded, each block and entity by the version its type tells: up to 1.10 types were names like `EnderChest`, which count as 1.9, since 1.11 they are ids like `minecraft:ender_chest`, which count as 1.12.2. Two items of 1.11 suffer from that, since nothing in the file tells 1.11 from 1.12: a red bed in a chest becomes white, and the totem of 1.11.0, which had another id, is missing.
+- **What is older than 1.9 is left out,** since Soulshale does not upgrade it: data with items that are numbers, potions and spawn eggs told apart by their damage, equipment, health, riders, spawners or paintings as they were stored before 1.9. Such a chest, sign or entity is left out as a whole, and the message counts it, as it does what is broken or has a type nobody knows. The rest of such a file looks the same as in 1.9 and comes along, and so do its blocks, also colours, skulls, flowers in pots and notes. A server without `soulshale.data` 1.12 takes data from 1.12 on only; there everything with the old names is left out and counted.
+- The blocks need as much of `upgrade-memory-mb` as they have, 10 MB for a stack that is full. With less memory they are upgraded one after the other, never left out. If the server refuses a stack because it would take too much memory, or for another reason, nothing is loaded, and the message says why.
 
 **Files of Litematica** are only read. Neither original loads or writes them; FAWE only says in its error what such a file is. The format has no specification, so SoulEdit relies on what the author of the mod [answers in public](https://github.com/maruohon/litematica/issues/53) and on the documentation of two other readers, [Litemapy](https://litemapy.readthedocs.io/en/latest/litematics.html) and [mc-structure](https://github.com/Redstone-Circuit-Communication/mc-structure), not on anybody's source:
 
@@ -792,8 +803,6 @@ Sends the clipboard with its rotation applied as a file to one of the places of 
 > **`/download [format=sponge.3]`** · `souledit.clipboard.download` · rare · any · no undo
 
 The same as `/schem share` without a name, for whoever knows it from FAWE.
-
-**So far:** `.schematic` files are recognised and refused.
 
 **The engine provides:** upgrading block states, block entities, entities and biomes of older data versions; states as text, since numeric ids are only valid for one run of the server.
 
@@ -1273,7 +1282,15 @@ Switches whether protected areas hold up one's edits, with commands, brushes, to
 
 > **`//perf [-h] [side effect] [on|off]`** · `souledit.perf` · common · any · no undo
 
-Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) runs neighbour updates after the blocks are written, as `//update` does. **So far** it can be switched but has no effect, which the command says when it is on: Soulshale cannot run these updates for blocks that are there already.
+Shows or switches side effects, `-h` shows them as a clickable box. `neighbors` (default from `side-effects.neighbors`, off) lets the blocks around the edits react, as `//update` does:
+
+- Once all blocks and entities of an edit are there, every block it has changed and the six around each take their shape from their neighbours, in all chunks, and then the changed ones tell their neighbours. So no block reacts to one that the edit still has to replace.
+- Blocks right beside a protected one are written but get no updates, since these could change the protected one. What the updates set off further on is not held back, as when somebody places a block by hand: a row of fences connects on into the protected area, and water flows there.
+- An observer beside a changed block pulses even if it looks elsewhere: Soulshale updates a block from all sides at once.
+- The history knows what the edit has replaced, not what the updates set off: water that has flowed, sand that has fallen, a torch that broke, a fence next to the edit that has connected. `//undo` leaves that, and `//perf` says so when it is on.
+- `//undo`, `//redo` and `//frb` run no updates: they bring back exactly what was there, and an update could break it again.
+- An edit that is cancelled or fails runs none, or no more. `//update` catches up on it.
+- Edits of other plugins run none.
 
 > **`//limit [blocks|-1]`** · `souledit.limit` · common · any · no undo
 
@@ -1358,7 +1375,7 @@ The requirements that shape the architecture, collected from the areas above.
 ### 19.2 Writing
 
 1. **Groups of sections per write**, with blocks, biomes and block entities together and a mask for "keep". A chunk can take more than one tick. No order of single blocks is needed, since nothing reacts: torches, doors and water arrive with their final state. Between two writes the game goes on, so an update from outside may still reach an unfinished edge.
-2. **Updates are a separate pass** after all blocks are written, over changed positions and their neighbours (`//perf neighbors on`, `//update`).
+2. **Updates are a separate pass** after all blocks are written, over the changed positions and their neighbours (`//perf neighbors on`, `//update`).
 3. **Block entities:** read with the old block, replaced as a whole, removed without drops.
 4. **Entities** are not part of chunk data: they are read, spawned and removed on the owner of the world, after the blocks (hanging ones need their wall), and undone before them.
 5. **Unloaded chunks** are requested ahead, a limited number at once, held while needed and released afterwards.
@@ -1374,7 +1391,7 @@ The requirements that shape the architecture, collected from the areas above.
 
 ### 19.4 Around the engine
 
-- **Tables of block facts:** solid, full cube, air, fluid, colour, tags, all states of a kind, rotation and mirror rules for each property. Of these only tags change while the server runs: `/reload` and `/datapack` give blocks and biomes other tags, and SoulEdit takes them over a moment later, without a restart. *This waits for a Soulshale fix (section 19.5): until then SoulEdit gets the tags of the start again.* New blocks, biomes and kinds of trees need a restart, as in Minecraft. An edit that runs goes on with the tags it began with; new edits, suggestions, settings with tags and brushes and tools bound before use the new ones, since their texts are read again at every use. A brush whose tag is gone says so at the click. Clipboards and history hold blocks and biomes, not tags, and stay as they are. Settings that name a tag the server no longer has are named in the log.
+- **Tables of block facts:** solid, full cube, air, fluid, colour, tags, all states of a kind, rotation and mirror rules for each property. Of these only tags change while the server runs: `/reload` and `/datapack` give blocks and biomes other tags, and SoulEdit takes them over a moment later, without a restart. New blocks, biomes and kinds of trees need a restart, as in Minecraft. An edit that runs goes on with the tags it began with; new edits, suggestions, settings with tags and brushes and tools bound before use the new ones, since their texts are read again at every use. A brush whose tag is gone says so at the click. Clipboards and history hold blocks and biomes, not tags, and stay as they are. Settings that name a tag the server no longer has are named in the log.
 - **A filter seam:** another plugin (SoulGuard) can narrow the allowed area of a player, as boxes or per position, asked per edit and not per block. Its answer acts as a further mask. It can also be told about finished edits (world, box, player).
 - **An own command parser** behind each command name for flags, quotes and pattern suggestions; the server's command tree only knows the name and the rest of the line.
 - **Client-only display** for outlines of any size and shape.
@@ -1389,8 +1406,6 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | `//regen` | Generating a chunk apart from the world (blocks, biomes, block entities) for a given seed | `//regen` |
 | `//feature`, `/brush feature` | Placing or planning any configured or placed feature; today only tree-like ones | features other than trees |
 | `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
-| `.schematic` files | Upgrading a chunk of a version before 1.13, whose blocks are numbers and need their neighbours and block entities (single block states, block entities, entities and biomes can be upgraded with 0.1.0-beta.39) | `.schematic` |
-| Tags after `/reload` | `registry_tags` and `tag_entries` keep answering with the tags of the start (tried with beta.38) | new tags without a restart |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 
@@ -1435,6 +1450,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. `messages.clicks = "chat"` puts those of clicks there too. | Many clicks would push everything else out of the chat. |
 | **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
+| **`.schematic` files from before 1.13** (9) need the capability `data.upgrade` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since upgrading takes the server's time and memory. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Who pays for blocks gets no contents and no entities** (18), and pays for candles, layers and double slabs by their number. The originals do not say what they do there. | Otherwise a copied chest would double what is in it. |
@@ -1493,6 +1509,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 - `//frb`: the edits of others on top of those taken back, and what a history can no longer tell, are not documented; ours never touches what somebody has changed since. A click with `/tool inspect` lists ten edits, the originals leave the number open.
 - Transforms: the documentation names them and their arguments, but not the center of `#rotate` and `#scale`, what wins where two blocks meet, what becomes of the data of a block that is there several times, or which masks look where. Section 25 has our choices.
 - The names of the side effects (`neighbors`) are not in the documentation; we use the one players type.
+- Whether `//undo` runs updates while they are on: documented is only that indirect changes, such as flowing water and attached blocks that pop off, are not recorded. Ours runs none (18).
 
 ## 21. After the first version
 
@@ -1506,17 +1523,13 @@ How new parts fit in is in section 7.3 of the [architecture plan](architecture.m
 
 ### 21.2 Waits for Soulshale
 
-Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics of older versions of the game from 1.13 on. The rest:
+Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics of older versions of the game, also `.schematic` files. The rest:
 
 | Entry | What is missing |
 |---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
-| `//update`, `//perf neighbors on`, `side-effects.neighbors` | running updates for blocks that are there already (19.5) |
-| `.schematic` files, and backups from before 1.13 (24) | upgrading whole chunks from before 1.13 (19.5) |
-| action `item` of `/brush paint` and `/brush apply` | which blocks an item would change at a place, without changing them. Otherwise neither limits, protection nor undo cover them |
-| mask `#opacity[min][max]` | how much light a block state takes, 0 to 15; the server tells its own light, map colour and the like, but not this |
+| backups from before 1.13 (24) | the upgrade of whole chunks, which is there since 0.1.0-beta.40; the backups do not use it yet |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
-| `souledit.preset.builder` (`fawe.permpack.basic`) | a permission that brings others with it |
 
 ### 21.3 Open: needs a decision
 
@@ -1528,6 +1541,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 
 | Entry | Why it makes no sense here |
 |---|---|
+| action `item <item>` of `/brush paint` and `/brush apply` | It lets an item act on every block of the shape, as if a player used it there. Soulshale does not offer to tell beforehand what an item would change: that would be the game logic of many items a second time, without a world. Without it the item would change the world directly, and neither limits, masks and protection nor `//undo` could cover it. `set` and `forest` cover what can be planned |
 | `//setblocklight`, `//setskylight`, `//removelight` | The server computes light from the blocks, so other values vanish with the next change nearby. The block `light` gives light without being seen: `//replace air light[level=12]` |
 | `//reorder`, `//watchdog`, `/we trace`, `/we threads`, `/fawe debugpaste`, `/heightmapinterface` | Switches and diagnostics for the inner workings of these programs. `/souledit status` and `/souledit report` show ours |
 | `//timeout` | Expressions end after a number of steps (section 20) |
@@ -1544,7 +1558,7 @@ Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/s
 The recommendations hold for the first version.
 
 1. **Restore from backups** (`/restore`, `/snapshot` or `/snap` with `list`, `use`, `before`, `after`, `sel`): takes the selection back to the state of a server backup. Useful after griefing, but needs its own reader for backed-up worlds. *Recommendation: not in the first version, as a ticket of its own later.* Built since, section 24.
-2. **Old and foreign schematic files:** read `.schematic` (before 1.13, with a table of all old block numbers) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* `.litematic` is there since then (section 9). The same table serves `query`, `type` and `data` in expressions.
+2. **Old and foreign schematic files:** read `.schematic` (before 1.13) and `.litematic` (Litematica, no official description of the format)? *Recommendation: `.schematic` yes, since many old builds only exist in it; `.litematic` later.* Both are there since then (section 9). `query`, `type` and `data` in expressions have a table of the old numbers of their own.
 3. **Outline of the selection:** besides our own display for every client, also support the client mod that builders use for selection outlines (WorldEdit CUI, over its message channel)? *Recommendation: first only our own display, the mod later if builders ask.* Built since, section 6.2.
 4. **Existing permissions:** should servers that change over be able to keep their `worldedit.*` permissions through a setting? *Recommendation: no, only `souledit.*`; a table in the documentation helps with changing over.*
 5. **Limits for everybody else:** operators may do everything; are 10 million changed blocks per edit for others who get the permission a sensible default? *Recommendation: yes, adjustable per group.*
@@ -1553,7 +1567,8 @@ The recommendations hold for the first version.
 
 - By default all permissions are for operators only.
 - `souledit.<area>.*` and `souledit.*` give everything below them. Whether the server resolves `*` itself or SoulEdit registers these nodes has to be checked with the permission work.
-- `souledit.preset.builder` (comes once a plugin can grant many permissions at once) bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading and saving schematics. Not included: `//fast`, `//regen`, `/delchunks`, `/restorechunks`, others' history, `souledit.nbt`, `souledit.anyblock`, `souledit.limit.*`, deleting others' files.
+- `souledit.preset.builder` bundles what is harmless on a creative server: selection, region, clipboard, generation, brushes, tools, utility, biomes, navigation, own history, loading, saving and deleting own schematics, and the general commands these need. Not included: `//fast`, `//regen`, `/delchunks`, `/restorechunks`, `/restore`, others' history, `/tool inspect`, `//frb`, `souledit.nbt`, `souledit.anyblock`, `souledit.web`, `souledit.limit.*`, `souledit.bypass.*`, deleting others' files, brushes for everybody. Generated [list](reference.md#for-builders).
+- What is set for a player, denied or allowed, is left as it is; only what nobody has set is granted, in one list for each player. It is asked anew when they join or change the world, when the permission plugin announces a change, and after `/souledit reload`. Conditions narrower than a world do not count.
 
 | Extra permission | Allows |
 |---|---|
