@@ -37,7 +37,7 @@ HANDLERS = "soulkit-protect-server"
 SUBSCRIBES = re.compile(r"\.on::<(?:\w+::)*(\w+)>")
 BESIDE = """
     E BorderCenterChange BorderSizeChange BorderSizeFinish EntityPotionEffect EntityToggle HandlersChanged
-    InventoryClick InventoryClose InventoryDrag PermissionsChanged PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
+    InventoryClick InventoryClose InventoryDrag PermissionsChanged PluginDisable PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
     PlayerLeave PlayerMove PlayerRespawn PlayerRespawnLocation PlayerTeleport PlayersCarried PlayersMoved
     ResourcesReloaded VehicleEnter VehicleSteer WorldLoad WorldLoadFailed WorldUnload
 """.split()
