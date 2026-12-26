@@ -1,9 +1,9 @@
 //! What an edit knows besides the text of a pattern or mask.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, OnceCell};
 use std::fmt::Debug;
 use std::io;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::common::biome::BiomeTable;
 use crate::common::coordinates::Coordinates;
@@ -135,30 +135,37 @@ pub enum NoBlock {
 }
 
 /// The blocks at the places a text names. Whoever reads a text looks them up before, so that
-/// nothing is asked for that no text names.
-#[derive(Clone, Debug, Default)]
-pub struct HeldBlocks(RefCell<Vec<(Held, Result<BlockContent, NoBlock>)>>);
+/// nothing is asked for that no text names. The lock lets saved brushes be shared between threads;
+/// it is taken once for a name in a text, never for a block of an edit.
+#[derive(Debug, Default)]
+pub struct HeldBlocks(Mutex<Vec<FoundBlock>>);
+
+type FoundBlock = (Held, Result<BlockContent, NoBlock>);
 
 impl HeldBlocks {
+    fn all(&self) -> MutexGuard<'_, Vec<FoundBlock>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The block at a place.
     pub fn get(&self, held: Held) -> Result<BlockContent, NoBlock> {
-        let blocks = self.0.borrow();
+        let blocks = self.all();
         let found = blocks.iter().find(|(place, _)| *place == held);
         found.map_or(Err(NoBlock::Empty), |(_, block)| block.clone())
     }
 
     /// Notes the block at a place, unless it is known already.
     pub fn look_up(&self, held: Held, find: impl FnOnce() -> Result<BlockContent, NoBlock>) {
-        let is_known = self.0.borrow().iter().any(|(place, _)| *place == held);
+        let is_known = self.all().iter().any(|(place, _)| *place == held);
         if !is_known {
             let found = find();
-            self.0.borrow_mut().push((held, found));
+            self.all().push((held, found));
         }
     }
 
     /// Takes the blocks `text` names from `now` and drops those that `all` does not name.
     pub fn renew(&mut self, text: &str, now: &Self, all: &str) {
-        let blocks = self.0.get_mut();
+        let blocks = self.0.get_mut().unwrap_or_else(PoisonError::into_inner);
         blocks.retain(|(held, _)| {
             Held::named_in(all).any(|named| named == *held)
                 && Held::named_in(text).all(|named| named != *held)
@@ -166,6 +173,12 @@ impl HeldBlocks {
         for held in Held::named_in(text) {
             self.look_up(held, || now.get(held));
         }
+    }
+}
+
+impl Clone for HeldBlocks {
+    fn clone(&self) -> Self {
+        Self(Mutex::new(self.all().clone()))
     }
 }
 

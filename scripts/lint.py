@@ -50,6 +50,7 @@ SHARED = [
     "rustfmt.toml",
     "scripts/bundle.py",
     "scripts/env.sh",
+    "scripts/java.py",
     "scripts/lint.py",
     "scripts/package.sh",
     "scripts/project.py",
@@ -64,6 +65,9 @@ NATIVE_TARGETS = [
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
 ]
+
+# A project new plugins are made from stands alone, so it takes nothing from the workspace.
+TEMPLATE = "__plugin_id__"
 
 problems = []
 
@@ -127,6 +131,8 @@ def check_manifests():
     for manifest in sorted([*ROOT.glob("crates/*/Cargo.toml"), *ROOT.glob("examples/*/Cargo.toml")]):
         crate = tomllib.loads(manifest.read_text())
         where = manifest.relative_to(ROOT)
+        if crate["package"]["name"] == TEMPLATE:
+            continue
         if crate.get("lints") != {"workspace": True}:
             problem(where, "needs `[lints] workspace = true`")
         if crate["package"].get("license") != {"workspace": True}:

@@ -61,7 +61,7 @@ pub const COMMAND: Command = Command::with(&["savebrush"], PERMISSION, |given, c
         let most = (settings.max_shared, "brush.savebrush.too-many-global");
         return change_global(call, move |all| {
             let done = Message::new("brush.savebrush.done-global").arg(name.clone());
-            add(all, (name, preset), force, most).map(|()| done)
+            add(all, (name.clone(), preset.clone()), force, most).map(|()| done)
         });
     }
     let most = (settings.max_saved, "brush.savebrush.too-many");

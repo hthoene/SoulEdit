@@ -8,6 +8,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `souledit.preset.builder` gives builders everything harmless on a creative server with one permission. What you deny to a player stays denied, and it can hold in one world only. [What it brings](docs/reference.md#for-builders).
 - `//perf neighbors on` lets the blocks around your edits react once an edit is through: fences connect, water flows, sand falls, redstone switches. `side-effects.neighbors = true` makes that the default for everybody, and `//update` does it for a selection. `//undo` takes back the edit, not what the blocks around did then.
 - `/schem load` reads `.schematic` files from before Minecraft 1.13 with their blocks, chests, signs and entities. Fences, panes, walls and stairs join when you paste with `//perf neighbors on`, or by `//update`. Contents and entities come along from Minecraft 1.9 on; what is older or broken is left out by itself, and the message counts it. The WASM build needs the grant `data.upgrade`.
+- `brushes.json`, the brushes saved for everybody, is no longer written over when you edit it while the server runs: `/souledit reload` reads it, and what a newer version of SoulEdit has written into it stays.
 - The mask `#opacity[1][14]` finds blocks by how much light they take, from 0 for air and glass to 15 for stone.
 - `/butcher`, `/remove` and other edits tell protection plugins which type an entity has: a region that spares animals does not spare monsters, and one can protect item frames and minecarts by their own rules.
 

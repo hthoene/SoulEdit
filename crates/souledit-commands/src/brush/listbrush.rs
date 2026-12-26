@@ -88,7 +88,7 @@ pub const COMMAND: Command = Command::with(&["/listbrush"], PERMISSION, |given, 
         call.session.with(|session| add(&session.presets, false));
     }
     if which != Some(MINE) {
-        call.state.presets.with(|all| add(all, true));
+        add(&call.state.presets.get().0, true);
     }
     if found.is_empty() {
         return Ok(Outcome::reply(Message::new("brush.listbrush.nothing")));

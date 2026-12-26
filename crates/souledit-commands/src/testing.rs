@@ -441,10 +441,7 @@ impl Caller<SoulEdit> for Server {
                 context: Some(context),
                 shelf: Some(self.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.state.images()),
-                presets: self
-                    .state
-                    .presets
-                    .with(|shared| session.with(|session| session.preset_names(shared))),
+                presets: session.with(|session| session.preset_names(&self.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
                 snapshots: Some(self.state.snapshots("world/dimensions/minecraft/overworld")),
             }

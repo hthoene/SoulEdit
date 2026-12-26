@@ -15,6 +15,7 @@ use soulkit::command::Sender;
 use soulkit::command::spec::{Familiar, Roots, Slashes, all, roots};
 use soulkit::config::Current;
 use soulkit::files::Problem;
+use soulkit::records::OneRecord;
 
 use crate::deletion::Records;
 use crate::schematic::Schematics;
@@ -56,7 +57,7 @@ pub struct State {
     /// The chunks that were deleted.
     pub deleted: Records,
     /// The brushes saved for everybody.
-    pub presets: SharedPresets,
+    pub presets: OneRecord<SharedPresets>,
     /// Where archives of snapshots are unpacked.
     pub(crate) unpacking: Unpacking,
     /// The folder from which that of the snapshots counts.
@@ -83,6 +84,8 @@ impl State {
     /// snapshots counts from `server`.
     pub fn open(folder: PathBuf, server: PathBuf, room: ClipboardRoom) -> (Self, Vec<Problem>) {
         let (settings, mut problems) = Current::<Settings>::open(folder.join(FILE));
+        let (presets, problem) = OneRecord::open(folder.join("brushes.json"));
+        problems.extend(problem);
         let clipboard_bytes = match settings.get().clipboard.memory_mb {
             0 => room.memory,
             mb => (mb as usize).saturating_mul(1 << 20),
@@ -96,7 +99,7 @@ impl State {
             copies,
             saving: Mutex::default(),
             deleted: Records::new(folder.join("deleted-chunks.json")),
-            presets: SharedPresets::new(folder.join("brushes.json")),
+            presets,
             pictures: Arc::new(Memory::new(PICTURES)),
             schematics: Arc::default(),
             transfers: Arc::new(Transfers::new(folder.join("temp/web"))),
@@ -292,13 +295,11 @@ impl State {
         self.sessions.load(slot, now, self.keep())
     }
 
-    /// Reads the brushes of everybody, makes the session of the console usable, deletes those nobody
+    /// Makes the session of the console usable, deletes those nobody
     /// uses any more and brings the list of all edits up to date. Touches files.
     pub fn start(&self, now: SystemTime) -> io::Result<()> {
-        let presets = self.presets.load();
         self.load_session(&self.sessions.join(Sender::Console), now)?;
         self.sessions.sweep(now, self.keep())?;
-        self.sessions.ledger().tidy()?;
-        presets
+        self.sessions.ledger().tidy()
     }
 }

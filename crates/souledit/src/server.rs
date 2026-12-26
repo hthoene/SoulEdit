@@ -876,11 +876,8 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 context: self.shared.running.get().map(context),
                 shelf: Some(self.shared.state.shelf(self.sender, |node| self.may(node))),
                 images: Some(self.shared.state.images()),
-                presets: self
-                    .shared
-                    .state
-                    .presets
-                    .with(|shared| session.with(|session| session.preset_names(shared))),
+                presets: session
+                    .with(|session| session.preset_names(&self.shared.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
                 snapshots: world_folder.map(|folder| self.shared.state.snapshots(&folder)),
             }
