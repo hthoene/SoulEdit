@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## Unreleased
+## 0.4.0
 
 - **Needs a Soulshale newer than 0.1.0-beta.40.** On beta.40 this version does not start. The WASM build needs a WebAssembly layer newer than 0.1.5.
 - **The WASM build says at the start which grants are missing** and what does not work without them, and `/wasm info souledit` lists them.
@@ -17,7 +17,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Long patterns are read faster, a third less work for one with 200 blocks: for commands, brushes and other plugins that call SoulEdit.
 - The pages in the browser can be translated like all other texts: titles, explanations, refusals and questions. They answer in the first language of the browser if there is a file for it in `lang/`. The configuration file stays English.
 
-## 0.3.0
+## 0.3.0 (2026-12-27)
 
 - **Needs Soulshale 0.1.0-beta.40 or newer.** On beta.39 this version does not start. The WASM build needs WebAssembly layer 0.1.5 or newer. SoulEdit finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.
 - **Your own languages:** put `<language>.json` into `plugins/souledit/lang/`, and players whose game is set to it read SoulEdit in it, with numbers and plurals as usual there. SoulEdit itself comes in English. [How to add a language](https://github.com/hthoene/SoulKit/blob/main/docs/translating.md)
