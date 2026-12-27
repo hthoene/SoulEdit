@@ -16,6 +16,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - **`//feature` and `//structure` place what the game generates,** such as `//feature amethyst_geode` or `//structure village_plains`, also from data packs, with chests, spawners and villagers, and one `//undo` takes all of it back. `/brush feature` scatters features on the ground. The WASM build needs the grant `worldgen.areas`.
 - Long patterns are read faster, a third less work for one with 200 blocks: for commands, brushes and other plugins that call SoulEdit.
 - The pages in the browser can be translated like all other texts: titles, explanations, refusals and questions. They answer in the first language of the browser if there is a file for it in `lang/`. The configuration file stays English.
+- An agent or plugin that asks for a player who has only just joined is told that their session is still being loaded and to try again (`busy`), no longer that they are not in the game.
 
 ## 0.3.0 (2026-12-27)
 

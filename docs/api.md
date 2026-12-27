@@ -8,7 +8,7 @@ Version 1.1. A plugin calls the functions of the interface `souledit` as Soulsha
 
 - **An edit is an order.** The call returns at once, and the event `souledit:done` tells the end. The plugin makes up the id, a random UUID, before the call; the same id again does nothing and answers what is known. Ids are remembered for an hour, but not over a restart.
 - **Orders for the same chunks keep their order,** so nobody has to wait for one before giving the next. Up to eight edits without a history run side by side.
-- **A refusal** is an answer with the fields `refused` (a word), `text` (one sentence for a log) and sometimes more. Nothing has changed then. `not-loaded`: the world is not loaded. `offline`: the player is not in the game. `limit`: something is more than allowed, such as the open orders of the plugin, with the most in `limit` if it is a number of the settings. `unreadable`: `field` names the text that cannot be read, `at` the number of characters before the mistake and `length` how many are wrong; for `file` only the text says what is wrong. `not-found`: there is no such order or clipboard, as `what` says. `closed`: nothing more goes into this clipboard. `off`: the operator does not want it. `stopping`: SoulEdit starts or stops.
+- **A refusal** is an answer with the fields `refused` (a word), `text` (one sentence for a log) and sometimes more. Nothing has changed then. `not-loaded`: the world is not loaded. `offline`: the player is not in the game. `busy`: their session is still being loaded, so ask again in a moment. `limit`: something is more than allowed, such as the open orders of the plugin, with the most in `limit` if it is a number of the settings. `unreadable`: `field` names the text that cannot be read, `at` the number of characters before the mistake and `length` how many are wrong; for `file` only the text says what is wrong. `not-found`: there is no such order or clipboard, as `what` says. `closed`: nothing more goes into this clipboard. `off`: the operator does not want it. `stopping`: SoulEdit starts or stops.
 - **Unknown fields and wrong values** are mistakes in the calling plugin: the call fails, and its text names the field.
 - **A WASM plugin** needs the consent of the operator for the restricted functions: `/wasm grant <plugin> plugins.call.souledit`.
 
@@ -913,7 +913,7 @@ What `//sel`, `//pos1` and clicks with the wand select, one selection for each w
 
 ### `selection.get`
 
-What a player has selected. Refused with `offline` if they are not in the game, and with `not-loaded` if there is no such world. Open: every plugin may call it.
+What a player has selected. Refused with `offline` if they are not in the game, with `busy` while their session is still being loaded, and with `not-loaded` if there is no such world. Open: every plugin may call it.
 
 Request:
 
@@ -951,7 +951,7 @@ Words of `selection.kind`; later versions may have more:
 
 ### `selection.set`
 
-Selects something for a player in place of what was selected there. Without `area` and `selection` nothing is selected any more, and the kind stays. `max-points` of the player does not count. Refused with `offline` and `not-loaded` as `selection.get`, and with `limit` for more than 4096 corners or 1000 points. Restricted. It changes something.
+Selects something for a player in place of what was selected there. Without `area` and `selection` nothing is selected any more, and the kind stays. `max-points` of the player does not count. Refused with `offline`, `busy` and `not-loaded` as `selection.get`, and with `limit` for more than 4096 corners or 1000 points. Restricted. It changes something.
 
 Request:
 

@@ -65,6 +65,7 @@
   "souledit.common.no-target": "You look at no block within %s blocks.",
   "souledit.common.not-others": "You may only do this with your own edits.",
   "souledit.common.one-origin": "Only one of `-r`, `-o` and `-c` can be used at a time.",
+  "souledit.common.player-loading": "The session of the player is still being loaded. Try again in a moment.",
   "souledit.common.selection.few-points": "This shape needs at least %s points, and %s are set. Add more with right clicks or `//pos2`.",
   "souledit.common.selection.fixed-place": "This shape cannot be moved.",
   "souledit.common.selection.fixed-size": "This shape cannot grow or shrink.",

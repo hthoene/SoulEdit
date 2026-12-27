@@ -30,6 +30,9 @@ pub trait Host: Caller<SoulEdit> {
     /// Whether somebody else has a permission.
     fn has(&self, whose: Sender, node: &str) -> bool;
 
+    /// Whether a player is in the game, also if their session cannot be used yet.
+    fn is_online(&self, player: u128) -> bool;
+
     /// What the random choices of the sender's edits are made of here.
     fn seed(&self) -> u64;
 

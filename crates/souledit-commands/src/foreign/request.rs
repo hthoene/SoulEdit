@@ -229,14 +229,33 @@ pub enum Refused {
         /// What is wrong there.
         what: Message,
     },
-    /// The player is not in the game, or has only just come.
+    /// The player is not in the game.
     Offline,
+    /// The player has only just come, and their session is still being read. The same can be asked for
+    /// again.
+    Loading,
     /// The plugin has as many open orders as it may have, which are so many.
     TooMany(usize),
     /// `SoulEdit` is about to stop.
     Stopping,
     /// This is wrong with one part of a build, counted from 0.
     InPart(usize, Box<Refused>),
+}
+
+/// The session of a player who is in the game. The server is only asked whether they are if there is
+/// none that can be used.
+pub fn present(
+    sessions: &Sessions,
+    player: u128,
+    is_online: impl FnOnce(u128) -> bool,
+) -> Result<Arc<Slot>, Refused> {
+    sessions.present(player).ok_or_else(|| {
+        if is_online(player) {
+            Refused::Loading
+        } else {
+            Refused::Offline
+        }
+    })
 }
 
 /// What an edit of an agent is bound to, besides what holds for all edits.
@@ -458,7 +477,7 @@ impl Around<'_> {
 
     /// The session of a player who is in the game.
     pub(super) fn player(&self, id: u128) -> Result<Arc<Slot>, Refused> {
-        self.state.sessions.present(id).ok_or(Refused::Offline)
+        present(&self.state.sessions, id, |id| self.host.is_online(id))
     }
 
     /// The limits of an edit without a player.

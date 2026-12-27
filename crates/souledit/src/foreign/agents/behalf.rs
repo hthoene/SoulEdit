@@ -8,11 +8,12 @@ use souledit_api::sdk::Uuid;
 use souledit_commands::Host as _;
 use souledit_commands::session::Sender;
 use soulkit_api::tools::Instead;
-use soulkit_api::{Fault, Function, Reason, Refused, record};
+use soulkit_api::{Fault, Function, Refused, record};
 use soulkit_server::sdk::{OfflinePlayer, Player};
 
 use super::owners::SOULGUARD;
 use super::records::{Form, Part, Step};
+use crate::foreign::present;
 use crate::server::{Anywhere, Server, Shared};
 
 /// What lets players pass the refusals of plots, and what operators have who edit anywhere.
@@ -75,10 +76,7 @@ pub fn check(
     needed: impl IntoIterator<Item = &'static str>,
 ) -> Result<(), Instead> {
     let id = player.to_u128();
-    if shared.state.sessions.present(id).is_none() {
-        let text = "the player for whom this is asked is not in the game";
-        return Err(Refused::new(Reason::Offline, text).into());
-    }
+    present(shared, id)?;
     let server = Server::new(Arc::clone(shared), Sender::Player(id), Anywhere);
     let needed: BTreeSet<_> = needed.into_iter().collect();
     let missing = needed.into_iter();

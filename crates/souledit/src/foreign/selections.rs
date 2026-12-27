@@ -20,6 +20,7 @@ use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{BlockPos as SdkBlock, Concurrent, has_handlers, raw};
 use soulkit_server::worlds;
 
+use super::present;
 use super::words::wrong;
 use crate::exchange;
 use crate::plugin::SoulEdit;
@@ -82,7 +83,7 @@ impl Selections {
 
 /// What a player has selected.
 pub fn get(shared: &Arc<Shared>, ctx: &Ctx<'_>, asked: InWorld) -> Result<Selected, Fault> {
-    let slot = present(shared, asked.player)?;
+    let slot = present(shared, asked.player.to_u128())?;
     let world = world(&slot, ctx, asked.world)?;
     let selection = slot.with(|session| session.selections.get(&world).cloned());
     let selection = selection.filter(Selection::is_begun);
@@ -102,7 +103,7 @@ pub fn set(shared: &Arc<Shared>, ctx: &Ctx<'_>, by: &str, wanted: Select) -> Res
         (None, Some(selection)) => Some((wanted.world.clone(), Err(read(selection)?))),
         (None, None) => None,
     };
-    let slot = present(shared, wanted.player)?;
+    let slot = present(shared, wanted.player.to_u128())?;
     let there = given.as_ref().and_then(|(there, _)| there.clone());
     let world = world(&slot, ctx, there.or(wanted.world))?;
     exchange::change(shared, &slot, by, |all| match given {
@@ -111,11 +112,6 @@ pub fn set(shared: &Arc<Shared>, ctx: &Ctx<'_>, by: &str, wanted: Select) -> Res
         Some((_, Err(selection))) => *all.of(&world) = selection,
     })?;
     Ok(())
-}
-
-fn present(shared: &Shared, player: Uuid) -> Result<Arc<Slot>, Refused> {
-    let slot = shared.state.sessions.present(player.to_u128());
-    slot.ok_or_else(|| Refused::new(Reason::Offline, "the player is not in the game"))
 }
 
 /// The id of the world that is meant.

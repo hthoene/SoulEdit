@@ -8,8 +8,8 @@ use std::time::Instant;
 use souledit_api::{self as api, clipboard};
 use souledit_commands::edit;
 use souledit_commands::foreign::{
-    Copying, FileWork, Filed, ForeignEdit, Found, Keeper, Keeping, Kind, Order, Plugin, Refused,
-    Replaying, SaveRequest, Step, Touched,
+    Copying, FileWork, Filed, ForeignEdit, Found, Keeper, Keeping, Kind, Order, Plugin, Replaying,
+    SaveRequest, Step, Touched,
 };
 use souledit_commands::session::{Sender, Slot};
 use souledit_core::engine::{Allowed, End, Forbidden, Progress, RecordError, SessionId, Summary};
@@ -17,12 +17,12 @@ use souledit_core::history::Direction;
 use souledit_world::{Handle, Listener, Protection, Start, Work};
 use soulkit::message::{Message, Tone};
 use soulkit_api::{Fault, Taken};
-use soulkit_server::sdk::{Player, Uuid};
+use soulkit_server::sdk::Uuid;
 use soulkit_server::worlds;
 
-use super::{around, words};
+use super::{around, present, words};
 use crate::purse::Paying;
-use crate::server::{Anywhere, Server, Shared};
+use crate::server::{Anywhere, Server, Shared, is_online};
 
 /// The end of an order that never began.
 pub const CANCELLED: Summary = never(End::Cancelled);
@@ -183,9 +183,8 @@ pub fn replay(
     let (replaying, slot) = match player {
         None => (replaying, sessions.join(by.sender())),
         Some(player) => {
-            let slot = sessions.present(player);
-            let gone = || words::fault(&shared.texts, &Refused::Offline);
-            (replaying.in_turn(), slot.ok_or_else(gone)?)
+            let slot = present(shared, player)?;
+            (replaying.in_turn(), slot)
         }
     };
     enter(
@@ -388,10 +387,6 @@ fn pays(shared: &Arc<Shared>, player: u128) -> Option<Paying> {
 /// The blocks a player may not place.
 fn forbidden(shared: &Arc<Shared>, player: u128) -> Option<Arc<Forbidden>> {
     Server::new(Arc::clone(shared), Sender::Player(player), Anywhere).forbidden()
-}
-
-fn is_online(id: u128) -> bool {
-    Player::new(Uuid::from_u128(id)).info().is_ok()
 }
 
 /// What the engine gets for an edit.

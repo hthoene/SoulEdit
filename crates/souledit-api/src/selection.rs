@@ -196,8 +196,8 @@ impl SelectionChanged {
 /// `selection.get`: what a player has selected, of whatever kind.
 pub const SELECTION_GET: Function<InWorld, Selected> = Function::open(
     "selection.get",
-    "What a player has selected. Refused with `offline` if they are not in the game, and with `not-loaded` if \
-     there is no such world.",
+    "What a player has selected. Refused with `offline` if they are not in the game, with `busy` while \
+     their session is still being loaded, and with `not-loaded` if there is no such world.",
 );
 
 /// `selection.set`: selects something for a player, or removes their selection.
@@ -205,7 +205,8 @@ pub const SELECTION_SET: Function<Select, ()> = Function::change(
     "selection.set",
     "Selects something for a player in place of what was selected there. Without `area` and `selection` nothing \
      is selected any more, and the kind stays. `max-points` of the player does not count. Refused with \
-     `offline` and `not-loaded` as `selection.get`, and with `limit` for more than 4096 corners or 1000 points.",
+     `offline`, `busy` and `not-loaded` as `selection.get`, and with `limit` for more than 4096 corners \
+     or 1000 points.",
 );
 
 /// The selection of a player has changed. Told a moment later.

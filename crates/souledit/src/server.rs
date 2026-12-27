@@ -1158,6 +1158,11 @@ pub fn session(sender: Sender) -> SessionId {
     })
 }
 
+/// Whether a player is in the game.
+pub fn is_online(player: u128) -> bool {
+    Player::new(Uuid::from_u128(player)).info().is_ok()
+}
+
 impl<P: Place> Host for Server<P> {
     fn web(&self) -> Option<Arc<dyn Web>> {
         self.shared.web.clone()
@@ -1166,6 +1171,10 @@ impl<P: Place> Host for Server<P> {
     fn has(&self, whose: Sender, node: &str) -> bool {
         let is_off = self.shared.state.settings().permissions.is_off(node);
         !is_off && Who::new(whose, None).may(node)
+    }
+
+    fn is_online(&self, player: u128) -> bool {
+        is_online(player)
     }
 
     fn change_names(&self) {

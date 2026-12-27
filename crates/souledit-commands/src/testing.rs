@@ -220,6 +220,8 @@ pub struct Server {
     pub denied: Vec<&'static str>,
     /// Permissions the other player has.
     pub others_have: Vec<&'static str>,
+    /// Players who are in the game while their session is still being read.
+    pub arriving: Vec<u128>,
     /// Edits of the sender that wait.
     pub waiting: usize,
     /// What the edits of all do.
@@ -309,6 +311,7 @@ impl Server {
             seed: Cell::new(1),
             denied: Vec::new(),
             others_have: Vec::new(),
+            arriving: Vec::new(),
             waiting: 0,
             activity: Activity::default(),
             cancelled: Cell::new(None),
@@ -566,6 +569,10 @@ impl Host for Server {
             return self.may(node);
         }
         self.others_have.contains(&node)
+    }
+
+    fn is_online(&self, player: u128) -> bool {
+        self.arriving.contains(&player)
     }
 
     fn change_names(&self) {

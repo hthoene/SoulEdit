@@ -105,7 +105,8 @@ between plugins describes it.
   next. Up to eight edits without a history run side by side.
 - **A refusal** is an answer with the fields `refused` (a word), `text` (one sentence for a log) and \
   sometimes more. Nothing has changed then. `not-loaded`: the world is not loaded. `offline`: the \
-  player is not in the game. `limit`: something is more than allowed, such as the open orders of the \
+  player is not in the game. `busy`: their session is still being loaded, so ask again in a moment. \
+  `limit`: something is more than allowed, such as the open orders of the \
   plugin, with the most in `limit` if it is a number of the settings. \
   `unreadable`: `field` names the text that cannot be read, `at` the number of characters before the \
   mistake and `length` how many are wrong; for `file` only the text says what is wrong. `not-found`: \
