@@ -20,6 +20,7 @@
 //! | `give`, `take <name>` | hands a clipboard to `player=Kim`, takes over theirs |
 //! | `list`, `forget <name>` | tells of all clipboards, lets go of one |
 //! | `blocks <block>` | fills `section=0,5,0` with a block |
+//! | `pages` | changes values on all pages for a panel and puts them back; the log says what is wrong. Only natively |
 //!
 //! It also adds patterns, masks and brushes to those of SoulEdit, such as
 //! `//set #checker[stone][dirt]` and `/brush tower stone`: see `patterns` and `brushes`.
@@ -31,7 +32,9 @@ mod clipboards;
 mod patterns;
 mod selections;
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::Instant;
 
 use souledit_api::extension::Extension;
@@ -43,6 +46,7 @@ use soulkit::arguments;
 use soulkit::command::kind::{Choice, Word, Words};
 use soulkit::command::{App, Command, Commands, Optional, Required};
 use soulkit::message::Message;
+use soulkit_api::panel::testing::Trial;
 use soulkit_server::sdk::{self, BlockPos, Ctx, info, prelude::*};
 use soulkit_server::{Act, Kit, act};
 
@@ -106,6 +110,7 @@ enum Deed {
     List,
     Forget,
     Blocks,
+    Pages,
 }
 
 const DEEDS: Choice<Deed> = Choice(&[
@@ -132,6 +137,7 @@ const DEEDS: Choice<Deed> = Choice(&[
     (&["list"], Deed::List),
     (&["forget"], Deed::Forget),
     (&["blocks"], Deed::Blocks),
+    (&["pages"], Deed::Pages),
 ]);
 
 arguments! {
@@ -206,6 +212,7 @@ fn run(ctx: &Ctx<'_>, deed: Deed, text: &str, fields: &str) -> Result<String, Fa
         Deed::Chosen => selections::tell(ctx, text),
         Deed::Choose => selections::choose(ctx, text, fields),
         Deed::Cost => cost(ctx, text),
+        Deed::Pages => pages(),
         _ => clipboards::run(ctx, deed, text, fields),
     }
 }
@@ -309,6 +316,27 @@ fn cost(ctx: &Ctx<'_>, pattern: &str) -> Result<String, Fault> {
         at(0),
         at(39)
     ))
+}
+
+/// Plays a panel for the pages, on a thread of its own, since it waits for the disk.
+fn pages() -> Result<String, Fault> {
+    let trial = || {
+        let start = Instant::now();
+        let trial = Trial::on_server("souledit");
+        let faults = trial
+            .example("limits", "builders", BTreeMap::new())
+            .faults();
+        for fault in &faults {
+            info!("arena finds on a page: {fault}");
+        }
+        let (count, seconds) = (faults.len(), start.elapsed().as_secs_f32());
+        info!("arena has tried the pages in {seconds:.1} s, {count} faults");
+    };
+    let thread = thread::Builder::new().name("arena-pages".to_owned());
+    thread
+        .spawn(trial)
+        .map_err(|error| Error::msg(error.to_string()))?;
+    Ok("begun".to_owned())
 }
 
 struct ArenaPlugin;

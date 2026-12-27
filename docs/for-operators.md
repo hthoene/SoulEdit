@@ -314,6 +314,7 @@ With SoulPanel, the settings of SoulEdit and the limits of groups can be changed
 - **By hand as well:** you can go on editing `config.toml`. If somebody has changed a value there meanwhile, the page says so and does not write over it. Comments and order stay.
 - **Secrets are not shown:** the addresses in `web.destinations` can hold one, so the page only says whether some are set.
 - **Who may:** SoulPanel decides who sees and changes pages. Settings and limits that give power over the server are marked, so that it can ask for more. `api.denied-plugins = ["soulpanel"]` shuts it out, `api.enabled = false` all plugins.
+- **The WASM build** needs no grant for the pages.
 
 ## Placeholders
 
