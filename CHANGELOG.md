@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## 0.3.0
+## 0.3.0 (2026-12-27)
 
 - **Needs Soulshale 0.1.0-beta.40 or newer.** On beta.39 this version does not start. The WASM build needs WebAssembly layer 0.1.5 or newer. SoulEdit finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.
 - **Your own languages:** put `<language>.json` into `plugins/souledit/lang/`, and players whose game is set to it read SoulEdit in it, with numbers and plurals as usual there. SoulEdit itself comes in English. [How to add a language](https://github.com/hthoene/SoulKit/blob/main/docs/translating.md)
