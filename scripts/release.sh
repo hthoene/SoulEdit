@@ -7,6 +7,10 @@
 # v<version> from the commit that is checked out, which has to be the main branch as it is on GitHub,
 # or the branch release-<version> if main has gone on. PROFILE=trial builds much faster, to try the
 # script out.
+#
+# With --crates it does something else, and only that: it puts the crates of this repository that may
+# be published onto crates.io, in the order they need each other, with the token in
+# CARGO_REGISTRY_TOKEN. What is there stays for ever: a version can be yanked, not changed or deleted.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
 . scripts/windows.sh
@@ -56,12 +60,17 @@ unix() {
         cargo zigbuild --locked --profile "$PROFILE" -p "$ID" "${ZIG_TARGETS[@]/#/--target=}"
 }
 
-# What can be told before the long build.
-may_publish() {
-    [ "$PROFILE" = release ] || { echo "PROFILE=$PROFILE is no release"; return 1; }
+# Whether this is what everybody can see on GitHub.
+is_there() {
     [ -z "$(git status --porcelain)" ] || { echo "there are uncommitted changes"; return 1; }
     git ls-remote origin refs/heads/main "refs/heads/release-$VERSION" | grep -q "^$(git rev-parse HEAD)" ||
         { echo "this is neither main nor release-$VERSION as it is on GitHub"; return 1; }
+}
+
+# What can be told before the long build.
+may_publish() {
+    [ "$PROFILE" = release ] || { echo "PROFILE=$PROFILE is no release"; return 1; }
+    is_there || return 1
     [ -z "$(git ls-remote origin "refs/tags/v$VERSION")" ] ||
         { echo "v$VERSION exists already"; return 1; }
     gh auth status
@@ -75,11 +84,30 @@ publish() {
         "${files[@]}"
 }
 
+# If the tag is there already, it has to name what is published. An annotated tag comes in two lines,
+# the second with its commit.
+may_publish_crates() {
+    local tagged
+    is_there || return 1
+    tagged=$(git ls-remote origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}" | tail -n 1 | cut -f 1)
+    [[ -z $tagged || $tagged = $(git rev-parse HEAD) ]] ||
+        { echo "v$VERSION is another commit"; return 1; }
+    [ -n "${CARGO_REGISTRY_TOKEN:-}" ] || { echo "CARGO_REGISTRY_TOKEN is not set"; return 1; }
+}
+
 case ${1:-} in
+--crates)
+    step "ready to publish the crates of $VERSION" may_publish_crates || exit 1
+    # Without the token: it runs the code of other crates.
+    [ ! -x scripts/packed.sh ] || env -u CARGO_REGISTRY_TOKEN scripts/packed.sh || exit 1
+    # If it stops halfway, `cargo publish --locked -p <crate>` goes on with those that are missing.
+    step "crates of $VERSION on crates.io" cargo publish --workspace --locked --no-verify
+    exit
+    ;;
 --publish) step "ready to publish v$VERSION" may_publish || exit 1 ;;
 "") ;;
 *)
-    echo "usage: $0 [--publish]" >&2
+    echo "usage: $0 [--publish | --crates]" >&2
     exit 2
     ;;
 esac
