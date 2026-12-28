@@ -2,6 +2,12 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## 0.5.0
+
+- **Needs Soulshale 0.1.0-beta.42 or newer.** On beta.41 this version does not start.
+- **`//fixlighting` computes the light of the selected chunks anew,** for worlds from other programs with dark or bright spots that stay. It takes the permission `souledit.region.fixlighting`, loads the chunks it needs, and changes no blocks, so there is nothing to undo. The server works in the background; the answer says for how many chunks. The WASM build needs a newer WebAssembly layer for it.
+- The preview of a large brush goes away with less work for the server.
+
 ## 0.4.0
 
 - **Needs Soulshale 0.1.0-beta.41 or newer.** On beta.40 this version does not start. The WASM build needs WebAssembly layer 0.1.6 or newer.

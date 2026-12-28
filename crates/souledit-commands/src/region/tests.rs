@@ -4,14 +4,14 @@ use souledit_core::common::nbt::{Compound, EncodedCompound, Tag};
 use souledit_core::common::pos::{BlockBox, BlockIndex, BlockPos, SectionPos};
 use souledit_core::common::section::{BlockEntity, SectionContent};
 use souledit_core::common::shape::{Selection, SelectionKind};
-use souledit_core::engine::Updates;
+use souledit_core::engine::{End, Summary, Updates};
 use souledit_core::op::{Operation, Trouble};
 use souledit_core::sim::{SimClock, SimWorld, states};
 use souledit_core::world::OldWorld;
 
 use crate::limits::UNRESTRICTED;
-use crate::testing::Server;
 use crate::testing::world::{self, WORLD, at, block, empty, put, run};
+use crate::testing::{Server, english};
 
 fn select(server: &Server, corners: [Option<[i32; 3]>; 2]) {
     let session = server.state.sessions.get(server.sender);
@@ -70,6 +70,38 @@ fn an_update_changes_nothing_by_itself_and_tells_what_it_did() {
             "What lies above or below the world was left out.",
         ]
     );
+}
+
+#[test]
+fn light_is_computed_anew_for_loaded_and_saved_chunks_alone() {
+    let mut server = Server::new("fixlighting");
+    select(&server, [Some([1, 0, 1]), Some([20, 30, 3])]);
+    server.type_line("//fixlighting");
+    let edit = server.edits.take().remove(0);
+    assert!(!edit.generate && edit.recording.is_none());
+    assert!(matches!(edit.updates, Some(Updates::Light(_))));
+    let summary = Summary {
+        updated: 2,
+        not_loaded: 1,
+        ..world::summary(End::Done, 0)
+    };
+    let told: Vec<_> = edit
+        .tell
+        .unwrap()
+        .about(&summary)
+        .iter()
+        .map(english)
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "The server now computes the light of 2 chunks anew. It does not say when that is done.",
+            "1 chunk was left out. It was never generated or could not be loaded.",
+        ]
+    );
+    server.denied.push("souledit.region.fixlighting");
+    server.type_line("//fixlighting");
+    assert!(server.edits.borrow().is_empty());
 }
 
 #[test]

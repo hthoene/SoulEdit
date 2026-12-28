@@ -41,6 +41,11 @@ pub struct SimWorld {
     pub broken_by: Vec<(BlockPos, StateId, u128)>,
     /// The calls that ran updates, with their blocks. Nothing reacts to them.
     pub updated: Vec<(UpdateKind, Vec<BlockPos>)>,
+    /// The chunks whose light was computed anew, in this order.
+    pub relit: Vec<ChunkPos>,
+    /// So many of them it takes from one slice to the next.
+    pub relights_per_slice: usize,
+    relights_left: usize,
     /// What updating a block costs on the clock.
     pub update_ns: u64,
     requests: VecDeque<(ChunkPos, bool)>,
@@ -73,6 +78,9 @@ impl SimWorld {
             entities: Vec::new(),
             broken_by: Vec::new(),
             updated: Vec::new(),
+            relit: Vec::new(),
+            relights_per_slice: 8,
+            relights_left: 0,
             update_ns: 0,
             requests: VecDeque::new(),
             kept: HashSet::new(),
@@ -265,6 +273,16 @@ impl WorldAccess for SimWorld {
         Ok(())
     }
 
+    fn relight(&mut self, chunk: ChunkPos) -> Result<bool, WorldError> {
+        self.check(chunk, &[])?;
+        let Some(left) = self.relights_left.checked_sub(1) else {
+            return Ok(false);
+        };
+        self.relights_left = left;
+        self.relit.push(chunk);
+        Ok(true)
+    }
+
     fn is_loaded(&self, chunk: ChunkPos) -> bool {
         !self.unloaded.contains(&chunk)
     }
@@ -316,6 +334,7 @@ impl WorldAccess for SimWorld {
     }
 
     fn arrived(&mut self) -> Vec<(ChunkPos, bool)> {
+        self.relights_left = self.relights_per_slice;
         let count = self.loads_per_slice.min(self.requests.len());
         let ended: Vec<_> = self.requests.drain(..count).collect();
         let load = |(chunk, generate)| {

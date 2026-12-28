@@ -671,6 +671,10 @@ Lets every non-air block of the region drop in its column until it lies on somet
 
 Runs shape and neighbour updates for every block of the region: water flows, sand falls, fences and stairs connect, unsupported torches break and drop, redstone reacts. The region may be as large as for any edit, `max-changes` counts the updated blocks, and protected blocks and those right beside them get no updates. Global masks and the transform do not count: the command sets nothing by itself. `//undo` does not take back what the updates change, as for all indirect changes in the original, and the message says so.
 
+> **`//fixlighting`** · `souledit.region.fixlighting` · rare · world · not undoable
+
+Computes the light of every chunk in which the region has blocks anew from the blocks, over its whole height and whatever light it has: worlds from other programs can have wrong light, and it stays until a block changes nearby. The region may be as large as for any edit (`max-volume`). Chunks that are not loaded are loaded for it; those that were never generated are left out and counted. The chunks around keep their light, so select them too when it is wrong there. No block changes, so protection, masks, the transform and `max-changes` do not count, and there is nothing to undo. The server computes in the background and does not tell the end. So the message says only for how many chunks it was asked, and `//cancel` stops asking for more. As in FAWE there are no arguments.
+
 > **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
 
 Repeats the region around the vertical axis through the placement position, `count` copies (1 to 360) at 360/(count+1) degrees, clockwise, with `-r` counter-clockwise. Copies turn as with `//rotate`: those at quarter turns are exact, the others take the nearest blocks. Air is not copied, so that copies which meet at the axis do not cut into each other; where they overlap, the later wins. `-m` copies only matching blocks; `-e` and `-b` as for `//move`.
@@ -1408,6 +1412,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | Needed for | What is missing | What waits |
 |---|---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, since 0.1.0-beta.41 | nothing: the WebAssembly layer since 0.1.6 has them too |
+| `//fixlighting` | Computing the light of chunks anew. There from `soulshale.chunks` 1.19 on, since 0.1.0-beta.42 | the WASM build, until its layer has the call |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 
@@ -1530,11 +1535,7 @@ How new parts fit in is in section 7.3 of the [architecture plan](architecture.m
 
 ### 21.2 Waits for Soulshale
 
-Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics and backups of older versions of the game, also those from before 1.13. The rest:
-
-| Entry | What is missing |
-|---|---|
-| `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
+Nothing at the moment. Built already: `//wea`, `//wer`, `//fixlighting`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics and backups of older versions of the game, also those from before 1.13.
 
 ### 21.3 Open: needs a decision
 
@@ -1632,6 +1633,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Region commands | `//flora` | `souledit.region.flora` | common | world | undo |
 | Region commands | `//fall` | `souledit.region.fall` | rare | world | undo |
 | Region commands | `//update` | `souledit.region.update` | common | world | undo |
+| Region commands | `//fixlighting` | `souledit.region.fixlighting` | rare | world | no undo |
 | Region commands | `//revolve` | `souledit.region.revolve` | rare | world | undo |
 | Clipboard | `//copy` | `souledit.clipboard.copy` | core | world | no undo |
 | Clipboard | `//cut` | `souledit.clipboard.cut` | core | world | undo |

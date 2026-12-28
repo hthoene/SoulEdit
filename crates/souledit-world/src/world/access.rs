@@ -173,6 +173,15 @@ impl WorldAccess for LiveWorld<'_> {
         chunks::update(self.ctx, self.world, chunk, blocks, kind).map_err(|e| failure(chunk, &e))
     }
 
+    fn relight(&mut self, chunk: ChunkPos) -> Result<bool, WorldError> {
+        let world = self.ctx.world(self.world);
+        match world.relight_chunks(&[(chunk.x, chunk.z)]) {
+            Ok(()) => Ok(true),
+            Err(e) if e.code() == ErrorCode::Limit => Ok(false),
+            Err(e) => Err(failure(chunk, &e)),
+        }
+    }
+
     fn is_loaded(&self, chunk: ChunkPos) -> bool {
         is_loaded(self.ctx, self.world, chunk)
     }

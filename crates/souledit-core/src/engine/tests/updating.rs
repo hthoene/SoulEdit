@@ -194,3 +194,41 @@ fn updates_stop_at_the_limit_at_the_end_of_the_world_and_when_cancelled() {
     let summary = sim.finish().remove(0).summary;
     assert_eq!((summary.end, summary.updated), (End::Cancelled, 0));
 }
+
+#[test]
+fn light_is_asked_for_chunk_by_chunk_without_reading_blocks() {
+    let mut sim = Sim::new(2, 1);
+    let bounds = area([-30, 0, 5], [100, 40, 60]);
+    for chunk in bounds.chunks().filter(|chunk| chunk.x % 2 == 0) {
+        sim.world.set_loaded(chunk, false);
+    }
+    let missing = ChunkPos::new(2, 1);
+    sim.world.set_never_generated(missing);
+    let light = || Edit {
+        generate: false,
+        allowed: Some(Box::new(Without(bounds))),
+        ..updating(fill(bounds, None, "dirt"), Updates::Light(Arc::new(bounds)))
+    };
+    sim.engine.submit(light());
+    sim.tick(16);
+    // The world takes no more at once, and the edit waits.
+    assert!(sim.world.relit.len() <= 8);
+    assert!(sim.engine.progress().next().unwrap().is_relighting);
+    let summary = sim.finish().remove(0).summary;
+    let mut relit = std::mem::take(&mut sim.world.relit);
+    relit.sort_unstable_by_key(|chunk| (chunk.x, chunk.z));
+    let mut expected: Vec<_> = bounds.chunks().filter(|&chunk| chunk != missing).collect();
+    expected.sort_unstable_by_key(|chunk| (chunk.x, chunk.z));
+    assert_eq!(relit, expected);
+    assert_eq!((summary.end, summary.not_loaded), (End::Done, 1));
+    let done = (summary.updated, summary.changed, summary.left_out);
+    assert_eq!(done, (expected.len() as u64, 0, 0));
+    assert_eq!(sim.world.kept().0, 0);
+
+    sim.engine.submit(light());
+    sim.tick(16);
+    sim.engine.cancel(SessionId(1));
+    let summary = sim.finish().remove(0).summary;
+    assert_eq!(summary.end, End::Cancelled);
+    assert_eq!(summary.updated, sim.world.relit.len() as u64);
+}

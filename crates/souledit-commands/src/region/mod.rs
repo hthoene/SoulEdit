@@ -7,7 +7,7 @@ use crate::Command;
 mod copies;
 
 area! {
-    Command: center, curve, deform, faces, fall, flora, forest, hollow, lay, line, r#move,
+    Command: center, curve, deform, faces, fall, fixlighting, flora, forest, hollow, lay, line, r#move,
     naturalize, overlay, regen, replace, revolve, set, smooth, snowsmooth, stack, update, walls
 }
 

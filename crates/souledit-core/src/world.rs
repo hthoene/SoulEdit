@@ -51,6 +51,11 @@ pub trait WorldAccess {
         kind: UpdateKind,
     ) -> Result<(), WorldError>;
 
+    /// Has the light of a loaded chunk computed anew from the blocks, after this call and without
+    /// telling the end. `false` if so many chunks wait for that already that it has to be asked
+    /// again later.
+    fn relight(&mut self, chunk: ChunkPos) -> Result<bool, WorldError>;
+
     /// Whether a chunk can be read and written now.
     fn is_loaded(&self, chunk: ChunkPos) -> bool;
 

@@ -486,6 +486,9 @@ pub fn progress(progress: &Progress, waiting: usize) -> Message {
     if progress.is_reading {
         return Message::new("common.edit.reading").arg(percent);
     }
+    if progress.is_relighting {
+        return Message::new("region.fixlighting.progress").arg(percent);
+    }
     if progress.is_updating {
         return Message::new("common.edit.updating").arg(percent);
     }

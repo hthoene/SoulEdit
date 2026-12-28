@@ -184,7 +184,8 @@ fn write(operation: &Operation, world: &mut SimWorld) -> u64 {
     changed.into()
 }
 
-fn summary(end: End, changed: u64) -> Summary {
+/// An edit that has ended like this.
+pub fn summary(end: End, changed: u64) -> Summary {
     Summary {
         end,
         changed,
