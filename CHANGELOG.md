@@ -9,7 +9,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - The preview of a large brush goes away with less work for the server.
 - `//regen`, `//feature` and `//structure` leave no items on the ground any more where a plant or a dripstone cannot stay. Blocks with contents still drop them.
 
-## 0.4.0
+## 0.4.0 (2026-12-28)
 
 - **Needs Soulshale 0.1.0-beta.41 or newer.** On beta.40 this version does not start. The WASM build needs WebAssembly layer 0.1.6 or newer.
 - **The WASM build says at the start which grants are missing** and what does not work without them, and `/wasm info souledit` lists them.
