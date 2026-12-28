@@ -1076,7 +1076,7 @@ dependencies = [
 [[package]]
 name = "soulkit"
 version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=b84ec0ebac3fd33b22a2864c3def938549e80646#b84ec0ebac3fd33b22a2864c3def938549e80646"
+source = "git+https://github.com/hthoene/SoulKit?rev=4fadcd34e946762649678923ae8420b214883cba#4fadcd34e946762649678923ae8420b214883cba"
 dependencies = [
  "serde_json",
  "toml",
@@ -1085,7 +1085,7 @@ dependencies = [
 [[package]]
 name = "soulkit-api"
 version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=b84ec0ebac3fd33b22a2864c3def938549e80646#b84ec0ebac3fd33b22a2864c3def938549e80646"
+source = "git+https://github.com/hthoene/SoulKit?rev=4fadcd34e946762649678923ae8420b214883cba#4fadcd34e946762649678923ae8420b214883cba"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -1095,7 +1095,7 @@ dependencies = [
 [[package]]
 name = "soulkit-server"
 version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=b84ec0ebac3fd33b22a2864c3def938549e80646#b84ec0ebac3fd33b22a2864c3def938549e80646"
+source = "git+https://github.com/hthoene/SoulKit?rev=4fadcd34e946762649678923ae8420b214883cba#4fadcd34e946762649678923ae8420b214883cba"
 dependencies = [
  "serde_json",
  "sha2",
@@ -1113,17 +1113,17 @@ source = "git+https://github.com/hthoene/soulshale?rev=776c5dbd11422d850350a3874
 [[package]]
 name = "soulshale-abi"
 version = "0.1.0-beta.41"
-source = "git+https://github.com/hthoene/soulshale?rev=245261f29fbad43288f3ce3e0544fe4f7996844c#245261f29fbad43288f3ce3e0544fe4f7996844c"
+source = "git+https://github.com/hthoene/soulshale?rev=36f76cca092c0c4fd4e8196841467a23d6d12f23#36f76cca092c0c4fd4e8196841467a23d6d12f23"
 
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale?rev=245261f29fbad43288f3ce3e0544fe4f7996844c#245261f29fbad43288f3ce3e0544fe4f7996844c"
+source = "git+https://github.com/hthoene/soulshale?rev=36f76cca092c0c4fd4e8196841467a23d6d12f23#36f76cca092c0c4fd4e8196841467a23d6d12f23"
 
 [[package]]
 name = "soulshale-plugin"
 version = "2.2.0"
-source = "git+https://github.com/hthoene/soulshale?rev=245261f29fbad43288f3ce3e0544fe4f7996844c#245261f29fbad43288f3ce3e0544fe4f7996844c"
+source = "git+https://github.com/hthoene/soulshale?rev=36f76cca092c0c4fd4e8196841467a23d6d12f23#36f76cca092c0c4fd4e8196841467a23d6d12f23"
 dependencies = [
  "soulshale-abi 0.1.0-beta.41",
  "soulshale-keys",
