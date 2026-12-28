@@ -16,9 +16,10 @@ use std::sync::{Arc, Weak};
 use souledit_api::{self as api, clipboard};
 use souledit_commands::State;
 use souledit_commands::foreign::{
-    Around, Bound, Cancelled, Clipboards, Found, Plugin, Refused, TextKind,
+    self, Around, Bound, Cancelled, Clipboards, Found, Plugin, Refused, TextKind,
 };
 use souledit_commands::limits::UNLIMITED;
+use souledit_commands::session::Slot;
 use souledit_core::history::Direction;
 use soulkit_api::Fault;
 use soulkit_server::Soon;
@@ -29,7 +30,7 @@ use soulkit_server::sdk::prelude::*;
 
 use crate::players;
 use crate::plugin::SoulEdit;
-use crate::server::{Anywhere, Server, Shared, random, unix_ms};
+use crate::server::{Anywhere, Server, Shared, is_online, random, unix_ms};
 use orders::{Hold, Job, finished};
 
 pub use agents::left;
@@ -188,6 +189,12 @@ pub fn register(load: &mut Load<SoulEdit, Concurrent>, interface: &Interface) ->
             Ok(())
         })?;
     Ok(())
+}
+
+/// The session of a player who is in the game.
+fn present(shared: &Shared, player: u128) -> Result<Arc<Slot>, Fault> {
+    let slot = foreign::present(&shared.state.sessions, player, is_online);
+    slot.map_err(|refused| words::fault(&shared.texts, &refused))
 }
 
 /// Reads something in what a plugin asks for, with what that goes by.

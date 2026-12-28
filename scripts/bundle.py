@@ -14,7 +14,7 @@ import tempfile
 import tomllib
 import zipfile
 
-from project import ID, PLUGIN, ROOT, TARGET, VERSION, WASM_MANIFEST, run
+from project import ID, PLUGIN, ROOT, TARGET, VERSION, WASM_MANIFEST, WASM_WAITS, run
 
 PROFILE = os.environ.get("PROFILE", "release")
 # What the checks build is not for use and must not take the place of a release package.
@@ -81,7 +81,7 @@ def verify():
         sys.exit(f"{SOUL.name} says it is {described['id']} {described['version']}")
     if not any(name.startswith("native/") for name in names):
         sys.exit(f"{SOUL.name} holds no library")
-    if WASM_MANIFEST.is_file() and WASM.read_bytes()[:4] != b"\0asm":
+    if WASM_MANIFEST.is_file() and not WASM_WAITS and WASM.read_bytes()[:4] != b"\0asm":
         sys.exit(f"{WASM.name} is no WebAssembly file")
 
 

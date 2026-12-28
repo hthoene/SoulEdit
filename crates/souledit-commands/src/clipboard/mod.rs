@@ -16,6 +16,8 @@ use crate::edit::grouped;
 use crate::limits::{Limit, Limits};
 use crate::{Call, Command, Failure};
 
+pub use copying::{into_clipboard, next_clipboard};
+
 area! { Command: clearclipboard, copy, cut, flip, lazycopy, lazycut, paste, place, rotate }
 
 /// Turns or mirrors all clipboards of the sender.

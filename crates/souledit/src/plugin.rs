@@ -7,20 +7,20 @@ use std::time::{Duration, Instant};
 
 use souledit_commands::identities;
 use souledit_commands::log::CommandLog;
-use souledit_commands::permissions::EXTRA;
+use souledit_commands::permissions::{BUILDER, EXTRA, builder};
 use souledit_commands::settings::Engine;
 use souledit_commands::{ClipboardRoom, RENAMED_TEXTS, State};
 use souledit_core::common::state::Fact;
 use souledit_core::engine::Settings;
-use souledit_world::{Config, Edits, read_tables};
+use souledit_world::{Archive, Config, Edits, read_tables};
 use soulkit::files::Problem;
+use soulkit_server::grants::{self, Grant};
 use soulkit_server::register::Names;
 use soulkit_server::sdk::prelude::*;
-use soulkit_server::sdk::{Concurrent, data_dir, warn};
+use soulkit_server::sdk::{Concurrent, Owner, data_dir, plugins, scheduler, warn};
 use soulkit_server::target::{by_target, default_workers, workers};
-use soulkit_server::{Soon, Texts, Wait, worlds};
+use soulkit_server::{PermissionSet, PermissionSets, Soon, Texts, Wait, worlds};
 
-use crate::builders::{self, Builders};
 use crate::cui::{self, Mods};
 use crate::foreign::{self, Interface};
 use crate::input::{self, Commands};
@@ -38,6 +38,36 @@ const DEFAULT_CLIPBOARDS: ClipboardRoom = ClipboardRoom {
     memory: by_target(64 << 20, 16 << 20),
     file: by_target(1 << 30, 256 << 20),
 };
+
+/// What the WASM build needs for what the server generates.
+const GENERATOR: Grant = Grant {
+    name: "worldgen.areas",
+    without: "common.without.generator",
+};
+
+/// What it needs for the backups that the server makes.
+pub const BACKUPS: Grant = Grant {
+    name: "backups.read",
+    without: "common.without.backups",
+};
+
+/// What it needs to hear from other plugins whose places they protect, by the plugin.
+const OWNERS: [(&str, Grant); 2] = [
+    (
+        "soulguard",
+        Grant {
+            name: "plugins.call.soulguard",
+            without: "common.without.soulguard",
+        },
+    ),
+    (
+        "soulplots",
+        Grant {
+            name: "plugins.call.soulplots",
+            without: "common.without.soulplots",
+        },
+    ),
+];
 
 /// How many folders above that of the plugin the folder with the backups is looked for: that of the
 /// server is two above `plugins/souledit`. The sandbox shows nothing outside of the plugin's own.
@@ -149,7 +179,15 @@ impl ConcurrentPlugin for SoulEdit {
                     shared.map_or(Ok(()), |shared| shared.write_log())
                 })
             },
-            builders: Builders::new(Weak::clone(shared)),
+            builders: {
+                let state = Arc::clone(&state);
+                let is_off = move |node: &str| state.settings().permissions.is_off(node);
+                let set = PermissionSet {
+                    node: BUILDER,
+                    brings: builder(),
+                };
+                PermissionSets::except([set], is_off)
+            },
             foreign: Interface::new(&state, shared, plugins),
             names: Arc::new(Names::new(state.roots())),
             state,
@@ -160,6 +198,7 @@ impl ConcurrentPlugin for SoulEdit {
             previews: Previews::default(),
             returns: Returns::default(),
             chunks: chunks::Work::default(),
+            archive: Archive::default(),
             web: souledit_web::web(|line| warn!("{line}")),
             started: Instant::now(),
         });
@@ -175,7 +214,7 @@ impl ConcurrentPlugin for SoulEdit {
         }
         input::register(load)?;
         players::register(load)?;
-        builders::register(load)?;
+        shared.builders.load(load)?;
         cui::register(load)?;
         exchange::register(load, &shared)?;
         crate::renewed::listen(load)?;
@@ -225,11 +264,13 @@ impl ConcurrentPlugin for SoulEdit {
             .foreign
             .selections
             .look(&self.shared.state.sessions);
+        tell_missing(&self.shared)?;
+        self.shared.builders.look_at_all();
         players::start(&self.shared)
     }
 
     fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
-        self.shared.builders.stop();
+        self.shared.builders.finish();
         self.shared.chunks.stop();
         self.shared.state.stop_files();
         self.shared.previews.stop(ctx);
@@ -246,4 +287,24 @@ impl ConcurrentPlugin for SoulEdit {
         while !players::save_step(&self.shared) {}
         Ok(())
     }
+}
+
+/// Tells the console what the WASM build cannot do without a grant, once all plugins are there.
+fn tell_missing(shared: &Arc<Shared>) -> Result<()> {
+    if by_target(true, false) {
+        return Ok(());
+    }
+    let shared = Arc::clone(shared);
+    scheduler::run_on(Owner::Global, 1, move |_| {
+        let plugins = plugins().unwrap_or_default();
+        let is_there = |id: &str| plugins.iter().any(|(plugin, _)| plugin == id);
+        let owners = OWNERS.iter().filter(|(plugin, _)| is_there(plugin));
+        let has_snapshots = !shared.state.settings().snapshots.folder.is_empty();
+        let backups = has_snapshots.then_some(&BACKUPS);
+        let needed = owners.map(|(_, grant)| grant).chain([&GENERATOR]);
+        let needed = needed.chain(backups);
+        grants::tell_missing(&shared.texts, needed);
+        Ok(())
+    })?;
+    Ok(())
 }

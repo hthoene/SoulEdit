@@ -17,9 +17,12 @@ const WHOLE: DataVersion = DataVersion(2529);
 
 /// How far a chunk is made if it is finished; the last ones are of 1.13.
 const FINISHED: [&str; 3] = ["full", "fullchunk", "postprocessed"];
+/// How far an upgraded chunk was made before, if it had all its blocks: an upgrade calls some
+/// finished ones by the step before the last.
+const UPGRADED: [&str; 2] = ["full", "spawn"];
 
 /// The number under one of some names.
-fn int(compound: &Compound, name: &str) -> Option<i32> {
+pub fn int(compound: &Compound, name: &str) -> Option<i32> {
     match compound.get(name)? {
         Tag::Int(number) => Some(*number),
         Tag::Byte(number) => Some((*number).into()),
@@ -51,29 +54,46 @@ pub fn root(bytes: &[u8]) -> Result<(Compound, DataVersion), ChunkError> {
     Ok((root, DataVersion(version)))
 }
 
-/// Reads a chunk.
+fn is_at(content: &Compound, at: ChunkPos) -> bool {
+    [int(content, "xPos"), int(content, "zPos")] == [Some(at.x), Some(at.z)]
+}
+
+/// Whether all blocks of a chunk were there. The game sets one that it upgrades back to an earlier
+/// step, to make what is new in its version, and notes how far it was.
+fn is_finished(content: &Compound) -> bool {
+    let is_one_of = |status: Option<&Tag>, all: &[&str]| {
+        matches!(status, Some(Tag::String(status))
+            if all.contains(&status.strip_prefix("minecraft:").unwrap_or(status)))
+    };
+    let either = |new, old| content.get(new).or_else(|| content.get(old));
+    is_one_of(either("status", "Status"), &FINISHED)
+        || matches!(either("retrogen", "below_zero_retrogen"), Some(Tag::Compound(before))
+            if is_one_of(before.get("target_status"), &UPGRADED))
+}
+
+/// The content of a chunk from before 1.18, which has to be the one at this place.
+pub fn level(root: &mut Compound, at: ChunkPos) -> Result<Compound, ChunkError> {
+    match root.remove("Level") {
+        Some(Tag::Compound(level)) if is_at(&level, at) => Ok(level),
+        _ => Err(ChunkError::Damaged),
+    }
+}
+
+/// Reads a chunk since 1.13 from its NBT.
 pub fn read(
     at: ChunkPos,
-    bytes: &[u8],
+    (mut root, version): (Compound, DataVersion),
     tables: &Tables,
     upgraders: Option<&Upgraders>,
 ) -> Result<OldChunk, ChunkError> {
-    let (mut root, version) = root(bytes)?;
     let mut names = Names::new(version, tables, upgraders)?;
     let is_flat = version >= FLAT;
     if !is_flat {
-        let Some(Tag::Compound(level)) = root.remove("Level") else {
-            return Err(ChunkError::Damaged);
-        };
-        root = level;
-    }
-    if [int(&root, "xPos"), int(&root, "zPos")] != [Some(at.x), Some(at.z)] {
+        root = level(&mut root, at)?;
+    } else if !is_at(&root, at) {
         return Err(ChunkError::Damaged);
     }
-    let status = root.get("Status").or_else(|| root.get("status"));
-    let is_finished = matches!(status, Some(Tag::String(status))
-        if FINISHED.contains(&status.strip_prefix("minecraft:").unwrap_or(status)));
-    if !is_finished {
+    if !is_finished(&root) {
         return Err(ChunkError::Missing);
     }
 
@@ -115,23 +135,24 @@ pub fn read(
     })
 }
 
-/// The sections of a chunk with their heights, and the names in them that nobody knows here.
-type UpgradedBlocks = (Vec<(i32, Section)>, Vec<String>);
-
-/// The blocks of a chunk that this server has upgraded.
+/// The sections of a chunk that this server has upgraded, with the biomes if there is a table for
+/// them, and the names in them that nobody knows here.
 pub(crate) fn upgraded_blocks(
     bytes: &[u8],
     states: &StateTable,
-) -> Result<UpgradedBlocks, ChunkError> {
+    biomes: Option<&BiomeTable>,
+) -> Result<(Vec<OldSection>, Vec<String>), ChunkError> {
     let (mut root, _) = root(bytes)?;
-    let biomes = BiomeTable::default();
-    let mut names = Names::of_now(states, &biomes);
+    let none = BiomeTable::default();
+    let mut names = Names::of_now(states, biomes.unwrap_or(&none));
     let mut all = Vec::new();
     for mut section in compounds(&mut root, "sections")? {
         let y = int(&section, "Y").ok_or(ChunkError::Damaged)?;
-        section.remove("biomes");
-        let read = flat_section(y, &mut section, &mut names)?;
-        all.extend(read.map(|section| (y, section.blocks)));
+        if biomes.is_none() {
+            section.remove("biomes");
+            section.remove("noise_biomes");
+        }
+        all.extend(flat_section(y, &mut section, &mut names)?);
     }
     Ok((all, names.unknown))
 }
@@ -199,7 +220,11 @@ fn flat_section(
     let Some((palette, data)) = container("block_states")? else {
         return Ok(None);
     };
-    let biomes = container("biomes")?;
+    // An upgraded chunk has those of the cells, out of which the game makes those of the blocks.
+    let biomes = match container("biomes")? {
+        None => container("noise_biomes")?,
+        biomes => biomes,
+    };
     let palette = states(&palette, names)?;
     let mut places = [0; SECTION_BLOCKS];
     if palette.len() > 1 {
@@ -215,6 +240,7 @@ fn flat_section(
         y,
         blocks,
         biomes: biomes.transpose()?,
+        unjoined: None,
     }))
 }
 
@@ -270,5 +296,6 @@ fn old_section(
         y,
         blocks: section(&palette, &places)?,
         biomes: None,
+        unjoined: None,
     }))
 }

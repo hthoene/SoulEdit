@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use super::ancient::version_of;
 use super::commands::{has_commands, is_of_operators};
 use super::filling::Filling;
 use super::numbered::Numbered;
@@ -18,7 +17,7 @@ use crate::common::section::{BlockEntity, Section};
 use crate::common::state::{Block, DataVersion, Fact, StateId, StateTable};
 use crate::engine::Permit;
 use crate::entity::{LIMITS, gather_riders, uuid};
-use crate::upgrade::{Origin, Upgraders, has_name};
+use crate::upgrade::{Origin, Upgraders, ancient, has_name};
 use crate::world::Entity;
 
 /// Farther away no block lies, whatever a file says. Leaves room to calculate.
@@ -238,12 +237,17 @@ impl Parts {
         &self.bounds.states
     }
 
-    /// The version of the data of a block or an entity if it is another one than that of the file.
-    pub fn version_of(&self, data: &EncodedCompound) -> Option<DataVersion> {
-        if !self.has_ancient {
-            return None;
+    /// The data of a block or an entity as it goes to the server, and its version if that is
+    /// another one than that of the file.
+    pub fn recognised(&self, data: &EncodedCompound) -> (Option<DataVersion>, EncodedCompound) {
+        let old = || {
+            let old = data.decode(LIMITS).ok().filter(has_name)?;
+            ancient::recognised(old).ok()
+        };
+        match self.has_ancient.then(old).flatten() {
+            Some((version, data)) => (Some(version), data),
+            None => (None, data.clone()),
         }
-        version_of(&data.decode(LIMITS).ok()?)
     }
 
     /// How many block entities and entities are to be upgraded.

@@ -8,7 +8,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::thread;
-use std::time::{Instant, SystemTime};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use souledit_commands::blocks::{disallowed, narrow};
 use souledit_commands::global_mask::KeptOut;
@@ -30,12 +30,13 @@ use souledit_core::engine::{
 };
 use souledit_core::history as core;
 use souledit_core::mask::Mask;
-use souledit_core::op::TreePlanner;
+use souledit_core::op::{Terrain, TreePlanner};
+use souledit_core::snapshot::{ServerBackups, Zone};
 use souledit_core::trace::{Ray, Sight, trace};
 use souledit_core::upgrade::Upgrade;
 use souledit_world::{
-    Buffers, Edits, Listener, LiveWorld, Order, Protection, Start, Tables, Trees, Upgrader, Work,
-    block_data,
+    Archive, Buffers, Edits, Generator, Listener, LiveWorld, Order, Protection, Start, Tables,
+    Trees, Upgrader, Work, block_data,
 };
 use soulkit::command::caller::{About, Caller, OnlinePlayer, View, WorldName};
 use soulkit::files::Problem;
@@ -43,6 +44,7 @@ use soulkit::message::{Message, Tone};
 use soulkit::report::{AboutServer, Troubles};
 use soulkit::selection::Selection;
 use soulkit_server::register::Names;
+use soulkit_server::register::Source;
 use soulkit_server::sdk::abi::worlds::{ray_hit, raytrace_flag};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::services::{self, Contract};
@@ -50,9 +52,9 @@ use soulkit_server::sdk::{
     Concurrent, Owner, WorldHandle, error, info, registry_entries, registry_tags, scheduler,
     server, warn,
 };
-use soulkit_server::{Soon, Texts, Who, trouble, who, worlds};
+use soulkit_server::target::by_target;
+use soulkit_server::{PermissionSets, Reply, Soon, Texts, Who, clock, trouble, who, worlds};
 
-use crate::builders::Builders;
 use crate::chunks;
 use crate::cui::{self, Mods};
 use crate::exchange;
@@ -62,6 +64,7 @@ use crate::input::{Commands, carry_out};
 use crate::items;
 use crate::mobs::Mobs;
 use crate::outline::Drawn;
+use crate::plugin::BACKUPS;
 use crate::preview::Previews;
 use crate::purse::{self, Paying, PriceLists, Returns};
 
@@ -89,11 +92,13 @@ pub struct Shared {
     /// Who is shown what the next click with a brush does.
     pub previews: Previews,
     /// Who has the permissions of builders.
-    pub builders: Builders,
+    pub builders: PermissionSets,
     /// Items on their way back to players.
     pub returns: Returns,
     /// Deletes chunks.
     pub chunks: chunks::Work,
+    /// The backups of the server, for the WASM build.
+    pub archive: Archive,
     /// Talks to servers in the web, if this build can.
     pub web: Option<Arc<dyn Web>>,
     /// What other plugins order.
@@ -113,6 +118,8 @@ pub struct Running {
     pub prices: PriceLists,
     /// All edits.
     pub edits: Edits,
+    /// The time zone of the server.
+    zone: Zone,
 }
 
 impl Shared {
@@ -193,6 +200,17 @@ impl Shared {
         }
         let states = self.running.get()?.tables().states;
         Forbidden::new(disallowed(&settings, &states, may), states)
+    }
+
+    /// How the backups of the server are reached in a world.
+    fn server_backups(&self, world: World) -> ServerBackups {
+        if by_target(true, false) {
+            ServerBackups::InFolder
+        } else if BACKUPS.is_missing() {
+            ServerBackups::NotGranted
+        } else {
+            ServerBackups::Readable(self.archive.of(world_id(world.0)))
+        }
     }
 
     /// Brings the commands that wait into the file of `log.file`. Touches files.
@@ -280,6 +298,8 @@ pub struct Server<P = Anywhere> {
     pub shared: Arc<Shared>,
     /// Who asks.
     pub sender: Sender,
+    /// Where answers to the command go that this is about.
+    reply: Option<Reply>,
     place: P,
     /// Of the random choices of its edit.
     seed: Cell<u64>,
@@ -305,6 +325,7 @@ struct Replaying {
     shared: Arc<Shared>,
     /// Who has typed it.
     sender: Sender,
+    reply: Option<Reply>,
     /// Whose edits.
     whose: Sender,
     slot: Arc<Slot>,
@@ -386,7 +407,10 @@ impl Listener for Silent {
 
 impl Replaying {
     fn server(&self) -> Server {
-        Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+        Server {
+            reply: self.reply.clone(),
+            ..Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+        }
     }
 
     /// The edit of the next step. Touches files.
@@ -413,11 +437,16 @@ impl Replaying {
 impl Running {
     /// With what the server knows at its start.
     pub fn new(tables: Tables, edits: Edits) -> Self {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let now = i64::try_from(now.as_secs()).unwrap_or(i64::MAX);
         Self {
             tables: RwLock::new(tables),
             reloads: AtomicU64::new(0),
             prices: PriceLists::default(),
             edits,
+            zone: Zone::of_clock(now, |at| clock::offset(at.saturating_mul(1000))),
         }
     }
 
@@ -482,15 +511,29 @@ impl<P: Place> Server<P> {
         Self {
             shared,
             sender,
+            reply: None,
             place,
             seed: Cell::new(random()),
             own: OnceCell::new(),
         }
     }
 
+    /// The same for a command somebody typed: an RCON client reads all answers to it, as long as
+    /// this or a copy for elsewhere is there.
+    pub fn answering(shared: Arc<Shared>, source: &Source, place: P) -> Self {
+        let reply = Some(source.reply(&shared.texts));
+        Self {
+            reply,
+            ..Self::new(shared, source.sender, place)
+        }
+    }
+
     /// The same for work that goes on elsewhere.
     pub fn anywhere(&self) -> Server {
-        Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+        Server {
+            reply: self.reply.clone(),
+            ..Server::new(Arc::clone(&self.shared), self.sender, Anywhere)
+        }
     }
 
     /// Puts an item into a free slot of the player, first of the hotbar, where it is also taken
@@ -735,6 +778,7 @@ impl<P: Place> Server<P> {
         let all = Arc::new(Replaying {
             shared: Arc::clone(&self.shared),
             sender: self.sender,
+            reply: self.reply.clone(),
             whose: replay.whose,
             slot: self.shared.state.sessions.get(replay.whose),
             steps: Steps::new(replay.direction, replay.times),
@@ -849,7 +893,10 @@ impl<P: Place> Server<P> {
 
     /// Answers the sender. What command blocks and entities get goes to the log.
     pub fn send(&self, lines: Vec<Message>) {
-        self.shared.texts.send(self.sender, lines);
+        match &self.reply {
+            Some(reply) => reply.send(lines),
+            None => self.shared.texts.send(self.sender, lines),
+        }
     }
 
     fn who(&self) -> Who<'_> {
@@ -865,7 +912,9 @@ impl<P: Place> Server<P> {
         let line = format!("{}: {} {line}", self.sender_name(), command.typed());
         info!("{line}");
         if shared.state.command_log().is_some() {
-            shared.log.add(SystemTime::now(), line.trim_end());
+            shared
+                .log
+                .add(clock::moment(SystemTime::now()), line.trim_end());
             shared.logging.ask();
         }
     }
@@ -924,7 +973,12 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
             let session = self.shared.state.sessions.get(self.sender);
             let world = session.with(|session| session.world.clone());
             let world = world.or_else(|| self.world()).unwrap_or_default();
-            let world_folder = worlds::find(&world).and_then(chunk_folder);
+            let found = worlds::find(&world);
+            let folder = found.and_then(chunk_folder);
+            let snapshots = found.zip(folder).map(|(world, folder)| {
+                let server = self.shared.server_backups(world);
+                self.shared.state.snapshots(&folder, server)
+            });
             let context = |running: &Running| {
                 let (position, tables) = (self.position(), running.tables());
                 let context =
@@ -935,6 +989,11 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 });
                 context
             };
+            let zone = self
+                .shared
+                .running
+                .get()
+                .map(|running| running.zone.clone());
             Own {
                 settings: self.shared.state.settings(),
                 context: self.shared.running.get().map(context),
@@ -943,7 +1002,8 @@ impl<P: Place> Caller<SoulEdit> for Server<P> {
                 presets: session
                     .with(|session| session.preset_names(&self.shared.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
-                snapshots: world_folder.map(|folder| self.shared.state.snapshots(&folder)),
+                snapshots,
+                zone: zone.unwrap_or_default(),
             }
         })
     }
@@ -1098,6 +1158,11 @@ pub fn session(sender: Sender) -> SessionId {
     })
 }
 
+/// Whether a player is in the game.
+pub fn is_online(player: u128) -> bool {
+    Player::new(Uuid::from_u128(player)).info().is_ok()
+}
+
 impl<P: Place> Host for Server<P> {
     fn web(&self) -> Option<Arc<dyn Web>> {
         self.shared.web.clone()
@@ -1106,6 +1171,10 @@ impl<P: Place> Host for Server<P> {
     fn has(&self, whose: Sender, node: &str) -> bool {
         let is_off = self.shared.state.settings().permissions.is_off(node);
         !is_off && Who::new(whose, None).may(node)
+    }
+
+    fn is_online(&self, player: u128) -> bool {
+        is_online(player)
     }
 
     fn change_names(&self) {
@@ -1325,6 +1394,10 @@ impl<P: Place> Host for Server<P> {
 
     fn trees(&self) -> Option<Arc<dyn TreePlanner>> {
         Some(Arc::new(Trees))
+    }
+
+    fn terrain(&self, world: &str) -> Option<Arc<dyn Terrain>> {
+        Some(Arc::new(Generator(worlds::find(world)?.0)))
     }
 
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {

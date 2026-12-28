@@ -10,8 +10,8 @@ use super::load::Source;
 use super::parts::{Header, Parts};
 use super::{Format, FormatError, Outline, PIECE, Reads};
 use crate::common::nbt::{Event, Limits, Tag};
-use crate::common::state::DataVersion;
 use crate::entity::three;
+use crate::upgrade::LAST_NUMBERED;
 
 /// The format.
 pub const LEGACY: Format = Format {
@@ -24,9 +24,6 @@ pub const LEGACY: Format = Format {
     write: None,
 };
 
-/// A file does not tell its version of the game. This is the last one that has written such files,
-/// 1.12.2.
-const VERSION: DataVersion = DataVersion(1343);
 /// What `Materials` says of a file with the numbers of the game's Java edition.
 const JAVA: &str = "Alpha";
 /// An entity or block entity may take so much memory while it is read.
@@ -56,7 +53,8 @@ fn read(outline: &Outline) -> Result<Header, FormatError> {
         size,
         corner: three("WEOrigin"),
         offset: three("WEOffset"),
-        version: VERSION,
+        // A file does not tell its version of the game.
+        version: LAST_NUMBERED,
         has_numbers: true,
         entities: outline.length("Entities"),
         is_relative: false,

@@ -38,7 +38,7 @@ impl Runs<souledit_commands::SoulEdit, Handler> for Commands {
         ctx: &Ctx<'_>,
     ) -> Result<()> {
         let (shared, sender) = (&self.0, source.sender);
-        let server = Server::new(Arc::clone(shared), sender, ctx);
+        let server = Server::answering(Arc::clone(shared), &source, ctx);
         server.log(command, line);
         let outcome = run(command, line, sender, &shared.state, &server);
         carry_out(&server, outcome)?;
@@ -52,7 +52,7 @@ impl Runs<souledit_commands::SoulEdit, Handler> for Commands {
     }
 
     fn list(&self, group: &'static Group, source: Source, ctx: &Ctx<'_>) -> Result<()> {
-        let server = Server::new(Arc::clone(&self.0), source.sender, ctx);
+        let server = Server::answering(Arc::clone(&self.0), &source, ctx);
         server.send(list_group(group, &server));
         Ok(())
     }

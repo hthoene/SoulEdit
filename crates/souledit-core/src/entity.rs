@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+use twox_hash::XxHash3_64;
+
 use crate::common::bytes::{Bytes, put_block};
 use crate::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag};
 use crate::common::pos::{BlockBox, BlockPos};
@@ -178,6 +180,14 @@ fn new_id(seed: u64, old: u128) -> u128 {
     let id = u128::from(first) << 64 | u128::from(second);
     // The bits that mark a random id.
     id & !(0xf << 76) & !(3 << 62) | 4 << 76 | 2 << 62
+}
+
+/// An id made of the data of an entity, as the two numbers of versions before 1.16.
+pub(crate) fn id_of(data: &[u8]) -> [i64; 2] {
+    let id = new_id(XxHash3_64::oneshot(data), data.len() as u128);
+    let bytes = id.to_be_bytes();
+    let (high, low) = bytes.split_at(8);
+    [high, low].map(|half| half.iter().fold(0, |all, &byte| all << 8 | i64::from(byte)))
 }
 
 /// An entity as it is `now`, brought back to where it was `before`: it keeps what it holds.

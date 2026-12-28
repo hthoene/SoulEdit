@@ -53,25 +53,21 @@ impl Upgrading {
         let first = parts.block_entities.len();
         let done = self.queue.step(|| {
             let number = *next;
-            let record = if let Some((_, data)) = parts.block_entities.get(number) {
-                Record {
-                    kind: RecordKind::BlockEntity,
-                    number,
-                    version: parts.version_of(data),
-                    data: data.clone(),
-                }
+            let (kind, number, data) = if let Some((_, data)) = parts.block_entities.get(number) {
+                (RecordKind::BlockEntity, number, data)
             } else {
                 let number = number - first;
                 let data = &parts.old_entities.get(number)?.data;
-                Record {
-                    kind: RecordKind::Entity,
-                    number,
-                    version: parts.version_of(data),
-                    data: data.clone(),
-                }
+                (RecordKind::Entity, number, data)
             };
+            let (version, data) = parts.recognised(data);
             *next += 1;
-            Some(record)
+            Some(Record {
+                kind,
+                number,
+                version,
+                data,
+            })
         });
         self.done += done.len();
         for (kind, number, data) in done {

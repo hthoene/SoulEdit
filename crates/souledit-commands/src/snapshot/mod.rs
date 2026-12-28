@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use jiff::Timestamp;
-use souledit_core::snapshot::{Search, SnapshotError, Zone};
+use souledit_core::snapshot::{Search, ServerBackups, SnapshotError, Zone};
 use soulkit::area;
 use soulkit::command::caller::Caller;
 use soulkit::command::suggest::Offers;
@@ -69,13 +69,17 @@ impl Call<'_> {
     /// The time zone of the times in names.
     fn zone_of_names(&self) -> Zone {
         let set = &self.settings.snapshots.time_zone;
-        Zone::named(Some(set.clone()).filter(|name| !name.is_empty()))
+        if set.is_empty() {
+            self.host.own().zone.clone()
+        } else {
+            Zone::Named(set.clone())
+        }
     }
 
     /// The time zone of what the sender types and reads.
     fn zone(&self) -> Zone {
         let own = self.session.with(|session| session.time_zone.clone());
-        own.map_or_else(|| self.zone_of_names(), |own| Zone::named(Some(own)))
+        own.map_or_else(|| self.zone_of_names(), Zone::Named)
     }
 }
 
@@ -97,11 +101,27 @@ fn told(error: &SnapshotError) -> Message {
         }
         SnapshotError::Damaged(name) => Message::new("snapshot.damaged").arg(name.as_str()),
         SnapshotError::Unread(name) => Message::new("snapshot.unread").arg(name.as_str()),
+        SnapshotError::Busy => Message::new("snapshot.busy"),
+        SnapshotError::Unloaded => Message::new("snapshot.unloaded"),
         SnapshotError::TooLarge { most } => {
             Message::new("snapshot.too-large").arg(grouped(most >> 20))
         }
     };
     what.tone(Tone::Error)
+}
+
+/// What an operator has to allow before the backups of the server count, if that is missing.
+fn not_granted(search: &Search) -> Option<Message> {
+    let is_missing = matches!(search.server, ServerBackups::NotGranted);
+    is_missing.then(|| Message::new("snapshot.not-granted").tone(Tone::Error))
+}
+
+/// Whether an error says that there is no such snapshot, not that one cannot be used.
+const fn is_absence(error: &SnapshotError) -> bool {
+    matches!(
+        error,
+        SnapshotError::NoFolder | SnapshotError::NoneOfWorld | SnapshotError::Unknown(_)
+    )
 }
 
 /// The archives that were passed over; `None` if there are none.

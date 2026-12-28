@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
+use super::{Backup, BackupError, Backups, OpenBackup, ServerBackups};
 use super::{Choice, ChunkError, Findings, Places, RestoreOrder, Search, SnapshotError};
 use super::{Unpacked, Zone, restore};
 use crate::common::biome::{BiomeId, BiomeTable};
-use crate::common::nbt::{Limits, Tag};
+use crate::common::nbt::{Compound, Limits, Tag, read_named, write_named};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos, SectionPos};
 use crate::common::section::SectionContent;
 use crate::common::state::DataVersion;
@@ -17,7 +18,7 @@ use crate::common::tables::Tables;
 use crate::common::testing::{Rng, side_by_side};
 use crate::op::{ColumnOperation, Operation, SearchStep};
 use crate::sim::{BackupChunk, BackupSection, Renaming, anvil_region, own_region};
-use crate::sim::{state_list, states, states_of, tar, zip};
+use crate::sim::{numbered_chunk, state_list, states, states_of, tar, zip};
 use crate::upgrade::{UpgradeRoom, Upgraders};
 use crate::world::{Entity, OldWorld};
 
@@ -69,7 +70,9 @@ struct Asked {
     bounds: BlockBox,
     entities: Option<u64>,
     is_upgraded: bool,
+    is_denied: bool,
     most_unpacked: u64,
+    server: ServerBackups,
 }
 
 impl Asked {
@@ -81,7 +84,9 @@ impl Asked {
             bounds: BlockBox::new(BlockPos::new(0, -64, 0), BlockPos::new(15, 63, 15)),
             entities: Some(10),
             is_upgraded: true,
+            is_denied: false,
             most_unpacked: 1 << 30,
+            server: ServerBackups::InFolder,
         }
     }
 }
@@ -98,14 +103,17 @@ fn tables() -> Tables {
         states: Arc::new(states()),
         biomes: Arc::new(BiomeTable::new(["minecraft:plains", "minecraft:desert"])),
         entity_types: Arc::new([]),
+        placeable: Arc::default(),
     }
 }
 
 fn run(folder: &Path, asked: Asked) -> Restored {
     let room = Arc::new(UpgradeRoom::default());
     room.limit(1 << 30);
+    let mut renaming = Renaming::new(0);
+    renaming.is_denied = asked.is_denied;
     let upgraders = Upgraders {
-        by: Arc::new(Renaming::new(0)),
+        by: Arc::new(renaming),
         workers: 1,
         room,
     };
@@ -114,9 +122,10 @@ fn run(folder: &Path, asked: Asked) -> Restored {
         search: Search {
             folder: folder.join("backups"),
             places: Places::new(asked.world),
+            server: asked.server,
         },
         choice: asked.choice,
-        zone: Zone::named(Some("UTC".to_owned())),
+        zone: Zone::Named("UTC".to_owned()),
         shape: Arc::new(asked.bounds),
         biomes: true,
         entities: asked.entities,
@@ -391,11 +400,115 @@ fn older_versions_come_back_as_they_would_be_now() {
             assert_eq!(restored.block([0, 0, 0]), "keep");
         }
     }
-    let folder = Folder::new();
-    let file = anvil_region(&[(ChunkPos::new(0, 0), chunk(1343).anvil())], 2);
-    folder.write("2026-01-31/world/region/r.0.0.mca", &file);
-    let restored = run(&folder.0, Asked::chunk());
-    assert_eq!(restored.left(), [(ChunkError::TooOld, 1)]);
+}
+
+#[test]
+fn chunks_with_numbers_come_back_as_they_would_be_now() {
+    let folder = |version| {
+        let folder = Folder::new();
+        // The other half of the chest is in the next chunk.
+        let blocks = [
+            (0, 35, 14),
+            (1, 253, 0),
+            (2, 513, 0),
+            (3, 85, 0),
+            (15, 54, 3),
+        ];
+        let chest = "{id:'minecraft:chest',x:15,y:0,z:0,Lock:'a'}".to_owned();
+        let first = numbered_chunk([0, 0], version, &blocks, &[chest], &[COW.to_owned()]);
+        let second = numbered_chunk([1, 0], version, &[(0, 54, 3)], &[], &[]);
+        let chunks = [(ChunkPos::new(0, 0), first), (ChunkPos::new(1, 0), second)];
+        let file = anvil_region(&chunks, 2);
+        folder.write("2026-01-31/world/region/r.0.0.mca", &file);
+        folder
+    };
+    for version in [1139, 1343] {
+        let restored = run(&folder(version).0, Asked::chunk());
+        assert_eq!(restored.left(), []);
+        for (at, block) in [
+            ([0, 0, 0], "minecraft:red_wool"),
+            ([1, 0, 0], "keep"),
+            ([2, 0, 0], "keep"),
+            ([4, 0, 0], "minecraft:air"),
+            ([0, 63, 0], "minecraft:air"),
+            ([0, -1, 0], "keep"),
+        ] {
+            assert_eq!(restored.block(at), block, "{at:?}");
+        }
+        let chest = restored.block([15, 0, 0]);
+        assert!(chest.contains("type=right"), "{chest}");
+        let data = format!("{{Lock:'a',id:'minecraft:chest',From:{version}}}");
+        let data = crate::common::nbt::parse(&data, Limits::of_bytes(1 << 20)).unwrap();
+        assert_eq!(restored.data(), [data]);
+        assert_eq!(restored.entities.len(), 1);
+        assert!(restored.findings.is_unjoined);
+        assert_eq!(restored.biome(0), Some(BiomeId::new(1).unwrap()));
+        assert_eq!(restored.findings.without_biomes.len(), 0);
+        let unknown: Vec<_> = restored.findings.unknown.into_iter().collect();
+        assert_eq!(unknown, ["253", "513"]);
+    }
+    let refused = Asked {
+        is_upgraded: false,
+        ..Asked::chunk()
+    };
+    let refused = run(&folder(1343).0, refused);
+    assert_eq!(refused.left(), [(ChunkError::NotUpgraded, 1)]);
+    let denied = Asked {
+        is_denied: true,
+        ..Asked::chunk()
+    };
+    let denied = run(&folder(1343).0, denied);
+    assert_eq!(denied.left(), [(ChunkError::Denied, 1)]);
+    assert_eq!((denied.data().len(), denied.entities.len()), (0, 0));
+}
+
+#[test]
+fn chunks_from_before_1_12_come_back_with_what_the_server_knows() {
+    let restored = |version, chest: &str, entities: &[&str]| {
+        let folder = Folder::new();
+        let blocks = [(0, 35, 14), (1, 54, 3), (2, 54, 3)];
+        let data = [
+            format!("{{id:'Chest',x:1,y:0,z:0,{chest}}}"),
+            "{id:'Sign',x:2,y:0,z:0,Text1:'1999',Text2:'\"a\\\\'}".to_owned(),
+        ];
+        let entities: Vec<_> = entities.iter().map(|&entity| entity.to_owned()).collect();
+        let chunk = numbered_chunk([0, 0], version, &blocks, &data, &entities);
+        let file = anvil_region(&[(ChunkPos::new(0, 0), chunk)], 2);
+        folder.write("2012-03-01/world/region/r.0.0.mca", &file);
+        run(&folder.0, Asked::chunk())
+    };
+    let field = |data: &Tag, name: &str| match data {
+        Tag::Compound(data) => data.get(name).cloned(),
+        _ => None,
+    };
+    let line = |restored: &Restored, name: &str| {
+        let data = restored.data();
+        data.iter().find_map(|data| field(data, name))
+    };
+    let named = "{id:'EnderCrystal',Pos:[3.5d,1d,3.5d],UUID:[I;1,2,3,4]}";
+    let pig = "{id:'Pig',HealF:10f,Pos:[3.5d,1d,3.5d],UUID:[I;1,2,3,5]}";
+    for version in [184, 922] {
+        let restored = restored(version, "Lock:'a'", &[named]);
+        assert_eq!(restored.left(), []);
+        assert_eq!(restored.block([0, 0, 0]), "minecraft:red_wool");
+        assert_eq!(restored.entities.len(), 1);
+        let from = |data: &Tag| field(data, "From") == Some(Tag::Int(version));
+        assert!(restored.data().iter().all(from), "{version}");
+    }
+    let old = restored(0, "Items:[{id:54s,Count:1b}]", &[named, pig]);
+    assert_eq!(old.left(), []);
+    assert_eq!(old.block([0, 0, 0]), "minecraft:red_wool");
+    assert_eq!(old.biome(0), Some(BiomeId::new(1).unwrap()));
+    assert_eq!(old.entities.len(), 1);
+    let [first, second] = ["{\"text\":\"1999\"}", "{\"text\":\"\\\"a\\\\\"}"];
+    assert_eq!(line(&old, "Text1"), Some(Tag::String(first.to_owned())));
+    assert_eq!(line(&old, "Text2"), Some(Tag::String(second.to_owned())));
+    assert_eq!(old.findings.ancient.len(), 1);
+    assert_eq!(old.findings.ancient_entities, 1);
+    assert_eq!(
+        (old.findings.lost.len(), old.findings.lost_entities),
+        (0, 0)
+    );
 }
 
 #[test]
@@ -564,8 +677,10 @@ fn damaged_files_do_no_harm() {
         kinds.push(("2026-01-31.tar".to_owned(), tar(&list, false)));
         kinds.push(("2026-01-31.tar.gz".to_owned(), tar(&list, true)));
     }
-    for version in [NOW, 2600, 1700] {
-        let file = anvil_region(&[(ChunkPos::new(0, 0), chunk(version).anvil())], 3);
+    let numbered = numbered_chunk([0, 0], 1343, &[(0, 54, 3), (1, 18, 0)], &[], &[]);
+    let named = [NOW, 2600, 1700].map(|version| chunk(version).anvil());
+    for chunk in named.into_iter().chain([numbered]) {
+        let file = anvil_region(&[(ChunkPos::new(0, 0), chunk)], 3);
         kinds.push(("2026-01-31/world/region/r.0.0.mca".to_owned(), file));
     }
     let cases: Vec<_> = kinds
@@ -594,4 +709,142 @@ fn damaged_files_do_no_harm() {
         let findings = &restored.findings;
         assert!(findings.error.is_none() || restored.sections.is_empty());
     });
+}
+
+/// A server with these backups: their names, when they were made, and what is in them if they hold
+/// the world.
+#[derive(Clone, Debug)]
+struct Archive(Vec<(&'static str, u64, Option<BackupChunk>)>);
+
+impl Backups for Archive {
+    fn list(&self) -> Result<Vec<Backup>, BackupError> {
+        Ok(self.known())
+    }
+
+    fn known(&self) -> Vec<Backup> {
+        let all = self.0.iter().map(|(name, seconds, _)| Backup {
+            name: (*name).to_owned(),
+            seconds: *seconds,
+        });
+        all.collect()
+    }
+
+    fn open(&self, name: &str) -> Result<Box<dyn OpenBackup>, BackupError> {
+        if name.contains("busy") {
+            return Err(BackupError::Busy);
+        }
+        let found = self.0.iter().find(|(known, ..)| *known == name);
+        let (.., chunk) = found.ok_or(BackupError::Gone)?;
+        let chunk = chunk.clone().ok_or(BackupError::WithoutWorld)?;
+        Ok(Box::new(chunk))
+    }
+}
+
+impl OpenBackup for BackupChunk {
+    fn chunk(&self, at: ChunkPos) -> Result<Option<Vec<u8>>, BackupError> {
+        match at.x {
+            0 => {
+                // Of a version that kept the entities with the blocks.
+                let limits = Limits::of_bytes(1 << 20);
+                let (_, mut stored) = read_named(&*self.entities(), limits).unwrap();
+                let upgraded = set_back(&self.anvil(), "minecraft:spawn");
+                let (name, mut root) = read_named(&*upgraded, limits).unwrap();
+                root.insert("entities", stored.remove("Entities").unwrap());
+                let mut out = Vec::new();
+                write_named(&name, &root, &mut out).unwrap();
+                Ok(Some(out))
+            }
+            4 => {
+                let other = Self {
+                    at: [4, 0],
+                    ..self.clone()
+                };
+                Ok(Some(set_back(&other.anvil(), "minecraft:features")))
+            }
+            1 => Ok(None),
+            2 => Err(BackupError::TooOld),
+            _ => Err(BackupError::Failed("damaged".to_owned())),
+        }
+    }
+
+    fn entities(&self, at: ChunkPos) -> Result<Option<Vec<u8>>, BackupError> {
+        // The server has them for a chunk that is too old, too.
+        Ok((at.x > 1).then(|| self.entities()))
+    }
+}
+
+/// A chunk as the server has it after an upgrade: it goes through the last steps again, up to the one
+/// it had reached before.
+fn set_back(chunk: &[u8], reached: &str) -> Vec<u8> {
+    let (name, mut root) = read_named(chunk, Limits::of_bytes(1 << 20)).unwrap();
+    let mut before = Compound::new();
+    before.insert("target_status", Tag::String(reached.to_owned()));
+    root.remove("Status");
+    root.insert("status", Tag::String("minecraft:noise_biomes".to_owned()));
+    root.insert("retrogen", Tag::Compound(before));
+    let mut out = Vec::new();
+    write_named(&name, &root, &mut out).unwrap();
+    out
+}
+
+#[test]
+fn the_server_hands_its_own_backups_out() {
+    let good = "world-2026-02-02_00-00-00";
+    let archive = Archive(vec![
+        ("world-2026-02-03_00-00-00.manifest", 1_770_076_800, None),
+        (
+            "world-2026-02-02_00-00-00.zip",
+            1_769_990_400,
+            Some(chunk(NOW)),
+        ),
+        ("world-2026-01-01_busy.zip", 1_767_225_600, None),
+    ]);
+    let asked = |choice| Asked {
+        choice,
+        server: ServerBackups::Readable(Arc::new(archive.clone())),
+        ..Asked::chunk()
+    };
+    let folder = Folder::new();
+    let restored = run(&folder.0, asked(Choice::Latest));
+    assert_all_there(&restored, NOW);
+    let name = restored.findings.snapshot.map(|snapshot| snapshot.name);
+    assert_eq!(name, Some(format!("{good}.zip")));
+
+    let wide = Asked {
+        bounds: BlockBox::new(BlockPos::new(0, 0, 0), BlockPos::new(79, 3, 3)),
+        ..asked(Choice::Named(good.into()))
+    };
+    let restored = run(&folder.0, wide);
+    let mut left = restored.left();
+    left.sort_by_key(|(error, _)| format!("{error:?}"));
+    // One of the two that are missing was not finished when the server upgraded it.
+    let expected = [
+        (ChunkError::Missing, 2),
+        (ChunkError::Refused, 1),
+        (ChunkError::TooOld, 1),
+    ];
+    assert_eq!(left, expected);
+    assert_eq!(restored.findings.said.as_deref(), Some("damaged"));
+
+    let error = |name: &str| {
+        let restored = run(&folder.0, asked(Choice::Named(name.into())));
+        restored.findings.error
+    };
+    let other = error("world-2026-02-03_00-00-00");
+    assert!(matches!(other, Some(SnapshotError::WithoutWorld(_))));
+    let busy = error("world-2026-01-01_busy");
+    assert!(matches!(busy, Some(SnapshotError::Busy)));
+
+    // Those in the folder count beside them, and the same one only once.
+    for name in ["2026-02-04", "world-2026-02-03_00-00-00.manifest"] {
+        folder.write(&format!("{name}/world/region/r.0.0.mca"), b"");
+    }
+    let search = Search {
+        folder: folder.0.join("backups"),
+        places: Places::new(OVERWORLD),
+        server: asked(Choice::All).server,
+    };
+    let names = search.names();
+    assert_eq!(names.len(), 4, "{names:?}");
+    assert_eq!(names[0], "2026-02-04");
 }

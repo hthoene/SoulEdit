@@ -10,7 +10,7 @@ use souledit_core::common::state::StateId;
 use souledit_core::engine::{Summary, Updates, Urgency};
 use souledit_core::history::{Direction, KeepLimits};
 use souledit_core::mask::Mask;
-use souledit_core::op::{EntityOperation, Operation, TreePlanner};
+use souledit_core::op::{EntityOperation, Operation, Terrain, TreePlanner};
 use souledit_core::trace::Sight;
 use souledit_core::upgrade::Upgrade;
 use soulkit::command::{self, Caller, Fault, Sender};
@@ -29,6 +29,9 @@ use crate::{Command, SoulEdit};
 pub trait Host: Caller<SoulEdit> {
     /// Whether somebody else has a permission.
     fn has(&self, whose: Sender, node: &str) -> bool;
+
+    /// Whether a player is in the game, also if their session cannot be used yet.
+    fn is_online(&self, player: u128) -> bool;
 
     /// What the random choices of the sender's edits are made of here.
     fn seed(&self) -> u64;
@@ -98,6 +101,9 @@ pub trait Host: Caller<SoulEdit> {
 
     /// Who knows how trees grow on this server; `None` while it starts.
     fn trees(&self) -> Option<Arc<dyn TreePlanner>>;
+
+    /// The generator of a loaded world.
+    fn terrain(&self, world: &str) -> Option<Arc<dyn Terrain>>;
 
     /// Who knows which entities are what kind of mob; `None` while the server starts.
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>>;

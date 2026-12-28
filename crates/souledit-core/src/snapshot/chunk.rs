@@ -7,13 +7,13 @@ use crate::common::biome::{BiomeId, BiomeTable};
 use crate::common::harmless;
 use crate::common::nbt::{Compound, EncodedCompound, NbtError, Tag};
 use crate::common::pos::{BlockPos, ChunkPos, SECTION_BLOCKS};
-use crate::common::section::Section;
+use crate::common::section::{BlockSet, Section};
 use crate::common::state::{DataVersion, StateId, StateTable};
 use crate::common::tables::Tables;
 use crate::upgrade::{Origin, Upgraders};
 
 /// The first version whose blocks have names.
-const OLDEST: DataVersion = DataVersion(1451);
+pub const NAMED: DataVersion = DataVersion(1451);
 
 /// A chunk as it was.
 #[derive(Debug)]
@@ -38,6 +38,8 @@ pub struct OldSection {
     pub y: i32,
     pub blocks: Section,
     pub biomes: Option<Section<BiomeId>>,
+    /// Those that join the blocks beside them once they are updated, but do not say how.
+    pub unjoined: Option<Box<BlockSet>>,
 }
 
 /// Why a chunk is not brought back.
@@ -50,12 +52,24 @@ pub enum ChunkError {
     Doubled,
     /// The snapshot does not have it, or it was not finished then.
     Missing,
-    /// A version has written it whose blocks had numbers.
-    TooOld,
     /// Its blocks are numbers, and the list that explains them is missing.
     Unnamed,
     /// An older version has written it, and nobody may upgrade it.
     NotUpgraded,
+    /// The plugin may not have it upgraded until an operator allows it.
+    Denied,
+    /// It is from before Minecraft 1.20, and the server that reads it is set not to upgrade such.
+    TooOld,
+    /// The server that reads it has too little room on its disk.
+    NoSpace,
+    /// The world is not loaded any more, so the server does not read it.
+    Unloaded,
+    /// The backup of the server was deleted meanwhile.
+    Gone,
+    /// The server has closed the backup meanwhile, and as many others are open as it allows.
+    Busy,
+    /// The server cannot read or upgrade it, and has said why.
+    Refused,
 }
 
 impl From<NbtError> for ChunkError {
@@ -80,8 +94,8 @@ impl<'a> Names<'a> {
         tables: &'a Tables,
         upgraders: Option<&Upgraders>,
     ) -> Result<Self, ChunkError> {
-        if version < OLDEST {
-            return Err(ChunkError::TooOld);
+        if version < NAMED {
+            return Err(ChunkError::Damaged);
         }
         let now = tables.states.data_version();
         if version < now && upgraders.is_none() {

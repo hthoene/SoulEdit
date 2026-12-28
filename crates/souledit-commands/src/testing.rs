@@ -6,20 +6,24 @@ pub mod world;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
 use souledit_core::common::biome::BiomeTable;
 use souledit_core::common::context::{BlockContent, NoBlock};
-use souledit_core::common::pos::{BlockPos, ChunkPos};
+use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
+use souledit_core::common::section::SectionContent;
 use souledit_core::common::state::StateId;
-use souledit_core::common::tables::Tables;
+use souledit_core::common::tables::{Placeable, Tables};
 use souledit_core::mask::Mask;
-use souledit_core::op::{Reach, TreePlanner, TreeSite};
+use souledit_core::op::{
+    Generated, Planned, Planner, Reach, Terrain, TreePlanner, TreeSite, Trouble,
+};
 use souledit_core::sim::{Renaming, SimWorld, states};
+use souledit_core::snapshot::{ServerBackups, Zone};
 use souledit_core::trace::Sight;
 use souledit_core::upgrade::Upgrade;
-use souledit_core::world::OldWorld as _;
+use souledit_core::world::{Entity, OldWorld as _};
 use soulkit::command::caller::{About, Caller, OnlinePlayer, Sender, View, WorldName};
 use soulkit::command::run::suggest;
 use soulkit::command::spec::{Root, all};
@@ -56,6 +60,10 @@ pub fn tables() -> Tables {
                 .with_tag("minecraft:is_dry", ["minecraft:desert"]),
         ),
         entity_types: Arc::new([]),
+        placeable: Arc::new(Placeable {
+            features: vec!["minecraft:geode".into(), "mod:rock".into()],
+            structures: vec!["minecraft:igloo".into()],
+        }),
     }
 }
 
@@ -69,6 +77,96 @@ impl TreePlanner for Poles {
         ["minecraft:oak", "mod:elm"]
             .contains(&site.kind)
             .then(|| vec![(site.at, log)])
+    }
+}
+
+/// A generator that makes everything of wool.
+#[derive(Debug)]
+struct Wool {
+    trouble: Option<Trouble>,
+    seeds: Arc<Mutex<Vec<Option<i64>>>>,
+}
+
+/// Wool that is planned: a block for a geode, a cow on a block for an igloo, nothing for a rock.
+#[derive(Debug)]
+struct Ball {
+    id: String,
+    trouble: Option<Trouble>,
+}
+
+impl Terrain for Wool {
+    fn generate(&self, _: BlockBox, seed: Option<i64>) -> Result<Box<dyn Generated>, Trouble> {
+        self.seeds.lock().unwrap().push(seed);
+        match &self.trouble {
+            Some(trouble) => Err(trouble.clone()),
+            None => Ok(Box::new(Wool {
+                trouble: None,
+                seeds: Arc::default(),
+            })),
+        }
+    }
+
+    fn feature(&self, id: &str) -> Box<dyn Planner> {
+        Box::new(Ball {
+            id: id.to_owned(),
+            trouble: self.trouble.clone(),
+        })
+    }
+
+    fn structure(&self, id: &str, start: ChunkPos) -> Box<dyn Planner> {
+        assert_eq!(start, ChunkPos::new(0, -1));
+        self.feature(id)
+    }
+}
+
+impl Generated for Wool {
+    fn go_on(&mut self) -> Result<[u32; 2], Trouble> {
+        Ok([1, 1])
+    }
+
+    fn read(&mut self, _: ChunkPos, into: &mut [SectionContent]) -> Result<(), Trouble> {
+        for section in into {
+            section.blocks.fill(states().parse("red_wool").unwrap());
+            if let Some(biomes) = &mut section.biomes {
+                biomes.fill(tables().biomes.find("desert").unwrap());
+            }
+        }
+        Ok(())
+    }
+
+    fn entities(&self, _: ChunkPos) -> Result<Vec<Entity>, Trouble> {
+        Ok(vec![world::entity(1, "cow", [1.5, 1.5, 1.5])])
+    }
+
+    fn unsettled(&self, _: ChunkPos) -> Result<Vec<BlockPos>, Trouble> {
+        Ok(Vec::new())
+    }
+}
+
+impl Planner for Ball {
+    fn lay_out(&mut self) -> Result<Option<BlockBox>, Trouble> {
+        self.trouble.clone().map_or(Ok(None), Err)
+    }
+
+    fn copy(&mut self, _: BlockBox) -> Result<bool, Trouble> {
+        Ok(true)
+    }
+
+    fn plan(&mut self, at: BlockPos, _: u64) -> Result<Planned, Trouble> {
+        let wool = states().parse("red_wool").unwrap();
+        let mut planned = Planned::default();
+        if self.id != "mod:rock" {
+            planned.blocks.push((at, wool));
+        }
+        if self.id == "minecraft:igloo" {
+            let [x, y, z] = [at.x, at.y + 1, at.z].map(f64::from);
+            planned.entities.push(world::entity(1, "cow", [x, y, z]));
+        }
+        Ok(planned)
+    }
+
+    fn unsettled(&self) -> Result<Vec<BlockPos>, Trouble> {
+        Ok(Vec::new())
     }
 }
 
@@ -122,6 +220,8 @@ pub struct Server {
     pub denied: Vec<&'static str>,
     /// Permissions the other player has.
     pub others_have: Vec<&'static str>,
+    /// Players who are in the game while their session is still being read.
+    pub arriving: Vec<u128>,
     /// Edits of the sender that wait.
     pub waiting: usize,
     /// What the edits of all do.
@@ -174,6 +274,12 @@ pub struct Server {
     pub deletes_chunks: Option<bool>,
     /// Who talks to the web.
     pub web: Option<Arc<dyn Web>>,
+    /// Why the generator gives nothing.
+    pub trouble: Option<Trouble>,
+    /// The seeds that were generated with.
+    pub seeds: Arc<Mutex<Vec<Option<i64>>>>,
+    /// How the backups of the server are reached.
+    pub backups: ServerBackups,
     /// Whether the last task had to wait for edits.
     pub waited: Cell<bool>,
     own: OnceCell<Own>,
@@ -200,10 +306,12 @@ impl Server {
         let server = Self {
             state: Arc::new(state),
             sender: Sender::Player(1),
+            backups: ServerBackups::default(),
             now_ms: 0,
             seed: Cell::new(1),
             denied: Vec::new(),
             others_have: Vec::new(),
+            arriving: Vec::new(),
             waiting: 0,
             activity: Activity::default(),
             cancelled: Cell::new(None),
@@ -230,6 +338,8 @@ impl Server {
             restorings: RefCell::default(),
             deletes_chunks: Some(true),
             web: None,
+            trouble: None,
+            seeds: Arc::default(),
             waited: Cell::new(false),
             own: OnceCell::new(),
             folder,
@@ -443,7 +553,11 @@ impl Caller<SoulEdit> for Server {
                 images: Some(self.state.images()),
                 presets: session.with(|session| session.preset_names(&self.state.presets.get().0)),
                 clipboards: session.with(|session| session.clipboards().cloned()),
-                snapshots: Some(self.state.snapshots("world/dimensions/minecraft/overworld")),
+                snapshots: Some(
+                    self.state
+                        .snapshots("world/dimensions/minecraft/overworld", self.backups.clone()),
+                ),
+                zone: Zone::default(),
             }
         })
     }
@@ -455,6 +569,10 @@ impl Host for Server {
             return self.may(node);
         }
         self.others_have.contains(&node)
+    }
+
+    fn is_online(&self, player: u128) -> bool {
+        self.arriving.contains(&player)
     }
 
     fn change_names(&self) {
@@ -594,6 +712,13 @@ impl Host for Server {
 
     fn trees(&self) -> Option<Arc<dyn TreePlanner>> {
         Some(Arc::new(Poles))
+    }
+
+    fn terrain(&self, _: &str) -> Option<Arc<dyn Terrain>> {
+        Some(Arc::new(Wool {
+            trouble: self.trouble.clone(),
+            seeds: Arc::clone(&self.seeds),
+        }))
     }
 
     fn mob_kinds(&self) -> Option<Arc<dyn MobKinds>> {

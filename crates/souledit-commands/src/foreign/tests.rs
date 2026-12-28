@@ -634,6 +634,28 @@ fn a_player_who_leaves_while_the_edit_runs_finds_it_when_back() {
 }
 
 #[test]
+fn a_player_whose_session_is_still_being_read_is_not_called_absent() {
+    let mut sim = Running::new("foreign-loading");
+    let request = |player| EditRequest {
+        player: Some(player),
+        ..small(1)
+    };
+    let slot = sim.server.state.sessions.join(Sender::Player(2));
+    // The one has come, and nobody has told us yet of the other.
+    sim.server.arriving = vec![2, 3];
+    for player in [2, 3] {
+        assert_eq!(sim.start(request(player)), Err(Refused::Loading));
+    }
+    assert_eq!(sim.start(request(4)), Err(Refused::Offline));
+
+    let state = Arc::clone(&sim.server.state);
+    state.load_session(&slot, SystemTime::now()).unwrap();
+    // The refused order has left nothing behind: the same id is taken now.
+    sim.start(request(2)).unwrap();
+    assert_eq!(sim.finish()[0].changed, 1_000);
+}
+
+#[test]
 fn a_plugin_takes_back_any_edit_of_its_own_also_after_a_restart() {
     let mut sim = Running::new("foreign-undo");
     let far = [[40, 0, 0], [49, 9, 9]];

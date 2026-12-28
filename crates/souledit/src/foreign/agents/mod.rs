@@ -32,7 +32,7 @@ use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{self, Concurrent, World};
 use soulkit_server::worlds;
 
-use super::{around, bound_around, cancel, orders, words};
+use super::{around, bound_around, cancel, orders, present, words};
 use crate::plugin::SoulEdit;
 use crate::server::{Shared, random, unix_ms};
 use owners::{Keeping, Known, Need};
@@ -814,12 +814,9 @@ fn find(
 
 /// The session with the history that holds an agent's builds.
 fn session(shared: &Shared, by: &Plugin, player: Option<sdk::Uuid>) -> Result<Arc<Slot>, Fault> {
-    let sessions = &shared.state.sessions;
     match player {
-        None => Ok(sessions.join(by.sender())),
-        Some(player) => sessions
-            .present(player.to_u128())
-            .ok_or_else(|| words::fault(&shared.texts, &Refused::Offline)),
+        None => Ok(shared.state.sessions.join(by.sender())),
+        Some(player) => present(shared, player.to_u128()),
     }
 }
 

@@ -233,6 +233,10 @@ settings! {
         /// Whether edits generate chunks that nobody has ever been to. With false they leave them out and
         /// tell their number. Commands that only read never generate any.
         generate_missing: bool = true => Switch; title "Generate missing chunks" mark(normal),
+        /// How many chunks along each side //regen generates together. More are faster per chunk and take more
+        /// memory: about 24 MB for 16. The squares lie on a fixed grid, so another number can change single
+        /// blocks of the result.
+        regen_side: u32 = 16 => Whole(1, 32); unit "chunks" title "Chunks //regen generates together" mark(normal),
         /// Days for which /restorechunks can bring back what /delchunks has deleted. Until then it takes as
         /// much disk as before, in the folder "trim" of the server. 0 means that it cannot be brought back.
         restore_days: u32 = 14 => Whole(0, 36_500); unit "days" title "Deleted chunks can be restored" mark(careful),
@@ -371,16 +375,17 @@ settings! {
 settings! {
     pub struct Snapshots {
         /// The folder with the backups of the worlds, out of which /restore brings back a selection. It is
-        /// only read. From the folder of the server, for the WASM build from the folder of this file; the
-        /// default is where Soulshale puts its own backups. Copies of folders, .zip, .tar, .tar.gz and
+        /// only read. From the folder of the server, where the default is the one Soulshale puts its own
+        /// backups in; for the WASM build from the folder of this file, and it gets those of the server
+        /// with /wasm grant souledit backups.read. Copies of folders, .zip, .tar, .tar.gz and
         /// .tar.zst files work too, if the time is in their name. "" switches /restore and /snapshot off.
         folder: String = "backups".to_owned() => Text; title "Folder of the backups" mark(power),
         /// The time zone of the times in the names of the backups, and of dates typed by players who have not
         /// chosen one with /souledit tz: a name such as "Europe/Berlin" or a distance such as "+02:00". ""
-        /// is that of the system. The times in the names of Soulshale's own backups are always in UTC.
+        /// is that of the server. The times in the names of Soulshale's own backups are always in UTC.
         time_zone: String = String::new() => ZoneName; title "Time zone of the backups" mark(normal),
-        /// Whether backups of older versions of the game can be used, from Minecraft 1.13 on. Their blocks,
-        /// chests, signs, entities and biomes are upgraded, with the threads and the memory of [schematics].
+        /// Whether backups of older versions of the game can be used, from Minecraft 1.2 on. Their blocks,
+        /// chests, signs, entities and biomes are upgraded, with the memory of [schematics].
         load_older: bool = true => Switch; title "Use backups of older versions" mark(normal),
         /// Megabytes of disk that a /restore may take until it is over. Backups that are packed have to be
         /// unpacked first, but only the parts of them that are needed.
@@ -692,8 +697,8 @@ mod tests {
         check_settings::<Settings>();
         let entries = |part: &soulkit::config::Part| part.entries.len();
         let parts = Settings::default().parts("");
-        // 118 settings, 66 defaults of commands, sixteen ores and sixteen limits.
-        assert_eq!(parts.iter().map(entries).sum::<usize>(), 216);
+        // 119 settings, 68 defaults of commands, sixteen ores and seventeen limits.
+        assert_eq!(parts.iter().map(entries).sum::<usize>(), 220);
     }
 
     #[test]

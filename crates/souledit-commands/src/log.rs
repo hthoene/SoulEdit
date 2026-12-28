@@ -5,10 +5,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
 
-use jiff::Timestamp;
-use souledit_core::snapshot::Zone;
+use soulkit::moment::Moment;
 
 /// So many bytes wait at most, for a disk that does not keep up or is full.
 const MOST_WAITING: usize = 4 << 20;
@@ -25,17 +23,15 @@ struct Waiting {
 }
 
 impl CommandLog {
-    /// Adds a line with the time in front, in the time zone of the system. Touches no file.
-    pub fn add(&self, now: SystemTime, line: &str) {
+    /// Adds a line with the time in front. Touches no file.
+    pub fn add(&self, now: Moment, line: &str) {
         let mut waiting = self.waiting();
         if waiting.lines.len() + line.len() > MOST_WAITING {
             waiting.lost += 1;
             return;
         }
-        let now = Timestamp::try_from(now).unwrap_or_default();
-        let now = now.to_zoned_datetime(Zone::named(None).find());
         // Writing to a text cannot fail.
-        let _ = write!(waiting.lines, "{} ", now.strftime("%Y-%m-%d %H:%M:%S"));
+        let _ = write!(waiting.lines, "{now} ");
         for c in line.chars() {
             // One command is one line, whatever somebody types.
             if c.is_control() {
@@ -87,17 +83,15 @@ fn append(file: &Path, lines: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::SystemTime;
-
     use soulkit::testing::folder;
 
-    use super::{CommandLog, MOST_WAITING};
+    use super::{CommandLog, MOST_WAITING, Moment};
 
     #[test]
     fn lines_are_added_to_the_file_and_wait_if_that_fails() {
         let folder = folder("command-log");
         let (file, log) = (folder.join("logs/commands.log"), CommandLog::default());
-        let add = |line: &str| log.add(SystemTime::now(), line);
+        let add = |line: &str| log.add(Moment::of(0), line);
         let read = || {
             let text = std::fs::read_to_string(&file).unwrap();
             let lines = text.lines().map(|line| line[20..].to_owned());

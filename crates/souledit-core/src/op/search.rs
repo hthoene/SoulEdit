@@ -39,6 +39,11 @@ pub trait SearchOperation: Debug + Send + Sync {
         false
     }
 
+    /// How many chunks of the bounds are done, for the progress of a search that asks for none.
+    fn seen(&self) -> Option<u64> {
+        None
+    }
+
     /// What went wrong. The engine then ends the edit.
     fn failure(&self) -> Option<&Failure> {
         None

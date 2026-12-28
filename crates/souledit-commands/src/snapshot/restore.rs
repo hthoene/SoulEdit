@@ -9,7 +9,7 @@ use soulkit::arguments;
 use soulkit::command::{Optional, Switch};
 use soulkit::message::{Message, Tone};
 
-use super::{LATEST, RESTORE, SnapshotName, passed_over, shown, told};
+use super::{LATEST, RESTORE, SnapshotName, is_absence, not_granted, passed_over, shown, told};
 use crate::edit::{finished, grouped};
 use crate::limits::Limit;
 use crate::{Command, Outcome, SoulEdit, Tell};
@@ -32,6 +32,7 @@ pub const COMMAND: Command = Command::with(&["restore"], RESTORE, |given, call| 
                 states: Arc::clone(&context.states),
                 biomes: Arc::clone(&context.biomes),
                 entity_types: Arc::clone(&context.entity_types),
+                placeable: Arc::clone(&context.placeable),
             }
         };
         let chosen = input.snapshot.or_else(|| call.session.with(|session| session.snapshot.clone()));
@@ -41,6 +42,7 @@ pub const COMMAND: Command = Command::with(&["restore"], RESTORE, |given, call| 
         };
         let settings = &call.settings.snapshots;
         let zone = call.zone();
+        let hint = not_granted(&search);
         let restoring = restore(RestoreOrder {
             search,
             choice,
@@ -64,7 +66,12 @@ pub const COMMAND: Command = Command::with(&["restore"], RESTORE, |given, call| 
             edit.entities = restoring.entities;
             let (outside, is_recorded) = (edit.outside, edit.recording.is_some());
             edit.tell = Some(Tell::new(move |summary| {
-                about(&restoring.report.take(), summary, (outside, is_recorded), &zone)
+                let findings = restoring.report.take();
+                let mut lines = about(&findings, summary, (outside, is_recorded), &zone);
+                if findings.error.as_ref().is_some_and(is_absence) {
+                    lines.extend(hint);
+                }
+                lines
             }));
         }
         Ok(outcome)
@@ -94,13 +101,22 @@ fn about(
         (ChunkError::Missing, "snapshot.restore.missing"),
         (ChunkError::Damaged, "snapshot.restore.damaged"),
         (ChunkError::Doubled, "snapshot.restore.doubled"),
-        (ChunkError::TooOld, "snapshot.restore.too-old"),
         (ChunkError::Unnamed, "snapshot.restore.unnamed"),
         (ChunkError::NotUpgraded, "snapshot.restore.not-upgraded"),
+        (ChunkError::Denied, "snapshot.restore.upgrade-denied"),
+        (ChunkError::TooOld, "snapshot.restore.too-old"),
+        (ChunkError::NoSpace, "snapshot.restore.no-space"),
+        (ChunkError::Unloaded, "snapshot.restore.unloaded"),
+        (ChunkError::Gone, "snapshot.restore.gone"),
+        (ChunkError::Busy, "snapshot.restore.busy"),
     ] {
         if let Some(chunks) = findings.left.get(&error) {
             tell(Message::new(text).arg(grouped(chunks.len() as u64)));
         }
+    }
+    if let Some(chunks) = findings.left.get(&ChunkError::Refused) {
+        let refused = Message::new("snapshot.restore.refused").arg(grouped(chunks.len() as u64));
+        tell(refused.arg(findings.said.clone().unwrap_or_default()));
     }
     if !findings.unknown.is_empty() {
         let names: Vec<_> = findings.unknown.iter().map(String::as_str).collect();
@@ -110,6 +126,10 @@ fn about(
         let count = grouped(findings.lost.len() as u64);
         tell(Message::new("snapshot.restore.lost-data").arg(count));
     }
+    if !findings.ancient.is_empty() {
+        let count = grouped(findings.ancient.len() as u64);
+        tell(Message::new("snapshot.restore.ancient-data").arg(count));
+    }
     if let Some(most) = findings.too_many_entities {
         tell(Message::new("snapshot.restore.many-entities").arg(grouped(most)));
     }
@@ -117,12 +137,19 @@ fn about(
         let count = grouped(findings.lost_entities);
         tell(Message::new("snapshot.restore.lost-entities").arg(count));
     }
+    if findings.ancient_entities > 0 {
+        let count = grouped(findings.ancient_entities);
+        tell(Message::new("snapshot.restore.ancient-entities").arg(count));
+    }
     if !findings.without_biomes.is_empty() {
         let count = grouped(findings.without_biomes.len() as u64);
         tell(Message::new("snapshot.restore.without-biomes").arg(count));
     }
     if findings.is_newer {
         tell(Message::new("snapshot.restore.newer"));
+    }
+    if findings.is_unjoined {
+        lines.push(Message::new("snapshot.restore.unjoined"));
     }
     lines
 }

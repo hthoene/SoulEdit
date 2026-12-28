@@ -2,6 +2,22 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## 0.4.0
+
+- **Needs Soulshale 0.1.0-beta.41 or newer.** On beta.40 this version does not start. The WASM build needs WebAssembly layer 0.1.6 or newer.
+- **The WASM build says at the start which grants are missing** and what does not work without them, and `/wasm info souledit` lists them.
+- **`/restore` and `/snapshot` in the WASM build read the backups that the server makes,** incremental ones and `.zip`, once an operator has typed `/wasm grant souledit backups.read`. Until then it finds only those in its own folder, as before, and says so. For chunks that stay as they are it says why and what an operator can do about it. Chunks from older versions of the game that the server has upgraded come back, too.
+- **`/restore` reads backups from Minecraft 1.2 on,** from before the blocks had names: blocks, chests, signs, with `-e` entities and with `-b` biomes. What chests hold and most entities come from 1.9 on; the answer counts what is missing from older ones. Fences, panes, walls and stairs join with `//perf neighbors on`, or by `//update` afterwards. The WASM build needs the grant `data.upgrade`.
+- `.schematic` files from before Minecraft 1.8 keep the flowers in their pots, and all text on their signs, also numbers and what is in quotation marks.
+- Times in the edit log and in the names of backups are those of the server's clock, in the WASM build too. It took UTC before.
+- `souledit.preset.builder` costs one question to the permission plugin for all it brings, instead of one for each permission.
+- An RCON client reads all answers to its commands, also how an edit ended if that takes no longer than 5 seconds.
+- **`//regen` brings back the ground as the world was generated,** with trees, ores and structures, with `-b` the biomes too, with another seed if you name one, and with `-c` only into the clipboard. Springs flow again and fences join. The server generates it beside its ticks; protection, masks, limits and `//undo` work as with every edit. The limit `max-regen-chunks` is 4096, and `chunks.regen-side` sets how many chunks are made together. The WASM build needs the grant `worldgen.areas`. [How it works](docs/for-operators.md#generating-chunks-anew-features-and-structures)
+- **`//feature` and `//structure` place what the game generates,** such as `//feature amethyst_geode` or `//structure village_plains`, also from data packs, with chests, spawners and villagers, and one `//undo` takes all of it back. `/brush feature` scatters features on the ground. The WASM build needs the grant `worldgen.areas`.
+- Long patterns are read faster, a third less work for one with 200 blocks: for commands, brushes and other plugins that call SoulEdit.
+- The pages in the browser can be translated like all other texts: titles, explanations, refusals and questions. They answer in the first language of the browser if there is a file for it in `lang/`. The configuration file stays English.
+- An agent or plugin that asks for a player who has only just joined is told that their session is still being loaded and to try again (`busy`), no longer that they are not in the game.
+
 ## 0.3.0 (2026-12-27)
 
 - **Needs Soulshale 0.1.0-beta.40 or newer.** On beta.39 this version does not start. The WASM build needs WebAssembly layer 0.1.5 or newer. SoulEdit finds plugins with patterns, masks and brushes also if it is switched on while the server runs, without `/souledit reload`.

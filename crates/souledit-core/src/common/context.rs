@@ -15,6 +15,7 @@ use crate::common::section::{BlockSet, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::shared::Shared;
 use crate::common::state::{BlockColors, Matching, OldNumbers, StateId, StateSet, StateTable};
+use crate::common::tables::Placeable;
 use crate::foreign::Others;
 use crate::op::{Builds, Stamp};
 
@@ -30,6 +31,8 @@ pub struct Context {
     pub biomes: Arc<BiomeTable>,
     /// The ids of all kinds of entities, for spawners.
     pub entity_types: Arc<[Box<str>]>,
+    /// What the generator can place, by its ids.
+    pub placeable: Arc<Placeable>,
     /// A box around the blocks the edit may change: where `#linear` and `#clipboard` begin.
     pub area: BlockBox,
     /// The selection at the time of the edit.
@@ -105,15 +108,19 @@ pub enum Held {
 impl Held {
     /// The place with this name.
     pub fn named(name: &str) -> Option<Self> {
-        Some(match &*name.to_ascii_lowercase() {
-            "hand" => Self::Hand,
-            "offhand" => Self::OffHand,
-            "pos1" => Self::FirstPosition,
-            name => {
-                let slot = name.strip_prefix("slot")?.parse().ok()?;
-                (1..=9).contains(&slot).then_some(Self::Slot(slot))?
-            }
-        })
+        let places = [
+            ("hand", Self::Hand),
+            ("offhand", Self::OffHand),
+            ("pos1", Self::FirstPosition),
+        ];
+        let is_named = |(place, _): &&(&str, Self)| name.eq_ignore_ascii_case(place);
+        if let Some(&(_, held)) = places.iter().find(is_named) {
+            return Some(held);
+        }
+        let (word, slot) = name.split_at_checked(4)?;
+        let slot = word.eq_ignore_ascii_case("slot").then(|| slot.parse())?;
+        let slot = slot.ok().filter(|slot| (1..=9).contains(slot))?;
+        Some(Self::Slot(slot))
     }
 
     /// All places a pattern or mask may name. The text can also mean something else by the word.
@@ -217,6 +224,7 @@ impl Context {
             colors: Arc::default(),
             biomes,
             entity_types: Arc::new([]),
+            placeable: Arc::default(),
             area,
             selection: None,
             clicked: None,

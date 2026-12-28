@@ -7,7 +7,7 @@ import re
 import sys
 import tomllib
 
-from project import ID, LOCKED, ROOT, WASM_MANIFEST, run
+from project import ID, LOCKED, ROOT, WASM_MANIFEST, WASM_WAITS, run
 
 MAX_LINES = 1500
 # The one file that may ask for the target.
@@ -37,9 +37,9 @@ HANDLERS = "soulkit-protect-server"
 SUBSCRIBES = re.compile(r"\.on::<(?:\w+::)*(\w+)>")
 BESIDE = """
     E BorderCenterChange BorderSizeChange BorderSizeFinish EntityPotionEffect EntityToggle HandlersChanged
-    InventoryClick InventoryClose InventoryDrag PermissionsChanged PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
+    InventoryClick InventoryClose InventoryDrag PermissionsChanged PluginDisable PlayerBedEnter PlayerChangeWorld PlayerGameModeChange PlayerInteract PlayerJoin
     PlayerLeave PlayerMove PlayerRespawn PlayerRespawnLocation PlayerTeleport PlayersCarried PlayersMoved
-    ResourcesReloaded VehicleEnter VehicleSteer WorldLoad WorldUnload
+    ResourcesReloaded VehicleEnter VehicleSteer WorldLoad WorldLoadFailed WorldUnload
 """.split()
 # The same in every repository. SoulKit has the originals.
 SHARED = [
@@ -147,7 +147,10 @@ def check_manifests():
     if WASM_MANIFEST.is_file() and tomllib.loads(WASM_MANIFEST.read_text())["id"] != ID:
         problem(WASM_MANIFEST.relative_to(ROOT), "another id than plugin.toml")
     abi = [p["source"] for p in LOCKED if p["name"] == "soulshale-abi"]
-    if len(abi) != 1:
+    if WASM_WAITS:
+        if len(abi) != 2:
+            problem("Cargo.toml", "the WASM guest fits the SDK, so take `wasm-waits` out")
+    elif len(abi) != 1:
         problem("Cargo.lock", f"SDK and WASM guest name different Soulshale commits: {abi}")
     kits = [p for p in LOCKED if p["name"] == "soulkit"]
     if len(kits) > 1:

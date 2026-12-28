@@ -520,7 +520,7 @@ fn find<'a, T>(known: &'a HashMap<Box<str>, T>, name: &str) -> Option<&'a T> {
     if name.contains(':') {
         known.get(name)
     } else {
-        known.get(format!("minecraft:{name}").as_str())
+        known.get(["minecraft:", name].concat().as_str())
     }
 }
 

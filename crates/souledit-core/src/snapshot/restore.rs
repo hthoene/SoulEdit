@@ -3,22 +3,22 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::chunk::{ChunkError, OldChunk};
+use super::chunk::{ChunkError, NAMED, OldChunk};
 use super::find::{Choice, Finder, Search, Snapshot};
 use super::opening::{Opened, Opening, Unpacked};
 use super::source::{Source, Wanted};
-use super::{MOST_RECORD, SnapshotError, Zone};
-use crate::common::nbt::{Compound, EncodedCompound};
+use super::{MOST_RECORD, SnapshotError, Zone, numbered};
+use crate::common::nbt::{Compound, EncodedCompound, Tag};
 use crate::common::pos::{BlockBox, BlockPos, ChunkPos};
 use crate::common::section::{BlockEntity, SectionContent};
 use crate::common::shape::Shape;
 use crate::common::state::{Fact, StateId};
 use crate::common::tables::Tables;
 use crate::engine::RecordError;
-use crate::entity::{can_be_copied, gather_riders, place, uuid};
+use crate::entity::{can_be_copied, gather_riders, id_of, place, uuid};
 use crate::op::is_sparse;
 use crate::op::{ColumnOperation, EntityOperation, Operation, Reach, SearchOperation, SearchStep};
-use crate::upgrade::{Origin, RecordKind, Upgraders};
+use crate::upgrade::{Origin, RecordKind, Upgraders, ancient};
 use crate::world::{Entity, OldWorld};
 
 /// As many names that nobody knows are noted.
@@ -75,16 +75,24 @@ pub struct Findings {
     pub passed_over: Vec<String>,
     /// Chunks that stay as they are, and why.
     pub left: HashMap<ChunkError, HashSet<ChunkPos>>,
+    /// What the server has said about a chunk it cannot read.
+    pub said: Option<String>,
     /// Some names that this server does not know. Their blocks and biomes stay as they are.
     pub unknown: BTreeSet<String>,
     /// Blocks whose data could not be upgraded.
     pub lost: HashSet<BlockPos>,
+    /// The same for data from before Minecraft 1.9, which the server does not know.
+    pub ancient: HashSet<BlockPos>,
     /// Entities that could not be read.
     pub lost_entities: u64,
+    /// The same for those from before Minecraft 1.9.
+    pub ancient_entities: u64,
     /// The limit, if there are more entities.
     pub too_many_entities: Option<u64>,
     /// Chunks of versions that kept no biomes for blocks above each other.
     pub without_biomes: HashSet<ChunkPos>,
+    /// Whether there are fences and the like that do not join the blocks beside them yet.
+    pub is_unjoined: bool,
     /// Whether a newer version has written it.
     pub is_newer: bool,
 }
@@ -176,12 +184,15 @@ struct Reading {
     /// Those of a chunk that are still in the form of an older version.
     old: VecDeque<([f64; 3], EncodedCompound)>,
     origin: Origin,
+    /// Whether chunks with numbers may not be upgraded, once one was there.
+    is_denied: Option<bool>,
     ids: HashSet<u128>,
     bytes: usize,
     found: Vec<Entity>,
 }
 
-/// The chunks of a shape one after another.
+/// The chunks of a shape one after another, those of a box in rows along its shorter side, so that
+/// few region files are in use at a time.
 #[derive(Debug)]
 enum Chunks {
     These(std::vec::IntoIter<ChunkPos>),
@@ -215,12 +226,13 @@ impl Iterator for Chunks {
             Self::These(chunks) => chunks.next(),
             Self::Box { low, high, next } => {
                 let at = (*next)?;
-                *next = if at.x < high.x {
-                    Some(ChunkPos::new(at.x + 1, at.z))
-                } else if at.z < high.z {
-                    Some(ChunkPos::new(low.x, at.z + 1))
-                } else {
-                    None
+                let is_narrow = high.x.abs_diff(low.x) <= high.z.abs_diff(low.z);
+                *next = match (at.x < high.x, at.z < high.z) {
+                    (true, _) if is_narrow => Some(ChunkPos::new(at.x + 1, at.z)),
+                    (_, true) if is_narrow => Some(ChunkPos::new(low.x, at.z + 1)),
+                    (_, true) => Some(ChunkPos::new(at.x, at.z + 1)),
+                    (true, _) => Some(ChunkPos::new(at.x + 1, low.z)),
+                    (false, false) => None,
                 };
                 Some(at)
             }
@@ -279,8 +291,8 @@ impl Finding {
                     });
                     self.stage = Stage::Opening(opening);
                 }
-                Opened::Ready(files) => {
-                    let source = Arc::new(opening.finish(files, self.tables.clone()));
+                Opened::Ready(content) => {
+                    let source = Arc::new(opening.finish(content, self.tables.clone()));
                     let Some(most) = self.most_entities else {
                         return Ok(self.blocks(source));
                     };
@@ -290,6 +302,7 @@ impl Finding {
                         most,
                         old: VecDeque::new(),
                         origin: Origin::new(now, now, None),
+                        is_denied: None,
                         ids: HashSet::new(),
                         bytes: 0,
                         found: Vec::new(),
@@ -330,11 +343,11 @@ impl Reading {
         if let Some((pos, data)) = self.old.pop_front() {
             let upgraders = shared.upgraders.as_ref();
             let data = upgraders
-                .and_then(|by| by.record(&self.origin, RecordKind::Entity, &data))
+                .and_then(|by| upgraded(by, &self.origin, RecordKind::Entity, &data))
                 .and_then(|data| data.decode(crate::entity::LIMITS).ok());
             let is_taken = data.is_some_and(|data| self.take(pos, data).is_some());
             if !is_taken {
-                shared.report.note(|all| all.lost_entities += 1);
+                self.lose(shared);
             }
         } else {
             let Some(at) = self.chunks.next() else {
@@ -362,9 +375,19 @@ impl Reading {
         if version < now && by.is_none() {
             return;
         }
-        for data in entities {
+        // Where the blocks have to stay as they are, the entities do too.
+        if version < NAMED
+            && !entities.is_empty()
+            && let Some(upgraders) = &shared.upgraders
+        {
+            let ask = || numbered::is_denied(source.tables(), upgraders);
+            if *self.is_denied.get_or_insert_with(ask) {
+                return;
+            }
+        }
+        for mut data in entities {
             let Some(pos) = place(&data).filter(|pos| pos.iter().all(|at| at.is_finite())) else {
-                shared.report.note(|all| all.lost_entities += 1);
+                self.lose(shared);
                 continue;
             };
             let block = crate::world::block_at(pos);
@@ -375,6 +398,9 @@ impl Reading {
             if !is_inside {
                 continue;
             }
+            if version < ancient::NAMED {
+                name(&mut data);
+            }
             let is_taken = if self.origin.is_old() {
                 let data = EncodedCompound::new(&data).ok();
                 data.map(|data| self.old.push_back((pos, data)))
@@ -382,9 +408,20 @@ impl Reading {
                 self.take(pos, data)
             };
             if is_taken.is_none() {
-                shared.report.note(|all| all.lost_entities += 1);
+                self.lose(shared);
             }
         }
+    }
+
+    /// Notes that an entity of this chunk cannot be had.
+    fn lose(&self, shared: &Shared) {
+        shared.report.note(|all| {
+            if self.origin.version() < ancient::NAMED {
+                all.ancient_entities += 1;
+            } else {
+                all.lost_entities += 1;
+            }
+        });
     }
 
     /// Takes one with the data that this server knows; `None` if something is missing in it.
@@ -399,6 +436,35 @@ impl Reading {
             self.found.push(entity);
         }
         Some(())
+    }
+}
+
+/// The data of a block or an entity out of a chunk as this server has it; `None` if it cannot be
+/// upgraded.
+fn upgraded(
+    by: &Upgraders,
+    origin: &Origin,
+    kind: RecordKind,
+    data: &EncodedCompound,
+) -> Option<EncodedCompound> {
+    if origin.version() >= ancient::NAMED {
+        return by.record(origin, kind, data);
+    }
+    let old = data.decode(crate::entity::LIMITS).ok()?;
+    let (version, data) = ancient::recognised(old).ok()?;
+    by.record(&origin.with_version(version), kind, &data)
+}
+
+/// Gives an entity an id if it has none, as in the first versions: always the same one, so that it
+/// does not come back twice.
+fn name(data: &mut Compound) {
+    if data.get("UUIDMost").is_some() || data.get("UUID").is_some() {
+        return;
+    }
+    if let Ok(bytes) = EncodedCompound::new(data) {
+        let [most, least] = id_of(bytes.as_bytes());
+        data.insert("UUIDMost", Tag::Long(most));
+        data.insert("UUIDLeast", Tag::Long(least));
     }
 }
 
@@ -434,7 +500,9 @@ impl Returned {
     /// Reads a chunk; `None` if it cannot be had, which is noted.
     fn read(&self, at: ChunkPos) -> Option<OldChunk> {
         let shared = &self.shared;
-        let chunk = self.source.chunk(at, shared.upgraders.as_ref());
+        let chunk = self
+            .source
+            .chunk(at, shared.upgraders.as_ref(), shared.biomes);
         shared.report.note(|all| match &chunk {
             Ok(chunk) => {
                 let now = self.source.tables().states.data_version();
@@ -449,6 +517,9 @@ impl Returned {
                 }
             }
             Err(error) => {
+                if *error == ChunkError::Refused {
+                    all.said = self.source.said();
+                }
                 all.left.entry(*error).or_default().insert(at);
             }
         });
@@ -471,10 +542,14 @@ impl Returned {
         let left = chunk.block_entities.iter_mut().skip(chunk.upgraded);
         for (at, data) in left.take(count) {
             chunk.upgraded += 1;
-            let upgraded = upgraders.record(&chunk.origin, RecordKind::BlockEntity, data);
+            let upgraded = upgraded(upgraders, &chunk.origin, RecordKind::BlockEntity, data);
             *data = upgraded.unwrap_or_else(|| {
                 self.shared.report.note(|all| {
-                    all.lost.insert(*at);
+                    if chunk.origin.version() < ancient::NAMED {
+                        all.ancient.insert(*at);
+                    } else {
+                        all.lost.insert(*at);
+                    }
                 });
                 EncodedCompound::empty()
             });
@@ -497,6 +572,13 @@ impl Returned {
         };
         new.blocks
             .fill_from(&set, &section.blocks, |block| block, Some);
+        if let Some(unjoined) = &section.unjoined {
+            let mut here = set.clone();
+            here.intersect(unjoined);
+            if !here.is_empty() {
+                self.shared.report.note(|all| all.is_unjoined = true);
+            }
+        }
         if let Some(biomes) = section.biomes.as_ref().filter(|_| self.shared.biomes) {
             new.biomes_mut()
                 .fill_from(&set, biomes, |block| block, Some);

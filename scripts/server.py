@@ -8,7 +8,7 @@ usage: server.py run [--wasm]                     starts it with its console; `s
 Builds the packages first; SKIP_BUILD=1 uses those in dist/. `test` runs up to 16 servers side by side,
 fewer on a busy machine and SERVERS=<n> at most; SERVERS=1 is one after the other. The server is the first
 release of Soulshale the plugin works with, or the program SERVER names. LAYER names a folder with
-the WebAssembly layer to use instead of the one the server fetches; the WASM build needs 0.1.5. By
+the WebAssembly layer to use instead of the one the server fetches; the WASM build needs 0.1.6. By
 starting the server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA). `measure` needs Linux.
 """
 
@@ -27,16 +27,16 @@ import traceback
 import urllib.request
 
 import scenarios
-from project import ID, ROOT, TARGET, VERSION
+from project import ID, ROOT, TARGET, VERSION, WASM_WAITS
 from side_by_side import claimed, compiled_once, free_port, launched, share_out, unpacked_once
 
-RELEASE = "0.1.0-beta.40"
+RELEASE = "0.1.0-beta.41"
 GAME = "26.4.1"
 BUILDS = {
-    ("Linux", "x86_64"): ("linux-x86_64-gnu", "c35786199907934ac91a0741193dbb7cbe5101fe22f11746716e389fdd5b2c8d"),
-    ("Linux", "aarch64"): ("linux-aarch64-gnu", "7b00c8e2348addd9c8d62e3fe0bfbc75bf3963f285d5158c662f020bf8dc4889"),
-    ("Darwin", "arm64"): ("macos-aarch64", "452955fc258ebef066cf558cce38766134028c05fc7909a350773cdfa19b4e6c"),
-    ("Darwin", "x86_64"): ("macos-x86_64", "63bae64f010685294f1f12bc6685eec6f672567ae8512dc1461802a9b4d05bcc"),
+    ("Linux", "x86_64"): ("linux-x86_64-gnu", "f8819952281fa496b375ec75f959e3275bd49251d31f5af84867089d99cfc7ef"),
+    ("Linux", "aarch64"): ("linux-aarch64-gnu", "b1ca047291056a85925cae97563c3ee9e7f8faba22113c4c806bb2b2edaf4f5e"),
+    ("Darwin", "arm64"): ("macos-aarch64", "3e26d62648c24610b363e283868f3d950b81ef8a376b28781d0a22285748db2a"),
+    ("Darwin", "x86_64"): ("macos-x86_64", "3968d7a45e942bfa1c81d4fa3a50a05979d26dc8c2e89c3e1a5442b249345960"),
 }
 SETTINGS = """online-mode=false
 level-type=minecraft\\:flat
@@ -136,10 +136,11 @@ class Server:
             place.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(source, place) if source.is_dir() else shutil.copy(source, place)
         if wasm:
-            # Tells of a call that takes longer than the target, and lets old files be upgraded. Beside
-            # another plugin nothing is granted: a WASM plugin may not call one that has more rights.
+            # Tells of a call that takes longer than the target, and lets old files be upgraded, the
+            # generator be used and the backups of the server be read. Beside another plugin nothing is
+            # granted: a WASM plugin may not call one that has more rights.
             limits = f"[limits.{ID}]\nsoft-deadline = {SLOW_CALL_MS}\n"
-            grants = "" if also else f'[grants]\n{ID} = ["data.upgrade"]\n'
+            grants = "" if also else f'[grants]\n{ID} = ["data.upgrade", "worldgen.areas", "backups.read"]\n'
             (plugins / "permissions.toml").write_text(limits + grants)
         if probe:
             folder = self.folder / "plugins/probe"
@@ -246,8 +247,33 @@ class Server:
         return folder
 
     def join(self, tester, name="Tester", op=True):
-        self.players.append(Player(self, tester, name, op))
-        return self.players[-1]
+        """A player who can use commands. In the WASM build their session takes some ticks to load, and
+        the first command of a test is often faster."""
+        player = Player(self, tester, name, op or self.wasm)
+        self.players.append(player)
+        if self.wasm:
+            until = time.monotonic() + 20
+            # Seldom, or the server throws the player out for spam.
+            time.sleep(0.6)
+            while not self.is_loaded(player):
+                time.sleep(1)
+                if time.monotonic() > until:
+                    sys.exit(f"the session of {name} is not loaded within 20 s")
+            if not op:
+                self.ask(f"deop {name}", "operator")
+        return player
+
+    def is_loaded(self, player):
+        """Whether the player's session is loaded: a command that changes nothing gets another answer."""
+        start = len(player.heard)
+        player.do("//size")
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            for _, words in player.heard[start:]:
+                if words[:2] == ["chat", "SoulEdit"]:
+                    return "still being loaded" not in " ".join(words)
+            time.sleep(0.02)
+        return False
 
     def is_block(self, at, block):
         """Whether the block is there now."""
@@ -267,13 +293,13 @@ class Server:
         return int(lines[-1].split()[1]) if lines else 0
 
     def ticks(self, start, end):
-        """The ticks that began between two times: start (s), length (ms), and what the world's
-        thread used of a processor and waited for one meanwhile (ms)."""
+        """The ticks that began between two times: start (s), length (ms), how long the world's
+        thread worked in it, and how long it or the server's thread waited for a processor (ms)."""
         lines = (self.folder / "plugins/probe/ticks").read_text().splitlines()
-        rows = [[int(n) for n in line.split()] for line in lines if line.count(" ") == 5]
+        rows = [[int(n) for n in line.split()] for line in lines if line.count(" ") == 6]
         return [
-            (us / 1e6, following[2] / 1e6, (following[3] - used) / 1e6, (following[4] - waited) / 1e6)
-            for (us, _, _, used, waited, _), following in zip(rows, rows[1:])
+            (us / 1e6, length / 1e6, used / 1e6, max(waited, server_waited) / 1e6)
+            for us, _, length, used, waited, _, server_waited in rows
             if start <= us / 1e6 <= end
         ]
 
@@ -447,7 +473,7 @@ def main():
     if mode == "run":
         Server(wasm, console=True).process.wait()
     elif mode == "test":
-        test([w for w in (False, True) if not rest or w == wasm])
+        test([w for w in (False, True) if (w == wasm if rest else not (w and WASM_WAITS))])
     else:
         measure(wasm, commands)
 

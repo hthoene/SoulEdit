@@ -18,6 +18,7 @@ use crate::common::pos::{ChunkPos, SectionPos};
 use crate::common::section::BlockSet;
 use crate::common::shape::Shape;
 use crate::common::state::{Direction, StateId};
+use crate::op::Unsettled;
 use crate::world::{MAX_UPDATED, UpdateKind};
 
 /// Chunks whose blocks are fetched ahead.
@@ -33,6 +34,9 @@ pub enum Updates {
     /// All of a shape in the chunks the edit goes through, whether it changes them or not. Its limit
     /// counts for them too.
     Within(Arc<dyn Shape>),
+    /// These, as far as the edit changes them or a block beside them. They take their shape and
+    /// begin to flow or fall, and tell nobody, as in a chunk that was just generated.
+    Unsettled(Arc<Unsettled>),
 }
 
 /// Blocks of a chunk by the heights of their sections, the lowest one first.
@@ -121,6 +125,8 @@ pub(super) struct Noting {
 /// The job that fetches the marks of a chunk.
 #[derive(Debug)]
 pub(super) struct Fetching {
+    /// Of the blocks beside, only these count.
+    only: Option<Arc<Unsettled>>,
     kind: UpdateKind,
     place: usize,
     marked: Arc<[Marked]>,
@@ -137,7 +143,7 @@ impl UpdateWork {
         Self {
             limit: match what {
                 // Counted already.
-                Updates::Changed => u64::MAX,
+                Updates::Changed | Updates::Unsettled(_) => u64::MAX,
                 Updates::Within(_) => limit.unwrap_or(u64::MAX),
             },
             what,
@@ -151,7 +157,7 @@ impl UpdateWork {
 
     /// Whether something may have to be noted for a chunk that is written.
     pub fn wants(&self, column: &Column) -> bool {
-        let is_unchanged = matches!(self.what, Updates::Changed) && column.written == 0;
+        let is_unchanged = !matches!(self.what, Updates::Within(_)) && column.written == 0;
         self.is_noting() && !is_unchanged
     }
 
@@ -230,6 +236,10 @@ impl UpdateWork {
         }
         pass.fetched.push_back(None);
         Some(Fetching {
+            only: match &self.what {
+                Updates::Unsettled(unsettled) => Some(Arc::clone(unsettled)),
+                _ => None,
+            },
             kind: pass.kind,
             place,
             marked: Arc::clone(&pass.marked),
@@ -332,6 +342,7 @@ impl UpdateWork {
             return;
         }
         self.phase = match pass.kind {
+            UpdateKind::Shapes if matches!(self.what, Updates::Unsettled(_)) => Phase::Over,
             UpdateKind::Shapes => Pass::begin(UpdateKind::Neighbors, Arc::clone(&pass.marked)),
             UpdateKind::Neighbors => Phase::Over,
         };
@@ -380,7 +391,7 @@ impl Noting {
     /// The blocks that get updates, and how many others would if everything might be changed.
     fn marks(&self) -> (Marks, u64) {
         let mut marks: Marks = match &self.what {
-            Updates::Changed => {
+            Updates::Changed | Updates::Unsettled(_) => {
                 let written = &self.column.sections[..self.column.written];
                 let changed = written.iter().map(|new| {
                     let mut marks = new.blocks.blocks_where(|state| state != StateId::KEEP);
@@ -397,6 +408,15 @@ impl Noting {
                 self.heights.clone().map(blocks).collect()
             }
         };
+        if let Updates::Unsettled(unsettled) = &self.what {
+            for (y, marks) in &mut marks {
+                let at = self.column.chunk.section(*y);
+                let (inside, mut near) = (unsettled.blocks_in(at), BlockSet::EMPTY);
+                unite_beside(at, &inside, &mut near, |at| Some(unsettled.blocks_in(at)));
+                near.unite(&inside);
+                marks.intersect(&near);
+            }
+        }
         marks.retain(|(_, marks)| !marks.is_empty());
         marks.sort_unstable_by_key(|&(y, _)| y);
         let left_out = self.allowed.as_deref().map_or(0, |allowed| {
@@ -468,6 +488,12 @@ impl Fetching {
         // The map has them in any order.
         chunks.make_contiguous()[1..].sort_unstable_by_key(|(chunk, _)| (chunk.z, chunk.x));
         for (chunk, marks) in &mut chunks {
+            if let Some(only) = &self.only {
+                for (y, marks) in &mut *marks {
+                    marks.intersect(&only.blocks_in(chunk.section(*y)));
+                }
+                marks.retain(|(_, marks)| !marks.is_empty());
+            }
             marks.sort_unstable_by_key(|&(y, _)| y);
             if let Some(allowed) = self.allowed.as_deref() {
                 leave_out(allowed, *chunk, &self.world, marks);
@@ -525,6 +551,23 @@ fn touched(
     touched
 }
 
+/// Adds the six blocks around each of the `inside` of a section, and around those of the sections
+/// beside it, as far as they lie in it.
+fn unite_beside(
+    at: SectionPos,
+    inside: &BlockSet,
+    near: &mut BlockSet,
+    others: impl Fn(SectionPos) -> Option<BlockSet>,
+) {
+    for to in Direction::ALL {
+        near.unite(&inside.stepped(to));
+        // What steps in from the section on the other side.
+        if let Some(other) = others(beside(at, to.opposite())) {
+            near.unite(&other.leaving(to));
+        }
+    }
+}
+
 /// Takes out what may not be changed and what lies beside it, since an update of a block may change
 /// those around it. Answers how many blocks that are.
 fn leave_out(
@@ -546,15 +589,9 @@ fn leave_out(
     let mut left_out = 0;
     for (y, marks) in &mut *marks {
         let at = chunk.section(*y);
-        let mut near = denied.get(&at).cloned().unwrap_or(BlockSet::EMPTY);
-        let inside = near.clone();
-        for to in Direction::ALL {
-            near.unite(&inside.stepped(to));
-            // What steps in from the section on the other side.
-            if let Some(denied) = denied.get(&beside(at, to.opposite())) {
-                near.unite(&denied.leaving(to));
-            }
-        }
+        let inside = denied.get(&at).cloned().unwrap_or(BlockSet::EMPTY);
+        let mut near = inside.clone();
+        unite_beside(at, &inside, &mut near, |at| denied.get(&at).cloned());
         let before = marks.count();
         marks.subtract(&near);
         left_out += u64::from(before - marks.count());

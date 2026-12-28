@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What the scripts have to know about this repository, read from its manifests.
 
-usage: project.py id | builds | wasm-rev | affected
+usage: project.py id | builds | wasm-waits | wasm-rev | affected
 """
 
 import json
@@ -19,7 +19,10 @@ PLUGIN = ROOT / (os.environ.get("PLUGIN") or ("." if (ROOT / "package").is_dir()
 ID = tomllib.loads((PLUGIN / "package/plugin.toml").read_text())["id"]
 # A plugin that needs what the sandbox does not offer has none and is built natively only.
 WASM_MANIFEST = PLUGIN / "package/wasm-plugin.toml"
-VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+WORKSPACE = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+VERSION = WORKSPACE["package"]["version"]
+# The SDK is ahead of every WASM layer, so for now there is only the native build.
+WASM_WAITS = WORKSPACE.get("metadata", {}).get("soulshale", {}).get("wasm-waits", False)
 # What the tests of the plugin's commands compare with the code.
 COMPARED = ("lang/", "docs/reference.md")
 LOCKED = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
@@ -84,7 +87,9 @@ if __name__ == "__main__":
         case ["id"]:
             print(ID, end="")
         case ["builds"]:
-            print("native wasm" if WASM_MANIFEST.is_file() else "native", end="")
+            print("native wasm" if WASM_MANIFEST.is_file() and not WASM_WAITS else "native", end="")
+        case ["wasm-waits"]:
+            sys.exit(not WASM_WAITS)
         case ["wasm-rev"]:
             print(wasm_rev(), end="")
         case ["affected"]:

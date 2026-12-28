@@ -900,7 +900,8 @@ impl Running {
         match done.next.unwrap_or(Ok(SearchStep::Done)) {
             Ok(SearchStep::Read(chunks)) => {
                 if let Some(search) = &mut self.search {
-                    search.seen += done.asked.len() as u64;
+                    let asked = search.seen + done.asked.len() as u64;
+                    search.seen = done.operation.seen().unwrap_or(asked);
                     search.permit = Some(tools.memory.take(done.operation.bytes()));
                     search.operation = Some(done.operation);
                     search.ask(chunks);

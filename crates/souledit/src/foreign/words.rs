@@ -8,6 +8,7 @@ use souledit_commands::foreign::{
 use souledit_core::common::pos::{BlockPos, SectionPos};
 use souledit_core::common::state::Axis;
 use souledit_core::foreign::Filled;
+use soulkit::message::Message;
 use soulkit::selection::Area;
 use soulkit_api::{Fault, Reason, Taken};
 use soulkit_server::Texts;
@@ -267,6 +268,10 @@ pub fn fault(texts: &Texts, refused: &Refused) -> Fault {
             .with("length", count(at.len()))
         }
         Refused::Offline => because(Reason::Offline, "the player is not in the game".to_owned()),
+        Refused::Loading => because(
+            Reason::Busy,
+            texts.plain(&Message::new("common.player-loading")),
+        ),
         Refused::TooMany(most) => because(
             Reason::Limit,
             format!("{most} orders are open, more may not be"),

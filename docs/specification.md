@@ -162,6 +162,7 @@ Limits come from named groups in the configuration (`limits.default`, `limits.<n
 | `max-block-entities` | 50,000 | block entities an edit creates |
 | `max-points` | 20 | points of polygon, convex and curve selections |
 | `max-delete-chunks` | 1,000 | chunks that `/delchunks` deletes at once |
+| `max-regen-chunks` | 4,096 | chunks that `//regen` generates at once |
 | `max-history-days`, `max-history-mb` | 7, 1024 | history kept per player; the oldest entries go first |
 | `max-schematics`, `max-schematic-mb` | 200, 200 | stored files per player and their total size |
 
@@ -642,11 +643,13 @@ Repeats the region `count` times. One step is the size of the bounding box in th
 
 > **`//regen [seed] [-b] [-c]`** · `souledit.region.regen` · common · world · undo
 
-Restores the region as the world's generator makes it, with trees, ores and structures, using the world's seed or the given one (number or text). `-b` also restores biomes, `-c` puts the result into the clipboard and leaves the world alone. The original chunks are generated apart from the world; entities, players' beds and points of interest outside the region are untouched.
+Restores the region as the world's generator makes it, with trees, ores and structures, using the world's seed or the given one (number or text). `-b` also restores biomes, `-c` puts the result into the clipboard and leaves the world alone. A text as seed stands for the same number as in the game. The chunks are generated apart from the world; the entities of the world stay as they are. With `-c` the entities that belong to structures come into the clipboard.
 
-The generator works in areas of about 16×16 chunks: roughly 3 seconds and 40 MiB each in a first measurement, while single chunks cost ten times as much time per chunk. The areas lie on a fixed grid, so a chunk gives the same result whatever the selection. Another seed takes about a second longer to start.
+The generator works in squares of 16×16 chunks, one after another: 1.4 to 13 seconds each on a busy machine, for a small selection too, since single chunks cost ten times as much time per chunk. The squares lie on a fixed grid, so a chunk gives the same result whatever the selection. Another seed takes about a second longer to start. `chunks.regen-side` changes the size (1 to 32), `max-regen-chunks` limits the chunks of the selection. The server lets all plugins together generate only so much at once; while others are in the way the command waits, for about half a minute, and then says so.
 
-The result is not always block for block the original chunk. Trees, ores and other features of neighbouring chunks reach into each other, and what the world has depends on the order in which its chunks were generated. In the measurement fewer than one block in a thousand differed with Soulshale's default settings, hardly any with its Vanilla feature order. If the generator has changed since, the terrain differs too. The help of the command says so. *Waits for a Soulshale function (section 19.5).*
+The result is not always block for block the original chunk. Trees, ores and other features of neighbouring chunks reach into each other, and what the world has depends on the order in which its chunks were generated. Measured with Soulshale's default settings against untouched ground: none to 2 blocks in 1,000 in most places, up to 30 in 1,000 in a dark forest, nearly all of them trees, ores and patches of stone. In the Nether and the End next to none. If the generator has changed since, the terrain differs too. The help of the command says so.
+
+Once the blocks are in the world, those react that the server lets react in a new chunk: springs flow, water and lava at openings too, and fences, walls and vines join. Only blocks inside the region, and only where the edit changes them or a block beside them. What stands around the region keeps its shape, unless `//perf neighbors` is on. `//undo` takes back the edit, but not what has flowed or fallen since, and `//redo` lets nothing flow. Chests get new loot. In a world whose generator cannot work apart from it, or not with another seed, the command says so and changes nothing. Needs a Soulshale after 0.1.0-beta.39 (19.5).
 
 > **`//deform [-r|-o|-c] [-l] <expression>`** · `souledit.region.deform` · common · world · undo
 
@@ -750,6 +753,7 @@ Loads a file as the clipboard. The format is recognised from the content, not th
 - What a number means can depend on the data of the block and on the block above or below: the colour of beds and banners, skulls, flower pots, note blocks, doors, tall plants, snow on grass. So the server upgrades the blocks as whole chunks: the box is cut along the borders of chunks into stacks of 16 × 16 blocks, up to 256 high. A door or a plant that such a cut divides, at a height that is a multiple of 256, or that the box itself divides, stays as its half alone tells: closed or open and so on may be wrong. In a file from a world of that time no cut lies within the box, since it was 256 high.
 - **Joined blocks:** these versions did not store how blocks join those beside them, and the server cannot know it from a chunk. Fences, gates in walls, panes, walls, stairs around a corner, redstone, tripwire, vines, stems and chorus plants come as if they stood alone, inside of a chunk as well as at its borders. The updates of the game join them: with `//perf neighbors on` while pasting, or by `//update` afterwards. The message says so. SoulEdit works out itself, also across the borders of chunks, what these updates do not repair: how far leaves are from a log, since those too far away decay, and the two halves of large chests. Leaves whose log is not in the file decay, as they do when their log is cut down, unless they were placed by hand.
 - **Contents and entities** of files from 1.9 on are upgraded, each block and entity by the version its type tells: up to 1.10 types were names like `EnderChest`, which count as 1.9, since 1.11 they are ids like `minecraft:ender_chest`, which count as 1.12.2. Two items of 1.11 suffer from that, since nothing in the file tells 1.11 from 1.12: a red bed in a chest becomes white, and the totem of 1.11.0, which had another id, is missing.
+- **Signs and flower pots from before 1.8** need no server: SoulEdit makes the plain text of signs that of 1.8, unless every line already is, and tells the server what a pot holds by the number of the item, or up to 1.6 by the data value of the block.
 - **What is older than 1.9 is left out,** since Soulshale does not upgrade it: data with items that are numbers, potions and spawn eggs told apart by their damage, equipment, health, riders, spawners or paintings as they were stored before 1.9. Such a chest, sign or entity is left out as a whole, and the message counts it, as it does what is broken or has a type nobody knows. The rest of such a file looks the same as in 1.9 and comes along, and so do its blocks, also colours, skulls, flowers in pots and notes. A server without `soulshale.data` 1.12 takes data from 1.12 on only; there everything with the old names is left out and counted.
 - The blocks need as much of `upgrade-memory-mb` as they have, 10 MB for a stack that is full. With less memory they are upgraded one after the other, never left out. If the server refuses a stack because it would take too much memory, or for another reason, nothing is loaded, and the message says why.
 
@@ -896,11 +900,11 @@ The numbers are those of the documentation, the shapes our own. All ten are sett
 
 > **`//feature <feature>`** · `souledit.generation.feature` · rare · world · undo
 
-Places a feature of the game or a data pack (e.g. a geode) at the placement position. Trees and huge fungi work at once; *all others wait for a Soulshale function (section 19.5).* No room: error, nothing changed.
+Places a feature of the game or a data pack (e.g. `amethyst_geode`) at the placement position, with its block entities and entities. The server plans it on a copy of the chunks around, and what it leaves to flow or join does so as after `//regen`. The name is that of the configured feature, as in the original, so the placement rules of the game (how many, how high, in which biome) do not count: it stands where you are. No room: error, nothing changed.
 
 > **`//structure <structure>`** · `souledit.generation.structure` · rare · world · undo
 
-Generates a structure (e.g. a village) at the placement position. It snaps to the chunk grid: a structure starts in the chunk of the placement position, so x and z are exact to 16 blocks only. Its height follows the terrain of the generator, not the blocks that are there; on terrain changed by hand it can float or lie buried. Vanilla's `/place structure` does the same. A structure that cannot start in this chunk: error, nothing changed. *Waits for a Soulshale function.*
+Generates a structure (e.g. a village) at the placement position. It snaps to the chunk grid: a structure starts in the chunk of the placement position, so x and z are exact to 16 blocks only. Its height follows the terrain of the generator, not the blocks that are there; on terrain changed by hand it can float or lie buried. Vanilla's `/place structure` does the same. A structure that cannot start in this chunk, or that reaches further than 9 chunks around it or over more than 400 chunks: error, nothing changed. Its entities count for `max-entities`, its chests for `max-block-entities`; the server refuses hostile ones on peaceful. `/locate` does not find it. In a world with a plugin's generator only if that one allows it; otherwise the command says so.
 
 ### 10.3 Tree types
 
@@ -995,7 +999,7 @@ All are `player` and `undo`. The permission is `souledit.brush.<name>`, with the
 | `pull` | `[radius=5]` | Moves the surface towards the player, strongest in the middle. | rare |
 | `command` (`cmd`) | `<radius> <command;command…>` | Runs the commands as the player at the target. `{x}`, `{y}` and `{z}` are its place, `{world}` its world, `{size}` the radius. Before that the selection becomes the cube of that radius around the target, and stays so. | rare |
 | `scattercommand` (`scattercmd`, `scmd`) | `<radius> <points> [command radius=1] <command;command…>` | The same at random points of the surface within the radius, at least the command radius apart. | rare |
-| `feature` | `<shape> [radius=5] [density=5] <feature>` | `//feature` at random places of the shape. Same dependency. | rare |
+| `feature` | `<shape> [radius=5] [density=5] <feature>` | `//feature` on the ground in the shape: `density` percent of the columns get one, each on what the ones before left. | rare |
 
 **Images** are PNG files in `plugins/souledit/heightmaps/`; the settings `brush.image-folder` and `brush.max-image-size` (4096 pixels a side) change that. `#clipboard` takes the heights of what the player has copied. Images and schematics are read when the brush is bound, away from the tick; a click before that is refused with a message. An image or a schematic may also be a web address (9.1); a brush asks for it when it is bound, also through `/loadbrush`, and once more with the first click after a restart, each time with the permission and the servers that hold then.
 
@@ -1403,9 +1407,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 
 | Needed for | What is missing | What waits |
 |---|---|---|
-| `//regen` | Generating a chunk apart from the world (blocks, biomes, block entities) for a given seed | `//regen` |
-| `//feature`, `/brush feature` | Placing or planning any configured or placed feature; today only tree-like ones | features other than trees |
-| `//structure` | Generating a structure at a place, ideally as a list of blocks | `//structure` |
+| `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, since 0.1.0-beta.41 | nothing: the WebAssembly layer since 0.1.6 has them too |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 
@@ -1445,12 +1447,16 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
+| **`//regen` works in squares of 16×16 chunks** (7), so a small selection takes about as long as a large square. | Speed, and the same result whatever is selected: single chunks cost ten times as much each. |
+| **After `//regen`, `//feature` and `//structure` springs flow and fences join** (7), without `//perf neighbors`. | The ground comes back as the game makes it; without this a spring would stand still. |
+| **A structure that needs more than 400 chunks or more than 9 around its own is refused** (10.2). | Memory: that part of the world is copied to plan on. |
 | **Mistakes show the typed line with the faulty place marked** (2.10). WorldEdit names the argument instead. | Our messages say what is wrong with the typed text itself, not which argument it is. |
 | **Messages have the look of our plugins,** not the colours of WorldEdit (2.10): a name in front, grey text, white values, gold for what can be clicked or typed. | One look for all plugins. |
 | **Results of clicks with tools and brushes, and the progress, stand above the hotbar** in the colours of 2.10, where WorldEdit writes to the chat. `messages.clicks = "chat"` puts those of clicks there too. | Many clicks would push everything else out of the chat. |
 | **No blocks are forbidden by default** (`blocks.disallowed`). WorldEdit forbids blocks that physics break or drop. | Blocks are set silently (2.6), so they neither drop nor cause lag. |
 | **Some bounds are no settings:** the size of veins, the steps of expressions, how far patterns look and how many chunks `//deform` reads. | They bound memory and computing time, and higher values are not safe. |
-| **`.schematic` files from before 1.13** (9) need the capability `data.upgrade` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since upgrading takes the server's time and memory. |
+| **`.schematic` files and backups from before 1.13** (9, 24) need the capability `data.upgrade` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since upgrading takes the server's time and memory. |
+| **`//regen`, `//feature`, `//structure` and `/brush feature`** need the capability `worldgen.areas` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since generating takes the server's time and memory. |
 | **Commands of other plugins in `/brush command`** need the capability `commands.run` in the WASM build (11.4). | Soulshale: a sandboxed plugin gets it only from an operator. |
 | **`/brush copypaste` looks at most 32 blocks around the click, a folder of `populateschematic` gives at most 100 schematics, a click runs at most 100 commands, a player saves at most 50 brushes, for everybody at most 200**, and `/deletebrush` forgets one. All are settings. The originals name no limit. | Memory: the object is searched in a copy of its surroundings, and the schematics stay in memory while the brush is bound. |
 | **Who pays for blocks gets no contents and no entities** (18), and pays for candles, layers and double slabs by their number. The originals do not say what they do there. | Otherwise a copied chest would double what is in it. |
@@ -1466,6 +1472,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **More kinds of backups are read** (24): `.tar.gz`, `.tar.zst`, Soulshale's own and its `.swr` and `.vwr` files. | Soulshale makes them; packed archives need no program installed beside the server. |
 | **A backup without a time in its name counts** (24), with the time of its file. | Otherwise it would be missing in the list without a word. |
 | **`/snapshot sel` keeps to the list the player has seen** (24). | A backup made in between would otherwise move the numbers, and the wrong one would come back. |
+| **The server's own backups** (24) need the capability `backups.read` in the WASM build. | Soulshale: a sandboxed plugin gets it only from an operator, since backups hold everything players have built and stored. |
 | **Damaged chunks are left out and counted** (24); a damaged backup is passed over with its name if none was asked for. | Whatever can still be saved comes back. |
 | **`/visualize 2` shows only the frame of a change above 4,096 blocks** (11.1), a setting. FAWE documents the command, but as not working at present. | Speed: each look would send all of them to the client. |
 
@@ -1523,12 +1530,10 @@ How new parts fit in is in section 7.3 of the [architecture plan](architecture.m
 
 ### 21.2 Waits for Soulshale
 
-Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics of older versions of the game, also `.schematic` files. The rest:
+Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics and backups of older versions of the game, also those from before 1.13. The rest:
 
 | Entry | What is missing |
 |---|---|
-| `//regen`, `//feature`, `//structure`, `/brush feature` | worldgen areas; written, not released (19.5) |
-| backups from before 1.13 (24) | the upgrade of whole chunks, which is there since 0.1.0-beta.40; the backups do not use it yet |
 | `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
 
 ### 21.3 Open: needs a decision
@@ -1751,14 +1756,15 @@ Inside lie the worlds, each with one file for 32 × 32 chunks:
 - **Folders of worlds** differ between Soulshale, the game before and after 26.1 (`DIM-1`, `dimensions/…`) and Spigot (`world_nether`). All are found, also some folders deep in an archive. A backup of only what is in the folder of a world counts if its name begins with that of the world, or if it lies in a folder with that name; otherwise another world could come back.
 - **Memory:** no file is held as a whole. A step reads at most 128 KiB, a chunk is at most 128 MiB unpacked, 64 region files are open at most, 10,000 backups are listed at most. What has to be unpacked goes to the disk, up to `snapshots.max-unpacked-mb` (4,096).
 - **Off the tick:** all reading is done in the background. Only writing the blocks takes time in ticks, as with every edit.
-- **Older versions of the game** from 1.13 on go through the same upgrade as schematics (9), for blocks, block entities, entities and biomes. Chunks from before 1.13 have to be upgraded as a whole, which waits for Soulshale (21.2).
-- **WASM:** the sandbox shows the plugin only its own folder. Backups have to lie in it, or be linked there by the system the server runs on.
+- **Older versions of the game** from 1.13 on go through the same upgrade as schematics (9), for blocks, block entities, entities and biomes.
+- **Chunks from before 1.13** have numbers for blocks, and go the way of `.schematic` files (9): the server upgrades the blocks of a chunk as a whole, SoulEdit works out leaves and double chests, also across the borders of chunks as far as the region files of the selection reach, and the rest joins with `//perf neighbors on` or `//update`, which the answer says. The chunk goes there with its dimension, but without what does not matter for its blocks and biomes, so none is expensive: up to about 100 KB, and it needs as much of `schematics.upgrade-memory-mb` as it has blocks, 10 MB at most. Chests, signs and entities follow one by one; a broken one costs only itself. The biomes, one for each column then, come back in cells of 4 × 4 × 4 blocks. Numbers no version had leave what is there. The oldest version is 1.2, the first with `.mca` files. The server upgrades chunks from 1.12 on (data version 1139), so the blocks and biomes of older ones go to it as those of 1.12.2, which knows all older numbers; only the locked chest of old versions (95), which vanished by itself, becomes white stained glass. The data of blocks and entities goes with its own version from 1.9 on (169). Chunks from before that name none; for them holds what holds for `.schematic` files: what is stored as in 1.9 comes back, the rest is left out, and the answer counts it and says why. Left out are what chests hold up to 1.7, chests of 1.8 with potions or spawn eggs, and nearly all mobs. Entities of the first versions had no id; they get one made of their data, so that they do not come back twice. Columns whose biome was not known yet leave the biomes of the chunk as they are. Without the permission to upgrade, neither blocks nor entities of such chunks come back. The WASM build needs `data.upgrade`.
+- **WASM:** the sandbox shows the plugin only its own folder. Beside what lies there, the server hands out the chunks of the backups it has made itself (`soulshale.backups`), incremental ones and `.zip`, once an operator has granted `backups.read`. They come in the game's format and already upgraded, so `snapshots.load-older` does not hold for them, and the answer counts for each reason the chunks it could not read: too old while `storage.upgrade-old-worlds` is off, too little disk space, the world unloaded or the backup deleted meanwhile. For anything else, such as damage, it has the server's words. Where the server does not upgrade the blocks, their entities stay out too. Without the grant, `/snapshot list` and every command that finds nothing name it. A backup stays open during an edit, and all who read out of the same one share it, since the server allows four. Suggestions come from a list that is at most some seconds old when somebody types on.
 
 ### 24.2 Finding them
 
 `snapshots.folder` is the folder, `backups` beside the worlds by default, where Soulshale puts its own. Everything in it that holds the world the player is in is a snapshot of that world. `""` switches the commands off.
 
-- **The time** comes from the name: `2026-01-31`, `2026-01-31-18-30-00`, `world-2026-01-31_18-30` and the like, in the zone `snapshots.time-zone` (that of the system by default). Names Soulshale gives are in UTC. Without a time in the name, that of the file counts.
+- **The time** comes from the name: `2026-01-31`, `2026-01-31-18-30-00`, `world-2026-01-31_18-30` and the like, in the zone `snapshots.time-zone` (that of the server by default). Names Soulshale gives are in UTC. Without a time in the name, that of the file counts.
 - **Damaged files** are passed over when no certain one was asked for, and the answer names them. Whoever names one gets an error. A `.tar.gz` shows only while it is read that it is damaged or does not hold the world, since looking into all of them for a list would take minutes.
 
 ### 24.3 Commands

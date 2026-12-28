@@ -113,6 +113,18 @@ impl Places {
 }
 
 impl Place {
+    /// The dimension whose chunks lie there. One of a world of its own counts as an overworld.
+    pub fn dimension(&self) -> &'static str {
+        let folder = last(&self.chunks);
+        if folder == "DIM-1" || folder.ends_with("_nether") {
+            "minecraft:the_nether"
+        } else if folder == "DIM1" || folder.ends_with("_the_end") || folder == "the_end" {
+            "minecraft:the_end"
+        } else {
+            "minecraft:overworld"
+        }
+    }
+
     /// `folder` ends with `place`, one of the places above.
     pub fn new(rank: usize, folder: &str, place: &str) -> Self {
         let inner = ["dimensions/", "DIM-1", "DIM1"]

@@ -3,7 +3,9 @@
 //! The server knows how, see [`Upgrade`]. An `Origin` says which version some content is of; what
 //! is of the server's own version or a newer one is left as it is.
 
+pub(crate) mod ancient;
 mod queue;
+mod stack;
 
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -14,9 +16,15 @@ use crate::common::nbt::{Compound, EncodedCompound, Limits, NbtError, Tag, read_
 use crate::common::state::{Block, DataVersion, StateId, StateTable};
 
 pub(crate) use queue::{Job, Queue, Record};
+pub(crate) use stack::{Around, Named, Numbers, Stack, Telling};
+pub(crate) use stack::{
+    counts_around, fill_pots, has_no_data_now, is_joining, is_missing, kind, looks_around,
+};
 
 /// Before this version the data of trapped chests had the type of the others.
 const TRAPPED_CHESTS: DataVersion = DataVersion(1624);
+/// The last version whose blocks were numbers, 1.12.2. It knows those of all versions before it.
+pub(crate) const LAST_NUMBERED: DataVersion = DataVersion(1343);
 /// The largest record that the server takes, in bytes.
 const MOST_RECORD: usize = 2 << 20;
 /// The memory the server needs for the worst record, for each byte of it.
@@ -39,9 +47,9 @@ pub trait Upgrade: Debug + Send + Sync {
     /// whole NBT file with an empty name. `None` if the server refuses it. Can take long.
     fn record(&self, kind: RecordKind, from: DataVersion, nbt: &[u8]) -> Option<Vec<u8>>;
 
-    /// A chunk from before Minecraft 1.13, whose blocks are numbers, as it would be now. It goes in
-    /// and comes out like a record. Can take long.
-    fn chunk(&self, from: DataVersion, nbt: &[u8]) -> Result<Vec<u8>, Refused>;
+    /// A chunk from before Minecraft 1.13, whose blocks are numbers, as it would be now, with
+    /// the dimension it was in. It goes in and comes out like a record. Can take long.
+    fn chunk(&self, from: DataVersion, dimension: &str, nbt: &[u8]) -> Result<Vec<u8>, Refused>;
 
     /// How many jobs may [`help`](Self::help) at a time besides the one that asks.
     fn helpers(&self) -> usize;
@@ -126,6 +134,16 @@ impl Drop for Taken<'_> {
 }
 
 impl Upgraders {
+    /// Upgrades a single stack on this worker, and waits for the room if others have it.
+    pub(crate) fn stack(&self, origin: &Origin, stack: &Stack) -> Result<Named, Refused> {
+        let bytes = stack.bytes(self.room.most_record());
+        while !self.room.take(bytes) {
+            self.by.rest();
+        }
+        let _taken = Taken(&self.room, bytes);
+        stack.upgrade(origin)
+    }
+
     /// Upgrades a single record on this worker, and waits for the room if others have it. `None` if
     /// it cannot be upgraded.
     pub(crate) fn record(
@@ -225,9 +243,9 @@ impl Origin {
     }
 
     /// A chunk whose blocks are numbers as this server has it.
-    pub fn chunk(&self, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
+    pub fn chunk(&self, dimension: &str, nbt: &[u8]) -> Result<Vec<u8>, Refused> {
         match &self.by {
-            Some(by) => by.chunk(self.version, nbt),
+            Some(by) => by.chunk(self.version, dimension, nbt),
             None => Err(Refused::Other("it is not an old one".to_owned())),
         }
     }
