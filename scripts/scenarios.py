@@ -1299,19 +1299,25 @@ def updates(server, tester):
     for at in border:
         expect(server, at, joined)
     run(server, "//undo")
-    # The setting is the default for everybody who has not switched.
+    # The setting is the default for everybody who has not switched, as the console may have before.
     config.write_text(before.replace("neighbors = false", "neighbors = true"))
     server.ask("souledit reload", "up to date|again|read")
-    run(server, "//set oak_fence")
+    player = builder(server, tester, name="Undecided")
+    player.slowly(*(f"//pos{number} {','.join(map(str, end))}" for number, end in enumerate(ends, 1)))
+    each_done(player, "//set oak_fence")
     for at in border:
         expect(server, at, joined)
-    run(server, "//undo")
+    each_done(player, "//undo")
+    expect(server, border[0], "air")
     config.write_text(before)
     server.ask("souledit reload", "up to date|again|read")
-    run(server, "//set oak_fence")
+    each_done(player, "//set oak_fence")
     for at in border:
+        expect(server, at, alone)
         stays(server, at, alone)
-    run(server, "//undo")
+    each_done(player, "//undo")
+    expect(server, border[0], "air")
+    player.leave()
     # Water behind a wall stays, and flows when an edit takes the wall away.
     wall, water, open_side = (815, -60, 815), (814, -60, 815), (814, -60, 816)
     for at, block in ((wall, "stone"), (water, "water")):
