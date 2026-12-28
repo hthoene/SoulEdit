@@ -844,8 +844,8 @@ No workarounds on our side: a command that waits is not registered.
 | **S21** | How much light a block state takes (0 to 15), and the colour of its map colour | mask `#opacity`, colours of patterns | there: `soulshale.data` 1.11, `block_state_facts`, since 0.1.0-beta.40 | - |
 | **S22** | Compute the light of chunks anew | `//fixlighting` | **new** | command missing |
 | **S23** | `PLUGIN_DISABLE` also for plugins that a layer runs (WASM, Java) | clipboards and history of plugins that were switched off (13.2) | **new** | they stay until `api.clipboard-minutes` is over, the history stays open |
-| **S6** | Generate a chunk apart from the world | `//regen` | there after 0.1.0-beta.40, in the WASM layer after 0.1.5 | - |
-| **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | there after 0.1.0-beta.40, in the WASM layer after 0.1.5 | - |
+| **S6** | Generate a chunk apart from the world | `//regen` | there since 0.1.0-beta.41, in the WASM layer since 0.1.6 | - |
+| **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | there since 0.1.0-beta.41, in the WASM layer since 0.1.6 | - |
 | **S8** | Upgrade block states, block entities and entities of older versions | older schematics, history after an update | there with 0.1.0-beta.39, whole chunks, and data of blocks and entities from 1.9 on (`soulshale.data` 1.12), since 0.1.0-beta.40 | none; older data is left out and counted |
 | **S9** | Many permissions given at once, and what they are set to without the asking plugin's own grants | `souledit.preset.builder` | there: `soulshale.commands` 1.15, `grant_many` and `permission_states`, since 0.1.0-beta.40 | - |
 | **S10** | Delete chosen chunks | `/delchunks` | there: `soulshale.trim` 1.1, `remove_chosen`, with 0.1.0-beta.39 | the command says that the server cannot |

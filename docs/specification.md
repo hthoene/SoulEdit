@@ -1407,7 +1407,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 
 | Needed for | What is missing | What waits |
 |---|---|---|
-| `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, after 0.1.0-beta.40 | nothing: the WebAssembly layer after 0.1.5 has them too |
+| `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, since 0.1.0-beta.41 | nothing: the WebAssembly layer since 0.1.6 has them too |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 

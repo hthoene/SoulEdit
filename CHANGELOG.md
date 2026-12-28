@@ -4,7 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## 0.4.0
 
-- **Needs a Soulshale newer than 0.1.0-beta.40.** On beta.40 this version does not start. The WASM build needs a WebAssembly layer newer than 0.1.5.
+- **Needs Soulshale 0.1.0-beta.41 or newer.** On beta.40 this version does not start. The WASM build needs WebAssembly layer 0.1.6 or newer.
 - **The WASM build says at the start which grants are missing** and what does not work without them, and `/wasm info souledit` lists them.
 - **`/restore` and `/snapshot` in the WASM build read the backups that the server makes,** incremental ones and `.zip`, once an operator has typed `/wasm grant souledit backups.read`. Until then it finds only those in its own folder, as before, and says so. For chunks that stay as they are it says why and what an operator can do about it. Chunks from older versions of the game that the server has upgraded come back, too.
 - **`/restore` reads backups from Minecraft 1.2 on,** from before the blocks had names: blocks, chests, signs, with `-e` entities and with `-b` biomes. What chests hold and most entities come from 1.9 on; the answer counts what is missing from older ones. Fences, panes, walls and stairs join with `//perf neighbors on`, or by `//update` afterwards. The WASM build needs the grant `data.upgrade`.
