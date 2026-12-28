@@ -125,9 +125,11 @@ fn only_blocks_that_are_not_settled_react_after_the_generator() {
         Updates::Unsettled(unsettled),
     ));
     assert_eq!(sim.finish().remove(0).summary.end, End::Done);
-    let shapes = set(updated(&sim.world, UpdateKind::Shapes));
+    let shapes = set(updated(&sim.world, UpdateKind::ShapesWithoutDrops));
     assert_eq!(shapes, set([kept, inside, beside]));
-    assert_eq!(updated(&sim.world, UpdateKind::Neighbors), []);
+    for other in [UpdateKind::Shapes, UpdateKind::Neighbors] {
+        assert_eq!(updated(&sim.world, other), []);
+    }
 }
 
 #[test]

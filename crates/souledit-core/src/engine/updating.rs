@@ -35,7 +35,8 @@ pub enum Updates {
     /// counts for them too.
     Within(Arc<dyn Shape>),
     /// These, as far as the edit changes them or a block beside them. They take their shape and
-    /// begin to flow or fall, and tell nobody, as in a chunk that was just generated.
+    /// begin to flow or fall, and tell nobody, as in a chunk that was just generated. What cannot
+    /// stay breaks without leaving items.
     Unsettled(Arc<Unsettled>),
     /// None. The light of the chunks in which the shape has blocks is computed anew instead. The
     /// edit then neither reads nor writes blocks, and what may not be changed does not matter.
@@ -255,7 +256,12 @@ impl UpdateWork {
         }
         all.retain(|marked| marked.count > 0);
         let marked = std::mem::take(all).into();
-        self.phase = Pass::begin(UpdateKind::Shapes, marked);
+        let kind = if matches!(self.what, Updates::Unsettled(_)) {
+            UpdateKind::ShapesWithoutDrops
+        } else {
+            UpdateKind::Shapes
+        };
+        self.phase = Pass::begin(kind, marked);
         is_cut
     }
 
@@ -385,9 +391,8 @@ impl UpdateWork {
             return;
         }
         self.phase = match pass.kind {
-            UpdateKind::Shapes if matches!(self.what, Updates::Unsettled(_)) => Phase::Over,
             UpdateKind::Shapes => Pass::begin(UpdateKind::Neighbors, Arc::clone(&pass.marked)),
-            UpdateKind::Neighbors => Phase::Over,
+            UpdateKind::ShapesWithoutDrops | UpdateKind::Neighbors => Phase::Over,
         };
     }
 
@@ -400,7 +405,7 @@ impl UpdateWork {
             return None;
         };
         let before = match pass.kind {
-            UpdateKind::Shapes => 0,
+            UpdateKind::Shapes | UpdateKind::ShapesWithoutDrops => 0,
             UpdateKind::Neighbors => pass.marked.len(),
         };
         Some(((before + pass.at) as u64, 2 * pass.marked.len() as u64))
@@ -510,7 +515,9 @@ impl Fetching {
         };
         let marks = first(&marks.ok_or_else(damaged)?, marked.count);
         let marks = match self.kind {
-            UpdateKind::Shapes => self.with_those_around(marked.chunk, &marks),
+            UpdateKind::Shapes | UpdateKind::ShapesWithoutDrops => {
+                self.with_those_around(marked.chunk, &marks)
+            }
             UpdateKind::Neighbors => Around::from([(marked.chunk, marks)]),
         };
         let bytes = marks.iter().map(|(_, marks)| size_of_val(&**marks)).sum();

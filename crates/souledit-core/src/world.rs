@@ -100,6 +100,8 @@ pub enum UpdateKind {
     /// It takes its shape from the blocks around: fences connect, water and sand start to move,
     /// what has no hold breaks.
     Shapes,
+    /// The same where what breaks leaves no items, for ground that was just generated.
+    ShapesWithoutDrops,
     /// It and the six blocks around hear of a change: redstone reacts.
     Neighbors,
 }
