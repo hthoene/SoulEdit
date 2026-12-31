@@ -1412,7 +1412,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | Needed for | What is missing | What waits |
 |---|---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, since 0.1.0-beta.41 | nothing: the WebAssembly layer since 0.1.6 has them too |
-| `//fixlighting` | Computing the light of chunks anew. There from `soulshale.chunks` 1.19 on, since 0.1.0-beta.42 | the WASM build, until its layer has the call |
+| `//fixlighting` | Computing the light of chunks anew. There from `soulshale.chunks` 1.19 on, since 0.1.0-beta.42 | nothing: the WebAssembly layer since 0.1.7 has it too |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 

@@ -21,8 +21,8 @@ path = "src/player.rs"
 
 [dependencies]
 # The commit of the plugin's SDK.
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale", rev = "c620097fbc0120f8792457e9d5307e8f01473136" }
-soulshale-protocol = { git = "https://github.com/hthoene/soulshale", rev = "c620097fbc0120f8792457e9d5307e8f01473136" }
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale", rev = "e7e7fd1cdd72892949f235d65884c70c0ebed894" }
+soulshale-protocol = { git = "https://github.com/hthoene/soulshale", rev = "e7e7fd1cdd72892949f235d65884c70c0ebed894" }
 
 [profile.dev]
 opt-level = 1

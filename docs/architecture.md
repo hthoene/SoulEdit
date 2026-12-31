@@ -851,7 +851,7 @@ No workarounds on our side: a command that waits is not registered.
 | **S19** | `registry_tags` and `tag_entries` answer with the tags of reloaded data packs, not with those of the start | new tags without a restart (4.1) | there: since 0.1.0-beta.40 | - |
 | **S20** | Which blocks an item would change at a place, as a list, without changing them | action `item` of `/brush paint` and `/brush apply` | refused: the game logic of many items a second time, without a world | left out for good |
 | **S21** | How much light a block state takes (0 to 15), and the colour of its map colour | mask `#opacity`, colours of patterns | there: `soulshale.data` 1.11, `block_state_facts`, since 0.1.0-beta.40 | - |
-| **S22** | Compute the light of chunks anew | `//fixlighting` (2.13) | there: `soulshale.chunks` 1.19, `relight_chunks`, since 0.1.0-beta.42 | the WASM build waits for a layer after 0.1.6 |
+| **S22** | Compute the light of chunks anew | `//fixlighting` (2.13) | there: `soulshale.chunks` 1.19, `relight_chunks`, since 0.1.0-beta.42, in the WASM layer since 0.1.7 | - |
 | **S23** | `PLUGIN_DISABLE` also for plugins that a layer runs (WASM, Java) | clipboards and history of plugins that were switched off (13.2) | **new** | they stay until `api.clipboard-minutes` is over, the history stays open |
 | **S6** | Generate a chunk apart from the world | `//regen` | there since 0.1.0-beta.41, in the WASM layer since 0.1.6 | - |
 | **S7** | Plan any feature or structure as a list of blocks | `//feature`, `//structure`, feature brush | there since 0.1.0-beta.41, in the WASM layer since 0.1.6 | - |
