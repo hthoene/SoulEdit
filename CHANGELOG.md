@@ -6,6 +6,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 - **Needs a Soulshale newer than 0.1.0-beta.44,** and the WASM build a WebAssembly layer newer than 0.1.8.
 - **`/delchunks` keeps homes in the WASM build too:** with `chunks.keep-homes` switched on it leaves out the chunks around beds, respawn anchors and the places where players have died or left the game, also of players who are offline.
+- **`/delchunks` deletes nothing while files of players cannot be read,** if `chunks.keep-homes` is switched on, and says how many: nobody knows where these players have their homes. Before, their homes counted as free. The log of the server names the files. This holds for both builds.
 - **Fixed: `/delchunks` deleted the chunks around the spawn of an extra world or of the Nether,** if a plugin such as SoulWorlds had set it there. `chunks.keep-spawn` keeps them now, in both builds. `/restorechunks` brings such chunks back.
 
 ## 0.6.0

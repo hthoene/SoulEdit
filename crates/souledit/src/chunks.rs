@@ -11,17 +11,19 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use souledit_commands::deletion::{self, Ground, Place, Refusal, Restored, Stays};
+use souledit_commands::deletion::{
+    self, Ground, Places, Reach, Rectangle, Refusal, Restored, Stays,
+};
 use souledit_commands::session::Sender;
 use souledit_commands::{NewDeletion, NewRestoring};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
 use souledit_world::{Edits, Protection, Reservation, Teller, question};
 use soulkit::message::{Message, Tone};
 use soulkit_server::grants::Grant;
-use soulkit_server::sdk::abi::trim::{TrimArea, trim_keep};
+use soulkit_server::sdk::abi::trim::trim_keep;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::raw::trim;
-use soulkit_server::sdk::trims::{self, TrimEnd, TrimTo};
+use soulkit_server::sdk::trims::{self, PlacesIn, TrimEnd, TrimTo};
 use soulkit_server::sdk::{ChunkCapture, Error, ErrorCode, Owner, raw, scheduler, warn};
 use soulkit_server::target::by_target;
 use soulkit_server::{trouble, worlds};
@@ -378,39 +380,43 @@ impl Ground for Field {
         Ok(world.free_bytes >> 20)
     }
 
-    async fn places(&self, with_homes: bool) -> Result<Vec<Place>, Refusal> {
-        let areas = if HAS_THREADS {
-            // Without the limit of areas that the call for the WASM build has.
-            let mut areas = Vec::new();
-            trim::places(self.world.0, 0, 0, &mut |area| areas.push(*area)).map_err(refusal)?;
-            areas
-        } else {
-            let (teller, answer) = question();
-            let done = move |_: &Ctx<'_>, areas| {
-                // Whoever has asked may have given up.
-                teller.tell(areas);
-                Ok(())
-            };
-            let begun = trims::places(self.world.0, 0, 0, done);
-            let areas = match begun {
-                Ok(()) => answer.get(|| false).await.ok_or(Refusal::Gone)?,
-                Err(error) => Err(error),
-            };
-            areas.map_err(|error| match error.code() {
+    async fn places(&self, rectangle: Rectangle, reach: Reach) -> Result<Places, Refusal> {
+        let (teller, answer) = question();
+        let done = move |_: &Ctx<'_>, places| {
+            // Whoever has asked may have given up.
+            teller.tell(places);
+            Ok(())
+        };
+        let Rectangle { low, high } = rectangle;
+        let chunks = PlacesIn::Chunks {
+            min: (low.x, low.z),
+            max: (high.x, high.z),
+        };
+        trims::places(self.world.0, chunks, reach.homes, reach.spawn, done).map_err(|error| {
+            match error.code() {
                 ErrorCode::Unsupported => Refusal::Places,
                 _ => refusal(error),
-            })?
+            }
+        })?;
+        let found = answer.get(|| false).await.ok_or(Refusal::Gone)?;
+        let found = found.map_err(|error| match error.code() {
+            ErrorCode::Limit => Refusal::Crowded,
+            _ => refusal(error),
+        })?;
+        let mut places = Places {
+            unread_players: found.unread_players,
+            ..Places::default()
         };
-        let place = |area: TrimArea| {
+        for area in found.areas {
             let at = ChunkPos::new(area.x, area.z);
             match area.keep {
-                trim_keep::SPAWN => Some(Place::Spawn(at)),
-                trim_keep::PROTECTED if with_homes => Some(Place::Home(at)),
+                trim_keep::SPAWN => places.spawns.push(at),
+                trim_keep::PROTECTED => places.homes.push(at),
                 // The server looks for players itself, at the moment it deletes.
-                _ => None,
+                _ => {}
             }
-        };
-        Ok(areas.into_iter().filter_map(place).collect())
+        }
+        Ok(places)
     }
 
     async fn unsaved_ms(&self, chunks: &[ChunkPos]) -> Result<Vec<Option<u64>>, Refusal> {

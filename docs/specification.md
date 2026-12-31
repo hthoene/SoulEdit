@@ -1179,7 +1179,7 @@ Deletes the chunks the selection touches, whatever is in them, so that the serve
 - **Edits keep out:** while a region is being deleted, new edits of its chunks wait. They find the new chunks.
 - **It ends early** if less than `chunks.min-free-mb` (1,024) are free on the disk, if the world goes, and with `//cancel` of whoever began it. The remaining chunks stay. Only one deletion runs at a time on the server.
 - **Limits:** `max-delete-chunks` (2.9), and 1,048,576 chunks for everybody.
-- **Not possible** in worlds whose chunks a plugin generates: the command says so and changes nothing. The same holds for the WASM build without the capabilities `trim.delete` and `trim.manage`, and in a world with more than 65,536 homes, unless `chunks.keep-spawn` and `chunks.keep-homes` are both `-1`: the server does not list more for it.
+- **Not possible** in worlds whose chunks a plugin generates: the command says so and changes nothing. The same holds for the WASM build without the capabilities `trim.delete` and `trim.manage`, and with `chunks.keep-homes` switched on for both builds as long as the server cannot read the files of some players, whose homes nobody knows then.
 
 > **`/restorechunks [number=1]`** · `souledit.chunk.restore` · rare · world · not undoable
 
