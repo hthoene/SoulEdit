@@ -98,7 +98,7 @@ mod tests {
     }
 
     #[test]
-    fn limits_and_old_servers_are_told() {
+    fn limits_and_missing_grants_are_told() {
         let mut server = Server::new("delchunks-limits");
         server.denied.push("souledit.limit.unrestricted");
         select(&server, [0, 0, 0], [15, 5, 15]);
@@ -107,7 +107,7 @@ mod tests {
         assert!(told[0].contains("1 chunks. At most 0"), "{told:?}");
         server.deletes_chunks = Some(false);
         for line in ["/delchunks", "/restorechunks"] {
-            assert!(server.type_line(line)[0].contains("newer Soulshale"));
+            assert!(server.type_line(line)[0].contains("trim.delete"));
         }
     }
 }

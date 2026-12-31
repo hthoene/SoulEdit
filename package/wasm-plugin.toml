@@ -12,6 +12,8 @@ memory = 128
 [optional-permissions]
 "worldgen.areas" = "//regen, //feature, //structure and /brush feature"
 "backups.read" = "/restore and /snapshot with the backups that the server makes"
+"trim.delete" = "/delchunks, together with trim.manage"
+"trim.manage" = "/restorechunks, and what /delchunks keeps for it"
 "commands.run" = "Copies and restores blocks with commands in them, and runs commands of other plugins in /brush command"
 "data.upgrade" = "Loads .schematic files from before Minecraft 1.13"
 "plugins.call.soulguard" = "Lets AI agents build where SoulGuard has regions, but not in those of others"

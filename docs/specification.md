@@ -1179,7 +1179,7 @@ Deletes the chunks the selection touches, whatever is in them, so that the serve
 - **Edits keep out:** while a region is being deleted, new edits of its chunks wait. They find the new chunks.
 - **It ends early** if less than `chunks.min-free-mb` (1,024) are free on the disk, if the world goes, and with `//cancel` of whoever began it. The remaining chunks stay. Only one deletion runs at a time on the server.
 - **Limits:** `max-delete-chunks` (2.9), and 1,048,576 chunks for everybody.
-- **Not possible** in worlds whose chunks a plugin generates, with the WASM build, which has no threads for it, and on servers without the function: the command says so and changes nothing.
+- **Not possible** in worlds whose chunks a plugin generates: the command says so and changes nothing. The same holds for the WASM build without the capabilities `trim.delete` and `trim.manage`, and with `chunks.keep-homes` switched on, since the server names beds and the places of players only to native plugins.
 
 > **`/restorechunks [number=1]`** · `souledit.chunk.restore` · rare · world · not undoable
 
@@ -1452,6 +1452,7 @@ Where SoulEdit does not do what WorldEdit or FAWE do, and why. Everything else f
 | **`/delchunks` deletes at once, and leaves out chunks that are in use, protected or near the spawn** (15). In WorldEdit they go at the next start of the server. | Soulshale can do it while it runs, but not under the feet of a player; the exit portal of the End would not come back. |
 | **Replacing, moving and deleting a schematic of somebody else needs a permission** (9), as does one that no player has saved. | Loss of data: a file that is gone has no undo. |
 | **`//regen` and `//structure` follow Soulshale's generator** (7, 10.2): regenerated chunks can differ in single blocks from the original ones, structures snap to chunks and take their height from the generator. | Soulshale. |
+| **`/delchunks` and `/restorechunks`** (15) need the capabilities `trim.delete` and `trim.manage` in the WASM build. | Soulshale: a sandboxed plugin gets them only from an operator, since they delete what players have built. |
 | **`//regen` works in squares of 16×16 chunks** (7), so a small selection takes about as long as a large square. | Speed, and the same result whatever is selected: single chunks cost ten times as much each. |
 | **After `//regen`, `//feature` and `//structure` springs flow and fences join** (7), without `//perf neighbors`. | The ground comes back as the game makes it; without this a spring would stand still. |
 | **A structure that needs more than 400 chunks or more than 9 around its own is refused** (10.2). | Memory: that part of the world is copied to plan on. |

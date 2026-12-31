@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
@@ -16,6 +15,7 @@ use souledit_core::world::WorldError;
 use soulkit::command::Sender;
 use soulkit_server::sdk::{Ctx, Result, WorldHandle, error};
 
+use super::answer::Teller;
 use super::board::{Board, Meter};
 use super::{Handle, Listener, Start};
 use crate::world::{Arrivals, Buffers, LiveWorld};
@@ -53,7 +53,7 @@ struct Home {
     /// Whose edit it is and who hears of it.
     listeners: HashMap<EditId, (Sender, Box<dyn Listener>)>,
     /// Who wants to reserve chunks and has no answer yet.
-    reserving: Vec<(Vec<ChunkPos>, mpsc::Sender<Vec<ChunkPos>>)>,
+    reserving: Vec<(Vec<ChunkPos>, Teller<Vec<ChunkPos>>)>,
     /// The edits that can be cancelled alone.
     handles: Vec<(EditId, Handle)>,
     meter: Meter,
@@ -71,7 +71,7 @@ pub enum Message {
     CancelOne(Handle),
     End(End),
     /// Answers which of the chunks no edit needs, and keeps new edits away from those.
-    Reserve(Vec<ChunkPos>, mpsc::Sender<Vec<ChunkPos>>),
+    Reserve(Vec<ChunkPos>, Teller<Vec<ChunkPos>>),
     /// Ends that.
     Release,
 }
@@ -356,10 +356,7 @@ impl Home {
         )?;
         for (chunks, answer) in self.reserving.drain(..) {
             // Whoever has asked may have given up.
-            if answer
-                .send(self.engine.reserve(&mut world, chunks))
-                .is_err()
-            {
+            if !answer.tell(self.engine.reserve(&mut world, chunks)) {
                 self.engine.release();
             }
         }

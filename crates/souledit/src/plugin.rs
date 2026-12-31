@@ -51,6 +51,18 @@ pub const BACKUPS: Grant = Grant {
     without: "common.without.backups",
 };
 
+/// What it needs to delete chunks and to bring them back.
+pub const CHUNKS: [Grant; 2] = [
+    Grant {
+        name: "trim.delete",
+        without: "common.without.chunks",
+    },
+    Grant {
+        name: "trim.manage",
+        without: "common.without.chunks",
+    },
+];
+
 /// What it needs to hear from other plugins whose places they protect, by the plugin.
 const OWNERS: [(&str, Grant); 2] = [
     (
@@ -302,7 +314,7 @@ fn tell_missing(shared: &Arc<Shared>) -> Result<()> {
         let has_snapshots = !shared.state.settings().snapshots.folder.is_empty();
         let backups = has_snapshots.then_some(&BACKUPS);
         let needed = owners.map(|(_, grant)| grant).chain([&GENERATOR]);
-        let needed = needed.chain(backups);
+        let needed = needed.chain(backups).chain(&CHUNKS);
         grants::tell_missing(&shared.texts, needed);
         Ok(())
     })?;
