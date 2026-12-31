@@ -6,7 +6,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 - **`/delchunks` and `/restorechunks` work in the WASM build,** once an operator has typed `/wasm grant souledit trim.delete` and `/wasm grant souledit trim.manage`. With `chunks.keep-homes` switched on it deletes nothing and says so: it does not learn where beds are and where players have died or left the game.
 
-## 0.5.0
+## 0.5.0 (2026-12-31)
 
 - **Needs Soulshale 0.1.0-beta.42 or newer.** On beta.41 this version does not start. The WASM build needs WebAssembly layer 0.1.7 or newer.
 - **`//fixlighting` computes the light of the selected chunks anew,** for worlds from other programs with dark or bright spots that stay. It takes the permission `souledit.region.fixlighting`, loads the chunks it needs, and changes no blocks, so there is nothing to undo. The server works in the background; the answer says for how many chunks.
