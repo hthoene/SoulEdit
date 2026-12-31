@@ -90,8 +90,8 @@ pub trait Ground {
 pub enum Refusal {
     /// A plugin generates the world.
     Generator,
-    /// Homes are to stay, and nobody tells where they are.
-    Homes,
+    /// The spawn or homes are to stay, and the server does not tell where they are.
+    Places,
     /// The world or the server is about to go. What was under way may have happened or not.
     Gone,
     /// Something else went wrong.
@@ -429,7 +429,7 @@ impl Refusal {
     fn why(&self) -> Message {
         match self {
             Self::Generator => Message::new("chunk.delchunks.why.generator"),
-            Self::Homes => Message::new("chunk.delchunks.why.homes"),
+            Self::Places => Message::new("chunk.delchunks.why.places"),
             Self::Gone => Message::new("chunk.delchunks.why.gone"),
             Self::Failed(why) => Message::text(why.clone()),
         }

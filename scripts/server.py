@@ -8,7 +8,7 @@ usage: server.py run [--wasm]                     starts it with its console; `s
 Builds the packages first; SKIP_BUILD=1 uses those in dist/. `test` runs up to 16 servers side by side,
 fewer on a busy machine and SERVERS=<n> at most; SERVERS=1 is one after the other. The server is the first
 release of Soulshale the plugin works with, or the program SERVER names. LAYER names a folder with
-the WebAssembly layer to use instead of the one the server fetches; the WASM build needs 0.1.7. By
+the WebAssembly layer to use instead of the one the server fetches; the WASM build needs one newer than 0.1.8. By
 starting the server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA). `measure` needs Linux.
 """
 

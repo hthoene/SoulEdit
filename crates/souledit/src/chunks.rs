@@ -18,7 +18,7 @@ use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
 use souledit_world::{Edits, Protection, Reservation, Teller, question};
 use soulkit::message::{Message, Tone};
 use soulkit_server::grants::Grant;
-use soulkit_server::sdk::abi::trim::trim_keep;
+use soulkit_server::sdk::abi::trim::{TrimArea, trim_keep};
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::raw::trim;
 use soulkit_server::sdk::trims::{self, TrimEnd, TrimTo};
@@ -277,24 +277,6 @@ impl Field {
         })
     }
 
-    /// The chunk around which the spawn is, if it is in this world.
-    async fn spawn(&self) -> Result<Option<ChunkPos>, Refusal> {
-        const MAIN: &str = "minecraft:overworld";
-        let name = self.world.dimension().map_err(refusal)?;
-        if name == "minecraft:the_end" {
-            // The exit portal.
-            return Ok(Some(ChunkPos::new(0, 0)));
-        }
-        if name != MAIN && raw::server::respawn_world().map_err(refusal)? != self.world.0 {
-            return Ok(None);
-        }
-        // The main world tells the place also if it is in another one.
-        let main = worlds::find(MAIN).ok_or(Refusal::Gone)?;
-        let spawn = |ctx: &Ctx<'_>, world| Ok(ctx.world(world).spawn_point()?.pos);
-        let at = worlds::block(ask(main, spawn).await?).section();
-        Ok(Some(ChunkPos::new(at.x, at.z)))
-    }
-
     /// The game time in ticks, and chunks as they are saved then.
     async fn capture(&self, chunks: &[ChunkPos]) -> Result<(i64, Vec<ChunkCapture>), Refusal> {
         let asked: Vec<_> = chunks.iter().map(|chunk| (chunk.x, chunk.z)).collect();
@@ -397,25 +379,38 @@ impl Ground for Field {
     }
 
     async fn places(&self, with_homes: bool) -> Result<Vec<Place>, Refusal> {
-        if !HAS_THREADS {
-            // The server names homes only to a thread.
-            if with_homes {
-                return Err(Refusal::Homes);
-            }
-            return Ok(self.spawn().await?.map(Place::Spawn).into_iter().collect());
-        }
-        let mut places = Vec::new();
-        trim::places(self.world.0, 0, 0, &mut |area| {
+        let areas = if HAS_THREADS {
+            // Without the limit of areas that the call for the WASM build has.
+            let mut areas = Vec::new();
+            trim::places(self.world.0, 0, 0, &mut |area| areas.push(*area)).map_err(refusal)?;
+            areas
+        } else {
+            let (teller, answer) = question();
+            let done = move |_: &Ctx<'_>, areas| {
+                // Whoever has asked may have given up.
+                teller.tell(areas);
+                Ok(())
+            };
+            let begun = trims::places(self.world.0, 0, 0, done);
+            let areas = match begun {
+                Ok(()) => answer.get(|| false).await.ok_or(Refusal::Gone)?,
+                Err(error) => Err(error),
+            };
+            areas.map_err(|error| match error.code() {
+                ErrorCode::Unsupported => Refusal::Places,
+                _ => refusal(error),
+            })?
+        };
+        let place = |area: TrimArea| {
             let at = ChunkPos::new(area.x, area.z);
             match area.keep {
-                trim_keep::SPAWN => places.push(Place::Spawn(at)),
-                trim_keep::PROTECTED if with_homes => places.push(Place::Home(at)),
+                trim_keep::SPAWN => Some(Place::Spawn(at)),
+                trim_keep::PROTECTED if with_homes => Some(Place::Home(at)),
                 // The server looks for players itself, at the moment it deletes.
-                _ => {}
+                _ => None,
             }
-        })
-        .map_err(refusal)?;
-        Ok(places)
+        };
+        Ok(areas.into_iter().filter_map(place).collect())
     }
 
     async fn unsaved_ms(&self, chunks: &[ChunkPos]) -> Result<Vec<Option<u64>>, Refusal> {

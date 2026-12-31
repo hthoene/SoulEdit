@@ -31,7 +31,7 @@ Operators may do everything, everybody else nothing until a permission plugin sa
 - **It follows your permission plugin:** at once when that says that something has changed, and with every change of world. So a group can have the preset in one world only.
 - **Per world, not per place.** SoulEdit gives the permissions for the whole world a player is in. A permission plugin that allows or denies them only in a part of a world does not get asked for them there.
 - Whoever has `souledit.*` needs no preset. Operators have everything anyway.
-- It needs Soulshale 0.1.0-beta.42 or newer.
+- It needs a Soulshale newer than 0.1.0-beta.44.
 
 It brings none of these, so give them one by one. **Think twice about them:**
 
@@ -130,7 +130,7 @@ The history belongs to a world, not to its name. Each world has an identity, a U
 
 - **Bringing them back:** `/restorechunks`, not `//undo`. The server keeps what was deleted in the folder `trim/` beside the worlds, for `chunks.restore-days` (14) and up to `chunks.restore-mb` (4,096 MB); the last deletion stays whatever its size. Chunks somebody has visited since exist again and are not replaced.
 - **The disk gets no freer at first:** until then the chunks take as much as before. `restore-days = 0` frees it at once, and nothing brings them back. Below `chunks.min-free-mb` (1,024 MB) nothing more is deleted.
-- **What stays:** chunks near players, chunks something keeps loaded, chunks with a running edit, protected ones, and those near the spawn (`chunks.keep-spawn`). The answer tells how many for each reason.
+- **What stays:** chunks near players, chunks something keeps loaded, chunks with a running edit, protected ones, and those near the spawn (`chunks.keep-spawn`), also one that a plugin has set in this world. The answer tells how many for each reason.
 - **What is not looked after:** beds, respawn anchors, portals and lodestones. `chunks.keep-homes = 2` keeps the surroundings of beds and of places where players have died or left the game; portals and lodestones go in any case.
 - **New terrain fits the old** only where neither the seed nor the generator has changed since; otherwise there are edges.
 - **`//undo` and `//redo`** leave out chunks that were deleted after the edit, and say so.
@@ -345,14 +345,14 @@ In its own texts the WASM build cannot fill in its own values: they stay as they
 Take the native build unless you want the plugin in a sandbox. Both come from the same code and do the same; the WASM build
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
-- **cannot delete chunks without two grants:** `/delchunks` and `/restorechunks` say so. `/wasm grant souledit trim.delete` and `/wasm grant souledit trim.manage` allow it. It does not learn where beds are and where players have died or left the game, so with `chunks.keep-homes` switched on it deletes nothing,
+- **cannot delete chunks without two grants:** `/delchunks` and `/restorechunks` say so. `/wasm grant souledit trim.delete` and `/wasm grant souledit trim.manage` allow it. In a world with more than 65,536 homes it deletes nothing unless `chunks.keep-spawn` and `chunks.keep-homes` are both `-1`,
 - **cannot use the generator without a grant:** `//regen`, `//feature`, `//structure` and `/brush feature` say so. `/wasm grant souledit worldgen.areas` allows it. In a world with whose generation a plugin has to do it takes the native build,
 - **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
 - **finds the backups that the server makes only with a grant,** and says so. `/wasm grant souledit backups.read` allows it; `/restore` and `/snapshot` then offer them beside those in its own folder, `plugins/wasm/souledit/backups` by default, where all other copies have to lie. The server reads them for it: chunks from before Minecraft 1.20 only with `storage.upgrade-old-worlds = true` in `soulshale.toml` (the default), none from before 1.12, at most four backups at once, and none if `commands.blocked` has `soulshale backup list`,
 - **cannot load `.schematic` files or restore backups from before Minecraft 1.13 without a grant,** and says so. `/wasm grant souledit data.upgrade` allows it. While the server upgrades such a file, its ticks may wait,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
 - **finds other plugins only with a grant:** `plugins.call.soulguard` and `plugins.call.soulplots` for [AI agents that build](#ai-agents-that-build), `plugins.call.<plugin>` for [what other plugins add](#other-plugins-that-edit),
-- needs WebAssembly layer 0.1.7 or newer, which Soulshale 0.1.0-beta.42 or newer installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
+- needs a WebAssembly layer newer than 0.1.8, which such a server installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 
 The console says once at the start which grants are missing and what does not work without them. `/wasm info souledit` lists all.
 
