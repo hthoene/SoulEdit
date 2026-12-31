@@ -3,7 +3,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
-use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -20,6 +19,7 @@ use soulkit_server::sdk::{Ctx, Owner, WorldHandle, error, scheduler};
 use soulkit_server::target::by_target;
 use soulkit_server::{Background, trouble};
 
+use super::answer::question;
 use super::board::Board;
 use super::world::{Message, Over, WorldEdits};
 use super::{Handle, Listener, Order, Start, Work, WorldActivity};
@@ -41,9 +41,6 @@ pub struct Config {
     /// The time per tick.
     pub settings: Settings,
 }
-
-/// How often somebody who waits for a world looks whether the server stops.
-const PATIENCE: Duration = Duration::from_millis(500);
 
 /// Chunks of a world that no edit touches until this is dropped. Edits that need one of them wait.
 #[derive(Debug)]
@@ -215,8 +212,12 @@ impl Edits {
     /// Reserves the chunks of a world that no edit needs, neither a running nor a waiting one. An
     /// order whose edit is still to be prepared, such as a waiting undo, does not count: it finds
     /// the world as it is then. Only one reservation of a world at a time. Waits for the next tick of the
-    /// world, so it needs a thread that nobody waits for. `None` if the server stops.
-    pub fn reserve(&self, world: WorldHandle, mut chunks: Vec<ChunkPos>) -> Option<Reservation> {
+    /// world, so on native it needs a thread that nobody waits for. `None` if the server stops.
+    pub async fn reserve(
+        &self,
+        world: WorldHandle,
+        mut chunks: Vec<ChunkPos>,
+    ) -> Option<Reservation> {
         for (order, _) in lock(&self.0.sessions).all_waiting() {
             if let Work::Ready(start) = &order.work
                 && key(start.world) == key(world)
@@ -225,22 +226,15 @@ impl Edits {
             }
         }
         let world = self.world(world);
-        let (sender, answer) = channel();
-        self.tell(&world, Message::Reserve(chunks, sender));
-        loop {
-            match answer.recv_timeout(PATIENCE) {
-                Ok(chunks) => {
-                    let edits = self.clone();
-                    return Some(Reservation {
-                        edits,
-                        world,
-                        chunks,
-                    });
-                }
-                Err(RecvTimeoutError::Timeout) if !self.0.stopping.load(Relaxed) => {}
-                Err(_) => return None,
-            }
-        }
+        let (teller, answer) = question();
+        self.tell(&world, Message::Reserve(chunks, teller));
+        let chunks = answer.get(|| self.0.stopping.load(Relaxed)).await?;
+        let edits = self.clone();
+        Some(Reservation {
+            edits,
+            world,
+            chunks,
+        })
     }
 
     /// The number of background workers.

@@ -160,6 +160,7 @@ Section 20 of the [specification](specification.md#20-differences-from-the-origi
 |---|---|
 | Contents of chests and entities from before Minecraft 1.9, in `.schematic` files and for `/restore` | not planned: Soulshale upgrades them from 1.9 on. The blocks and the text on signs come, and so does what is stored as in 1.9; the answer counts the rest |
 | `//regen`, `//feature`, `//structure`, `/brush feature` in the WASM build | need [a grant](for-operators.md#the-wasm-build): the generator takes the server's time and memory |
+| `/delchunks`, `/restorechunks` in the WASM build | need [two grants](for-operators.md#the-wasm-build): they delete what players have built |
 | `/restore` from the server's own backups in the WASM build | needs [a grant](for-operators.md#the-wasm-build): backups hold everything players have built and stored |
 | The action `item` of `/brush paint` and `/brush apply` | not planned: what an item changes cannot be known beforehand, so neither limits, protection nor `//undo` could cover it |
 | Scripts (`/cs`) | open: those there are call WorldEdit's own classes, so they would not run here |

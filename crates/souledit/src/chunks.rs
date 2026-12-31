@@ -1,8 +1,13 @@
-//! Deletes chosen chunks and brings them back. The server takes that only from a thread of our
-//! own, because it waits for files and ticks.
+//! Deletes chosen chunks and brings them back. That waits for files and ticks: on native in a thread of
+//! our own, the only place where the server allows it. The WASM build has none. There the same work
+//! stops wherever it would wait, the server tells when to go on, and the plugin is free meanwhile.
 
+use std::collections::HashSet;
+use std::future::Future;
+use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -10,18 +15,29 @@ use souledit_commands::deletion::{self, Ground, Place, Refusal, Restored, Stays}
 use souledit_commands::session::Sender;
 use souledit_commands::{NewDeletion, NewRestoring};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
-use souledit_world::{Edits, Protection, Reservation};
+use souledit_world::{Edits, Protection, Reservation, Teller, question};
 use soulkit::message::{Message, Tone};
+use soulkit_server::grants::Grant;
 use soulkit_server::sdk::abi::trim::trim_keep;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::raw::trim;
-use soulkit_server::sdk::{Error, ErrorCode, Owner, raw, scheduler, warn};
+use soulkit_server::sdk::trims::{self, TrimEnd, TrimTo};
+use soulkit_server::sdk::{ChunkCapture, Error, ErrorCode, Owner, raw, scheduler, warn};
+use soulkit_server::target::by_target;
 use soulkit_server::{trouble, worlds};
 
 use crate::facts;
+use crate::plugin::CHUNKS;
 use crate::server::{self, Server, Shared};
 
-/// The one thread that deletes chunks or brings them back, while there is something to do.
+/// Whether work waits in a thread of its own.
+const HAS_THREADS: bool = by_target(true, false);
+
+/// How many chunks are read at once, at most those of a region. The WASM build does nothing else while
+/// it reads.
+const READ_AT_ONCE: usize = by_target(1024, 16);
+
+/// Deletes chunks or brings them back, one after another.
 #[derive(Debug, Default)]
 pub struct Work {
     /// Whether the server can do it, known soon after the start.
@@ -31,7 +47,7 @@ pub struct Work {
     stop: AtomicBool,
 }
 
-/// What the thread does.
+/// What it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Job {
     /// Deletes chunks for somebody, who may cancel it.
@@ -74,28 +90,62 @@ impl Work {
     }
 }
 
+/// Work that waits without a thread. Whoever wakes it has it go on in the background.
+struct Task(Mutex<Option<Pin<Box<dyn Future<Output = ()> + Send>>>>);
+
+impl Task {
+    fn go_on(self: &Arc<Self>) {
+        let mut work = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let waker = Waker::from(Arc::clone(self));
+        let mut context = Context::from_waker(&waker);
+        if let Some(now) = &mut *work
+            && now.as_mut().poll(&mut context).is_ready()
+        {
+            *work = None;
+        }
+    }
+}
+
+impl Wake for Task {
+    fn wake(self: Arc<Self>) {
+        // It is refused only once the plugin stops, and then the work ends here.
+        let _ = scheduler::run_async(move || self.go_on());
+    }
+}
+
 /// Finds out what the server can do and tidies up what was deleted long ago.
 pub fn start(shared: &Arc<Shared>) {
-    let work = |shared: &Arc<Shared>| {
-        // To delete nothing changes nothing; only a server that cannot delete refuses to.
-        let answer = trim::remove_chosen(worlds::by_number(0), "none", &[], &mut []);
-        let is_possible = !answer.is_err_and(|e| e.code() == ErrorCode::Unsupported);
+    let begins = begin(shared, Job::Other, |shared| async move {
+        let is_possible = can_delete();
         shared.chunks.is_possible.get_or_init(|| is_possible);
         if is_possible {
-            tidy(shared);
+            tidy(&shared);
         }
-    };
-    if !begin(shared, Job::Other, work).unwrap_or(true) {
-        // There are no threads in the sandbox.
+    });
+    if begins == Some(false) {
         shared.chunks.is_possible.get_or_init(|| false);
     }
 }
 
-/// Runs work on the thread. `None` if it is busy, `Some(false)` if there cannot be one.
-fn begin(
+/// Whether the server lets us delete chunks.
+fn can_delete() -> bool {
+    // To delete nothing changes nothing; only a server that cannot delete refuses to.
+    let world = worlds::by_number(0);
+    let answer = if HAS_THREADS {
+        trim::remove_chosen(world, "none", &[], &mut []).map(drop)
+    } else if CHUNKS.iter().any(Grant::is_missing) {
+        return false;
+    } else {
+        trims::remove_chosen(world, TrimTo::Run("none"), &[], |_, _| Ok(()))
+    };
+    !answer.is_err_and(|e| e.code() == ErrorCode::Unsupported)
+}
+
+/// Begins work. `None` if there is some already, `Some(false)` if it cannot begin.
+fn begin<W: Future<Output = ()> + Send + 'static>(
     shared: &Arc<Shared>,
     job: Job,
-    work: impl FnOnce(&Arc<Shared>) + Send + 'static,
+    work: impl FnOnce(Arc<Shared>) -> W + Send + 'static,
 ) -> Option<bool> {
     let mut now = shared.chunks.job();
     if now.is_some() {
@@ -105,53 +155,68 @@ fn begin(
     shared.chunks.stop.store(false, Relaxed);
     drop(now);
     let turn = Turn(Arc::clone(shared));
+    if !HAS_THREADS {
+        let work = Box::pin(async move { work(Arc::clone(&turn.0)).await });
+        let task = Arc::new(Task(Mutex::new(Some(work))));
+        return Some(scheduler::run_async(move || task.go_on()).is_ok());
+    }
     // It is not joined: at the end of the server it may wait for a tick that never comes, and
     // the server answers it that the world is gone.
     let thread = thread::Builder::new().name("souledit-chunks".to_owned());
-    Some(thread.spawn(move || work(&turn.0)).is_ok())
+    let work = move || {
+        // The thread waits by itself, so this goes to the end at once.
+        let done = pin!(work(Arc::clone(&turn.0))).poll(&mut Context::from_waker(Waker::noop()));
+        debug_assert_eq!(done, Poll::Ready(()));
+    };
+    Some(thread.spawn(work).is_ok())
 }
 
 /// Deletes chunks and tells the sender what has become of them.
 pub fn delete(server: &Server<impl server::Place>, mut order: NewDeletion) {
     let sender = server.sender;
     let begun = Message::new("chunk.delchunks.begun");
-    run(server, Job::Delete(sender), Some(begun), move |server| {
-        let Some(field) = Field::of(server, &order.world) else {
-            return vec![world_gone(order.world)];
-        };
-        let shared = &server.shared;
-        order.world = shared.state.worlds.key(&order.world);
-        let settings = shared.state.settings();
-        let is_cancelled = || shared.chunks.stop.load(Relaxed);
-        let deleted = &shared.state.deleted;
-        deletion::delete(&order, &field, deleted, &settings.chunks, is_cancelled)
-    });
+    run(
+        server,
+        Job::Delete(sender),
+        Some(begun),
+        |server| async move {
+            let Some(field) = Field::of(&server, &order.world) else {
+                return vec![world_gone(order.world)];
+            };
+            let shared = &server.shared;
+            order.world = shared.state.worlds.key(&order.world);
+            let settings = shared.state.settings();
+            let is_cancelled = || shared.chunks.stop.load(Relaxed);
+            let deleted = &shared.state.deleted;
+            deletion::delete(&order, &field, deleted, &settings.chunks, is_cancelled).await
+        },
+    );
 }
 
 /// Brings deleted chunks back and tells the sender how many.
 pub fn restore(server: &Server<impl server::Place>, mut order: NewRestoring) {
-    run(server, Job::Other, None, move |server| {
-        let Some(field) = Field::of(server, &order.world) else {
+    run(server, Job::Other, None, |server| async move {
+        let Some(field) = Field::of(&server, &order.world) else {
             return vec![world_gone(order.world)];
         };
         let state = &server.shared.state;
         order.world = state.worlds.key(&order.world);
-        deletion::restore(&order, &field, &state.deleted)
+        deletion::restore(&order, &field, &state.deleted).await
     });
 }
 
-fn run(
+fn run<W: Future<Output = Vec<Message>> + Send + 'static>(
     server: &Server<impl server::Place>,
     job: Job,
     begun: Option<Message>,
-    work: impl FnOnce(&Server) -> Vec<Message> + Send + 'static,
+    work: impl FnOnce(Server) -> W + Send + 'static,
 ) {
     let there = server.anywhere();
-    let begins = begin(&server.shared, job, move |shared| {
+    let begins = begin(&server.shared, job, |shared| async move {
         there.send(begun.into_iter().collect());
-        let lines = work(&there);
+        let lines = work(there.anywhere()).await;
         there.send(lines);
-        tidy(shared);
+        tidy(&shared);
     });
     let why = match begins {
         Some(true) => return,
@@ -212,19 +277,74 @@ impl Field {
         })
     }
 
-    /// The game time of the world, in ticks.
-    fn game_time(&self) -> Result<i64, Refusal> {
-        let (world, (sender, answer)) = (self.world.0, mpsc::channel());
-        let ask = move |ctx: &Ctx<'_>| {
-            // Whoever has asked waits for it.
-            let _ = sender.send(raw::worlds::game_time(ctx, world));
-            Ok(())
-        };
-        scheduler::run_on(Owner::World(world), 0, ask).map_err(refusal)?;
-        // A task that will never run is dropped, and the channel with it.
-        let time = answer.recv().map_err(|_| Refusal::Gone)?;
-        time.map_err(refusal)
+    /// The chunk around which the spawn is, if it is in this world.
+    async fn spawn(&self) -> Result<Option<ChunkPos>, Refusal> {
+        const MAIN: &str = "minecraft:overworld";
+        let name = self.world.dimension().map_err(refusal)?;
+        if name == "minecraft:the_end" {
+            // The exit portal.
+            return Ok(Some(ChunkPos::new(0, 0)));
+        }
+        if name != MAIN && raw::server::respawn_world().map_err(refusal)? != self.world.0 {
+            return Ok(None);
+        }
+        // The main world tells the place also if it is in another one.
+        let main = worlds::find(MAIN).ok_or(Refusal::Gone)?;
+        let spawn = |ctx: &Ctx<'_>, world| Ok(ctx.world(world).spawn_point()?.pos);
+        let at = worlds::block(ask(main, spawn).await?).section();
+        Ok(Some(ChunkPos::new(at.x, at.z)))
     }
+
+    /// The game time in ticks, and chunks as they are saved then.
+    async fn capture(&self, chunks: &[ChunkPos]) -> Result<(i64, Vec<ChunkCapture>), Refusal> {
+        let asked: Vec<_> = chunks.iter().map(|chunk| (chunk.x, chunk.z)).collect();
+        if HAS_THREADS {
+            let now = ask(self.world, raw::worlds::game_time);
+            let now = now.await?;
+            return Ok((now, self.world.capture_chunks(&asked).map_err(refusal)?));
+        }
+        let capture = move |ctx: &Ctx<'_>, world| {
+            let there = ctx.world(world);
+            let captures = asked.iter().map(|&(x, z)| there.capture_chunk(x, z));
+            let captures = captures.collect::<Result<_>>()?;
+            Ok((raw::worlds::game_time(ctx, world)?, captures))
+        };
+        ask(self.world, capture).await
+    }
+
+    /// Has the server do something with chunks and tell the end.
+    async fn end_of(
+        &self,
+        begin: impl FnOnce(Teller<TrimEnd>) -> Result<()>,
+    ) -> Result<TrimEnd, Refusal> {
+        let (teller, answer) = question();
+        begin(teller).map_err(refusal)?;
+        let end = answer.get(|| false).await.ok_or(Refusal::Gone)?;
+        if end.gone {
+            return Err(Refusal::Gone);
+        }
+        match end.error {
+            Some(error) => Err(refusal(error)),
+            None => Ok(end),
+        }
+    }
+}
+
+/// Asks something in a tick of a world.
+async fn ask<T: Send + 'static>(
+    world: World,
+    ask: impl FnOnce(&Ctx<'_>, WorldHandle) -> Result<T> + Send + 'static,
+) -> Result<T, Refusal> {
+    let (world, (teller, answer)) = (world.0, question());
+    let ask = move |ctx: &Ctx<'_>| {
+        // Whoever has asked waits for it.
+        teller.tell(ask(ctx, world));
+        Ok(())
+    };
+    scheduler::run_on(Owner::World(world), 0, ask).map_err(refusal)?;
+    // A task that will never run is dropped, and the teller with it.
+    let answer = answer.get(|| false).await.ok_or(Refusal::Gone)?;
+    answer.map_err(refusal)
 }
 
 #[allow(
@@ -242,6 +362,15 @@ fn refusal(error: Error) -> Refusal {
 /// As the server takes it: x in the low 32 bits, z in the high ones.
 fn pack(chunk: ChunkPos) -> i64 {
     i64::from(chunk.x) & 0xFFFF_FFFF | i64::from(chunk.z) << 32
+}
+
+/// Hands on how it ended.
+fn tells(teller: Teller<TrimEnd>) -> impl FnOnce(&Ctx<'_>, TrimEnd) -> Result<()> + Send {
+    move |_, end| {
+        // Whoever has asked may have given up.
+        teller.tell(end);
+        Ok(())
+    }
 }
 
 fn stays(keep: u32) -> Option<Stays> {
@@ -267,13 +396,20 @@ impl Ground for Field {
         Ok(world.free_bytes >> 20)
     }
 
-    fn places(&self) -> Result<Vec<Place>, Refusal> {
+    async fn places(&self, with_homes: bool) -> Result<Vec<Place>, Refusal> {
+        if !HAS_THREADS {
+            // The server names homes only to a thread.
+            if with_homes {
+                return Err(Refusal::Homes);
+            }
+            return Ok(self.spawn().await?.map(Place::Spawn).into_iter().collect());
+        }
         let mut places = Vec::new();
         trim::places(self.world.0, 0, 0, &mut |area| {
             let at = ChunkPos::new(area.x, area.z);
             match area.keep {
                 trim_keep::SPAWN => places.push(Place::Spawn(at)),
-                trim_keep::PROTECTED => places.push(Place::Home(at)),
+                trim_keep::PROTECTED if with_homes => places.push(Place::Home(at)),
                 // The server looks for players itself, at the moment it deletes.
                 _ => {}
             }
@@ -282,23 +418,27 @@ impl Ground for Field {
         Ok(places)
     }
 
-    fn unsaved_ms(&self, chunks: &[ChunkPos]) -> Result<Vec<Option<u64>>, Refusal> {
+    async fn unsaved_ms(&self, chunks: &[ChunkPos]) -> Result<Vec<Option<u64>>, Refusal> {
         const TICK_MS: u64 = 50;
-        let now = self.game_time()?;
-        let asked: Vec<_> = chunks.iter().map(|chunk| (chunk.x, chunk.z)).collect();
-        let captures = self.world.capture_chunks(&asked).map_err(refusal)?;
-        let age = |capture| match facts::long(capture, "LastUpdate") {
-            // What does not tell when it was saved counts as new.
-            Ok(saved) => {
-                let ticks = saved.map_or(0, |saved| now.saturating_sub(saved));
-                Ok(Some(
-                    u64::try_from(ticks).unwrap_or(0).saturating_mul(TICK_MS),
-                ))
+        let mut all = Vec::with_capacity(chunks.len());
+        for chunks in chunks.chunks(READ_AT_ONCE) {
+            let (now, captures) = self.capture(chunks).await?;
+            let age = |capture| match facts::long(capture, "LastUpdate") {
+                // What does not tell when it was saved counts as new.
+                Ok(saved) => {
+                    let ticks = saved.map_or(0, |saved| now.saturating_sub(saved));
+                    Ok(Some(
+                        u64::try_from(ticks).unwrap_or(0).saturating_mul(TICK_MS),
+                    ))
+                }
+                Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
+                Err(e) => Err(refusal(e)),
+            };
+            for capture in captures {
+                all.push(age(capture)?);
             }
-            Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
-            Err(e) => Err(refusal(e)),
-        };
-        captures.into_iter().map(age).collect()
+        }
+        Ok(all)
     }
 
     fn may_edit(&self, chunk: ChunkPos) -> bool {
@@ -310,8 +450,8 @@ impl Ground for Field {
         protection.allows(&BlockBox::new(corner(low, 0), corner(high, 15)))
     }
 
-    fn reserve(&self, chunks: Vec<ChunkPos>) -> Option<(Reservation, Vec<ChunkPos>)> {
-        let mut reserved = self.edits.reserve(self.world.0, chunks)?;
+    async fn reserve(&self, chunks: Vec<ChunkPos>) -> Option<(Reservation, Vec<ChunkPos>)> {
+        let mut reserved = self.edits.reserve(self.world.0, chunks).await?;
         let chunks = std::mem::take(&mut reserved.chunks);
         Some((reserved, chunks))
     }
@@ -320,7 +460,15 @@ impl Ground for Field {
         trim::run_create(self.world.0).map_err(refusal)
     }
 
-    fn remove(&self, run: &str, chunks: &[ChunkPos]) -> Result<Vec<Option<Stays>>, Refusal> {
+    async fn remove(&self, run: &str, chunks: &[ChunkPos]) -> Result<Vec<Option<Stays>>, Refusal> {
+        if !HAS_THREADS {
+            let chosen: Vec<_> = chunks.iter().map(|chunk| (chunk.x, chunk.z)).collect();
+            let begin = |teller| {
+                trims::remove_chosen(self.world.0, TrimTo::Run(run), &chosen, tells(teller))
+            };
+            let end = self.end_of(begin).await?;
+            return Ok(end.results.into_iter().map(stays).collect());
+        }
         let packed: Vec<_> = chunks.iter().copied().map(pack).collect();
         let mut results = vec![trim_keep::NONE; packed.len()];
         let removed = trim::remove_chosen(self.world.0, run, &packed, &mut results);
@@ -330,16 +478,37 @@ impl Ground for Field {
         Ok(results.into_iter().map(stays).collect())
     }
 
-    fn stored(&self, [x, z]: [i32; 2]) -> Result<Vec<ChunkPos>, Refusal> {
-        let mut chunks = Vec::new();
+    async fn leave_missing(
+        &self,
+        [x, z]: [i32; 2],
+        chunks: &mut HashSet<ChunkPos>,
+    ) -> Result<(), Refusal> {
+        if !HAS_THREADS {
+            // To scan the region keeps the plugin busy for as long as that takes.
+            let asked: Vec<_> = chunks.iter().copied().collect();
+            let ages = self.unsaved_ms(&asked).await?;
+            let missing = asked.into_iter().zip(ages);
+            *chunks = missing
+                .filter_map(|(at, age)| age.is_none().then_some(at))
+                .collect();
+            return Ok(());
+        }
         trim::scan_region(self.world.0, x, z, i64::MAX, &mut |chunk| {
-            chunks.push(ChunkPos::new(chunk.x, chunk.z));
+            chunks.remove(&ChunkPos::new(chunk.x, chunk.z));
         })
-        .map_err(refusal)?;
-        Ok(chunks)
+        .map_err(refusal)
     }
 
-    fn restore(&self, run: &str) -> Result<Restored, Refusal> {
+    async fn restore(&self, run: &str) -> Result<Restored, Refusal> {
+        if !HAS_THREADS {
+            let begin = |teller| trims::restore(self.world.0, run, tells(teller));
+            let end = self.end_of(begin).await?;
+            return Ok(Restored {
+                back: end.changed,
+                present: end.present,
+                is_damaged: end.damaged != 0,
+            });
+        }
         let world = self.world.0;
         let mut all = Restored::default();
         let files = trim::undo_files(world, run).map_err(refusal)?;

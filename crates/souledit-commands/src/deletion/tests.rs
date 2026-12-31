@@ -1,7 +1,9 @@
 //! Deleting and bringing back on a server that only knows which chunks there are.
 
 use std::cell::{Cell, RefCell};
+use std::pin::pin;
 use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
 
 use souledit_core::common::pos::BlockPos;
 use soulkit::testing::folder;
@@ -53,6 +55,7 @@ impl World {
     }
 }
 
+#[allow(clippy::unused_async_trait_impl, reason = "nothing here has to wait")]
 impl Ground for &World {
     type Reserved = Reserved;
 
@@ -62,17 +65,17 @@ impl Ground for &World {
     fn free_mb(&self) -> Result<u64, Refusal> {
         Ok(2_000)
     }
-    fn places(&self) -> Result<Vec<Place>, Refusal> {
+    async fn places(&self, _: bool) -> Result<Vec<Place>, Refusal> {
         Ok(self.places.clone())
     }
-    fn unsaved_ms(&self, chunks: &[ChunkPos]) -> Result<Vec<Option<u64>>, Refusal> {
+    async fn unsaved_ms(&self, chunks: &[ChunkPos]) -> Result<Vec<Option<u64>>, Refusal> {
         let age = |chunk: &ChunkPos| u64::try_from(chunk.x * 10).ok();
         Ok(chunks.iter().map(age).collect())
     }
     fn may_edit(&self, chunk: ChunkPos) -> bool {
         !self.protected.contains(&chunk)
     }
-    fn reserve(&self, mut chunks: Vec<ChunkPos>) -> Option<(Reserved, Vec<ChunkPos>)> {
+    async fn reserve(&self, mut chunks: Vec<ChunkPos>) -> Option<(Reserved, Vec<ChunkPos>)> {
         assert!(!self.is_reserved.replace(true));
         chunks.retain(|chunk| !self.busy.contains(chunk));
         Some((Reserved(Rc::clone(&self.is_reserved)), chunks))
@@ -82,7 +85,7 @@ impl Ground for &World {
         self.kept.borrow_mut().insert(run.clone(), HashSet::new());
         Ok(run)
     }
-    fn remove(&self, run: &str, chunks: &[ChunkPos]) -> Result<Vec<Option<Stays>>, Refusal> {
+    async fn remove(&self, run: &str, chunks: &[ChunkPos]) -> Result<Vec<Option<Stays>>, Refusal> {
         assert!(self.is_reserved.get());
         let regions: HashSet<_> = chunks.iter().map(|at| (at.x >> 5, at.z >> 5)).collect();
         assert_eq!(regions.len(), 1);
@@ -107,12 +110,16 @@ impl Ground for &World {
         };
         Ok(chunks.iter().map(go).collect())
     }
-    fn stored(&self, region: [i32; 2]) -> Result<Vec<ChunkPos>, Refusal> {
-        let chunks = self.chunks.borrow();
-        let inside = chunks.iter().filter(|at| [at.x >> 5, at.z >> 5] == region);
-        Ok(inside.copied().collect())
+    async fn leave_missing(
+        &self,
+        region: [i32; 2],
+        chunks: &mut HashSet<ChunkPos>,
+    ) -> Result<(), Refusal> {
+        assert!(chunks.iter().all(|at| [at.x >> 5, at.z >> 5] == region));
+        chunks.retain(|at| !self.chunks.borrow().contains(at));
+        Ok(())
     }
-    fn restore(&self, run: &str) -> Result<Restored, Refusal> {
+    async fn restore(&self, run: &str) -> Result<Restored, Refusal> {
         let mut kept = self.kept.borrow_mut();
         let kept = kept.get_mut(run).unwrap();
         let before = kept.len();
@@ -129,6 +136,14 @@ impl Ground for &World {
     fn discard(&self, run: &str) -> Result<(), Refusal> {
         self.kept.borrow_mut().remove(run).unwrap();
         Ok(())
+    }
+}
+
+/// What comes of work on a world that lets nobody wait.
+fn now<T>(work: impl Future<Output = T>) -> T {
+    match pin!(work).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(done) => done,
+        Poll::Pending => panic!("it waits"),
     }
 }
 
@@ -151,7 +166,8 @@ fn texts(lines: &[Message]) -> Vec<String> {
 }
 
 fn run(order: &NewDeletion, world: &World, records: &Records, settings: &Settings) -> Vec<String> {
-    texts(&delete(order, &world, records, &settings.chunks, || false))
+    let work = delete(order, &world, records, &settings.chunks, || false);
+    texts(&now(work))
 }
 
 fn bring(number: usize, world: &World, records: &Records) -> Vec<String> {
@@ -159,7 +175,7 @@ fn bring(number: usize, world: &World, records: &Records) -> Vec<String> {
         world: WORLD.to_owned(),
         number,
     };
-    texts(&restore(&order, &world, records))
+    texts(&now(restore(&order, &world, records)))
 }
 
 #[test]
@@ -213,9 +229,9 @@ fn a_deletion_ends_early_without_forgetting_what_is_unclear() {
     assert!(told[1].contains("only 2,000 MB"), "{told:?}");
     settings.chunks.min_free_mb = 0;
     let order = row(0, 1);
-    let told = texts(&delete(&order, &&world, &records, &settings.chunks, || {
-        true
-    }));
+    let there = &world;
+    let work = delete(&order, &there, &records, &settings.chunks, || true);
+    let told = texts(&now(work));
     assert_eq!((told.len(), world.chunks.borrow().len()), (2, 12));
     world.fails.set(true);
     let told = run(&row(0, 1), &world, &records, &settings);

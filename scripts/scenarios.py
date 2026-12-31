@@ -1479,13 +1479,8 @@ def defaults(server, tester):
 
 def deleted_chunks(server, _):
     """Deletes 8 chunks in a row but the first, which stays loaded with the ring around it, and
-    brings them back."""
+    brings them back, also after a restart."""
     server.say("//world overworld")
-    if server.wasm:
-        server.say("//pos1 2048,-50,2048")
-        server.say("//pos2 2175,-50,2063")
-        server.ask("delchunks", "cannot be deleted here")
-        return
     corner, kept = (2175, -50, 2063), (2048, -50, 2048)
 
     def load():
@@ -1521,6 +1516,9 @@ def deleted_chunks(server, _):
     # They are there again, so the old ones come back only once the new ones are gone.
     server.ask("restorechunks", "4 stay as they are", 60)
     delete()
+    server.stop()
+    server.start()
+    server.ask_loaded("//world overworld", "Commands now work|minecraft:overworld")
     server.ask("restorechunks 2", "4 chunks brought back", 60)
     load()
     expect(server, corner, "stone", 60)

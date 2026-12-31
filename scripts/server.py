@@ -140,7 +140,7 @@ class Server:
             # generator be used and the backups of the server be read. Beside another plugin nothing is
             # granted: a WASM plugin may not call one that has more rights.
             limits = f"[limits.{ID}]\nsoft-deadline = {SLOW_CALL_MS}\n"
-            grants = "" if also else f'[grants]\n{ID} = ["data.upgrade", "worldgen.areas", "backups.read"]\n'
+            grants = "" if also else f'[grants]\n{ID} = ["data.upgrade", "worldgen.areas", "backups.read", "trim.delete", "trim.manage"]\n'
             (plugins / "permissions.toml").write_text(limits + grants)
         if probe:
             folder = self.folder / "plugins/probe"

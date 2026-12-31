@@ -126,7 +126,7 @@ The history belongs to a world, not to its name. Each world has an identity, a U
 
 ## Deleting chunks
 
-`/delchunks` deletes the chunks of the selection with everything in them, and the server generates them anew. It needs the native build, and works in no world whose chunks a plugin generates. The permission `souledit.chunk.delete` should go to few.
+`/delchunks` deletes the chunks of the selection with everything in them, and the server generates them anew. It works in no world whose chunks a plugin generates, and the WASM build needs [grants](#the-wasm-build) for it. The permission `souledit.chunk.delete` should go to few.
 
 - **Bringing them back:** `/restorechunks`, not `//undo`. The server keeps what was deleted in the folder `trim/` beside the worlds, for `chunks.restore-days` (14) and up to `chunks.restore-mb` (4,096 MB); the last deletion stays whatever its size. Chunks somebody has visited since exist again and are not replaced.
 - **The disk gets no freer at first:** until then the chunks take as much as before. `restore-days = 0` frees it at once, and nothing brings them back. Below `chunks.min-free-mb` (1,024 MB) nothing more is deleted.
@@ -345,7 +345,7 @@ In its own texts the WASM build cannot fill in its own values: they stay as they
 Take the native build unless you want the plugin in a sandbox. Both come from the same code and do the same; the WASM build
 
 - computes on one thread and has smaller defaults: 32 MB for edits, 16 MB for clipboards in memory and 256 MB for each on disk. It asks for 128 MB in all. For larger values raise `memory` below `[limits.souledit]` in `plugins/wasm/permissions.toml`,
-- **cannot delete chunks:** `/delchunks` and `/restorechunks` say so,
+- **cannot delete chunks without two grants:** `/delchunks` and `/restorechunks` say so. `/wasm grant souledit trim.delete` and `/wasm grant souledit trim.manage` allow it. It does not learn where beds are and where players have died or left the game, so with `chunks.keep-homes` switched on it deletes nothing,
 - **cannot use the generator without a grant:** `//regen`, `//feature`, `//structure` and `/brush feature` say so. `/wasm grant souledit worldgen.areas` allows it. In a world with whose generation a plugin has to do it takes the native build,
 - **has no access to the web:** loading from addresses, `/schem share` and `/download` say so,
 - **finds the backups that the server makes only with a grant,** and says so. `/wasm grant souledit backups.read` allows it; `/restore` and `/snapshot` then offer them beside those in its own folder, `plugins/wasm/souledit/backups` by default, where all other copies have to lie. The server reads them for it: chunks from before Minecraft 1.20 only with `storage.upgrade-old-worlds = true` in `soulshale.toml` (the default), none from before 1.12, at most four backups at once, and none if `commands.blocked` has `soulshale backup list`,

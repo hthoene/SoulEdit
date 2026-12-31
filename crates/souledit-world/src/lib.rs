@@ -11,6 +11,7 @@
 //! | [`Edits::rehearse`] | finds out what an edit would change, without changing it |
 //! | [`Edits::activity`], [`WorldActivity`] | what runs now and what it costs |
 //! | [`Edits::reserve`], [`Reservation`] | keeps edits out of chunks while somebody else works on them |
+//! | [`question`], [`Teller`], [`Answer`] | work beside the ticks that needs something from one |
 //! | [`Upgrader`] | what content of older versions of the game is now |
 //! | [`Protection`], [`Trees`] | where a player may build, and how trees grow, as an edit asks for them |
 //! | [`Generator`] | what the generator of a world makes: chunks apart from it, features, structures |
@@ -43,7 +44,8 @@ mod tables;
 mod world;
 
 pub use runtime::{
-    Config, Edits, Handle, Listener, Order, Prepare, Rates, Reservation, Start, Work, WorldActivity,
+    Answer, Config, Edits, Handle, Listener, Order, Prepare, Rates, Reservation, Start, Teller,
+    Work, WorldActivity, question,
 };
 pub use souledit_core::common::tables::Tables;
 pub use tables::{Tagging, read_tables};

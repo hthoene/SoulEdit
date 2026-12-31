@@ -6,6 +6,7 @@ mod records;
 mod tests;
 
 use std::collections::{BTreeMap, HashSet};
+use std::future::Future;
 use std::io;
 use std::sync::Arc;
 
@@ -25,7 +26,8 @@ pub const MOST: u64 = 1 << 20;
 
 const DAY_MS: u64 = 86_400_000;
 
-/// A world whose chunks are deleted. Every call may wait for files and ticks.
+/// A world whose chunks are deleted. Every call may wait for files; what also waits for ticks answers
+/// later where nothing may wait.
 pub trait Ground {
     /// Keeps edits out of chunks while it lives.
     type Reserved;
@@ -36,31 +38,45 @@ pub trait Ground {
     /// The megabytes that are free on the disk.
     fn free_mb(&self) -> Result<u64, Refusal>;
 
-    /// The places around which chunks may have to stay.
-    fn places(&self) -> Result<Vec<Place>, Refusal>;
+    /// The places around which chunks may have to stay; homes only if they are asked for.
+    fn places(&self, with_homes: bool) -> impl Future<Output = Result<Vec<Place>, Refusal>>;
 
     /// For how many milliseconds each chunk was not saved, all of one region; `None` if it is not
     /// stored.
-    fn unsaved_ms(&self, chunks: &[ChunkPos]) -> Result<Vec<Option<u64>>, Refusal>;
+    fn unsaved_ms(
+        &self,
+        chunks: &[ChunkPos],
+    ) -> impl Future<Output = Result<Vec<Option<u64>>, Refusal>>;
 
     /// Whether the sender may edit every block of a chunk.
     fn may_edit(&self, chunk: ChunkPos) -> bool;
 
     /// Keeps edits out of those of the chunks in which none runs or waits; `None` if the server
     /// stops.
-    fn reserve(&self, chunks: Vec<ChunkPos>) -> Option<(Self::Reserved, Vec<ChunkPos>)>;
+    fn reserve(
+        &self,
+        chunks: Vec<ChunkPos>,
+    ) -> impl Future<Output = Option<(Self::Reserved, Vec<ChunkPos>)>>;
 
     /// Makes a place in which deleted chunks are kept, and answers its name.
     fn create(&self) -> Result<String, Refusal>;
 
     /// Deletes chunks of one region and tells for each why it stays, if it does.
-    fn remove(&self, run: &str, chunks: &[ChunkPos]) -> Result<Vec<Option<Stays>>, Refusal>;
+    fn remove(
+        &self,
+        run: &str,
+        chunks: &[ChunkPos],
+    ) -> impl Future<Output = Result<Vec<Option<Stays>>, Refusal>>;
 
-    /// The chunks of a region that are stored. The region is named by its coordinates.
-    fn stored(&self, region: [i32; 2]) -> Result<Vec<ChunkPos>, Refusal>;
+    /// Takes those out of the chunks, all of one region, that the world has.
+    fn leave_missing(
+        &self,
+        region: [i32; 2],
+        chunks: &mut HashSet<ChunkPos>,
+    ) -> impl Future<Output = Result<(), Refusal>>;
 
     /// Brings all chunks of a deletion back that are not there.
-    fn restore(&self, run: &str) -> Result<Restored, Refusal>;
+    fn restore(&self, run: &str) -> impl Future<Output = Result<Restored, Refusal>>;
 
     /// The bytes that a deletion takes on the disk.
     fn bytes(&self, run: &str) -> Result<u64, Refusal>;
@@ -74,6 +90,8 @@ pub trait Ground {
 pub enum Refusal {
     /// A plugin generates the world.
     Generator,
+    /// Homes are to stay, and nobody tells where they are.
+    Homes,
     /// The world or the server is about to go. What was under way may have happened or not.
     Gone,
     /// Something else went wrong.
@@ -220,7 +238,7 @@ pub fn warning(count: Message, settings: &Chunks) -> Message {
 /// Deletes chunks, one region after another, until all are gone or `is_cancelled`. Answers what
 /// to tell. Before the server deletes a chunk, the records say so: whenever it stops, no undo
 /// takes a new chunk for the old one.
-pub fn delete<G: Ground>(
+pub async fn delete<G: Ground>(
     order: &NewDeletion,
     ground: &G,
     records: &Records,
@@ -228,7 +246,9 @@ pub fn delete<G: Ground>(
     is_cancelled: impl Fn() -> bool,
 ) -> Vec<Message> {
     let mut progress = Progress::default();
-    let stop = progress.go(order, ground, records, settings, is_cancelled);
+    let stop = progress
+        .go(order, ground, records, settings, is_cancelled)
+        .await;
     let mut lines = vec![match progress.deleted {
         0 => Message::new("chunk.delchunks.nothing").tone(Tone::Error),
         count => Message::new("chunk.delchunks.done").arg(grouped(count)),
@@ -258,7 +278,7 @@ pub fn delete<G: Ground>(
 }
 
 impl Progress {
-    fn go<G: Ground>(
+    async fn go<G: Ground>(
         &mut self,
         order: &NewDeletion,
         ground: &G,
@@ -267,7 +287,7 @@ impl Progress {
         is_cancelled: impl Fn() -> bool,
     ) -> Result<(), Stop> {
         let mut chunks = touched(&order.shape);
-        self.leave_places(&mut chunks, ground, settings)?;
+        self.leave_places(&mut chunks, ground, settings).await?;
         for chunks in by_region(chunks).into_values() {
             if is_cancelled() {
                 return Err(Stop::Cancelled);
@@ -276,7 +296,7 @@ impl Progress {
             if free_mb < u64::from(settings.min_free_mb) {
                 return Err(Stop::Disk(free_mb));
             }
-            self.region(order, chunks, ground, records)?;
+            self.region(order, chunks, ground, records).await?;
         }
         Ok(())
     }
@@ -297,7 +317,7 @@ impl Progress {
         self.stay(why, before - chunks.len());
     }
 
-    fn leave_places(
+    async fn leave_places(
         &mut self,
         chunks: &mut Vec<ChunkPos>,
         ground: &impl Ground,
@@ -306,7 +326,7 @@ impl Progress {
         if settings.keep_spawn < 0 && settings.keep_homes < 0 {
             return Ok(());
         }
-        for place in ground.places()? {
+        for place in ground.places(settings.keep_homes >= 0).await? {
             let (at, reach, why) = match place {
                 Place::Spawn(at) => (at, settings.keep_spawn, Stays::Spawn),
                 Place::Home(at) => (at, settings.keep_homes, Stays::Home),
@@ -321,7 +341,7 @@ impl Progress {
     }
 
     /// Deletes the chunks of one region.
-    fn region<G: Ground>(
+    async fn region<G: Ground>(
         &mut self,
         order: &NewDeletion,
         mut chunks: Vec<ChunkPos>,
@@ -329,7 +349,7 @@ impl Progress {
         records: &Records,
     ) -> Result<(), Stop> {
         if let Some(least) = order.unsaved_ms {
-            let mut ages = ground.unsaved_ms(&chunks)?.into_iter();
+            let mut ages = ground.unsaved_ms(&chunks).await?.into_iter();
             // One that is not stored is told as such in the end.
             self.sift(&mut chunks, Stays::Recent, |_| {
                 ages.next().flatten().is_none_or(|age| age >= least)
@@ -344,7 +364,7 @@ impl Progress {
         // An edit that is ordered from now on finds the new chunks.
         let now_ms = ground.now_ms();
         let count = chunks.len();
-        let reserved = ground.reserve(chunks).ok_or(Refusal::Gone)?;
+        let reserved = ground.reserve(chunks).await.ok_or(Refusal::Gone)?;
         let (_reserved, chunks) = reserved;
         self.stay(Stays::Edit, count - chunks.len());
         if chunks.is_empty() {
@@ -356,7 +376,7 @@ impl Progress {
         };
         self.run = Some(run.clone());
         records.begin(&run, &order.world, now_ms, &chunks)?;
-        let removed = self.remove(&run, &chunks, ground);
+        let removed = self.remove(&run, &chunks, ground).await;
         let stayed = removed.inspect_err(|_| self.unclear = chunks.len())?;
         self.deleted += (chunks.len() - stayed.len()) as u64;
         records.stayed(&run, &stayed)?;
@@ -364,7 +384,7 @@ impl Progress {
     }
 
     /// Answers which chunks have stayed.
-    fn remove(
+    async fn remove(
         &mut self,
         run: &str,
         chunks: &[ChunkPos],
@@ -372,7 +392,7 @@ impl Progress {
     ) -> Result<HashSet<ChunkPos>, Refusal> {
         let mut stayed = HashSet::new();
         let mut again = Vec::new();
-        for (&chunk, why) in chunks.iter().zip(ground.remove(run, chunks)?) {
+        for (&chunk, why) in chunks.iter().zip(ground.remove(run, chunks).await?) {
             match why {
                 None => {}
                 Some(Stays::Changed) => again.push(chunk),
@@ -383,7 +403,7 @@ impl Progress {
             }
         }
         if !again.is_empty() {
-            for (&chunk, why) in again.iter().zip(ground.remove(run, &again)?) {
+            for (&chunk, why) in again.iter().zip(ground.remove(run, &again).await?) {
                 if let Some(why) = why {
                     self.stay(why, 1);
                     stayed.insert(chunk);
@@ -409,6 +429,7 @@ impl Refusal {
     fn why(&self) -> Message {
         match self {
             Self::Generator => Message::new("chunk.delchunks.why.generator"),
+            Self::Homes => Message::new("chunk.delchunks.why.homes"),
             Self::Gone => Message::new("chunk.delchunks.why.gone"),
             Self::Failed(why) => Message::text(why.clone()),
         }
@@ -416,18 +437,22 @@ impl Refusal {
 }
 
 /// Brings the chunks of a deletion back that nobody has seen since. Answers what to tell.
-pub fn restore(order: &NewRestoring, ground: &impl Ground, records: &Records) -> Vec<Message> {
+pub async fn restore<G: Ground>(
+    order: &NewRestoring,
+    ground: &G,
+    records: &Records,
+) -> Vec<Message> {
     let failed = |why: Message| {
         let failed = Message::new("chunk.restorechunks.failed").arg(why);
         vec![failed.tone(Tone::Error)]
     };
-    match bring_back(order, ground, records) {
+    match bring_back(order, ground, records).await {
         Ok(lines) => lines,
         Err(stop) => failed(stop.why()),
     }
 }
 
-fn bring_back(
+async fn bring_back(
     order: &NewRestoring,
     ground: &impl Ground,
     records: &Records,
@@ -443,17 +468,17 @@ fn bring_back(
     };
     let run = &deletion.run;
     // The server tells how many come back, not which: those that are not there now.
-    let mut missing = deletion.chunks();
-    for region in by_region(missing.iter().copied()).into_keys() {
-        for chunk in ground.stored(region)? {
-            missing.remove(&chunk);
-        }
+    let mut missing = HashSet::new();
+    for (region, chunks) in by_region(deletion.chunks()) {
+        let mut chunks = chunks.into_iter().collect();
+        ground.leave_missing(region, &mut chunks).await?;
+        missing.extend(chunks);
     }
     if !missing.iter().all(|&chunk| ground.may_edit(chunk)) {
         let what = Message::new("chunk.restorechunks.protected");
         return Ok(vec![what.tone(Tone::Error)]);
     }
-    let restored = ground.restore(run)?;
+    let restored = ground.restore(run).await?;
     // Otherwise some of them are loaded or near somebody, and nobody knows which: then an undo
     // leaves all of them out.
     if restored.back == missing.len() as u64 {
