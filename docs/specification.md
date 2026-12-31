@@ -649,7 +649,7 @@ The generator works in squares of 16×16 chunks, one after another: 1.4 to 13 se
 
 The result is not always block for block the original chunk. Trees, ores and other features of neighbouring chunks reach into each other, and what the world has depends on the order in which its chunks were generated. Measured with Soulshale's default settings against untouched ground: none to 2 blocks in 1,000 in most places, up to 30 in 1,000 in a dark forest, nearly all of them trees, ores and patches of stone. In the Nether and the End next to none. If the generator has changed since, the terrain differs too. The help of the command says so.
 
-Once the blocks are in the world, those react that the server lets react in a new chunk: springs flow, water and lava at openings too, and fences, walls and vines join. Only blocks inside the region, and only where the edit changes them or a block beside them. What stands around the region keeps its shape, unless `//perf neighbors` is on. `//undo` takes back the edit, but not what has flowed or fallen since, and `//redo` lets nothing flow. Chests get new loot. In a world whose generator cannot work apart from it, or not with another seed, the command says so and changes nothing. Needs a Soulshale after 0.1.0-beta.39 (19.5).
+Once the blocks are in the world, those react that the server lets react in a new chunk: springs flow, water and lava at openings too, and fences, walls and vines join. A plant that cannot stay breaks without leaving its item. Only blocks inside the region, and only where the edit changes them or a block beside them. What stands around the region keeps its shape, unless `//perf neighbors` is on. `//undo` takes back the edit, but not what has flowed or fallen since, and `//redo` lets nothing flow. Chests get new loot. In a world whose generator cannot work apart from it, or not with another seed, the command says so and changes nothing. Needs a Soulshale after 0.1.0-beta.39 (19.5).
 
 > **`//deform [-r|-o|-c] [-l] <expression>`** · `souledit.region.deform` · common · world · undo
 
@@ -670,6 +670,10 @@ Lets every non-air block of the region drop in its column until it lies on somet
 > **`//update [side effects=neighbors]`** · `souledit.region.update` · common · world · not undoable
 
 Runs shape and neighbour updates for every block of the region: water flows, sand falls, fences and stairs connect, unsupported torches break and drop, redstone reacts. The region may be as large as for any edit, `max-changes` counts the updated blocks, and protected blocks and those right beside them get no updates. Global masks and the transform do not count: the command sets nothing by itself. `//undo` does not take back what the updates change, as for all indirect changes in the original, and the message says so.
+
+> **`//fixlighting`** · `souledit.region.fixlighting` · rare · world · not undoable
+
+Computes the light of every chunk in which the region has blocks anew from the blocks, over its whole height and whatever light it has: worlds from other programs can have wrong light, and it stays until a block changes nearby. The region may be as large as for any edit (`max-volume`). Chunks that are not loaded are loaded for it; those that were never generated are left out and counted. The chunks around keep their light, so select them too when it is wrong there. No block changes, so protection, masks, the transform and `max-changes` do not count, and there is nothing to undo. The server computes in the background and does not tell the end. So the message says only for how many chunks it was asked, and `//cancel` stops asking for more. As in FAWE there are no arguments.
 
 > **`//revolve <count> [-r] [-e] [-b] [-m <mask>]`** · `souledit.region.revolve` · rare · world · undo
 
@@ -1408,6 +1412,7 @@ Seen in the interface documentation and definitions (not tried). They belong int
 | Needed for | What is missing | What waits |
 |---|---|---|
 | `//regen`, `//feature`, `//structure`, `/brush feature` | Worldgen areas: chunks apart from the world, features and structures planned on a copy of it. There from `soulshale.worldgen` 1.3 on, since 0.1.0-beta.41 | nothing: the WebAssembly layer since 0.1.6 has them too |
+| `//fixlighting` | Computing the light of chunks anew. There from `soulshale.chunks` 1.19 on, since 0.1.0-beta.42 | nothing: the WebAssembly layer since 0.1.7 has it too |
 
 To be tried early: command names that begin with `/` or consist of symbols (`//`, `/;`, `/!`); a click in the air for both hands and all items; a biome change shown without joining again.
 
@@ -1530,11 +1535,7 @@ How new parts fit in is in section 7.3 of the [architecture plan](architecture.m
 
 ### 21.2 Waits for Soulshale
 
-Built already: `//wea`, `//wer`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics and backups of older versions of the game, also those from before 1.13. The rest:
-
-| Entry | What is missing |
-|---|---|
-| `//fixlighting` | computing the light of chunks anew. After our edits it is right; worlds made by other programs may need it |
+Nothing at the moment. Built already: `//wea`, `//wer`, `//fixlighting`, `/delchunks`, `/restorechunks`, `/restore`, `/snapshot` and schematics and backups of older versions of the game, also those from before 1.13.
 
 ### 21.3 Open: needs a decision
 
@@ -1632,6 +1633,7 @@ All commands, from the entries above; what is built already is in the [reference
 | Region commands | `//flora` | `souledit.region.flora` | common | world | undo |
 | Region commands | `//fall` | `souledit.region.fall` | rare | world | undo |
 | Region commands | `//update` | `souledit.region.update` | common | world | undo |
+| Region commands | `//fixlighting` | `souledit.region.fixlighting` | rare | world | no undo |
 | Region commands | `//revolve` | `souledit.region.revolve` | rare | world | undo |
 | Clipboard | `//copy` | `souledit.clipboard.copy` | core | world | no undo |
 | Clipboard | `//cut` | `souledit.clipboard.cut` | core | world | undo |

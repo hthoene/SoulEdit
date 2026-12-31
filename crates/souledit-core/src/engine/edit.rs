@@ -41,6 +41,7 @@ pub struct Edit {
     /// How it pays for its blocks; without one they cost nothing.
     pub payment: Option<Payment>,
     /// Which blocks get the updates of the game once all of them are there; without this none do.
+    /// With [`Updates::Light`] the edit does nothing else.
     pub updates: Option<Updates>,
     /// Who keeps the old content. Without one the edit cannot be taken back.
     pub recorder: Option<Box<dyn Recorder>>,
@@ -53,7 +54,7 @@ pub struct Summary {
     pub end: End,
     /// Blocks it changed.
     pub changed: u64,
-    /// Blocks that got all their updates.
+    /// Blocks that got all their updates, or chunks whose light is computed anew.
     pub updated: u64,
     /// Entities it removed or added.
     pub entities: u64,
@@ -125,6 +126,8 @@ pub struct Progress {
     /// Whether the blocks are written and get their updates. The chunks then count twice, once for
     /// each kind of update.
     pub is_updating: bool,
+    /// Whether it only has the light of its chunks computed anew.
+    pub is_relighting: bool,
     /// Blocks changed so far.
     pub changed: u64,
     /// Chunks done.

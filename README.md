@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/hthoene/SoulEdit/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulEdit?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
-  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.41%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.41 or newer"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.42%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.42 or newer"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
@@ -61,7 +61,7 @@ SoulEdit » 1,204 blocks changed in 0.3 s.
 ## Install
 
 1. **Back up your worlds.** SoulEdit is young.
-2. Check that the server is [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.41 or newer.
+2. Check that the server is [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.42 or newer.
 3. Download **one** of the two files from the [releases](https://github.com/hthoene/SoulEdit/releases), copy it into its folder and restart the server.
 
 | File | Folder | Good to know |
@@ -69,7 +69,7 @@ SoulEdit » 1,204 blocks changed in 0.3 s.
 | `souledit.soul` | `plugins/` | **Take this one.** Native, the fast one |
 | `souledit.wasm` | `plugins/wasm/` | WebAssembly, in a sandbox. [What it cannot do](docs/for-operators.md#the-wasm-build) |
 
-Both run on Linux and macOS (x86_64 and ARM64) and on Windows (x86_64), not on Soulshale's builds for 32-bit systems. The WASM build needs WebAssembly layer 0.1.6 or newer, which that server installs by itself.
+Both run on Linux and macOS (x86_64 and ARM64) and on Windows (x86_64), not on Soulshale's builds for 32-bit systems. The WASM build needs WebAssembly layer 0.1.7 or newer, which that server installs by itself.
 
 ## First steps
 

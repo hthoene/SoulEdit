@@ -31,7 +31,7 @@ Operators may do everything, everybody else nothing until a permission plugin sa
 - **It follows your permission plugin:** at once when that says that something has changed, and with every change of world. So a group can have the preset in one world only.
 - **Per world, not per place.** SoulEdit gives the permissions for the whole world a player is in. A permission plugin that allows or denies them only in a part of a world does not get asked for them there.
 - Whoever has `souledit.*` needs no preset. Operators have everything anyway.
-- It needs Soulshale 0.1.0-beta.41 or newer.
+- It needs Soulshale 0.1.0-beta.42 or newer.
 
 It brings none of these, so give them one by one. **Think twice about them:**
 
@@ -352,7 +352,7 @@ Take the native build unless you want the plugin in a sandbox. Both come from th
 - **cannot load `.schematic` files or restore backups from before Minecraft 1.13 without a grant,** and says so. `/wasm grant souledit data.upgrade` allows it. While the server upgrades such a file, its ticks may wait,
 - **cannot write commands without a grant.** A command block, or a sign that runs a command, in an edit, a clipboard, a schematic or an undo makes the server refuse the change, and the edit stops with a message. `/wasm grant souledit commands.run` allows it,
 - **finds other plugins only with a grant:** `plugins.call.soulguard` and `plugins.call.soulplots` for [AI agents that build](#ai-agents-that-build), `plugins.call.<plugin>` for [what other plugins add](#other-plugins-that-edit),
-- needs WebAssembly layer 0.1.6 or newer, which Soulshale 0.1.0-beta.41 or newer installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
+- needs WebAssembly layer 0.1.7 or newer, which Soulshale 0.1.0-beta.42 or newer installs by itself. After a crash the layer starts the plugin again after 10 seconds, 1 minute and 5 minutes, and then leaves it off until somebody types `/wasm reload souledit`. With the native build it takes a restart of the server.
 
 The console says once at the start which grants are missing and what does not work without them. `/wasm info souledit` lists all.
 

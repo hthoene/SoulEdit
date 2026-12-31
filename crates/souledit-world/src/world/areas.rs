@@ -32,7 +32,8 @@ const SLICE: Duration = by_target(Duration::from_millis(50), Duration::from_mill
 /// the WASM build that thread runs only once the worker has returned.
 const PATIENCE: Duration = by_target(Duration::from_millis(100), Duration::ZERO);
 
-/// The generator of a world of the server.
+/// The generator of a world of the server, with what other plugins add to it, but without the
+/// populators of the plugin that asks.
 #[derive(Clone, Copy, Debug)]
 pub struct Generator(pub WorldHandle);
 
@@ -71,7 +72,9 @@ impl Terrain for Generator {
         area: BlockBox,
         seed: Option<i64>,
     ) -> std::result::Result<Box<dyn Generated>, Trouble> {
-        let options = seed.map_or(AreaOptions::new(), |seed| AreaOptions::new().seed(seed));
+        // What the plugin itself puts into new chunks is not what the generator makes.
+        let options = AreaOptions::new().without_own_populators();
+        let options = seed.map_or(options, |seed| options.seed(seed));
         let area = World(self.0).open_area(chunks_of(&area), options);
         if area.as_ref().is_err_and(|e| e.code() == ErrorCode::Busy) {
             // The edit asks again.

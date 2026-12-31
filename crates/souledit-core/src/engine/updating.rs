@@ -6,7 +6,7 @@
 //! replace.
 
 use std::collections::{HashMap, VecDeque};
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
 use super::compute::{Column, guarded};
@@ -35,8 +35,12 @@ pub enum Updates {
     /// counts for them too.
     Within(Arc<dyn Shape>),
     /// These, as far as the edit changes them or a block beside them. They take their shape and
-    /// begin to flow or fall, and tell nobody, as in a chunk that was just generated.
+    /// begin to flow or fall, and tell nobody, as in a chunk that was just generated. What cannot
+    /// stay breaks without leaving items.
     Unsettled(Arc<Unsettled>),
+    /// None. The light of the chunks in which the shape has blocks is computed anew instead. The
+    /// edit then neither reads nor writes blocks, and what may not be changed does not matter.
+    Light(Arc<dyn Shape>),
 }
 
 /// Blocks of a chunk by the heights of their sections, the lowest one first.
@@ -54,7 +58,7 @@ pub(super) struct UpdateWork {
     /// Where marks go if there are too many.
     shelf: Arc<Shelf>,
     phase: Phase,
-    /// Blocks that got both kinds of updates.
+    /// Blocks that got both kinds of updates, or chunks whose light is computed anew.
     pub updated: u64,
     /// What updating a block takes, in picoseconds.
     block_ps: u64,
@@ -65,6 +69,9 @@ enum Phase {
     /// The edit still writes.
     Noting(Vec<Marked>),
     Running(Pass),
+    /// Asks for light instead: the number of the chunk in the plan whose turn it is, and how many
+    /// there are.
+    Lighting(u64, u64),
     Over,
 }
 
@@ -143,7 +150,7 @@ impl UpdateWork {
         Self {
             limit: match what {
                 // Counted already.
-                Updates::Changed | Updates::Unsettled(_) => u64::MAX,
+                Updates::Changed | Updates::Unsettled(_) | Updates::Light(_) => u64::MAX,
                 Updates::Within(_) => limit.unwrap_or(u64::MAX),
             },
             what,
@@ -152,6 +159,43 @@ impl UpdateWork {
             phase: Phase::Noting(Vec::new()),
             updated: 0,
             block_ps: 1_000_000,
+        }
+    }
+
+    /// Begins at once with the light of so many chunks, if that is what it is for.
+    pub fn begin_light(&mut self, chunks: u64) -> bool {
+        let is_light = matches!(self.what, Updates::Light(_));
+        if is_light {
+            self.phase = Phase::Lighting(0, chunks);
+            self.skip_light(0);
+        }
+        is_light
+    }
+
+    /// The numbers of the chunks whose light is still to be asked for.
+    pub const fn light(&self) -> Option<Range<u64>> {
+        match self.phase {
+            Phase::Lighting(at, all) => Some(at..all),
+            _ => None,
+        }
+    }
+
+    /// Whether the light of a chunk is meant.
+    pub fn lights(&self, chunk: ChunkPos) -> bool {
+        let Updates::Light(shape) = &self.what else {
+            return false;
+        };
+        let mut heights = shape.bounds().section_heights();
+        heights.any(|y| !shape.blocks_in(chunk.section(y)).is_empty())
+    }
+
+    /// Goes on to the chunk so many places behind.
+    pub fn skip_light(&mut self, by: u64) {
+        if let Phase::Lighting(at, all) = &mut self.phase {
+            *at += by;
+            if at >= all {
+                self.phase = Phase::Over;
+            }
         }
     }
 
@@ -212,7 +256,12 @@ impl UpdateWork {
         }
         all.retain(|marked| marked.count > 0);
         let marked = std::mem::take(all).into();
-        self.phase = Pass::begin(UpdateKind::Shapes, marked);
+        let kind = if matches!(self.what, Updates::Unsettled(_)) {
+            UpdateKind::ShapesWithoutDrops
+        } else {
+            UpdateKind::Shapes
+        };
+        self.phase = Pass::begin(kind, marked);
         is_cut
     }
 
@@ -342,19 +391,21 @@ impl UpdateWork {
             return;
         }
         self.phase = match pass.kind {
-            UpdateKind::Shapes if matches!(self.what, Updates::Unsettled(_)) => Phase::Over,
             UpdateKind::Shapes => Pass::begin(UpdateKind::Neighbors, Arc::clone(&pass.marked)),
-            UpdateKind::Neighbors => Phase::Over,
+            UpdateKind::ShapesWithoutDrops | UpdateKind::Neighbors => Phase::Over,
         };
     }
 
     /// Chunks done and all of them, once the updates run.
     pub fn progress(&self) -> Option<(u64, u64)> {
+        if let Phase::Lighting(at, all) = self.phase {
+            return Some((at, all));
+        }
         let Phase::Running(pass) = &self.phase else {
             return None;
         };
         let before = match pass.kind {
-            UpdateKind::Shapes => 0,
+            UpdateKind::Shapes | UpdateKind::ShapesWithoutDrops => 0,
             UpdateKind::Neighbors => pass.marked.len(),
         };
         Some(((before + pass.at) as u64, 2 * pass.marked.len() as u64))
@@ -403,6 +454,7 @@ impl Noting {
                 });
                 changed.collect()
             }
+            Updates::Light(_) => Marks::new(),
             Updates::Within(shape) => {
                 let blocks = |y| (y, shape.blocks_in(self.column.chunk.section(y)));
                 self.heights.clone().map(blocks).collect()
@@ -463,7 +515,9 @@ impl Fetching {
         };
         let marks = first(&marks.ok_or_else(damaged)?, marked.count);
         let marks = match self.kind {
-            UpdateKind::Shapes => self.with_those_around(marked.chunk, &marks),
+            UpdateKind::Shapes | UpdateKind::ShapesWithoutDrops => {
+                self.with_those_around(marked.chunk, &marks)
+            }
             UpdateKind::Neighbors => Around::from([(marked.chunk, marks)]),
         };
         let bytes = marks.iter().map(|(_, marks)| size_of_val(&**marks)).sum();

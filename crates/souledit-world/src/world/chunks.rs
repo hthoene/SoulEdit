@@ -168,6 +168,7 @@ pub fn update(
     let masks: Vec<_> = masks.collect();
     let updates = match kind {
         UpdateKind::Shapes => BlockUpdates::Shapes,
+        UpdateKind::ShapesWithoutDrops => BlockUpdates::ShapesWithoutDrops,
         UpdateKind::Neighbors => BlockUpdates::Neighbors,
     };
     let world = ctx.world(world);

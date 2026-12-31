@@ -4,6 +4,7 @@ mod entities;
 mod guests;
 mod paying;
 mod rehearsing;
+mod relighting;
 mod updating;
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -73,6 +74,8 @@ pub(super) enum Step {
     Entities,
     /// Runs updates for what is written.
     Update,
+    /// Has the light of a chunk computed anew.
+    Relight,
 }
 
 /// What came of reading a chunk.
@@ -376,6 +379,13 @@ impl Running {
         self.chunk_units = self.plan.heights.clone().count() as u64 * units(4096);
         self.in_order = operation.reach().in_order.then(Arc::default);
         self.can_put_off = operation.can_put_off();
+        let updates = self.updates.as_mut();
+        if updates.is_some_and(|work| work.begin_light(self.chunks)) {
+            // As if all blocks were there.
+            let all = self.chunks;
+            (self.position.next, self.position.written) = (all, all);
+            (self.sequenced, self.counted_chunks) = (all, all);
+        }
         self.operation = Some(Arc::new(operation));
         let waiting = self.plan.waiting_sections() * SECTION_BYTES as u64;
         self.shelf = memory
@@ -444,6 +454,7 @@ impl Running {
             .area
             .filter(|area| self.position.area < area.len());
         let ahead: Box<dyn Iterator<Item = ChunkPos>> = match (&self.search, area) {
+            _ if let Some(chunks) = self.next_to_light() => chunks,
             _ if let Some(chunks) = self.updates.as_ref().and_then(|w| w.next_chunks()) => chunks,
             _ if let Some(work) = self.entities_first() => work.next_chunks(),
             (Some(search), _) => Box::new(search.to_read.iter().rev().copied()),
@@ -504,6 +515,11 @@ impl Running {
         if self.end.is_some() {
             // Only what a guest has seen already.
             return may_write().then_some(Step::Write);
+        }
+        if let Some(numbers) = self.light() {
+            let chunk = self.plan.chunk(numbers.start);
+            let may_go_on = !self.waits_to_read && !earlier.iter().any(|edit| edit.holds(chunk));
+            return may_go_on.then_some(Step::Relight);
         }
         if let Some(chunk) = self.next_update() {
             let around = ChunkArea::around(chunk, 1);
@@ -1432,11 +1448,13 @@ impl Running {
         };
         let updating = self.updates.as_ref().and_then(|work| work.progress());
         let (done, chunks) = updating.unwrap_or((done, chunks));
+        let is_relighting = self.light().is_some();
         Progress {
             id: self.id,
             session: self.session,
             is_reading: self.search.is_some(),
-            is_updating: updating.is_some(),
+            is_updating: updating.is_some() && !is_relighting,
+            is_relighting,
             changed: self.changed,
             done: done.min(chunks),
             chunks,

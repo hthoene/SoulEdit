@@ -407,6 +407,7 @@ impl<E: Executor> Engine<E> {
             Step::Read | Step::ReadEarly => edit.read(tools, world, later, step),
             Step::Entities => edit.change_entities(tools, world),
             Step::Update => edit.update(tools, world, left_ns),
+            Step::Relight => edit.relight(world),
             Step::Write => {
                 let next = edit.next_heights().filter(|_| edit.is_guest);
                 let host = next.and_then(|(chunk, heights)| {

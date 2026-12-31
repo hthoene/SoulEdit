@@ -10,6 +10,7 @@ use souledit_commands::session::{Sender, Session, Slot};
 use souledit_commands::{NewEdit, Question, Reply, Then};
 use souledit_core::common::pos::{BlockBox, BlockPos};
 use souledit_core::engine::{Rehearsal, Rehearsed};
+use soulkit_server::sdk::abi::worlds::query_limits::MAX_STATES_AT;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::{BlockState, WorldHandle, scheduler, warn};
 use soulkit_server::trouble;
@@ -400,13 +401,12 @@ impl Screen {
         };
         let world = ctx.world(world);
         let mut blocks = Vec::with_capacity(changes.show.len() + changes.restore.len());
-        for &at in &changes.restore {
-            let at = block_pos(at);
+        let restore: Vec<_> = changes.restore.iter().copied().map(block_pos).collect();
+        for restore in restore.chunks(MAX_STATES_AT as usize) {
+            let states = world.blocks_at(restore)?;
+            let there = restore.iter().copied().zip(states);
             // The client has no chunk either where the server has none.
-            let state = world.block(at)?;
-            if state != BlockState::NONE {
-                blocks.push((at, state));
-            }
+            blocks.extend(there.filter(|&(_, state)| state != BlockState::NONE));
         }
         if let Some(block) = block.filter(|_| !changes.show.is_empty()) {
             match BlockState::parse(block) {
