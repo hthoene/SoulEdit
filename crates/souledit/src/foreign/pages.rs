@@ -16,6 +16,10 @@ const LIMITS: &str = "limits";
 
 /// The pages. `shared` is what will hold them.
 pub fn pages(state: &Arc<State>, shared: &Weak<Shared>) -> Pages {
+    panel(state, shared).pages()
+}
+
+fn panel(state: &Arc<State>, shared: &Weak<Shared>) -> Panel {
     let (then, words) = (Weak::clone(shared), Weak::clone(shared));
     let said = move |message: &Message| Some(words.upgrade()?.texts.for_panel(message));
     Panel::new("souledit")
@@ -32,7 +36,6 @@ pub fn pages(state: &Arc<State>, shared: &Weak<Shared>) -> Pages {
             }),
         ))
         .table(groups(state))
-        .pages()
 }
 
 /// Says that the files were read again.
@@ -165,6 +168,7 @@ fn groups(state: &State) -> Table<Groups> {
 #[cfg(test)]
 mod tests {
     use souledit_commands::ClipboardRoom;
+    use soulkit::testing::English;
     use soulkit_api::panel::testing::Trial;
     use soulkit_api::panel::{Asked, Asks, Owner as _, Person, Reader};
 
@@ -179,7 +183,13 @@ mod tests {
         };
         let (state, _) = State::open(folder.clone(), folder, room);
         let state = Arc::new(state);
-        let pages = pages(&state, &Weak::new());
+        let english = English::read(
+            "souledit",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"),
+        );
+        let pages = panel(&state, &Weak::new())
+            .words(move |message| english.text(message))
+            .pages();
         (state, pages)
     }
 
