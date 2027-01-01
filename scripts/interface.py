@@ -110,6 +110,8 @@ def trial(server, tester):
         try_it("the grant", "wasm grant arena plugins.call.souledit", "arena may call every function of souledit")
     else:
         try_it("the pages of a panel", "arena pages", "arena has tried the pages in .*, 0 faults")
+    # Grass below a block that is put there would turn to dirt now and then.
+    server.ask("gamerule random_tick_speed 0", "random_tick_speed")
     server.ask("forceload add 0 0 255 255", "force loaded")
 
     # The history of the plugin.
