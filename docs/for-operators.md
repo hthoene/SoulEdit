@@ -305,9 +305,9 @@ A plugin that lets AI agents onto the server, such as [SoulMCP](https://github.c
 - **Undo:** each agent has a history of its own that no player's `//undo` touches, and none of players is touched by agents. It takes room as that of a player does.
 - **Switching it off:** `api.denied-plugins = ["soulmcp"]`, or `api.enabled = false` for all plugins.
 
-## Pages in SoulPanel (draft)
+## Pages in SoulPanel
 
-With SoulPanel, the settings of SoulEdit and the limits of groups can be changed in a browser. This is a **draft**: pages and what they need may still change in any release. SoulEdit needs no setting for it, and without SoulPanel nothing runs.
+With SoulPanel, the settings of SoulEdit and the limits of groups can be changed in a browser. SoulEdit needs no setting for it, and without SoulPanel nothing runs.
 
 - **Settings:** all of `config.toml`, by topic, with title, explanation, range and default. A change counts at once, as after `/souledit reload`. Those that count only after a restart say so.
 - **Limits for groups:** make a group, set what it may, or remove it. What it does not set comes [from the limits for everybody](#limits-for-groups) and is shown as such. The page writes `[limits.<name>]`; the right `souledit.limit.<name>` you still give in your plugin for rights. A new name has only a-z, 0-9, `_` and `-`. To rename a group, make a new one and remove the old one, since its players need another right, too.

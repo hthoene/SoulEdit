@@ -5,7 +5,8 @@ command -v cargo >/dev/null || PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 if [ -z "${RUSTC_WRAPPER+set}" ] && command -v sccache >/dev/null; then
     export RUSTC_WRAPPER=sccache
 fi
-export CARGO_TERM_COLOR=${CARGO_TERM_COLOR:-auto}
+# No variable CARGO_... may be set here for all calls: sccache has their values in its key, so nothing
+# would be shared with a plain cargo call.
 
 # Two cargo calls that start side by side would both try to create it.
 TARGET=${CARGO_TARGET_DIR:-target}
