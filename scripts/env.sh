@@ -12,6 +12,23 @@ fi
 TARGET=${CARGO_TARGET_DIR:-target}
 mkdir -p "$TARGET"
 
+# The compiler cache takes no incremental build. A target directory without an earlier one has nothing to
+# go on from, so there everything is built for the cache: the next check finds it, and a changed file
+# that is no code compiles nothing again. This is no variable, for the reason above, and comes after the
+# command, since clippy and xwin hand on only what they find there.
+if ! compgen -G "$TARGET/debug/incremental/*" >/dev/null; then
+    cargo() {
+        local words=1
+        [ "${1:-}" != xwin ] || words=2
+        case ${!words:-} in
+        build | check | clippy | doc | test)
+            command cargo "${@:1:words}" --config profile.dev.incremental=false "${@:words+1}"
+            ;;
+        *) command cargo "$@" ;;
+        esac
+    }
+fi
+
 # A build container often has many processors and little memory, and a compiler that does not fit is
 # killed. So all cargo calls share one pool of jobs, sized by the memory: 256 MiB for each, and 1 GiB
 # for the first job of the calls, which needs no place in the pool. Everything side by side takes up

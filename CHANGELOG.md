@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## 0.6.0
+## 0.6.0 (2027-01-01)
 
 - **`/delchunks` and `/restorechunks` work in the WASM build,** once an operator has typed `/wasm grant souledit trim.delete` and `/wasm grant souledit trim.manage`. With `chunks.keep-homes` switched on it deletes nothing and says so: it does not learn where beds are and where players have died or left the game.
 - **The pages in SoulPanel are no longer a draft:** SoulEdit and SoulPanel now talk over version 1.0 of their interface, to which later versions only add. Each can be updated on its own, and SoulPanel 0.1 still shows the pages.
