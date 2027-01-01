@@ -190,11 +190,16 @@ mod tests {
         pages.check_texts(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang/pages"));
     }
 
+    /// `RECORD_PANEL=<folder>` writes down what is said, for the recorded messages of SoulKit.
     #[test]
     fn the_pages_keep_to_the_interface() {
         let text = "[limits.builder]\nmax-changes = 50000000\nmax-history-days = 30\n";
         let (state, pages) = open("panel-settings", text);
-        let tried = Trial::new(&pages).run();
+        let mut trial = Trial::new(&pages);
+        if let Some(folder) = std::env::var_os("RECORD_PANEL") {
+            trial = trial.write_down(folder, "souledit");
+        }
+        let tried = trial.run();
         assert_eq!((tried.pages, tried.values, tried.objects), (2, 2, 1));
         assert_eq!(state.settings().limits.count(), 1);
     }

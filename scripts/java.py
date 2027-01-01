@@ -30,7 +30,7 @@ LAYERS = {
 LIBRARY = "ecd55e2fdad4ada3798bf6d0a1045243ef3ddae151092fdfea4e5eed44e8501b"
 LAYER_URL = f"https://github.com/hthoene/open-bukkit-layer/releases/download/v{LAYER}"
 # What such a plugin is compiled against, out of the list the layer brings along.
-NEEDED = re.compile(r"io\.papermc\.paper:paper-api|net\.kyori:")
+NEEDED = re.compile(r"io\.papermc\.paper:paper-api|net\.kyori:|net\.md-5:")
 JARS = "https://repo.papermc.io/repository/maven-public"
 CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "soulshale-plugin-tools"
 
