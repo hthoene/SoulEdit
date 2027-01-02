@@ -11,7 +11,9 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use souledit_commands::deletion::{self, Ground, Place, Refusal, Restored, Stays};
+use souledit_commands::deletion::{
+    self, Ground, Places, Reach, Rectangle, Refusal, Restored, Stays,
+};
 use souledit_commands::session::Sender;
 use souledit_commands::{NewDeletion, NewRestoring};
 use souledit_core::common::pos::{BlockBox, BlockPos, ChunkPos};
@@ -21,7 +23,7 @@ use soulkit_server::grants::Grant;
 use soulkit_server::sdk::abi::trim::trim_keep;
 use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::raw::trim;
-use soulkit_server::sdk::trims::{self, TrimEnd, TrimTo};
+use soulkit_server::sdk::trims::{self, PlacesIn, TrimEnd, TrimTo};
 use soulkit_server::sdk::{ChunkCapture, Error, ErrorCode, Owner, raw, scheduler, warn};
 use soulkit_server::target::by_target;
 use soulkit_server::{trouble, worlds};
@@ -277,24 +279,6 @@ impl Field {
         })
     }
 
-    /// The chunk around which the spawn is, if it is in this world.
-    async fn spawn(&self) -> Result<Option<ChunkPos>, Refusal> {
-        const MAIN: &str = "minecraft:overworld";
-        let name = self.world.dimension().map_err(refusal)?;
-        if name == "minecraft:the_end" {
-            // The exit portal.
-            return Ok(Some(ChunkPos::new(0, 0)));
-        }
-        if name != MAIN && raw::server::respawn_world().map_err(refusal)? != self.world.0 {
-            return Ok(None);
-        }
-        // The main world tells the place also if it is in another one.
-        let main = worlds::find(MAIN).ok_or(Refusal::Gone)?;
-        let spawn = |ctx: &Ctx<'_>, world| Ok(ctx.world(world).spawn_point()?.pos);
-        let at = worlds::block(ask(main, spawn).await?).section();
-        Ok(Some(ChunkPos::new(at.x, at.z)))
-    }
-
     /// The game time in ticks, and chunks as they are saved then.
     async fn capture(&self, chunks: &[ChunkPos]) -> Result<(i64, Vec<ChunkCapture>), Refusal> {
         let asked: Vec<_> = chunks.iter().map(|chunk| (chunk.x, chunk.z)).collect();
@@ -396,25 +380,42 @@ impl Ground for Field {
         Ok(world.free_bytes >> 20)
     }
 
-    async fn places(&self, with_homes: bool) -> Result<Vec<Place>, Refusal> {
-        if !HAS_THREADS {
-            // The server names homes only to a thread.
-            if with_homes {
-                return Err(Refusal::Homes);
+    async fn places(&self, rectangle: Rectangle, reach: Reach) -> Result<Places, Refusal> {
+        let (teller, answer) = question();
+        let done = move |_: &Ctx<'_>, places| {
+            // Whoever has asked may have given up.
+            teller.tell(places);
+            Ok(())
+        };
+        let Rectangle { low, high } = rectangle;
+        let chunks = PlacesIn::Chunks {
+            min: (low.x, low.z),
+            max: (high.x, high.z),
+        };
+        trims::places(self.world.0, chunks, reach.homes, reach.spawn, done).map_err(|error| {
+            match error.code() {
+                ErrorCode::Unsupported => Refusal::Places,
+                _ => refusal(error),
             }
-            return Ok(self.spawn().await?.map(Place::Spawn).into_iter().collect());
-        }
-        let mut places = Vec::new();
-        trim::places(self.world.0, 0, 0, &mut |area| {
+        })?;
+        let found = answer.get(|| false).await.ok_or(Refusal::Gone)?;
+        let found = found.map_err(|error| match error.code() {
+            ErrorCode::Limit => Refusal::Crowded,
+            _ => refusal(error),
+        })?;
+        let mut places = Places {
+            unread_players: found.unread_players,
+            ..Places::default()
+        };
+        for area in found.areas {
             let at = ChunkPos::new(area.x, area.z);
             match area.keep {
-                trim_keep::SPAWN => places.push(Place::Spawn(at)),
-                trim_keep::PROTECTED if with_homes => places.push(Place::Home(at)),
+                trim_keep::SPAWN => places.spawns.push(at),
+                trim_keep::PROTECTED => places.homes.push(at),
                 // The server looks for players itself, at the moment it deletes.
                 _ => {}
             }
-        })
-        .map_err(refusal)?;
+        }
         Ok(places)
     }
 

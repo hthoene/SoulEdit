@@ -20,7 +20,9 @@ struct World {
     stays: RefCell<Vec<(ChunkPos, Stays)>>,
     busy: Vec<ChunkPos>,
     protected: Vec<ChunkPos>,
-    places: Vec<Place>,
+    places: Places,
+    /// How many homes are named at once.
+    named: usize,
     fails: Cell<bool>,
     now_ms: Cell<u64>,
     is_reserved: Rc<Cell<bool>>,
@@ -47,7 +49,8 @@ impl World {
             stays: RefCell::default(),
             busy: Vec::new(),
             protected: Vec::new(),
-            places: Vec::new(),
+            places: Places::default(),
+            named: usize::MAX,
             fails: Cell::new(false),
             now_ms: Cell::new(1_000),
             is_reserved: Rc::default(),
@@ -65,8 +68,22 @@ impl Ground for &World {
     fn free_mb(&self) -> Result<u64, Refusal> {
         Ok(2_000)
     }
-    async fn places(&self, _: bool) -> Result<Vec<Place>, Refusal> {
-        Ok(self.places.clone())
+    async fn places(&self, around: Rectangle, reach: Reach) -> Result<Places, Refusal> {
+        let Rectangle { low, high } = around;
+        let mut places = self.places.clone();
+        for (places, reach) in [
+            (&mut places.spawns, reach.spawn.max(0)),
+            (&mut places.homes, reach.homes.max(0)),
+        ] {
+            places.retain(|at| {
+                (low.x - reach..=high.x + reach).contains(&at.x)
+                    && (low.z - reach..=high.z + reach).contains(&at.z)
+            });
+        }
+        if places.homes.len() > self.named {
+            return Err(Refusal::Crowded);
+        }
+        Ok(places)
     }
     async fn unsaved_ms(&self, chunks: &[ChunkPos]) -> Result<Vec<Option<u64>>, Refusal> {
         let age = |chunk: &ChunkPos| u64::try_from(chunk.x * 10).ok();
@@ -181,7 +198,8 @@ fn bring(number: usize, world: &World, records: &Records) -> Vec<String> {
 #[test]
 fn each_chunk_that_stays_is_told_with_its_reason() {
     let mut world = World::new();
-    world.places = vec![Place::Spawn(at(4, 3)), Place::Home(at(3, 0))];
+    world.places.spawns = vec![at(4, 3)];
+    world.places.homes = vec![at(3, 0)];
     world.busy = vec![at(2, 0)];
     world.protected = vec![at(1, 0)];
     let stays = [(at(0, 0), Stays::Changed), (at(-1, 0), Stays::Player)];
@@ -217,6 +235,54 @@ fn each_chunk_that_stays_is_told_with_its_reason() {
         told.iter().any(|line| line.contains("more recently")),
         "{told:?}"
     );
+}
+
+#[test]
+fn homes_stay_however_many_there_are() {
+    let mut world = World::new();
+    let chunks = (0..100).flat_map(|x| (0..100).map(move |z| at(x, z)));
+    world.chunks.replace(chunks.collect());
+    // The last ones keep chunks though they are outside.
+    let homes = (0..=20).flat_map(|x| (0..=20).map(move |z| at(x * 5, z * 5 + 1)));
+    world.places.homes = homes.collect();
+    world.places.unread_players = 2;
+    world.named = 100;
+    let mut order = row(0, 0);
+    let end = BlockPos::new(99 * 16, 0, 99 * 16);
+    order.shape = Arc::new(BlockBox::new(BlockPos::new(0, 0, 0), end));
+    let mut settings = Settings::default();
+    settings.chunks.keep_homes = 1;
+    let records = records("deletion-homes");
+    let told = run(&order, &world, &records, &settings);
+    assert!(told[1].contains("2 files of players"), "{told:?}");
+    assert_eq!(world.chunks.borrow().len(), 10_000);
+
+    world.places.unread_players = 0;
+    world.named = 20;
+    let told = run(&order, &world, &records, &settings);
+    assert!(told[1].contains("too many homes"), "{told:?}");
+    assert_eq!(world.chunks.borrow().len(), 10_000);
+
+    world.named = 100;
+    let told = run(&order, &world, &records, &settings);
+    let near = |chunk: &ChunkPos| {
+        let homes = &world.places.homes;
+        let mut far = homes
+            .iter()
+            .map(|at| at.x.abs_diff(chunk.x).max(at.z.abs_diff(chunk.z)));
+        far.any(|far| far <= 1)
+    };
+    let left = world.chunks.borrow();
+    assert!(left.iter().all(near), "{told:?}");
+    let mut all = (0..100).flat_map(|x| (0..100).map(move |z| at(x, z)));
+    assert!(all.all(|chunk| left.contains(&chunk) == near(&chunk)));
+
+    // Without homes nobody asks for the files.
+    drop(left);
+    world.places.unread_players = 2;
+    settings.chunks.keep_homes = -1;
+    let told = run(&row(0, 0), &world, &records, &settings);
+    assert!(told[0].starts_with("1 chunk deleted"), "{told:?}");
 }
 
 #[test]

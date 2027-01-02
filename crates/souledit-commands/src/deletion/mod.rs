@@ -26,6 +26,11 @@ pub const MOST: u64 = 1 << 20;
 
 const DAY_MS: u64 = 86_400_000;
 
+/// The places around so many chunks in each direction are always asked for at once. At the largest
+/// reach, 64 chunks, they are in 160 by 160 chunks. A home and a player in each of these are still
+/// fewer than the 65,536 that the server names.
+const SMALLEST: usize = 32;
+
 /// A world whose chunks are deleted. Every call may wait for files; what also waits for ticks answers
 /// later where nothing may wait.
 pub trait Ground {
@@ -38,8 +43,14 @@ pub trait Ground {
     /// The megabytes that are free on the disk.
     fn free_mb(&self) -> Result<u64, Refusal>;
 
-    /// The places around which chunks may have to stay; homes only if they are asked for.
-    fn places(&self, with_homes: bool) -> impl Future<Output = Result<Vec<Place>, Refusal>>;
+    /// The places around which chunks of the rectangle may have to stay, wherever they are
+    /// themselves. A reach below 0 asks for none of a kind. [`Refusal::Crowded`] if they are more
+    /// than the server names at once.
+    fn places(
+        &self,
+        rectangle: Rectangle,
+        reach: Reach,
+    ) -> impl Future<Output = Result<Places, Refusal>>;
 
     /// For how many milliseconds each chunk was not saved, all of one region; `None` if it is not
     /// stored.
@@ -90,21 +101,100 @@ pub trait Ground {
 pub enum Refusal {
     /// A plugin generates the world.
     Generator,
-    /// Homes are to stay, and nobody tells where they are.
-    Homes,
+    /// The spawn or homes are to stay, and the server does not tell where they are.
+    Places,
+    /// More places are near the chunks than the server names at once.
+    Crowded,
+    /// Homes are to stay, and so many files of players that name them cannot be read.
+    Unread(u32),
     /// The world or the server is about to go. What was under way may have happened or not.
     Gone,
     /// Something else went wrong.
     Failed(String),
 }
 
-/// A chunk around which others may have to stay.
+/// How many chunks stay around a place, in each direction; below 0 not even its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
-    /// The spawn of the world.
-    Spawn(ChunkPos),
-    /// A bed, or where a player has died or left the game.
-    Home(ChunkPos),
+pub struct Reach {
+    /// Around the spawn.
+    pub spawn: i32,
+    /// Around homes.
+    pub homes: i32,
+}
+
+/// The chunks around which others may have to stay.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    /// The spawns of the world.
+    pub spawns: Vec<ChunkPos>,
+    /// Beds, and where players have died or left the game.
+    pub homes: Vec<ChunkPos>,
+    /// How many files of players cannot be read. Their homes are missing here.
+    pub unread_players: u32,
+}
+
+/// Chunks between two corners, both included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rectangle {
+    /// The corner with the lowest coordinates.
+    pub low: ChunkPos,
+    /// The corner with the highest coordinates.
+    pub high: ChunkPos,
+}
+
+impl Rectangle {
+    /// The smallest one around the chunks; `None` without any.
+    fn around(chunks: &[ChunkPos]) -> Option<Self> {
+        let (&first, others) = chunks.split_first()?;
+        let one = Self {
+            low: first,
+            high: first,
+        };
+        Some(others.iter().fold(one, |all, chunk| Self {
+            low: ChunkPos::new(all.low.x.min(chunk.x), all.low.z.min(chunk.z)),
+            high: ChunkPos::new(all.high.x.max(chunk.x), all.high.z.max(chunk.z)),
+        }))
+    }
+
+    /// The number of chunks along x and z.
+    fn size(self) -> [usize; 2] {
+        let along = |low: i32, high: i32| high.abs_diff(low) as usize + 1;
+        [
+            along(self.low.x, self.high.x),
+            along(self.low.z, self.high.z),
+        ]
+    }
+
+    /// Tells of its chunks whether they are within `reach` of one of the places. That takes one look
+    /// at each place and one at each chunk, however many there are.
+    fn near(self, places: &[ChunkPos], reach: i32) -> impl Fn(&ChunkPos) -> bool {
+        let [width, depth] = self.size();
+        let row = width + 1;
+        // Each place adds 1 to the chunks around it: at the corners of its square, for the sums.
+        let mut sums = vec![0_i32; row * (depth + 1)];
+        let index = |at: i32, low: i32| usize::try_from(at.saturating_sub(low)).unwrap_or(0);
+        for at in places {
+            let span = |at: i32, low: i32, size: usize| {
+                let end = at.saturating_add(reach).saturating_add(1);
+                [at.saturating_sub(reach), end].map(|at| index(at, low).min(size))
+            };
+            let [west, east] = span(at.x, self.low.x, width);
+            let [north, south] = span(at.z, self.low.z, depth);
+            sums[north * row + west] += 1;
+            sums[north * row + east] -= 1;
+            sums[south * row + west] -= 1;
+            sums[south * row + east] += 1;
+        }
+        for at in 0..sums.len() {
+            if at % row > 0 {
+                sums[at] += sums[at - 1];
+            }
+        }
+        for at in row..sums.len() {
+            sums[at] += sums[at - row];
+        }
+        move |chunk| sums[index(chunk.z, self.low.z) * row + index(chunk.x, self.low.x)] > 0
+    }
 }
 
 /// What bringing chunks back has done.
@@ -211,6 +301,21 @@ fn by_region(chunks: impl IntoIterator<Item = ChunkPos>) -> BTreeMap<[i32; 2], V
     regions
 }
 
+/// The chunks in two parts, cut across the longer side of the rectangle around them.
+fn halves(chunks: Vec<ChunkPos>, rectangle: Rectangle) -> [Vec<ChunkPos>; 2] {
+    let Rectangle { low, high } = rectangle;
+    let [width, depth] = rectangle.size();
+    let middle = |low: i32, high: i32| low + (high - low) / 2;
+    let (first, second) = if width >= depth {
+        let middle = middle(low.x, high.x);
+        chunks.into_iter().partition(|chunk| chunk.x <= middle)
+    } else {
+        let middle = middle(low.z, high.z);
+        chunks.into_iter().partition(|chunk| chunk.z <= middle)
+    };
+    [first, second]
+}
+
 /// The command that brings chunks back, to click.
 fn back(number: usize) -> Message {
     Message::typed(match number {
@@ -287,7 +392,8 @@ impl Progress {
         is_cancelled: impl Fn() -> bool,
     ) -> Result<(), Stop> {
         let mut chunks = touched(&order.shape);
-        self.leave_places(&mut chunks, ground, settings).await?;
+        self.leave_places(&mut chunks, ground, settings, &is_cancelled)
+            .await?;
         for chunks in by_region(chunks).into_values() {
             if is_cancelled() {
                 return Err(Stop::Cancelled);
@@ -322,20 +428,43 @@ impl Progress {
         chunks: &mut Vec<ChunkPos>,
         ground: &impl Ground,
         settings: &Chunks,
-    ) -> Result<(), Refusal> {
-        if settings.keep_spawn < 0 && settings.keep_homes < 0 {
+        is_cancelled: impl Fn() -> bool,
+    ) -> Result<(), Stop> {
+        let reach = Reach {
+            spawn: settings.keep_spawn,
+            homes: settings.keep_homes,
+        };
+        if reach.spawn < 0 && reach.homes < 0 {
             return Ok(());
         }
-        for place in ground.places(settings.keep_homes >= 0).await? {
-            let (at, reach, why) = match place {
-                Place::Spawn(at) => (at, settings.keep_spawn, Stays::Spawn),
-                Place::Home(at) => (at, settings.keep_homes, Stays::Home),
+        let mut parts = vec![std::mem::take(chunks)];
+        while let Some(mut part) = parts.pop() {
+            let Some(rectangle) = Rectangle::around(&part) else {
+                continue;
             };
-            if let Ok(reach) = u32::try_from(reach) {
-                let is_near =
-                    |chunk: &ChunkPos| at.x.abs_diff(chunk.x).max(at.z.abs_diff(chunk.z)) <= reach;
-                self.sift(chunks, why, |chunk| !is_near(chunk));
+            if is_cancelled() {
+                return Err(Stop::Cancelled);
             }
+            let places = match ground.places(rectangle, reach).await {
+                Err(Refusal::Crowded) if rectangle.size().into_iter().max() > Some(SMALLEST) => {
+                    parts.extend(halves(part, rectangle));
+                    continue;
+                }
+                places => places?,
+            };
+            if reach.homes >= 0 && places.unread_players > 0 {
+                return Err(Refusal::Unread(places.unread_players).into());
+            }
+            for (places, reach, why) in [
+                (places.spawns, reach.spawn, Stays::Spawn),
+                (places.homes, reach.homes, Stays::Home),
+            ] {
+                if reach >= 0 && !places.is_empty() {
+                    let is_near = rectangle.near(&places, reach);
+                    self.sift(&mut part, why, |chunk| !is_near(chunk));
+                }
+            }
+            chunks.append(&mut part);
         }
         Ok(())
     }
@@ -429,7 +558,11 @@ impl Refusal {
     fn why(&self) -> Message {
         match self {
             Self::Generator => Message::new("chunk.delchunks.why.generator"),
-            Self::Homes => Message::new("chunk.delchunks.why.homes"),
+            Self::Places => Message::new("chunk.delchunks.why.places"),
+            Self::Crowded => Message::new("chunk.delchunks.why.crowded"),
+            Self::Unread(players) => {
+                Message::new("chunk.delchunks.why.unread").arg(grouped(u64::from(*players)))
+            }
             Self::Gone => Message::new("chunk.delchunks.why.gone"),
             Self::Failed(why) => Message::text(why.clone()),
         }

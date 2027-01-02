@@ -1944,6 +1944,9 @@ def snapshots_with_numbers(server, _):
     expect(server, (x + 4, y, z), "oak_fence[east=true]")
     server.say("//perf neighbors off")
     run(server, "//undo")
+    # The stone from before, which would be in the way of others.
+    run(server, "//undo")
+    expect(server, (x, y, z), "air")
 
 
 def litematica(server, _):
