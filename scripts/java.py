@@ -18,16 +18,16 @@ import zipfile
 
 from project import TARGET
 
-# The Open Bukkit Layer that Soulshale 0.1.0-beta.44 installs, and the library by which such a plugin
+# The Open Bukkit Layer that Soulshale 0.1.0-beta.45 installs, and the library by which such a plugin
 # calls others and hears them.
-LAYER = "0.1.60"
+LAYER = "0.1.63"
 LAYERS = {
-    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "71a0b1e234fabe8708cacbd8540d98cc0256027ec2523472cc43d72b053c5431"),
-    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "74ffb4987323c197ec981f05454aba5756c543ce037314d4da20dad667ef5af2"),
-    ("Darwin", "arm64"): ("aarch64-apple-darwin", "5387a2a27b0b7ed4fce6b41bd2094af402c78351b91c8a773a8da8910bf7d02f"),
-    ("Darwin", "x86_64"): ("x86_64-apple-darwin", "cba39fa8e7adddc59a7575b5832f052213fef7a5a6bbd7ce848fab1569495b47"),
+    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "9447d0367994ca87fec855b5c267e48de5ee5ad293bc4276b11ab2794d8f2f73"),
+    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "6c47e28f27079337b95588ad231d1f09c97a2a1606ea5aa3e0a09bdcb28414bf"),
+    ("Darwin", "arm64"): ("aarch64-apple-darwin", "dd22b43e87db8faf8df55171e85f79030a2567077b401da32900e82a0e9f92b2"),
+    ("Darwin", "x86_64"): ("x86_64-apple-darwin", "fc910e7599aaf192f9e7f4527b5091a7dffd8cc02846ffa021310d3aba2847dc"),
 }
-LIBRARY = "ecd55e2fdad4ada3798bf6d0a1045243ef3ddae151092fdfea4e5eed44e8501b"
+LIBRARY = "0cfe5c186dea57eb0a241cf37b6c0845a4d4701db53bee8af32b0701e17a01ca"
 LAYER_URL = f"https://github.com/hthoene/open-bukkit-layer/releases/download/v{LAYER}"
 # What such a plugin is compiled against, out of the list the layer brings along.
 NEEDED = re.compile(r"io\.papermc\.paper:paper-api|net\.kyori:|net\.md-5:")
