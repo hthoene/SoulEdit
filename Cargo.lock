@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "alloc-counter"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "alloca"
@@ -50,7 +50,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "arena"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "souledit-api",
  "soulkit",
@@ -995,7 +995,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "souledit"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "souledit-api",
@@ -1019,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "souledit-commands"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "jiff",
@@ -1031,7 +1031,7 @@ dependencies = [
 
 [[package]]
 name = "souledit-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "alloc-counter",
  "crc32fast",
@@ -1048,14 +1048,14 @@ dependencies = [
 
 [[package]]
 name = "souledit-no-web"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "souledit-commands",
 ]
 
 [[package]]
 name = "souledit-web"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -1066,7 +1066,7 @@ dependencies = [
 
 [[package]]
 name = "souledit-world"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "souledit-core",
  "soulkit",
@@ -1075,8 +1075,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit"
-version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=3e0766705bacc339824558175a5e255273339a30#3e0766705bacc339824558175a5e255273339a30"
+version = "0.11.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=902103652b2d757bed63875dc55ab4c4bfffac11#902103652b2d757bed63875dc55ab4c4bfffac11"
 dependencies = [
  "serde_json",
  "toml",
@@ -1084,8 +1084,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-api"
-version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=3e0766705bacc339824558175a5e255273339a30#3e0766705bacc339824558175a5e255273339a30"
+version = "0.11.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=902103652b2d757bed63875dc55ab4c4bfffac11#902103652b2d757bed63875dc55ab4c4bfffac11"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -1094,8 +1094,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-server"
-version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=3e0766705bacc339824558175a5e255273339a30#3e0766705bacc339824558175a5e255273339a30"
+version = "0.11.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=902103652b2d757bed63875dc55ab4c4bfffac11#902103652b2d757bed63875dc55ab4c4bfffac11"
 dependencies = [
  "serde_json",
  "sha2",
@@ -1108,17 +1108,17 @@ dependencies = [
 [[package]]
 name = "soulshale-abi"
 version = "0.1.0-beta.44"
-source = "git+https://github.com/hthoene/soulshale?rev=9cbb6425fbd8360fde99c094d0be313952fb56e4#9cbb6425fbd8360fde99c094d0be313952fb56e4"
+source = "git+https://github.com/hthoene/soulshale?rev=24b80c82e1cd1a897521630f3c7287b74e949828#24b80c82e1cd1a897521630f3c7287b74e949828"
 
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale?rev=9cbb6425fbd8360fde99c094d0be313952fb56e4#9cbb6425fbd8360fde99c094d0be313952fb56e4"
+source = "git+https://github.com/hthoene/soulshale?rev=24b80c82e1cd1a897521630f3c7287b74e949828#24b80c82e1cd1a897521630f3c7287b74e949828"
 
 [[package]]
 name = "soulshale-plugin"
 version = "2.4.0"
-source = "git+https://github.com/hthoene/soulshale?rev=9cbb6425fbd8360fde99c094d0be313952fb56e4#9cbb6425fbd8360fde99c094d0be313952fb56e4"
+source = "git+https://github.com/hthoene/soulshale?rev=24b80c82e1cd1a897521630f3c7287b74e949828#24b80c82e1cd1a897521630f3c7287b74e949828"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",
@@ -1126,8 +1126,8 @@ dependencies = [
 
 [[package]]
 name = "soulshale-wasm-gen"
-version = "0.1.9"
-source = "git+https://github.com/hthoene/soulshale-wasm?rev=b12df5bea0ab0327a8b7ea7cde68efa98bc92102#b12df5bea0ab0327a8b7ea7cde68efa98bc92102"
+version = "0.1.10"
+source = "git+https://github.com/hthoene/soulshale-wasm?rev=a046356bad1acb6780768e3dd90fee338a2db4a0#a046356bad1acb6780768e3dd90fee338a2db4a0"
 dependencies = [
  "soulshale-abi",
  "wit-parser 0.263.0",
@@ -1135,8 +1135,8 @@ dependencies = [
 
 [[package]]
 name = "soulshale-wasm-guest"
-version = "0.1.9"
-source = "git+https://github.com/hthoene/soulshale-wasm?rev=b12df5bea0ab0327a8b7ea7cde68efa98bc92102#b12df5bea0ab0327a8b7ea7cde68efa98bc92102"
+version = "0.1.10"
+source = "git+https://github.com/hthoene/soulshale-wasm?rev=a046356bad1acb6780768e3dd90fee338a2db4a0#a046356bad1acb6780768e3dd90fee338a2db4a0"
 dependencies = [
  "soulshale-abi",
  "soulshale-wasm-gen",

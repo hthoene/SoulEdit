@@ -8,7 +8,7 @@ usage: server.py run [--wasm]                     starts it with its console; `s
 Builds the packages first; SKIP_BUILD=1 uses those in dist/. `test` runs up to 16 servers side by side,
 fewer on a busy machine and SERVERS=<n> at most; SERVERS=1 is one after the other. The server is the first
 release of Soulshale the plugin works with, or the program SERVER names. LAYER names a folder with
-the WebAssembly layer to use instead of the one the server fetches; the WASM build needs one newer than 0.1.8. By
+the WebAssembly layer to use instead of the one the server fetches; the WASM build needs 0.1.10. By
 starting the server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA). `measure` needs Linux.
 """
 
@@ -30,13 +30,13 @@ import scenarios
 from project import ID, ROOT, TARGET, VERSION, WASM_WAITS
 from side_by_side import claimed, compiled_once, free_port, launched, share_out, unpacked_once
 
-RELEASE = "0.1.0-beta.44"
+RELEASE = "0.1.0-beta.45"
 GAME = "26.4.1"
 BUILDS = {
-    ("Linux", "x86_64"): ("linux-x86_64-gnu", "a8e07952304140003bd933cfa669ed7bba7b4014f05689c7a1f699df0cb111b3"),
-    ("Linux", "aarch64"): ("linux-aarch64-gnu", "f100b0f44065e625f8ad5a722abd6c1702678dd372eae4872c8d47970a299cd2"),
-    ("Darwin", "arm64"): ("macos-aarch64", "bbcc8959cbcad26cfc9ce5078b5d829b848e6e759322a004647a21dea25dd5c7"),
-    ("Darwin", "x86_64"): ("macos-x86_64", "f62e7510da4ab96a2a273767af102a8a14d63e98c4cd962f1f0152df84f02cc2"),
+    ("Linux", "x86_64"): ("linux-x86_64-gnu", "c95b0c24a7ef9838c73d411e102548a44eee24417ece2033482ab1e4b23466df"),
+    ("Linux", "aarch64"): ("linux-aarch64-gnu", "b722d155b218013021b780fa8dcb8255809da53911ff3e10e4aafdab3f5d19ad"),
+    ("Darwin", "arm64"): ("macos-aarch64", "a8c731933e1b5124273198d71f2db660850a857c3f8df477b3b9cf9b4f6101c6"),
+    ("Darwin", "x86_64"): ("macos-x86_64", "8e1ea6c6821c8553ea21bfdc0b5df27ddca5fdabfebf07a91c1143405dd737ec"),
 }
 SETTINGS = """online-mode=false
 level-type=minecraft\\:flat

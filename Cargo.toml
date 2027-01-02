@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "examples/*"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
@@ -17,9 +17,9 @@ souledit-commands = { path = "crates/souledit-commands" }
 souledit-api = { path = "crates/souledit-api" }
 alloc-counter = { path = "crates/alloc-counter" }
 # What all plugins share. It brings the SDK of Soulshale and the WASM guest along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "3e0766705bacc339824558175a5e255273339a30", default-features = false }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "3e0766705bacc339824558175a5e255273339a30" }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "3e0766705bacc339824558175a5e255273339a30" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "902103652b2d757bed63875dc55ab4c4bfffac11", default-features = false }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "902103652b2d757bed63875dc55ab4c4bfffac11" }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "902103652b2d757bed63875dc55ab4c4bfffac11" }
 # Compression of the history: pure Rust, so it also builds for WASM.
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 # Schematic files are compressed with gzip. Pure Rust too.
@@ -84,6 +84,13 @@ opt-level = 1
 # compiler cache then. Overflow checks and debug assertions stay on.
 [profile.dev.package."*"]
 opt-level = 1
+
+# Macros run in the compiler only and never come from the cache: optimizing them takes longer than it
+# saves. Each has to be named, since `build-override` comes after the "*" above.
+[profile.dev.package]
+serde_derive.opt-level = 0
+wit-bindgen-rust-macro.opt-level = 0
+zerocopy-derive.opt-level = 0
 
 [profile.release]
 lto = "fat"
